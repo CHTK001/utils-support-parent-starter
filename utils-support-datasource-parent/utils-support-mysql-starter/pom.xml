@@ -11,25 +11,24 @@
     <name>MySQL Starter</name>
     <description>MySQL 数据库适配：用户管理、索引管理、R2DBC 驱动、Vector 向量存储（MySQL 8.0+）</description>
     <dependencies>
+        <!-- 通用工具与 SPI 注解：MysqlDataSource/MysqlReactorEngine 经 @Spi 注册为数据源扩展 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 数据源核心契约（Engine/DataSource/SPI 索引）：由宿主或上层提供，故 provided -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasource-starter</artifactId>
             <scope>provided</scope>
         </dependency>
-        <!-- 响应式引擎编译期需要；随核心 starter 传递给宿主应用 -->
-        <dependency>
-            <groupId>io.projectreactor</groupId>
-            <artifactId>reactor-core</artifactId>
-        </dependency>
+        <!-- 连接池实现：MysqlDataSource 内部使用的 DataSource 实现 -->
         <dependency>
             <groupId>com.zaxxer</groupId>
             <artifactId>HikariCP</artifactId>
         </dependency>
+        <!-- JDBC 驱动：部署侧决定数据库产品，故 runtime 且由本模块自带 -->
         <dependency>
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>

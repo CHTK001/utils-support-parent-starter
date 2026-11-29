@@ -13,25 +13,29 @@
     <name>Utils Support FFmpeg Starter</name>
     <description>FFmpeg 音视频处理模块</description>
     <dependencies>
+        <!-- 公共 SPI、文件系统构建器及通用工具 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 系统 ffmpeg/ffprobe 可执行文件的命令行封装 -->
         <dependency>
             <groupId>com.github.kokorin.jaffree</groupId>
             <artifactId>jaffree</artifactId>
             <version>2024.08.29</version>
         </dependency>
+        <!-- 屏幕采集公开的 Frame 类型与 Java2DFrameConverter；原生编解码由 javacv 实现模块提供 -->
         <dependency>
             <groupId>org.bytedeco</groupId>
             <artifactId>javacv</artifactId>
             <version>${javacv.version}</version>
         </dependency>
+        <!-- JavaCV Frame 的原生缓冲分配由 JavaCPP 提供；无需携带 FFmpeg 编解码运行库 -->
         <dependency>
             <groupId>org.bytedeco</groupId>
-            <artifactId>ffmpeg-platform</artifactId>
-            <version>${javacv.ffmpeg.version}</version>
+            <artifactId>javacpp-platform</artifactId>
+            <scope>runtime</scope>
         </dependency>
     </dependencies>
 </project>

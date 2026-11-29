@@ -2,7 +2,7 @@
 
 > `utils` 网络体系的 **OkHttp3 底层执行器模块**：把 `HttpClientExecutor`（普通 HTTP 请求）与 `SseClient`（SSE 事件流）两个 SPI 契约落到 OkHttp3 上。引入本模块后，`HttpClientFactory` 与 `SseClient.create()` 会优先选中 `okhttp` 实现。
 >
-> 版本：`4.0.0.51`（类级 `@since 4.0.0.42`）｜JDK：`25`（`maven.compiler.source/target=25`，全仓 `--enable-preview`）｜OkHttp：`4.12.0`（`${okhttp.version}`）｜包名：`com.chua.okhttp.support`（子包 `executor`、`sse`）
+> 版本：`4.0.0.51`（类级 `@since 4.0.0.42`）｜JDK：`25`（`maven.compiler.source/target=25`，全仓 `--enable-preview`）｜OkHttp：`5.5.1`（`${okhttp.version}`，真实类来自 `okhttp-jvm`）｜包名：`com.chua.okhttp.support`（子包 `executor`、`sse`）
 
 ---
 
@@ -26,7 +26,7 @@
 | HTTP | `OkHttpExecutor`：同步执行 `ClientRequest`，返回 `ClientResponse`（状态码、字节数组响应体、响应头） | 不做异步 `Mono`、拦截器链、请求合并、TTL 缓存等上层能力（由 common 层 `DefaultHttpClient` 编排） |
 | SSE | `OkHttpSseClient`：建立连接后在**虚拟线程**中逐行读取 `data:` 行，回调 `SseListener` | 不实现 SSE 自动重连（`SseRequest.reconnect` 字段在本实现源码中未被读取） |
 | 激活条件 | 类上标注 `@ConditionalOnClass("okhttp3.OkHttpClient")`，classpath 无 OkHttp3 时自动跳过 | 不强制绑定：不引本模块时上层按 `okhttp → httpclient5 → httpclient → jdk` 顺序回退 |
-| 依赖 | 只依赖 `utils-support-common-starter` 与 `com.squareup.okhttp3:okhttp` | 不依赖 Spring、不依赖任何业务 starter |
+| 依赖 | 只依赖 `utils-support-common-starter` 与 `com.squareup.okhttp3:okhttp-jvm`（5.x 的 `okhttp` 是空壳构件，不含类） | 不依赖 Spring、不依赖任何业务 starter |
 
 模块极小：`src/main/java` 仅 2 个类，`src/main/resources` 仅 2 个 SPI 登记文件与 2 个 GraalVM native-image 配置。
 
@@ -157,10 +157,11 @@ GraalVM native-image：`META-INF/native-image/com.chua/utils-support-okhttp-star
 ```text
 utils-support-okhttp-starter
 ├── com.chua:utils-support-common-starter        （SPI 契约与门面，${project.version}）
-└── com.squareup.okhttp3:okhttp:4.12.0           （${okhttp.version}）
+└── com.squareup.okhttp3:okhttp-jvm:5.5.1        （${okhttp.version}，okhttp 5.x 的真实类在此构件）
 ```
 
 - 编译：`mvn -o -q compile -DskipTests`（JDK 25，`--enable-preview`）。
+- 依赖口径：`com.squareup.okhttp3:okhttp` 在 5.x 是 KMP 元数据空壳（754 字节、无任何类），本模块源码直接使用 `OkHttpClient`/`Request`/`Response`，因此只声明 `okhttp-jvm`，不声明空壳 `okhttp`。
 - 运行前置条件：classpath 上存在 `okhttp3.OkHttpClient`；否则两个实现因 `@ConditionalOnClass` 均不生效，上层自动回退到其它执行器。
 
 ---

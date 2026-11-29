@@ -87,7 +87,7 @@
 </dependency>
 ```
 
-传递依赖会带入 `influxdb-java`（官方客户端）与 `okhttp`；`retrofit` 已被排除，运行期由上层已解析的版本提供（见 [构建与依赖](#6-构建与依赖)）。
+传递依赖会带入 `influxdb-java`（官方客户端）及其运行期所需的 `retrofit2` / `okhttp3`（`okhttp-jvm`）/ `moshi`；`influxdb-java` 自带的 `retrofit` 已被排除，改由上层统一版本提供（见 [构建与依赖](#6-构建与依赖)）。
 
 ### 3.2 时序读写（SeriesEngine SPI）
 
@@ -288,11 +288,13 @@ utils-support-influxdb-starter
 ├── com.chua:utils-support-common-starter          （compile：SPI、SeriesEngine、工具）
 ├── com.chua:utils-support-datasource-starter      （provided：Engine/Middleware 契约，由宿主提供）
 ├── org.influxdb:influxdb-java:2.25                （官方客户端；已排除自带的 retrofit）
-├── com.squareup.retrofit2:converter-moshi:2.9.0   （已排除 retrofit）
-└── com.squareup.okhttp3:okhttp:4.12.0
+├── com.squareup.retrofit2:retrofit                （根 pom 统一版本：influxdb-java 字节码直接引用 retrofit2）
+├── com.squareup.retrofit2:converter-moshi:2.9.0   （已排除 retrofit；提供 influxdb-java 用到的 moshi 1.8.0）
+└── com.squareup.okhttp3:okhttp-jvm:5.5.1          （okhttp 5.x 的真实类在 okhttp-jvm，`okhttp` 是空壳构件）
 ```
 
-- `retrofit` 统一由上层已解析的版本提供，本模块不重复引入（避免版本冲突）。
+- `influxdb-java` 的 `InfluxDBImpl` / `InfluxDBFactory` / `BasicAuthInterceptor` 字节码直接引用 `retrofit2/`、`okhttp3/`、`com/squareup/moshi/`（逐类扫描 7 / 13 / 4 个类命中），三者缺一即运行期 `NoClassDefFoundError`，因此都必须显式声明。
+- `retrofit` 与 `okhttp-jvm` 的版本统一由根 pom 依赖管理提供，本模块不写内联版本。
 - 管理面实现用 JDK 自带 `java.net.http.HttpClient`，不引入额外 HTTP 依赖。
 - 测试进程回收：`influxdb-java` / OkHttp 存在非守护线程，surefire 配置 `forkedProcessExitTimeoutInSeconds=15`、`surefire.timeout=120`，测试完成后强制回收 fork 进程。
 - 编译验证（交付口径）：在本模块目录执行 `mvn -o -q compile -DskipTests`，要求 `EXIT=0`。

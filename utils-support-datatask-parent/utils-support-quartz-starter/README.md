@@ -255,7 +255,7 @@ utils-support-quartz-starter
 
 - 父模块：`utils-support-datatask-parent`（其上为 `utils-support-parent-starter`，版本 `4.0.0.51`）。
 - JDK：`25`（根 POM `java.version=25`、`maven.compiler.release=25`）。
-- 同级模块：`utils-support-retry-starter`、`utils-support-collapse-starter`、`utils-support-datasync-starter`、`utils-support-datasearch-starter`、`utils-support-datarecovery-starter`、`utils-support-datasync-agent-starter`、`utils-support-ueba-starter`（同属 `utils-support-datatask-parent`）。
+- 同级模块：`utils-support-retry-starter`、`utils-support-collapse-starter`、`utils-support-datasync-starter`、`utils-support-datasearch-starter`、`utils-support-datasync-agent-starter`、`utils-support-ueba-starter`（同属 `utils-support-datatask-parent`）。
 - 编译验证（仓库根目录执行）：`mvn -o -q compile -DskipTests`，以 `EXIT=0` 为通过。
 
 ---

@@ -13,19 +13,15 @@
     <name>Utils Support OkHttp Starter</name>
     <description>OkHttp3 HTTP 客户端执行器 SPI 实现</description>
     <dependencies>
+        <!-- 通用工具与 SPI 注解：OkHttpExecutor / OkHttpSseClient 靠 @Spi 注册为 HTTP 执行器 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <dependency>
-            <groupId>com.squareup.okhttp3</groupId>
-            <artifactId>okhttp</artifactId>
-            <version>${okhttp.version}</version>
-        </dependency>
-        <!-- okhttp 5.x 的 okhttp 构件是 KMP 空壳（真实 okhttp3 类在 okhttp-jvm，见根 pom 依赖管理）。
-             本模块源码直接使用 OkHttpClient/Request/Response 等 okhttp3 类，必须显式依赖 okhttp-jvm，
-             不能依赖传递兜底（同 xunfei/3d-starter 口径）。 -->
+        <!-- okhttp 5.x 的 com.squareup.okhttp3:okhttp 是 KMP 空壳（754 字节、无任何类），真实 okhttp3 类在
+             okhttp-jvm（版本由根 pom 依赖管理统一为 5.5.1）。本模块源码直接使用 OkHttpClient/Request/
+             Response，必须显式依赖 okhttp-jvm，不能依赖传递兜底（同 xunfei / 3d-starter / minio 口径）。 -->
         <dependency>
             <groupId>com.squareup.okhttp3</groupId>
             <artifactId>okhttp-jvm</artifactId>

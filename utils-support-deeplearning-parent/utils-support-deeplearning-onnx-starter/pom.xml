@@ -129,10 +129,6 @@
             <artifactId>tokenizers</artifactId>
             <version>0.36.0</version>
         </dependency>
-        <dependency>
-            <groupId>com.squareup.okhttp3</groupId>
-            <artifactId>okhttp</artifactId>
-        </dependency>
         <!-- OpenCV 图像预处理（resize/cvtColor/normalize 等，替代 DJL NDArray）-->
         <dependency>
             <groupId>org.openpnp</groupId>

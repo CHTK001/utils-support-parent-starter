@@ -6,3 +6,7 @@ gitee=com.chua.openai.support.OpenAiDecisionsClient
 dots=com.chua.openai.support.OpenAiDecisionsClient
 kilo=com.chua.openai.support.OpenAiDecisionsClient
 custom=com.chua.openai.support.OpenAiDecisionsClient
+decisions=com.chua.openai.support.OpenAiDecisionsClient
+system-one=com.chua.openai.support.OpenAiDecisionsClient
+systemone=com.chua.openai.support.OpenAiDecisionsClient
+typesafe=com.chua.openai.support.OpenAiDecisionsClient

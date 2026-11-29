@@ -23,6 +23,7 @@ import ai.djl.translate.TranslatorContext;
  * @author CH
  * @since 2025-01-20
  */
+@com.chua.deeplearning.support.feature.FeatureModelMetadata.OutputDimension(512)
 public class ArcFaceTranslator implements Translator<Image, float[]> {
 
     /**

@@ -11,6 +11,7 @@
     <name>PostgreSQL Starter</name>
     <description>PostgreSQL 数据库适配：JDBC、R2DBC 驱动</description>
     <dependencies>
+        <!-- 数据源核心契约（Engine/DataSource/SPI 索引与 JdbcReactorEngine 基类）：由宿主或上层提供，故 provided -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasource-starter</artifactId>
@@ -21,7 +22,9 @@
             <groupId>com.zaxxer</groupId>
             <artifactId>HikariCP</artifactId>
         </dependency>
-        <!-- 响应式引擎编译期需要；随核心 starter 传递给宿主应用 -->
+        <!-- 响应式引擎编译期依赖：PostgresqlReactorEngine 覆写 JdbcReactorEngine 的 addDataSource，
+             javac 解析超类型 Mono 签名时必须能访问 reactor-core（实测删掉即编译失败：
+             PostgresqlReactorEngine.java:[26,8] cannot access reactor.core.publisher.Mono） -->
         <dependency>
             <groupId>io.projectreactor</groupId>
             <artifactId>reactor-core</artifactId>
@@ -33,6 +36,7 @@
             <version>0.9.2.RELEASE</version>
             <scope>runtime</scope>
         </dependency>
+        <!-- PostgreSQL JDBC 驱动：部署侧决定数据库产品，故 runtime 且由本模块自带 -->
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>

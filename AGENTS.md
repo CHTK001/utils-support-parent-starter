@@ -39,9 +39,11 @@
 - 宿主桥与 resolver 统一复用 `ServiceDefinitionUtils.buildDefinitionAlias(...)`，保留 `SpiOrder`、`Spi.order`、`SpiDefault` 等元数据；上层不得再手工拼一套注解解析规则。
 - 真实 Felix 的普通 bundle 事件异步投递。生命周期验收须在有界时间内等待服务可见/消失，再断言实例身份与业务结果；仅等 `Bundle.start()` 返回不足以证明发布链已完成。
 
-## AgentScope 离线验证与路径边界（2026-11-28 实测）
+## AgentScope 离线验证与路径边界（2026-11-29 复验）
 
-- **SDK 2.0.4 的 `LocalFilesystem` ROOTED 模式不能视为符号链接隔离边界**：根内链接指向探针自有的区外目录时，真实读写均成功；普通 `..`、区外绝对路径和兄弟目录被拒，不能抵消此缺口。产品 `SessionWorkspaceResolver` 当次仅源码审查，未做直接执行验证；不得据此宣称产品或部署路径已验收。
+- **SDK 2.0.4 原生 `LocalFilesystem` ROOTED 模式存在符号链接越界**：原探针区外读写均成功，保留该复现；应用装配改用 `ContainedLocalFilesystemSpec`，复用 common 的 `PathContainment`，直接操作委托 SDK，目录搜索在读取内容前校验真实目标。ROOTED/SANDBOXED 拒绝区外、悬空和循环链接；额外授权根仍须词法路径与真实目标落在同一个根内；UNRESTRICTED 保留原语义。
+- **路径边界只写一份**：产品 `WorkspacePathResolver` / `SessionWorkspaceResolver` 同样调用 `PathContainment`。配置根可为可信别名，账号/public/terminal 归属目录及默认删除目标不能借链接映射到另一目录；普通子路径可使用根内链接。离线使用真实 SQLite/MyBatis-Plus 与产品设置服务及解析器完成 84 项，未接业务库。AgentScope 文件系统 82 项含 8 项 shell 配置对象检查，HITL 78 项；详见报告 §12，不代表线上验收。
+- **保留 SDK 装配语义**：overlay 上下层、namespace、shared workspace、project-writable 路由和 shell 实例继续复用 SDK；shell 超时、输出上限、环境继承、cwd 与 id 只做对象检查，没有执行命令。文件工具边界不约束 shell，也不消除检查后目录被并发替换的竞态，不提供操作系统沙箱。
 - HITL 恢复必须保存完整 `ToolUseBlock` 与 replyId；同批已放行工具保存为 `ALLOWED`，避免部分批准后重复裁决。真实 SDK 参数校验读取原始 JSON `content`，离线构造调用时只有 `input` 不够；文件工具返回的 JSON 文本须解码后再比较换行内容。
 - 离线恢复验证可用仅覆写 `isReturnDirect()` 的包装器委托真实 SDK 文件工具，避免工具结束后进入模型/网络调用；此结果不代表 HTTP `/v2/chat/resume`、确认卡或 194 部署已通过。证据与未完成项见 [AI控制台Agent能力验收 §12](D:/ch/验收报告/AI控制台Agent能力验收.md)。
 

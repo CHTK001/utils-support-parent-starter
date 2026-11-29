@@ -140,7 +140,7 @@ public class RedisSearchSink implements DataSink {
     }
 
     /**
-     * 启动连接池。
+     * 启动连接池；连接及 PING 验证成功后才发布，失败立即释放候选池。
      */
     @Override
     public void start() {
@@ -148,9 +148,24 @@ public class RedisSearchSink implements DataSink {
         config.setMaxTotal(10);
         config.setMaxIdle(5);
         config.setMinIdle(1);
-        pool = Precondition.ifTrue(StringUtils.isNotEmpty(password))
+        JedisPool candidate = Precondition.ifTrue(StringUtils.isNotEmpty(password))
                 .ifTrueGet(() -> new JedisPool(config, host, port, timeout, password, database))
                 .orElse(() -> new JedisPool(config, host, port, timeout, null, database));
+        try {
+            try (Jedis jedis = candidate.getResource()) {
+                if (!"PONG".equalsIgnoreCase(jedis.ping())) {
+                    throw new IllegalStateException("RedisSearchSink PING 未返回 PONG");
+                }
+            }
+        } catch (RuntimeException exception) {
+            try {
+                candidate.close();
+            } catch (RuntimeException closeException) {
+                exception.addSuppressed(closeException);
+            }
+            throw exception;
+        }
+        pool = candidate;
         log.info("[RedisSearchSink] connected {}:{}", host, port);
     }
 

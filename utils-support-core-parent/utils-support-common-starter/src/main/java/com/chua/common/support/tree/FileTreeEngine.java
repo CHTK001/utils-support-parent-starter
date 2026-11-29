@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.zip.CRC32;
 
 /**
@@ -277,8 +278,11 @@ public final class FileTreeEngine<K extends Comparable<K>, V>
             return Optional.empty();
         }
         Objects.requireNonNull(value, "value");
-        encodeValue(keyCodec, key);
-        encodeValue(valueCodec, value);
+        byte[] encodedKey = encodeValue(keyCodec, key);
+        byte[] encodedValue = encodeValue(valueCodec, value);
+        if (!entryFitsPage(encodedKey, encodedValue)) {
+            throw new IllegalStateException("磁盘树页容量超限；键值对无法放入叶页");
+        }
         Shard shard = shards.get(findShardIndex(key));
         Lookup existing = lookup(shard, key);
         if (!existing.found && shard.size >= maxEntriesPerShard) {
@@ -408,23 +412,41 @@ public final class FileTreeEngine<K extends Comparable<K>, V>
     public synchronized void restore(TreeNode<K, V> root) {
         ensureOpen();
         IdentityHashMap<TreeNode<K, V>, Boolean> visited = new IdentityHashMap<>();
+        TreeMap<K, V> restored = new TreeMap<>();
         for (TreeNode<K, V> current = root; current != null; current = current.right) {
             if (visited.put(current, Boolean.TRUE) != null) {
                 throw new IllegalArgumentException("二叉树右链存在循环引用");
             }
             if (current.key != null) {
                 Objects.requireNonNull(current.value, "磁盘树不支持 null value");
-                encodeValue(keyCodec, current.key);
-                encodeValue(valueCodec, current.value);
+                byte[] encodedKey = encodeValue(keyCodec, current.key);
+                byte[] encodedValue = encodeValue(valueCodec, current.value);
+                if (!entryFitsPage(encodedKey, encodedValue)) {
+                    throw new IllegalStateException("磁盘树页容量超限；restore 条目无法放入叶页");
+                }
+                restored.put(current.key, current.value);
             }
         }
-        clear();
-        TreeNode<K, V> current = root;
-        while (current != null) {
-            if (current.key != null) {
-                put(current.key, current.value);
+        List<Map.Entry<K, V>> entries = new ArrayList<>(restored.entrySet());
+        long replacementId = nextShardId;
+        List<Shard> replacement = new ArrayList<>();
+        if (entries.isEmpty()) {
+            replacement.add(buildShard(replacementId++, null, List.of()));
+        } else {
+            for (int start = 0; start < entries.size();) {
+                int end = Math.min(start + maxEntriesPerShard, entries.size());
+                K lowerBound = start == 0 ? null : entries.get(start).getKey();
+                replacement.add(buildShard(replacementId++, lowerBound, entries.subList(start, end)));
+                start = end;
             }
-            current = current.right;
+        }
+        persistManifest(replacement, replacementId);
+        List<Shard> old = new ArrayList<>(shards);
+        replaceShards(replacement);
+        nextShardId = replacementId;
+        size = entries.size();
+        for (Shard shard : old) {
+            deleteShardFile(shard.id);
         }
     }
 
@@ -768,21 +790,87 @@ public final class FileTreeEngine<K extends Comparable<K>, V>
 
     private Shard buildShard(long id, K lowerBound, List<Map.Entry<K, V>> entries) {
         Shard shard = createShard(id, lowerBound);
-        long root = shard.rootPageId;
-        int count = 0;
-        for (Map.Entry<K, V> entry : entries) {
-            InsertResult inserted = insert(shard, root, entry.getKey(), entry.getValue());
-            root = inserted.pageId;
-            if (inserted.splitKey != null) {
-                Page newRoot = new Page(false);
-                newRoot.keys.add(inserted.splitKey);
-                newRoot.children.add(root);
-                newRoot.children.add(inserted.rightPageId);
-                root = appendPage(shard, newRoot);
-            }
-            count++;
+        if (entries.isEmpty()) {
+            return shard;
         }
-        return new Shard(id, lowerBound, root, count);
+
+        List<PageRef> level = new ArrayList<>();
+        int leafCapacity = order - 1;
+        for (int start = 0; start < entries.size();) {
+            Page leaf = new Page(true);
+            int end = start;
+            while (end < entries.size() && leaf.keys.size() < leafCapacity) {
+                Map.Entry<K, V> entry = entries.get(end);
+                leaf.keys.add(entry.getKey());
+                leaf.values.add(entry.getValue());
+                if (!pageFits(leaf)) {
+                    leaf.keys.removeLast();
+                    leaf.values.removeLast();
+                    break;
+                }
+                end++;
+            }
+            if (end == start) {
+                throw new IllegalStateException("磁盘树页容量超限；单条键值无法放入叶页");
+            }
+            level.add(new PageRef(appendPage(shard, leaf), leaf.keys.getLast()));
+            start = end;
+        }
+
+        while (level.size() > 1) {
+            List<PageRef> parents = new ArrayList<>();
+            for (int start = 0; start < level.size();) {
+                Page parent = new Page(false);
+                int end = start;
+                while (end < level.size() && parent.children.size() < order) {
+                    if (!parent.children.isEmpty()) {
+                        parent.keys.add(level.get(end - 1).maxKey);
+                    }
+                    PageRef child = level.get(end);
+                    parent.children.add(child.pageId);
+                    if (!pageFits(parent)) {
+                        parent.children.removeLast();
+                        if (!parent.keys.isEmpty()) {
+                            parent.keys.removeLast();
+                        }
+                        break;
+                    }
+                    end++;
+                }
+                if (end == start) {
+                    throw new IllegalStateException("磁盘树页容量超限；无法构建内部索引页");
+                }
+                if (end - start == 1 && level.size() > 1) {
+                    throw new IllegalStateException("磁盘树页容量超限；内部页无法容纳分隔键和两个子页");
+                }
+                parents.add(new PageRef(appendPage(shard, parent), level.get(end - 1).maxKey));
+                start = end;
+            }
+            level = parents;
+        }
+        return new Shard(id, lowerBound, level.getFirst().pageId, entries.size());
+    }
+
+    private boolean pageFits(Page page) {
+        long encodedLength = Integer.BYTES + 1L + Integer.BYTES;
+        for (K key : page.keys) {
+            encodedLength += Integer.BYTES + encodeValue(keyCodec, key).length;
+        }
+        if (page.leaf) {
+            for (V value : page.values) {
+                encodedLength += Integer.BYTES + encodeValue(valueCodec, value).length;
+            }
+        } else {
+            encodedLength += (long) page.children.size() * Long.BYTES;
+        }
+        return encodedLength <= PAGE_SIZE - Integer.BYTES;
+    }
+
+    private boolean entryFitsPage(byte[] encodedKey, byte[] encodedValue) {
+        long encodedLength = Integer.BYTES + 1L + Integer.BYTES
+                + Integer.BYTES + encodedKey.length
+                + Integer.BYTES + encodedValue.length;
+        return encodedLength <= PAGE_SIZE - Integer.BYTES;
     }
 
     private int findShardIndex(K key) {
@@ -1033,6 +1121,16 @@ public final class FileTreeEngine<K extends Comparable<K>, V>
 
         private Page(boolean leaf) {
             this.leaf = leaf;
+        }
+    }
+
+    private final class PageRef {
+        private final long pageId;
+        private final K maxKey;
+
+        private PageRef(long pageId, K maxKey) {
+            this.pageId = pageId;
+            this.maxKey = maxKey;
         }
     }
 

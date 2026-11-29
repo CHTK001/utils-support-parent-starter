@@ -12,6 +12,10 @@ import com.chua.common.support.ai.agent.AgentPlanHook;
 import com.chua.common.support.ai.agent.AgentQuestion;
 import com.chua.common.support.ai.agent.AgentQuestionAnswer;
 import com.chua.common.support.ai.agent.AgentResponse;
+import com.chua.common.support.ai.agent.AgentRiskAdjudicator;
+import com.chua.common.support.ai.agent.AgentRiskDecision;
+import com.chua.common.support.ai.agent.AgentRiskRequest;
+import com.chua.common.support.ai.agent.DecisionsAgentRiskAdjudicator;
 import com.chua.common.support.ai.agent.AgentRetryConfig;
 import com.chua.common.support.ai.agent.AgentStreamEvent;
 import com.chua.common.support.ai.agent.AgentBudget;
@@ -452,6 +456,11 @@ public class OpencodeServerAgent implements Agent {
     private volatile DecisionsClient decisionsClient;
 
     /**
+     * 上层审批规则；决策模型只能在这些规则允许后进一步裁决。
+     */
+    private volatile AgentRiskAdjudicator riskAdjudicator;
+
+    /**
      * 内容护栏；null 时回落默认启发式护栏（{@link #contentGuard(AgentContentGuard)} 传 noop 显式关闭）
      */
     private volatile AgentContentGuard contentGuard;
@@ -834,6 +843,21 @@ public class OpencodeServerAgent implements Agent {
      */
     public DecisionsClient decisionsClient() {
         return decisionsClient;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public OpencodeServerAgent riskAdjudicator(AgentRiskAdjudicator adjudicator) {
+        this.riskAdjudicator = adjudicator;
+        return this;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public AgentRiskAdjudicator riskAdjudicator() {
+        AgentRiskAdjudicator explicit = this.riskAdjudicator;
+        return explicit != null ? explicit : decisionsClient == null
+                ? null : new DecisionsAgentRiskAdjudicator(decisionsClient);
     }
 
     /**
@@ -3861,7 +3885,7 @@ public class OpencodeServerAgent implements Agent {
         }
 
         /**
-         * 权限询问：shell 禁令直接拒绝，其余转人工审批。
+         * 权限询问：先执行 shell 禁令；配置决策模型时执行审批裁决，其余转人工审批。
          *
          * @param data 事件数据
          */
@@ -3875,12 +3899,35 @@ public class OpencodeServerAgent implements Agent {
                 return;
             }
             String resources = rawResources(data.path("resources"));
+            String riskLevel = ToolRiskPolicy.classify(action, resources);
+            if (decisionsClient != null) {
+                try {
+                    AgentRiskAdjudicator adjudicator = riskAdjudicator();
+                    AgentRiskDecision decision = adjudicator == null ? null : adjudicator.adjudicate(
+                            new AgentRiskRequest(agentId(), sessionId, action, resources, riskLevel, null));
+                    if (decision != null && decision.verdict() == AgentRiskDecision.Verdict.DENY) {
+                        rejectPermission(requestId, decision.reason());
+                        return;
+                    }
+                    if (decision != null && decision.verdict() == AgentRiskDecision.Verdict.ALLOW
+                            && !ToolRiskPolicy.RISK_HIGH.equals(riskLevel)
+                            && !ToolRiskPolicy.isDangerous(riskLevel)) {
+                        Map<String, Object> body = permissionReplyBody(context.profile(), PERMISSION_ONCE,
+                                decision.reason());
+                        context.client().postNoContent(SESSION_PATH + "/" + context.sessionId()
+                                + "/permission/" + requestId + "/reply", body);
+                        return;
+                    }
+                } catch (Exception e) {
+                    log.warn("[opencode-server] 决策审批失败，转人工确认 request={} : {}", requestId, e.getMessage());
+                }
+            }
             List<ConfirmationItem> items = List.of(ConfirmationItem.builder()
                     .toolCallId(requestId)
                     .toolName(action)
                     .title("需要确认：" + action)
                     .description(truncate(resources))
-                    .riskLevel(ToolRiskPolicy.classify(action, resources))
+                    .riskLevel(riskLevel)
                     .build());
             sink.next(AgentStreamEvent.confirmationRequest(agentId(), requestId, items));
             pause();

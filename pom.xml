@@ -27,8 +27,6 @@
         <java.version>25</java.version>
         <jacoco.skip>true</jacoco.skip>
         <utils.version>4.0.0.51</utils.version>
-        <!-- 反向依赖的 spring 制品版本：utils 版本始终比 spring 低一个补丁位，跨仓引用必须显式指定 spring 版本 -->
-        <spring.support.version>4.0.0.51</spring.support.version>
         <djl.version>0.36.0</djl.version>
 
         <skipTests>true</skipTests>
@@ -105,7 +103,6 @@
         <commons.compress.version>1.28.0</commons.compress.version>
         <tukaani.xz.version>1.12</tukaani.xz.version>
         <zstd-jni.version>1.5.7-21</zstd-jni.version>
-        <brotli.dec.version>0.1.2</brotli.dec.version>
         <json.path.version>3.0.0</json.path.version>
         <javassist.version>3.33.0-GA</javassist.version>
         <!--
@@ -132,7 +129,6 @@
         <!-- 2026-11-24 随 Spring Boot 4.2.0 对齐 Framework 7.1.0（Boot 4.2 基于 Framework 7.1 构建，
              7.0.x 与 Boot 4.2 混用属不受支持组合）；RestTemplate 在 7.1 仅废弃未移除，源码无需改动。 -->
         <spring.version>7.1.0</spring.version>
-        <pmd.ruleset.path>${maven.multiModuleProjectDirectory}/pmd-ruleset.xml</pmd.ruleset.path>
         <!--
             p3c-pmd 2.1.1 需 PMD 6.15.0，而 maven-pmd-plugin 3.20.0 注入 PMD 6.53.0，
             规则类 API 不兼容导致每个源文件都抛 PMDException、实际分析文件数为 0，
@@ -142,7 +138,6 @@
             工具链修好后可用 -Dpmd.skip=false 单点恢复，不必改本文件。
         -->
         <pmd.skip>true</pmd.skip>
-        <project.root.dir>${maven.multiModuleProjectDirectory}</project.root.dir>
         <!-- 2026-11-24 由 4.1.1 升到 4.2.0（2026-11-19 GA）：启动性能优化、AMQP 1.0、LDAP SSL bundle、
              OTLP 统一配置等；本仓未用 RestTemplate / spring-boot-amqp / forwarded-headers 旧配置，无破坏面。
              本仓显式托管的 jackson 2.23 / json-path 3.0.0 / caffeine 3.3.1 等仍覆盖 Boot BOM。 -->
@@ -191,7 +186,6 @@
         <io.gitee.dengwenjie.seeta.sdk.platform.version>1.2.2</io.gitee.dengwenjie.seeta.sdk.platform.version>
         <jsr305.version>3.0.2</jsr305.version>
         <parquet.avro.version>1.18.2</parquet.avro.version>
-        <cuvs.version>24.10.0</cuvs.version>
         <ollama4j.version>1.1.7</ollama4j.version>
         <!-- jitllm：beehive-lab GPU LLM 推理引擎（TornadoVM 加速），jdk22plus 变体适配本项目 Java 25 -->
         <jitllm.version>3.0.0-jdk22plus</jitllm.version>
@@ -2419,9 +2413,9 @@
                       powershell tools\voaudit\JavadocGate.ps1 ...          -> JAVADOC_OK
                     改这些工具的源码请读 tools/voaudit/README.md，里面记了三个已踩过的坑。
 
-                    附：父 POM 顶部 properties 里的 pmd.ruleset.path 属性经全仓检索为零引用（死属性），
-                    且其指向的 pmd-ruleset.xml 并不存在。下面 rulesets 实际是解析自 p3c-pmd jar
-                    的 classpath（rulesets/java/ali-*.xml，jar 内共 11 个），与本配置恰好对应。
+                    下面 rulesets 实际解析自 p3c-pmd jar 的 classpath（rulesets/java/ali-*.xml，
+                    jar 内共 11 个），与本配置恰好对应；父 POM 顶部原 pmd.ruleset.path 属性
+                    全仓零引用（死属性）且其指向的 pmd-ruleset.xml 从未存在，已一并删除。
                 -->
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>

@@ -55,6 +55,6 @@
 
 按实际需求选择客户端或服务端 SPI，端口/认证/超时显式配置，资源用完关闭。浏览器模块需要可运行的浏览器，隧道/抓包模块需要相应程序和系统权限；这些要求见各 README，依赖安装不等于外部运行环境就绪。
 
-network 的 playwright 与 [extra 同名目录](../utils-support-extra-parent/utils-support-playwright-starter/README.md) 使用相同 artifactId，但实现不同；默认 reactor 仅登记本目录这份。
+playwright 只在本目录有一份实现（`com.chua.playwright.support.{browser,spider,screenshot,doubao,qwen,vidu,benchmark}`），是根 reactor 登记的唯一 `utils-support-playwright-starter` 坐标。
 
 仓库根构建：`mvn -pl utils-support-network-parent -am compile -DskipTests`。返回 [完整目录](../README.md)。

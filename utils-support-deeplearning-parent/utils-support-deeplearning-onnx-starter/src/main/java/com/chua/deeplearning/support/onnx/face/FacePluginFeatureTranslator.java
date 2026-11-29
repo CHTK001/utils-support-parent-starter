@@ -22,6 +22,7 @@ import ai.djl.translate.TranslatorContext;
  * @author CH
  * @since 2026-08-08
  */
+@com.chua.deeplearning.support.feature.FeatureModelMetadata.OutputDimension(256)
 public class FacePluginFeatureTranslator implements Translator<Image, float[]> {
 
     /**

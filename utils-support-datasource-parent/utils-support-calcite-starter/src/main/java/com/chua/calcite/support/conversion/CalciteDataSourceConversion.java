@@ -71,6 +71,7 @@ public class CalciteDataSourceConversion implements DataSourceConversion {
      * @param namedDelegates schema 名 - 成员数据源映射（保持顺序）
      * @return Calcite 聚合数据源
      */
+    @Override
     public DataSource convertNamed(Map<String, DataSource> namedDelegates) {
         if (CollectionUtils.isEmpty(namedDelegates)) {
             throw new IllegalArgumentException("至少需要一个数据源");

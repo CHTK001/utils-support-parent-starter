@@ -206,9 +206,9 @@ SQL Server 2022 Express 实例完成读写验收**（39 条）。oracle / clickh
 | `ReactorFlywayBridge` | Flyway 的「响应式→同步」桥接，`implements Engine` | **阶段六**：桥接契约（15 条 UOE/能力断言）+ 真实 SQLite 读写（11 条） |
 | `HttpDatalakeQueryEngine` | datalake 模块的只读查询引擎，`implements Engine` | **阶段六**：只读契约面 16 条（写入口 UOE / 方言与数据源为 null / 关闭幂等），不触网；**阶段十**：本机 HTTP 桩真实驱动 `query`/`queryPage`/`execute`（21 条） |
 
-> `com.chua.playwright.support.engine.JavaEngine` / `NativeEngine` **不是** datasource Engine ——
-> 它们实现的是 playwright 自己的 `Engine`（`com.chua.playwright.support.engine.Engine`，
-> 浏览器自动化 SPI，同包同名接口，已确认该包内存在独立 `Engine.java`）。已甄别排除。
+> 甄别时另有 playwright 侧的 `com.chua.playwright.support.engine.JavaEngine` / `NativeEngine`，
+> 它们实现的是 playwright 自己的同名 `Engine`（浏览器自动化 SPI，与 datasource 的 `Engine` 不是同一接口）；
+> 该同名重复模块（`utils-support-extra-parent` 副本）已随模块瘦身删除，仓库内不再存在这些类。
 > `com.chua.redis.support.engine.RedisEngine` 是 `RediSearchEngine` 的**基类且不实现 Engine**，同样排除。
 
 上表的穷尽性由**全仓检索**保证：`implements Engine` / `implements com.chua…engine.Engine` /

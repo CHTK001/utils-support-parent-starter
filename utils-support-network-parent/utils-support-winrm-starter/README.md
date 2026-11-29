@@ -317,7 +317,6 @@ mvn -pl utils-support-network-parent/utils-support-winrm-starter -am clean packa
 | `javax.xml.bind:jaxb-api` | 2.4.0-b180830.0359 | JAXB API（SOAP/WS-Management 编解码所需） |
 | `com.sun.xml.bind:jaxb-impl` / `jaxb-core` | 2.3.1 / 2.3.0.1 | JAXB 实现 |
 | `javax.activation:activation` | 1.1.1 | JAXB 关联依赖 |
-| `com.google.code.findbugs:jsr305` | `${jsr305.version}` | 注解 |
 | `org.projectlombok:lombok` | `${lombok.version}` | `provided`，编译期 |
 
 > pom 中将 `**/client/Fp*.java` 排除出测试编译：这类 `Fp*` 文件是一次性远程 WinRM 探针（含 main 方法），历史上从未参与编译，仅保留源码。

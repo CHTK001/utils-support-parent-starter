@@ -103,6 +103,15 @@ public interface Flyway {
     }
 
     /**
+     * 获取最近一次迁移的失败语句及原因。
+     *
+     * @return 语句到异常信息的不可变映射；实现未提供诊断时为空
+     */
+    default java.util.Map<String, String> getFailureReasons() {
+        return java.util.Map.of();
+    }
+
+    /**
      * 获取迁移信息，包含已应用与待应用的脚本。
      *
      * @return 迁移信息列表（按版本升序）

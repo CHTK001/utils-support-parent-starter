@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | 定位 | `FFmpegProcessor` SPI 的 `jaffree` 实现 + `FileSystem` SPI 的 `video` 实现 + 屏幕采集接口与 Robot 实现 | 不是 Spring Boot starter（模块无任何 Spring 依赖，无自动装配） |
 | 能力 | 命令行级 FFmpeg 封装：转码、提取音频、截帧、缩略图、trim/concat/resize/rotate/水印/GIF、图片序列转视频、RTMP 推拉流、ffprobe 媒体信息 | 不分发 ffmpeg 二进制；运行期需要系统里能找到 `ffmpeg` / `ffprobe` 可执行文件 |
-| 依赖 | 依赖 `utils-support-common-starter` + `jaffree` + `javacv`（屏幕采集的 `Frame` 表示），另声明 `ffmpeg-platform` 配套依赖（见 7.2） | 不依赖数据库、AI SDK 等上层业务能力 |
+| 依赖 | 依赖 `utils-support-common-starter` + `jaffree` + `javacv`，运行时保留 JavaCPP 内存库；不声明 FFmpeg 全平台编解码包（见 7.2） | 不依赖数据库、AI SDK 等上层业务能力 |
 
 **判断口径**：命令行级的 ffmpeg 调用能力放本模块；帧级 JavaCV 编解码、NVIDIA 硬编解码（NVENC/NVDEC）、gdigrab 屏幕采集在 `utils-support-ffmpeg-javacv-starter`；Rust JNI 原生实现在 `utils-support-ffmpeg-rust-starter`；中性的视频编解码模型（`VideoEncoder` / `VideoDecoder` 等）在 `utils-support-common-starter` 的 `codec.video`。
 
@@ -51,7 +51,7 @@
 | | `FFmpegResult` | 自定义命令执行结果：`success` / `exitCode` / `stdout` / `stderr` / `executionTime` |
 | | `FrameInfo` | 推流/拉流回调的帧信息（帧号、时间戳、分辨率、是否关键帧、JPEG 图像数据） |
 | `com.chua.common.support.media.codec` | `ScreenCature` | 屏幕采集 SPI 接口（`init` / `grabFrame` / `getWidth` / `getHeight` / `close`，`extends AutoCloseable`） |
-| | `RobotScreenCapture` | 基于 `java.awt.Robot` 的纯 Java 实现，SPI 名称 `robot`，无 native 依赖，跨平台 |
+| | `RobotScreenCapture` | 基于 `java.awt.Robot` 采集，SPI 名称 `robot`，图像转换使用 JavaCV Frame 与 JavaCPP 内存库，不依赖 FFmpeg 原生编解码 |
 | `com.chua.ffmpeg.support.processor` | `AbstractFFmpegProcessor` | 抽象基类：ffmpeg/ffprobe 可执行文件查找 + 通用参数构建（`buildCodecArgs`） |
 | | `JaffreeFFmpegProcessor` | Jaffree 实现，SPI 名称 `jaffree` |
 | `com.chua.ffmpeg.support.filesystem` | `VideoFileSystem` | `FileSystem` SPI 实现，SPI 名称 `video`，内部经 `ServiceProvider` 取 `jaffree` 处理器 |
@@ -281,7 +281,15 @@ mvn -pl utils-support-filesystem-parent/utils-support-ffmpeg-starter -am clean p
 | `com.chua:utils-support-common-starter` | `${project.version}`（4.0.0.51） | SPI（`ServiceProvider`、`@Spi`）、`FileSystem`/`ReadBuilder`/`WriteBuilder`、`OsFamily`、`Wraps` 等契约与工具 |
 | `com.github.kokorin.jaffree:jaffree` | `2024.08.29` | FFmpeg/FFprobe 命令行封装（`FFmpeg`、`FFprobe`、`UrlInput`、`UrlOutput`、`PipeInput`、`PipeOutput`） |
 | `org.bytedeco:javacv` | `${javacv.version}` = `1.5.14` | 屏幕采集侧的 `Frame` 表示与 `Java2DFrameConverter` 图像转换 |
-| `org.bytedeco:ffmpeg-platform` | `${javacv.ffmpeg.version}` = `7.1.1-1.5.12` | javacv 配套依赖（pom 声明；本模块源码未直接 import 其类） |
+| `org.bytedeco:javacpp-platform` | 根 POM 管理为 `1.5.14` | runtime，JavaCV `Frame` 的原生缓冲分配 |
+
+本模块通过 Jaffree 调用外部 `ffmpeg` / `ffprobe`，不使用 JavaCPP FFmpeg 原生编解码，
+因此不声明 `ffmpeg-platform`，也不会由本模块带入 Android、Linux、macOS、Windows
+等全平台 FFmpeg 原生 classifier。`javacv` 及其普通 Java 依赖仍保留，
+因为 `ScreenCature` 的公开返回类型和 `RobotScreenCapture` 图像转换实际使用它；
+`Frame` 分配像素缓冲还需要 JavaCPP 原生内存库，因此单独保留 `javacpp-platform` runtime，
+不借 FFmpeg 编解码包间接提供这个运行时。
+需要 JavaCV 帧级编解码时，选择已有 `utils-support-ffmpeg-javacv-starter` 实现模块。
 
 ### 7.3 GraalVM native-image
 

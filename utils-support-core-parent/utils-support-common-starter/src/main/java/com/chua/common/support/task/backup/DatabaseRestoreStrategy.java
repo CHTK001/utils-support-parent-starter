@@ -76,12 +76,10 @@ public class DatabaseRestoreStrategy {
     /**
      * ZIP 归档解包临时目录（.sql 直接恢复时为 null）
      */
-    private Path tempDir;
 
     /**
      * ZIP 归档内解出的 manifest.json（.sql 直接恢复时为 null，改查脚本同目录）
      */
-    private Path resolvedManifest;
 
     /**
      * 执行数据库恢复。
@@ -96,27 +94,29 @@ public class DatabaseRestoreStrategy {
      */
     public DatabaseRestoreResult restore(DatabaseRestoreConfig config) {
         long start = System.currentTimeMillis();
+        Path tempDir = null;
         try {
             validate(config);
             loadDriverIfPresent(config.getDriverClass());
-            tempDir = null;
-            resolvedManifest = null;
-            List<Path> scripts = resolveScripts(config.getScriptFile());
-            try {
-                BackupManifest manifest = resolveManifest(config, scripts);
-                fireStart(config, scripts, manifest);
-                return doRestore(config, scripts, manifest, start);
-            } finally {
-                if (tempDir != null) {
-                    DatabaseBackupStrategy.deleteDirectory(tempDir);
-                    tempDir = null;
-                }
+            List<Path> scripts;
+            if (config.getScriptFile().getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")) {
+                tempDir = Files.createTempDirectory("db-restore-");
+                scripts = BackupArchive.extract(config.getScriptFile(), tempDir);
+            } else {
+                scripts = List.of(config.getScriptFile().toAbsolutePath());
             }
+            BackupManifest manifest = resolveManifest(config, scripts);
+            fireStart(config, scripts, manifest);
+            return doRestore(config, scripts, manifest, start);
         } catch (Exception e) {
             log.error("[backup] 数据库恢复失败: {}", e.getMessage(), e);
             DatabaseRestoreResult failure = DatabaseRestoreResult.failure("数据库恢复失败: " + e.getMessage());
             fireFailure(config, failure, e.getMessage());
             return failure;
+        } finally {
+            if (tempDir != null) {
+                DatabaseBackupStrategy.deleteDirectory(tempDir);
+            }
         }
     }
 
@@ -169,11 +169,11 @@ public class DatabaseRestoreStrategy {
                         statement.execute(sql);
                         executed++;
                     } catch (SQLException e) {
+                        skipped++;
+                        errors.add(FlywayScripts.truncate(sql, 120) + " -> " + e.getMessage());
                         if (!config.isContinueOnError()) {
                             throw e;
                         }
-                        skipped++;
-                        errors.add(FlywayScripts.truncate(sql, 120) + " -> " + e.getMessage());
                         log.warn("[backup] 恢复语句执行失败(继续): {} - {}", FlywayScripts.truncate(sql, 80), e.getMessage());
                     }
                     if (statements % PROGRESS_INTERVAL == 0) {
@@ -185,6 +185,14 @@ public class DatabaseRestoreStrategy {
                 fireProgress(config, script, filesDone, scripts.size(),
                         statements, executed, skipped, "脚本恢复完成");
             }
+        } catch (Exception e) {
+            DatabaseRestoreResult failure = DatabaseRestoreResult.success(
+                    scripts.get(0), statements, skipped, dropped, System.currentTimeMillis() - start);
+            failure.setSuccess(false);
+            failure.setErrors(errors);
+            failure.setErrorMessage("恢复中止，已执行 " + executed + " 条语句: " + e.getMessage());
+            fireFailure(config, failure, failure.getErrorMessage());
+            return failure;
         }
         long duration = System.currentTimeMillis() - start;
         if (config.isDryRun()) {
@@ -196,67 +204,19 @@ public class DatabaseRestoreStrategy {
         DatabaseRestoreResult result = DatabaseRestoreResult.success(
                 scripts.get(0), statements, skipped, dropped, duration);
         result.setErrors(errors);
-        fireSuccess(config, result);
+        if (skipped > 0) {
+            result.setSuccess(false);
+            result.setErrorMessage("恢复不完整：" + skipped + " 条语句失败，已执行 " + executed + " 条语句");
+            fireFailure(config, result, result.getErrorMessage());
+        } else {
+            fireSuccess(config, result);
+        }
         return result;
     }
 
     /**
      * 解析恢复来源：.sql 直接返回；.zip 解包到临时目录按文件名排序返回其中全部 .sql。
      */
-    private List<Path> resolveScripts(Path file) throws IOException {
-        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
-        if (name.endsWith(".zip")) {
-            tempDir = Files.createTempDirectory("db-restore-");
-            List<Path> scripts = new ArrayList<>();
-            try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(file), StandardCharsets.UTF_8)) {
-                ZipEntry entry;
-                while ((entry = zip.getNextEntry()) != null) {
-                    if (entry.isDirectory()) {
-                        continue;
-                    }
-                    String entryName = entry.getName();
-                    // 防路径穿越：拒绝绝对路径与 .. 上跳
-                    if (entryName.startsWith("/") || entryName.contains("..")) {
-                        log.warn("[backup] 跳过 ZIP 中不安全条目: {}", entryName);
-                        continue;
-                    }
-                    // 条目 basename（zip 条目可带目录前缀，如 sub/xxx.sql）
-                    String baseName = entryName.substring(entryName.lastIndexOf('/') + 1);
-                    // 备份清单随归档解出，供 verifyChecksum 校验
-                    if (baseName.equalsIgnoreCase(BackupManifest.MANIFEST_FILE_NAME)) {
-                        Path manifestTarget = tempDir.resolve(BackupManifest.MANIFEST_FILE_NAME);
-                        Files.copy(zip, manifestTarget, StandardCopyOption.REPLACE_EXISTING);
-                        resolvedManifest = manifestTarget;
-                        continue;
-                    }
-                    if (!baseName.toLowerCase(Locale.ROOT).endsWith(SQL_EXTENSION)) {
-                        continue;
-                    }
-                    // 以纯文件名落盘，保证与备份清单 FileEntry.fileName 一致
-                    Path target = tempDir.resolve(baseName).normalize();
-                    if (!target.startsWith(tempDir)) {
-                        continue;
-                    }
-                    if (Files.exists(target)) {
-                        // 极少数 zip 内不同目录同名脚本：退化为路径衍生名防覆盖、防丢脚本
-                        target = tempDir.resolve(entryName.replace('/', '_')).normalize();
-                    }
-                    Files.copy(zip, target);
-                    scripts.add(target);
-                }
-            }
-            if (scripts.isEmpty()) {
-                throw new IllegalStateException("ZIP 归档中未找到 .sql 脚本: " + file);
-            }
-            scripts.sort(Comparator.comparing(path -> path.getFileName().toString()));
-            log.info("[backup] ZIP 归档解包完成: {} 个脚本", scripts.size());
-            return scripts;
-        }
-        if (!Files.exists(file)) {
-            throw new IllegalStateException("脚本文件不存在: " + file);
-        }
-        return List.of(file);
-    }
 
     /**
      * 解析备份清单并在 {@code verifyChecksum = true} 时逐脚本校验 SHA-256。
@@ -269,13 +229,7 @@ public class DatabaseRestoreStrategy {
      * @return 备份清单；来源不含清单时返回 null
      */
     private BackupManifest resolveManifest(DatabaseRestoreConfig config, List<Path> scripts) throws IOException {
-        Path manifestFile = resolvedManifest;
-        if (manifestFile == null && config.getScriptFile().getParent() != null) {
-            Path sibling = config.getScriptFile().getParent().resolve(BackupManifest.MANIFEST_FILE_NAME);
-            if (Files.exists(sibling)) {
-                manifestFile = sibling;
-            }
-        }
+        Path manifestFile = scripts.get(0).getParent().resolve(BackupManifest.MANIFEST_FILE_NAME);
         if (manifestFile == null || !Files.exists(manifestFile)) {
             if (config.isVerifyChecksum()) {
                 throw new IllegalStateException("verifyChecksum=true 但未找到 "
@@ -285,6 +239,12 @@ public class DatabaseRestoreStrategy {
         }
         BackupManifest manifest = BackupManifest.fromJson(Files.readString(manifestFile, StandardCharsets.UTF_8));
         if (config.isVerifyChecksum()) {
+            BackupVerifier.VerificationResult verified = BackupVerifier.verify(
+                    scripts.size() == 1 && !config.getScriptFile().toString().toLowerCase(Locale.ROOT).endsWith(".zip")
+                            ? scripts.get(0) : scripts.get(0).getParent());
+            if (!verified.success()) {
+                throw new IllegalStateException(String.join("; ", verified.errors()));
+            }
             for (Path script : scripts) {
                 String name = script.getFileName().toString();
                 BackupManifest.FileEntry entry = manifest.entryFor(name);
@@ -367,6 +327,10 @@ public class DatabaseRestoreStrategy {
         fire(config, RestoreEvent.builder()
                 .time(LocalDateTime.now())
                 .phase(RestoreEvent.PHASE_FAILURE)
+                .currentFile(result.getScriptFile())
+                .statementsProcessed(result.getStatements())
+                .statementsExecuted(Math.max(0, result.getStatements() - result.getSkippedStatements()))
+                .statementsSkipped(result.getSkippedStatements())
                 .dryRun(config != null && config.isDryRun())
                 .checksumVerified(config != null && config.isVerifyChecksum())
                 .result(result)

@@ -10,46 +10,36 @@
     </parent>
     <artifactId>utils-support-tencent-starter</artifactId>
     <name>Utils Support Tencent Starter</name>
-    <description>腾讯云集成模块：微信支付、微信登录</description>
+    <description>微信支付渠道实现：基于 WxJava 的 WxPayService 提供 PaymentChannel(SPI=tenpay)</description>
     <properties>
         <wx.version>4.7.3.B</wx.version>
     </properties>
     <dependencies>
+        <!-- 通用工具与 SPI 注解（@Spi/@SpiDefault），本模块的 TenpayProvider 经由它注册为 PaymentChannel 扩展 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 数据源契约（JdbcUrl 等基础能力），支付渠道初始化与配置读取复用 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasource-starter</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 支付渠道契约：PaymentChannel / PaymentRequest / PaymentResponse / Scene 都在此模块 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-payment-starter</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 微信支付：本模块唯一业务通道，源码围绕 WxPayService/WxPayUnifiedOrderRequest 实现支付 -->
         <dependency>
             <groupId>com.github.binarywang</groupId>
             <artifactId>weixin-java-pay</artifactId>
             <version>${wx.version}</version>
         </dependency>
-        <dependency>
-            <groupId>com.github.binarywang</groupId>
-            <artifactId>weixin-java-miniapp</artifactId>
-            <version>${wx.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.github.binarywang</groupId>
-            <artifactId>weixin-java-mp</artifactId>
-            <version>${wx.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.github.binarywang</groupId>
-            <artifactId>weixin-java-open</artifactId>
-            <version>${wx.version}</version>
-        </dependency>
+        <!-- 日志门面：TenpayProvider 使用 @Slf4j，实际实现由宿主提供 -->
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>

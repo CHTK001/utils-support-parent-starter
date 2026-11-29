@@ -71,7 +71,8 @@ import com.chua.common.support.utils.CollectionUtils;
  * @since 4.0.0.42
  */
 @Slf4j
-@Spi({"openai", "siliconflow", "sensetime", "github", "gitee", "dots", "kilo", "custom"})
+@Spi({"openai", "siliconflow", "sensetime", "github", "gitee", "dots", "kilo", "custom",
+        "decisions", "system-one", "systemone", "typesafe"})
 public class OpenAiDecisionsClient implements DecisionsClient {
 
     /**
@@ -193,7 +194,8 @@ public class OpenAiDecisionsClient implements DecisionsClient {
             return setting == null ? DecisionsProtocol.OPENAI : setting.getProtocol();
         }
         String provider = setting.getProvider();
-        if ("systemone".equalsIgnoreCase(provider) || "typesafe".equalsIgnoreCase(provider)) {
+        if ("system-one".equalsIgnoreCase(provider) || "systemone".equalsIgnoreCase(provider)
+                || "typesafe".equalsIgnoreCase(provider)) {
             return DecisionsProtocol.SYSTEMONE;
         }
         String model = setting.getModel();

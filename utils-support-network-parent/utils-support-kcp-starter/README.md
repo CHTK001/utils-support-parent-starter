@@ -285,7 +285,6 @@ mvn -o -q compile -DskipTests
 | `io.netty:netty-buffer` / `netty-common` / `netty-transport` / `netty-transport-classes-epoll` / `netty-codec` | 项目统一 `${netty.all.version}`（4.2.18.Final） | kcp-base 内部使用 Netty buffer/Channel/EventLoop，显式引入项目统一 Netty 4.2 |
 | `io.netty:netty-transport-classes-kqueue` | 4.2.18.Final | 补齐 kcp-base 1.6.2（`AbstractKcpServer`）静态引用的 KQueue 类 |
 | `org.jctools:jctools-core` | 3.3.0 | 无锁队列 |
-| `com.lmax:disruptor` | optional | 可选依赖 |
 
 > Netty 版本说明（来自 pom 注释）：kcp-base 1.6.2 内部使用 `NioEventLoopGroup`，kcp-fec 依赖 netty-all；与项目统一 Netty 4.2 可能存在 API 差异，故显式排除 netty-all，由项目统一注入 4.2 模块。
 

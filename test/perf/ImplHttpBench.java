@@ -41,7 +41,8 @@ import java.util.concurrent.atomic.LongAdder;
  *       可用系统属性：-Dbench.maxConns=N 覆盖最大连接数与并发处理上限；
  *       -Dbench.backlog=N 覆盖监听 backlog。
  *       另注册 GET /block：handler 内 sleep -Dbench.blockMs（默认 0）毫秒后返回 "OK"（2 字节），
- *       用于阻塞 handler 对比实验。
+ *       用于阻塞 handler 对比实验；GET /compute 执行 -Dbench.computeRounds（默认 10000）轮 CPU 运算并返回校验值，
+ *       用于轻量计算 handler 对比实验。
  *
  *   client &lt;host&gt; &lt;port&gt; &lt;workers&gt; &lt;seconds&gt; &lt;bodyBytes&gt; &lt;label&gt;
  *       先冒烟校验 /echo 回显一致性，再 3s 预热 + seconds 测量，输出
@@ -164,6 +165,18 @@ public final class ImplHttpBench {
                 }
             }
             resp.end("OK".getBytes());
+        });
+        final int computeRounds = Integer.parseInt(System.getProperty("bench.computeRounds", "10000"));
+        server.registerMapping("/compute", HttpMethod.GET, (req, resp) -> {
+            long value = 0x9e3779b97f4a7c15L;
+            for (int i = 0; i < computeRounds; i++) {
+                value = Long.rotateLeft(value + i + 0x9e3779b97f4a7c15L, 13) ^ (value >>> 7);
+            }
+            byte[] result = new byte[8];
+            for (int i = 0; i < result.length; i++) {
+                result[i] = (byte) (value >>> (56 - i * 8));
+            }
+            resp.end(result);
         });
         registerPayload(server, "/d1k", 1024);
         registerPayload(server, "/d8k", 8192);

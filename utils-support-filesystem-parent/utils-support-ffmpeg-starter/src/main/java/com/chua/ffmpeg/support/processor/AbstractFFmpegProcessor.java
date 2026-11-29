@@ -152,9 +152,6 @@ public abstract class AbstractFFmpegProcessor implements FFmpegProcessor {
             args.add("-preset");
             args.add(opts.getPreset());
         }
-        if (opts.isOverwrite()) {
-            args.add("-y");
-        }
         if (opts.isMute()) {
             args.add("-an");
         }

@@ -33,11 +33,9 @@ import java.util.zip.ZipInputStream;
  *   <li>{@link #check(DatabaseRestoreConfig)} — 只读预检：脚本可读、备份清单
  *       （含可选 SHA-256 校验和）、目标库连通性、空库检查、语句解析计数，
  *       不对目标库执行任何写操作；</li>
- *   <li>{@link #dryRun(DatabaseRestoreConfig)} — 试运行：在单连接事务内
- *       （REPEATABLE_READ，不支持时回退 SERIALIZABLE）执行全部脚本后回滚，
- *       验证语句真实可执行；目标库数据随事务回滚，本次新建的表在回滚后
- *       显式删除兜底（H2/MySQL 的 DDL 隐式提交、无法随事务回滚），
- *       恢复目标库原状；请勿对生产库开 dryRun。</li>
+ *   <li>{@link #dryRun(DatabaseRestoreConfig)} — 仅在支持 DDL 与 DML 一起回滚的
+ *       空目标库中执行后回滚；H2/MySQL 等存在 DDL 隐式提交的引擎在写入前拒绝。
+ *       请勿对生产库开 dryRun。</li>
  * </ul>
  *
  * <p>纯 JDBC 实现，不依赖 Spring DataSource，也不复用
@@ -96,10 +94,8 @@ public final class RestorePreflight {
     /**
      * 试运行：在单连接事务内执行全部脚本后回滚，验证语句真实可执行。
      *
-     * <p>注意：MySQL、H2 等数据库的 DDL 会隐式提交、无法随事务回滚；
-     * 试运行在回滚后会删除本次新建（执行前不存在）的表以恢复目标库原状；
-     * 索引、外键等其它 DDL 对象的隐式提交残留无法完全避免。
-     * 请勿对生产库执行 dryRun。
+     * <p>要求空目标库及可事务回滚的 DDL；不能保证回滚时在写入前拒绝，
+     * 不以事后删除对象代替回滚。请勿对生产库执行 dryRun。
      *
      * @param config 恢复配置
      * @return 预检结果（永不返回 null）
@@ -119,6 +115,25 @@ public final class RestorePreflight {
             try (Connection conn = DriverManager.getConnection(
                     config.getJdbcUrl(), config.getUsername(), config.getPassword())) {
                 checks.add(new CheckItem("目标库连接", true, config.getJdbcUrl()));
+                DatabaseMetaData meta = conn.getMetaData();
+                if (!meta.supportsDataDefinitionAndDataManipulationTransactions()
+                        || meta.dataDefinitionCausesTransactionCommit()
+                        || meta.dataDefinitionIgnoredInTransactions()) {
+                    throw new IllegalStateException("目标数据库不支持 DDL 与数据一起回滚，拒绝执行式试运行；请使用只读预检，或在独立临时库执行正式恢复验证");
+                }
+                if (countUserTables(conn) > 0) {
+                    throw new IllegalStateException("执行式试运行仅允许空目标库，skipEmptyCheck 不适用于试运行");
+                }
+                for (Path script : scripts) {
+                    try (InputStream in = Files.newInputStream(script)) {
+                        FlywayScripts.forEachStatement(in, raw -> {
+                            String sql = raw.trim().toUpperCase(Locale.ROOT);
+                            if (!sql.isEmpty() && !sql.matches("(?s)^(CREATE\\s+(TABLE|INDEX|UNIQUE\\s+INDEX|VIEW)|ALTER\\s+TABLE|INSERT\\s+INTO|UPDATE\\s|DELETE\\s+FROM).*")) {
+                                throw new IllegalStateException("试运行包含不能保证事务回滚的语句: " + FlywayScripts.truncate(raw, 80));
+                            }
+                        });
+                    }
+                }
                 beginSnapshot(conn, checks);
                 int[] executed = {0};
                 int[] skipped = {0};
@@ -170,7 +185,7 @@ public final class RestorePreflight {
                             });
                         }
                     }
-                    checks.add(new CheckItem("语句试执行", true,
+                    checks.add(new CheckItem("语句试执行", skipped[0] == 0,
                             "可执行 " + executed[0] + " 条" + (skipped[0] > 0 ? "，跳过 " + skipped[0] + " 条" : "")));
                 } finally {
                     rollbackQuietly(conn);
@@ -375,7 +390,7 @@ public final class RestorePreflight {
         try {
             conn.setAutoCommit(false);
         } catch (SQLException e) {
-            checks.add(new CheckItem("事务开启", false, e.getMessage()));
+            throw new IllegalStateException("无法开启试运行事务", e);
         }
         try {
             conn.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
@@ -488,7 +503,7 @@ public final class RestorePreflight {
         try {
             conn.rollback();
         } catch (SQLException e) {
-            log.warn("[backup] 试运行回滚失败: {}", e.getMessage());
+            throw new IllegalStateException("试运行回滚失败，请检查独立目标库: " + e.getMessage(), e);
         }
     }
 

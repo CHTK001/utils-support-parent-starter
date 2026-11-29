@@ -61,6 +61,86 @@ public class JdbcKvEngine implements KvEngine {
         this.dataSource = dataSource;
     }
 
+    /**
+     * 在业务事务开始前完成建表，避免 MySQL DDL 隐式提交业务事务。
+     */
+    public void initialize() {
+        ensureTable();
+    }
+
+    /**
+     * 获取独立连接；事务的提交、回滚和关闭均由调用方负责。
+     *
+     * @return 已完成表初始化的数据源连接
+     * @throws SQLException 获取连接失败
+     */
+    public Connection openConnection() throws SQLException {
+        initialize();
+        return dataSource.getConnection();
+    }
+
+    /**
+     * 在调用方事务中写入 KV，不执行 DDL、不提交、不关闭连接。
+     *
+     * @param connection 调用方连接
+     * @param key 键
+     * @param value 值
+     * @param expiresAt 绝对过期时间，null 表示不过期
+     * @throws SQLException 写入失败，由调用方回滚
+     */
+    public void put(Connection connection, String key, String value, Long expiresAt) throws SQLException {
+        String sql = "INSERT INTO " + TABLE + " (kv_key, kv_value, expires_at) VALUES (?, ?, ?) "
+                + "ON DUPLICATE KEY UPDATE kv_value = VALUES(kv_value), expires_at = VALUES(expires_at)";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, key);
+            ps.setString(2, value);
+            if (expiresAt == null) {
+                ps.setNull(3, java.sql.Types.BIGINT);
+            } else {
+                ps.setLong(3, expiresAt);
+            }
+            ps.executeUpdate();
+        }
+    }
+
+    /**
+     * 在调用方事务中原子累加计数；不执行 DDL、不提交、不关闭连接。
+     *
+     * @param connection 调用方连接
+     * @param key 计数键
+     * @throws SQLException 累加失败，由调用方回滚
+     */
+    public void increment(Connection connection, String key) throws SQLException {
+        String sql = "INSERT INTO " + TABLE + " (kv_key, kv_value, expires_at) VALUES (?, '1', NULL) "
+                + "ON DUPLICATE KEY UPDATE kv_value = CASE WHEN expires_at IS NOT NULL AND expires_at < ? "
+                + "THEN '1' ELSE CAST(CAST(kv_value AS SIGNED) + 1 AS CHAR) END, expires_at = NULL";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, key);
+            ps.setLong(2, System.currentTimeMillis());
+            ps.executeUpdate();
+        }
+    }
+
+    /** Reads a KV value on a caller-owned transaction connection. */
+    public String get(Connection connection, String key, long now) throws SQLException {
+        String sql = "SELECT kv_value, expires_at FROM " + TABLE + " WHERE kv_key = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, key);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) { return null; }
+                long expiresAt = rs.getLong(2);
+                if (!rs.wasNull() && expiresAt < now) {
+                    try (PreparedStatement delete = connection.prepareStatement("DELETE FROM " + TABLE + " WHERE kv_key = ?")) {
+                        delete.setString(1, key);
+                        delete.executeUpdate();
+                    }
+                    return null;
+                }
+                return rs.getString(1);
+            }
+        }
+    }
+
     @Override
     public String get(String key) {
         ensureTable();

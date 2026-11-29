@@ -177,6 +177,8 @@ public class DataSourceFlyway implements Flyway {
      * @return 本次执行的脚本数量
      */
     private int migrateScripts(boolean initDataOnly) {
+        lastFailedStatements.clear();
+        lastFailureReasons.clear();
         FlywayHistory.ensure(runner);
         Map<String, String> applied = FlywayHistory.loadApplied(runner);
         List<FlywayScripts.Script> scripts = scanScripts();
@@ -187,14 +189,24 @@ public class DataSourceFlyway implements Flyway {
         }
         warnIfEmpty(scripts);
         int executed = 0;
-        lastFailedStatements.clear();
-        lastFailureReasons.clear();
         for (FlywayScripts.Script script : scripts) {
             if (FlywayHistory.SUCCESS_TRUE.equals(applied.get(script.fileName()))) {
                 continue;
             }
-            String content = FlywayScripts.readContent(script);
-            ScriptResult result = executeScript(content, script.fileName());
+            String content;
+            ScriptResult result;
+            try {
+                content = FlywayScripts.readContent(script);
+                result = executeScript(content, script.fileName());
+            } catch (RuntimeException e) {
+                try {
+                    FlywayHistory.record(runner, script.version(), script.description(), script.fileName(),
+                            FlywayHistory.CHECKSUM_FAILED, FlywayHistory.SUCCESS_FALSE);
+                } catch (RuntimeException recordFailure) {
+                    e.addSuppressed(recordFailure);
+                }
+                throw e;
+            }
             if (result.allSucceeded()) {
                 FlywayHistory.record(runner, script.version(), script.description(), script.fileName(),
                         FlywayScripts.checksum(content), FlywayHistory.SUCCESS_TRUE);
@@ -215,6 +227,8 @@ public class DataSourceFlyway implements Flyway {
         if (script == null) {
             throw new IllegalArgumentException("脚本路径不能为空");
         }
+        lastFailedStatements.clear();
+        lastFailureReasons.clear();
         String content = FlywayScripts.readContent(Resource.create(script.toFile()), script.toString());
         ScriptResult result = executeScript(content, script.getFileName().toString());
         if (!result.allSucceeded() && !continueOnError) {
@@ -252,6 +266,7 @@ public class DataSourceFlyway implements Flyway {
      *
      * @return 语句 -&gt; 异常信息
      */
+    @Override
     public Map<String, String> getFailureReasons() {
         return Map.copyOf(lastFailureReasons);
     }

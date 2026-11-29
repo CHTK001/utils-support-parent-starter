@@ -36,11 +36,8 @@
     </properties>
 
     <dependencies>
-        <dependency>
-            <groupId>com.google.code.findbugs</groupId>
-            <artifactId>jsr305</artifactId>
-            <scope>provided</scope>
-        </dependency>
+        <!-- jsr305（javax.annotation.Nullable 等）由根 pom 的 <dependencies> 以 provided 统一提供，
+             本模块源码零 javax.annotation 注解引用，不再重复声明 -->
 
         <!-- 源码引用 com.chua.common.support.collection.wrap.Wraps（集合包装工具），本模块此前无任何
              com.chua 依赖（依赖树为空，拿不到传递路径），需显式引入；版本由 root 依赖管理托管 -->

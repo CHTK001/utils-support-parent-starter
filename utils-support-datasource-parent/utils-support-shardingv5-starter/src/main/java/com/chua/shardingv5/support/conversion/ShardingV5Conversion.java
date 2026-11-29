@@ -5,6 +5,7 @@ import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.datasource.support.engine.DataSourceConversion;
 import com.chua.datasource.support.engine.DataSourceEnvironment;
+import com.chua.datasource.support.engine.ShardingConversionOptions;
 import org.apache.shardingsphere.driver.api.ShardingSphereDataSourceFactory;
 import org.apache.shardingsphere.infra.algorithm.core.config.AlgorithmConfiguration;
 import org.apache.shardingsphere.sharding.api.config.ShardingRuleConfiguration;
@@ -233,6 +234,25 @@ public class ShardingV5Conversion implements DataSourceConversion {
     */
     @Override
     public DataSource convert(List<DataSource> dataSources, DataSourceEnvironment env) {
+        if (env != null && env.getProperties() != null
+                && env.getProperties().get(ShardingConversionOptions.PROPERTY) instanceof ShardingConversionOptions options) {
+            // SPI 对象可由框架共享；每次转换的规则只写入本次调用的独立构建器。
+            ShardingV5Conversion configured = new ShardingV5Conversion().autoDiscover(options.autoDiscover());
+            for (ShardingConversionOptions.Algorithm algorithm : options.algorithms()) {
+                configured.algo(algorithm.name(), algorithm.type(), algorithm.properties());
+            }
+            for (ShardingConversionOptions.Table table : options.tables()) {
+                configured.table(table.prefix(), table.column(), table.count(), table.algorithm());
+            }
+            for (ShardingConversionOptions.Database database : options.databases()) {
+                configured.db(database.prefix(), database.column(), database.count(), database.algorithm());
+            }
+            Map<String, Object> properties = new LinkedHashMap<>(env.getProperties());
+            properties.remove(ShardingConversionOptions.PROPERTY);
+            DataSourceEnvironment isolated = new DataSourceEnvironment(
+                    env.getPoolName(), env.getDatabaseType(), env.getSchema(), properties);
+            return configured.convert(dataSources, isolated);
+        }
         if (dataSources.isEmpty()) {
             throw new IllegalArgumentException("至少需要一个实际数据源");
         }

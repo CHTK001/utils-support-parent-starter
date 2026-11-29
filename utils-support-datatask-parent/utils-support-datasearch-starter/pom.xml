@@ -58,9 +58,12 @@
             <groupId>io.projectreactor</groupId>
             <artifactId>reactor-core</artifactId>
         </dependency>
+        <!-- Spring 自动配置与容器注解：DatabaseUsageParser 用 @Component / @ConditionalOnProperty 与
+             ObjectProvider 软取 UsageRowProvider，只需要上下文与自动配置注解（不含 spring-jdbc / 连接池）。
+             本模块的数据库读取走 UsageRowProvider SPI，不直接 JDBC。 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-jdbc</artifactId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
             <optional>true</optional>
         </dependency>
     </dependencies>

@@ -14,7 +14,7 @@ JDK 25：
 </dependency>
 ```
 
-当前依赖包含 common、datasource、Playwright、Jsoup、Reactor 与 zstd-jni，另有可选 Spring JDBC 适配。核心调用通过公共门面或 `ServiceProvider` 查找 SPI；不是所有查询都需要浏览器。POM 的历史描述提到 WebDAV/JDBC/同步输入，实际文件存储、数据库和同步执行能力应分别查看对应模块。
+当前依赖包含 common、datasource、Playwright、Jsoup、Reactor、zstd-jni，以及仅用于 `DatabaseUsageParser` 容器注解的 `spring-boot-autoconfigure`（可选，不引入 spring-jdbc 或连接池）。核心调用通过公共门面或 `ServiceProvider` 查找 SPI；不是所有查询都需要浏览器。POM 的历史描述提到 WebDAV/JDBC/同步输入，实际文件存储、数据库和同步执行能力应分别查看对应模块。
 
 ## 视频与音乐
 

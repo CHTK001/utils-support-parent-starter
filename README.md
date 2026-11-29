@@ -89,7 +89,6 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 父模块：[utils-support-datatask-parent](utils-support-datatask-parent/README.md)。
 
 - [utils-support-collapse-starter](utils-support-datatask-parent/utils-support-collapse-starter/README.md)：请求合并与虚拟线程批量执行。
-- [utils-support-datarecovery-starter](utils-support-datatask-parent/utils-support-datarecovery-starter/README.md)：Rust JNI 数据恢复绑定的依赖入口。
 - [utils-support-datasearch-starter](utils-support-datatask-parent/utils-support-datasearch-starter/README.md)：视频/音乐搜索、用量与会话解析、技能/插件/MCP、模型目录，以及天气和地理等查询适配。
 - [utils-support-datasync-agent-starter](utils-support-datatask-parent/utils-support-datasync-agent-starter/README.md)：同步 Agent 的 Source/Sink 与传输协议。
 - [utils-support-datasync-starter](utils-support-datatask-parent/utils-support-datasync-starter/README.md)：同步映射、调度、执行器与 Agent 管理。
@@ -289,14 +288,11 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-mock-starter](utils-support-extra-parent/utils-support-mock-starter/README.md)：姓名、电话、地址等字符串生成 SPI。
 - [utils-support-multipart-starter](utils-support-extra-parent/utils-support-multipart-starter/README.md)：Multipart 请求解析。
 - [utils-support-oshi-starter](utils-support-extra-parent/utils-support-oshi-starter/README.md)：OSHI 硬件与系统指标采集。
-- [utils-support-playwright-starter](utils-support-extra-parent/utils-support-playwright-starter/README.md)：另一套 CDP/批量浏览器实现；**未登记，同名坐标说明见下文**。
 - [utils-support-protobuf-starter](utils-support-extra-parent/utils-support-protobuf-starter/README.md)：Protostuff Protobuf 序列化。
 - [utils-support-serialize-starter](utils-support-extra-parent/utils-support-serialize-starter/README.md)：Kryo、JSON、Java 序列化适配。
 - [utils-support-tika-starter](utils-support-extra-parent/utils-support-tika-starter/README.md)：Tika 文档文本提取。
 - [utils-support-video-processor-starter](utils-support-extra-parent/utils-support-video-processor-starter/README.md)：Rust JNI 视频转 HLS。
 - [utils-support-zstd-starter](utils-support-extra-parent/utils-support-zstd-starter/README.md)：Zstd 流压缩 SPI；**未登记**。
-
-`network-parent` 与 `extra-parent` 下的两个 Playwright 目录使用同一个 artifactId `utils-support-playwright-starter`。默认根 reactor 只登记 network 版本。它们的实现和依赖不同，不能把两个目录同时加入同一 reactor，也不要在本地仓把两者当作不同 Maven 坐标同时安装。
 
 ### 运行时与插桩（8）
 

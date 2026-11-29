@@ -332,7 +332,6 @@ GraalVM native-image：`reflect-config.json` 已为 `ChronicleActiveCollector`�
 | `net.openhft:chronicle-queue` | `5.27ea5`（父 POM dependencyManagement） | WAL、派发器底层 |
 | `net.openhft:chronicle-map` | `3.27ea2` | KV 底层 |
 | `com.fasterxml.jackson.core:jackson-databind` | 随父 POM | 派发器消息 JSON 序列化 |
-| `com.chua:utils-support-fory-starter` | `${project.version}`，`optional` | 可选 |
 | `com.chua:utils-support-datalake-sink-starter` | `${project.version}`，`scope=provided` | 采集器编译期依赖，运行期由宿主提供 |
 
 - 父模块：`utils-support-middleware-parent`（Kafka、RabbitMQ、Redis、Chronicle 等中间件集成聚合）。

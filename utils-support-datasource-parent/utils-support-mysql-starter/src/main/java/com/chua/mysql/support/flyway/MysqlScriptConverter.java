@@ -4,6 +4,8 @@ import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.lang.datasource.dialect.SqlName;
 import com.chua.common.support.lang.datasource.flyway.DefaultScriptConverter;
 import com.chua.common.support.spi.annotations.Spi;
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -146,17 +148,16 @@ public class MysqlScriptConverter extends DefaultScriptConverter {
         String table = SqlName.checkSimple(matcher.group(1), "表名");
         String column = SqlName.checkSimple(matcher.group(3), "列名");
         String definition = matcher.group(4).trim();
-        // 列定义里若含注释残留的引号，直接跳过展开，交由默认转换处理
-        if (definition.indexOf('\'') >= 0) {
-            return false;
-        }
+        // 用 UTF-8 十六进制字面量承载定义，避免引号和反斜杠被外层 SQL 二次解释。
         String quotedTable = SqlName.quoteMysql(table, "表名");
         String quotedColumn = SqlName.quoteMysql(column, "列名");
         String alter = "ALTER TABLE " + quotedTable + " ADD COLUMN " + quotedColumn + " " + definition;
         out.add("SET @ddl_col_exists := (SELECT COUNT(*) FROM information_schema.COLUMNS "
                 + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + table
                 + "' AND COLUMN_NAME = '" + column + "')");
-        out.add("SET @ddl_col_sql := IF(@ddl_col_exists = 0, '" + escapeLiteral(alter) + "', 'DO 0')");
+        out.add("SET @ddl_col_sql := IF(@ddl_col_exists = 0, CONVERT(X'"
+                + HexFormat.of().formatHex(alter.getBytes(StandardCharsets.UTF_8))
+                + "' USING utf8mb4), 'DO 0')");
         out.add("PREPARE ddl_col_stmt FROM @ddl_col_sql");
         out.add("EXECUTE ddl_col_stmt");
         out.add("DEALLOCATE PREPARE ddl_col_stmt");

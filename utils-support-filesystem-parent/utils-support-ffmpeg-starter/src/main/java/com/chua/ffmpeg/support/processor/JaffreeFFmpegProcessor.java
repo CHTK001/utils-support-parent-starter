@@ -57,6 +57,7 @@ public class JaffreeFFmpegProcessor extends AbstractFFmpegProcessor {
         output.getParentFile().mkdirs();
         String[] codecArgs = buildCodecArgs(options);
         FFmpeg.atPath(getBinDir())
+                .setOverwriteOutput(options != null && options.isOverwrite())
                 .addInput(UrlInput.fromPath(input.toPath()))
                 .addOutput(buildOutput(output.toPath(), null, codecArgs))
                 .execute();
@@ -100,6 +101,7 @@ public class JaffreeFFmpegProcessor extends AbstractFFmpegProcessor {
         output.getParentFile().mkdirs();
         String[] codecArgs = buildCodecArgs(options);
         FFmpeg.atPath(getBinDir())
+                .setOverwriteOutput(options != null && options.isOverwrite())
                 .addInput(UrlInput.fromPath(input.toPath()))
                 .addOutput(buildOutput(output.toPath(), resolvFormat(targetFormat, options), codecArgs))
                 .execute();

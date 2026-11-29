@@ -270,7 +270,7 @@ task.cancel();
 
 - SPI 加载由 `utils-support-common-starter` 的 `ServiceProvider` 完成，配置目录为 `META-INF/extensions/`，文件名即接口全限定名（如 `com.chua.crawler.support.SpiderFetcher`），行格式：`实现类全限定名` 或 `别名=实现类全限定名`。
 - **本模块自身未提供任何 `META-INF/extensions/` 注册文件**（pom 注释声称已迁移，但当前 `src/main/resources` 与 `target/classes` 中均不存在）；因此按名称查找（如 `.fetcher("http")`、`.parser("html")`、`.pipeline("console")`）是否命中，取决于运行时 classpath 上的注册文件与 common 的扫描行为，取不到时 Builder 仅打 warn 日志。
-- 第三方浏览器渲染实现注册在同一 SPI 上（同仓已见，均位于 `utils-support-network-parent` 下）：`utils-support-playwright-starter`、`utils-support-cdp-starter`、`utils-support-jvppeteer-starter` 均注册了 `SpiderFetcher` / `SpiderParser`；其中 `utils-support-jvppeteer-starter` 额外注册了 common 的 `ChatClient` SPI（`utils-support-playwright-starter` 的 `META-INF/extensions/` 下也有 `ChatClient` 注册文件，但 `utils-support-cdp-starter` 没有）。注意 `utils-support-extra-parent` 下另有一个同名 `utils-support-playwright-starter`，其注册文件仅有 `com.chua.playwright.support.engine.Engine`，未注册 crawler SPI。
+- 第三方浏览器渲染实现注册在同一 SPI 上（同仓已见，均位于 `utils-support-network-parent` 下）：`utils-support-playwright-starter`、`utils-support-cdp-starter`、`utils-support-jvppeteer-starter` 均注册了 `SpiderFetcher` / `SpiderParser`；其中 `utils-support-jvppeteer-starter` 额外注册了 common 的 `ChatClient` SPI（`utils-support-playwright-starter` 的 `META-INF/extensions/` 下也有 `ChatClient` 注册文件，但 `utils-support-cdp-starter` 没有）。
 - 去重：使用 common 的 `Deduplicator` 接口（默认 `MemoryDeduplicator`），`SpiderDeduplicator` 仅为占位说明类（防实例化的工具类），不参与实现。
 
 ### 6.3 自定义扩展点示例（按源码 API 编写）
@@ -326,10 +326,10 @@ mvn -pl utils-support-core-parent/utils-support-crawler-starter -am clean instal
 | --- | --- | --- | --- |
 | 核心契约 | `com.chua:utils-support-common-starter`（版本 ${project.version}） | compile | SPI 机制、`Deduplicator`/`MemoryDeduplicator`、`ChatClient`、`JdkSchedulerProvider`、`Trigger`、`ScheduledTask`、`FlowContext` 等 |
 | HTML 解析 | `org.jsoup:jsoup`（`${jsoup.version}`） | compile | `Jsoup.parse` 供 HtmlParser / SpiderFieldMapper / HtmlLinkExtractor 运行期调用 |
-| HTTP 备选 | `com.squareup.okhttp3:okhttp`（`${okhttp.version}`） | provided | 未在代码中直接 import（核心实现用 JDK HttpClient） |
 | JSON | `com.fasterxml.jackson.core:jackson-databind` | compile | `SpiderFieldMapper` 中 `new ObjectMapper()` 解析 AI 返回 |
-| Spring | `spring-boot-autoconfigure` / `spring-web` / `spring-context` / `spring-boot-starter-web` | compile | 运行期反射 `@AutoConfiguration` / `@RestController` / `@Configuration`（依赖传递需要，非自动装配） |
 | 注解 | `jakarta.annotation:jakarta.annotation-api` | compile | 运行期反射 `@PostConstruct` / `@PreDestroy` |
+
+> 抓取客户端为 JDK 自带 `java.net.http.HttpClient`（`HttpFetcher`），**不声明 OkHttp**；源码 31 个文件对 `org.springframework` 与 `okhttp3` 均 0 引用（本模块已去 Spring 依赖，见 `规则.md` §8.1）。
 
 具体版本号由父 POM 属性（`jsoup.version`、`okhttp.version` 等）管理；`dtrees.txt` 历史依赖树记录（4.0.0.42 时）为 jsoup 1.17.2、okhttp 4.12.0，当前以父 POM 为准（源码未在模块内提供最终版本值）。
 

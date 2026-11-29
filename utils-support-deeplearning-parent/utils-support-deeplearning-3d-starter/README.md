@@ -270,7 +270,7 @@ mvn -o -q compile -DskipTests
 | `com.chua:utils-support-common-starter` | 随父 POM | utils 契约与工具层 |
 | `com.chua:utils-support-deeplearning-starter` | `${project.version}` | 深度学习基础模块 |
 | `org.springframework.boot:spring-boot-autoconfigure` | 随父 POM | `@AutoConfiguration` / `@ConditionalOnProperty` / `@ConfigurationProperties` |
-| `com.squareup.okhttp3:okhttp` | `4.12.0` | HTTP 客户端 |
+| `com.squareup.okhttp3:okhttp-jvm` | `5.5.1`（`${okhttp.version}`） | HTTP 客户端（okhttp 5.x 的真实类在 `okhttp-jvm`，`okhttp` 是空壳构件） |
 | `com.fasterxml.jackson.core:jackson-databind` | 随父 POM | 请求/响应 JSON |
 | `org.projectlombok:lombok` | provided | `@Data`、`@Slf4j` |
 

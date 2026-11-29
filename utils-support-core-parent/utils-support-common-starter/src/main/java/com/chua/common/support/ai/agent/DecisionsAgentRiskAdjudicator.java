@@ -73,6 +73,27 @@ public class DecisionsAgentRiskAdjudicator implements AgentRiskAdjudicator {
         this.autoApproveHighRisk = autoApproveHighRisk;
     }
 
+    /**
+     * 在既有审批规则通过后执行决策，保留其拒绝与人工确认结论。
+     *
+     * @param prerequisite 先执行的审批规则；为 null 时只执行本裁决器
+     * @return 串联后的裁决器；前置规则异常由调用方按失败关闭处理
+     */
+    public AgentRiskAdjudicator after(AgentRiskAdjudicator prerequisite) {
+        return request -> {
+            if (prerequisite != null) {
+                AgentRiskDecision decision = prerequisite.adjudicate(request);
+                if (decision == null) {
+                    return AgentRiskDecision.confirmRequired("前置审批规则未给出结论，转人工确认");
+                }
+                if (decision.verdict() != AgentRiskDecision.Verdict.ALLOW) {
+                    return decision;
+                }
+            }
+            return adjudicate(request);
+        };
+    }
+
     @Override
     public AgentRiskDecision adjudicate(AgentRiskRequest request) {
         if (request == null) {

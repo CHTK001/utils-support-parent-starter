@@ -25,7 +25,6 @@
 | [mock](utils-support-mock-starter/README.md) | MockString 合成数据工具；不代表真实业务数据 |
 | [tika](utils-support-tika-starter/README.md) | 文档文本提取 |
 | [video-processor](utils-support-video-processor-starter/README.md) | Rust JNI 视频转 HLS |
-| [playwright（extra 目录）](utils-support-playwright-starter/README.md) | CDP/headless_chrome 与批量浏览器调用；未登记到本父 POM |
 | [zstd](utils-support-zstd-starter/README.md) | SipStreamCompressor 的 Zstd 扩展；未登记到本父 POM |
 
 ## 安装与选择
@@ -40,6 +39,6 @@
 
 JSON/序列化适配通过 common 的统一 SPI 使用，见对应模块示例。AST 是编译期处理器，不能把普通运行依赖当作处理器配置；native/桌面功能需要对应平台运行库或桌面环境。
 
-extra 下的 playwright 与 [network 下的 playwright](../utils-support-network-parent/utils-support-playwright-starter/README.md) 是两个目录、且 POM 使用相同 artifactId；按实际实现选用，不能在同一 reactor 同时登记两者。
+extra 目录下的 zstd、filesystem 下的 qqwry / syslog 属按需扩展，均未登记到根 reactor；浏览器自动化统一用 [network 下的 playwright](../utils-support-network-parent/utils-support-playwright-starter/README.md)，全仓只有一个 `utils-support-playwright-starter` 坐标。
 
 仓库根构建：`mvn -pl utils-support-extra-parent -am compile -DskipTests`。返回 [完整目录](../README.md)。

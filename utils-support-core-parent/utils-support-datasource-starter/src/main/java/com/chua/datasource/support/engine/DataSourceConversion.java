@@ -2,6 +2,7 @@ package com.chua.datasource.support.engine;
 
 import javax.sql.DataSource;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 数据源转换器 SPI 接口。
@@ -22,6 +23,17 @@ public interface DataSourceConversion {
      * @return 逻辑数据源
      */
     DataSource convert(List<DataSource> dataSources, DataSourceEnvironment environment);
+
+    /**
+     * 保留调用方指定的 schema 名聚合数据源。
+     *
+     * @param dataSources schema 名与成员数据源的映射
+     * @return 逻辑数据源
+     * @throws UnsupportedOperationException 当前转换器不支持命名成员
+     */
+    default DataSource convertNamed(Map<String, DataSource> dataSources) {
+        throw new UnsupportedOperationException(type() + " 不支持命名成员数据源");
+    }
 
     /**
      * 转换器类型标识。
