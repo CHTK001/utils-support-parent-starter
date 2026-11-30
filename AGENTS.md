@@ -21,6 +21,12 @@
 
 渠道管理业务属于 `spring-support-account-starter`；本层只提供**契约与工具**，不持有渠道表、不实现渠道规则。
 
+## 重排 / 内容审核 / 艺术二维码（2026-11-30 定版）
+
+- **重排与内容审核走门户**：契约与门户在 `com.chua.common.support.ai.rerank` / `ai.moderation`，本地 ONNX 实现在 `utils-support-deeplearning-onnx-starter`（SPI 名 `bge`/`onnx`、`toxic-bert`），模型按「嵌入式 + downloadUrl」注册；业务侧只依赖门户，不直接 new 实现。
+- **RAG 重排是可选段**：`RagClientSetting.rerankClient` / `rerankTopN` 与 `RagClient.rerank(...)` 驱动查询管线 `filter → rerank → generate`；未配置或重排异常时保持向量召回顺序（fail-open），不得让问答整体失败。
+- **艺术二维码轻量实现** = `utils-support-zxing-starter` 的 `ArtQrRenderer`（纯 Java2D + ZXing 回读校验，纠错 H，扫不出来直接抛异常）。ControlNet QR / QR LoRA 需要 ControlNet 残差 UNet 或 LoRA 权重合并，现有 ONNX Small SD（UNet 仅 `sample/timestep/encoder_hidden_states` 三输入）与 PyTorch 模块（无 diffusion 管线）都不具备，不得在现有模块里伪造。
+
 ## 图片 AI 检测门户（2026-11-26 定版）
 
 判断「一张图是否 AI 参与」的唯一入口 = `com.chua.common.support.ai.image.AiImageDetector`（本层）。默认实现 `HeuristicAiImageDetector`（`@SpiDefault` + `@Spi("heuristic")`）只做委托，判定口径仍由 `PhotoMetadataUtils.analyze` 决定，不得在门户里另写一套判据。
@@ -36,6 +42,7 @@
 
 - OSGi 注册对象由框架持有；SPI 查询、代理调用、枚举与优先级入口必须读取当前注册视图，不得另建插件实例或永久缓存动态结果与 miss。
 - `@SpiDefault` 默认选择与 `getPriority()` 排序是两个契约。框架托管的默认对象不得进入静态默认缓存或保活缓存；尤其要回归「扩展名未命中 → 默认插件 → 卸载」这条回退路径。
+- **`ServiceProvider#getExtensions()` 返回大写扩展名**，而 `getExtension(name)` 查询大小写不敏感——探针断言集合成员必须用大写，否则假红（`MultipartParser` 实测返回 `[FILEUPLOAD, JDK]`，小写 `jdk`/`fileupload` 仍在 `getExtension` 命中）。同一实现注册两个 `Spi` 名时扩展名必须保持唯一。
 - 宿主桥与 resolver 统一复用 `ServiceDefinitionUtils.buildDefinitionAlias(...)`，保留 `SpiOrder`、`Spi.order`、`SpiDefault` 等元数据；上层不得再手工拼一套注解解析规则。
 - 真实 Felix 的普通 bundle 事件异步投递。生命周期验收须在有界时间内等待服务可见/消失，再断言实例身份与业务结果；仅等 `Bundle.start()` 返回不足以证明发布链已完成。
 
@@ -46,6 +53,29 @@
 - **保留 SDK 装配语义**：overlay 上下层、namespace、shared workspace、project-writable 路由和 shell 实例继续复用 SDK；shell 超时、输出上限、环境继承、cwd 与 id 只做对象检查，没有执行命令。文件工具边界不约束 shell，也不消除检查后目录被并发替换的竞态，不提供操作系统沙箱。
 - HITL 恢复必须保存完整 `ToolUseBlock` 与 replyId；同批已放行工具保存为 `ALLOWED`，避免部分批准后重复裁决。真实 SDK 参数校验读取原始 JSON `content`，离线构造调用时只有 `input` 不够；文件工具返回的 JSON 文本须解码后再比较换行内容。
 - 离线恢复验证可用仅覆写 `isReturnDirect()` 的包装器委托真实 SDK 文件工具，避免工具结束后进入模型/网络调用；此结果不代表 HTTP `/v2/chat/resume`、确认卡或 194 部署已通过。证据与未完成项见 [AI控制台Agent能力验收 §12](D:/ch/验收报告/AI控制台Agent能力验收.md)。
+
+## 原生 CLI Agent 进程所有权（2026-11-30）
+
+- `CliAgentProcess` 不直接 `new ProcessBuilder`：一律经 `CmdExecutors.getExecutor()` 的 `CmdExecutor#open(..., listener)` 会话启动；监听器在进程创建前登记，避免首行 JSON 事件（线程/会话标识）落在注册窗口之外。
+- 子进程环境用 `CmdOptions.withEnvironmentInheritance(false)` + 本模块白名单快照，只注入渠道凭据；`null` stdin 必须关闭管道，让读取标准输入的子进程得到 EOF。
+- 超时由会话看门狗主动关闭并置 `TIMED_OUT`；取消与关闭必须整树终止（`supportsTreeTermination()=true`），不能只杀直接子进程。
+- 离线验证：`temp/cmd-session-probe/{CmdSessionProbe,CliAgentProcessProbe}.java`，真实 `pwsh` 子进程 32/32 + 10/10；不等同真实 codex/claude 二进制或线上验收。
+
+## Invoker 统一调用契约（2026-11-30 定版）
+
+`com.chua.common.support.network.invoker.Invoker` 是「一次调用」的统一门面，契约含两类能力，**不支持的一类由默认方法明确抛 `UnsupportedOperationException`**，不得写空实现返回 null：
+
+- **声明式代理** — `create` / `createNew` / `addInject`：注解接口 → 动态代理（`HttpInvoker` / `RpcInvoker` / `IpcInvoker` / `RetrofitHttpInvoker`）。
+- **直接式调用** — `supports(InvocationRequest)` / `invoke(InvocationRequest)` / `invoke(request, responseType)`：请求对象进、结果对象出；请求形状由协议自定义（`SoapRequest`、`HttpCall`、`SqlInvocation`），标记契约 `InvocationRequest` 只回答「这是一次调用请求」。
+
+口径：
+
+- **直接式实现一律负 order**（`soap` -10 / `httpclient` -20），保证 `InvokerFactory.getInvoker()` 仍解析到声明式实现，不会把 SOAP / HTTP 客户端当成默认代理。
+- **SOAP 不做声明式代理**：Body 根元素的 `targetNamespace` 与 operation 名必须与 WSDL 一致，注解契约没有命名空间字段，猜一个只会得到上游 `soap:Fault`；SOAP 走 `SoapInvoker.create(endpoint).invoke(request)`，未绑定端点时明确抛 `IllegalStateException`。
+- **`Engine extends Invoker`**：引擎的直接式调用只接受 `SqlInvocation`（`EXECUTE` / `QUERY` / `QUERY_ONE` / `COUNT` / `EXISTS`），分派到 `executeSql` / `querySql` / `count` / `exists`；实现在 `AbstractEngine`，`JdbcEngine`（及其 MySQL/PostgreSQL/H2/SQLite… 子类）、`InMemoryEngine`、`H2Engine` 全部继承，非 SQL 引擎按 `supportsSql()` 拒绝。
+- **不为对象映射另立 Invoker**：引擎已提供 `insert` / `insertBatch` / `getData` 与 `query(Class)` 包装器等对象级能力，够用就复用；再建一个 ORM 调用器会变成同一能力的第二份实现（R4/S0），本层不提供。
+- **SPI 索引**：`SoapInvoker` / `HttpClientInvoker` 的索引在 `spring-support-common-starter`，文件名为 `META-INF/extensions/com.chua.common.support.network.invoker.Invoker`（跨包实现必须登记，否则 `getInvoker("soap")` 静默返回 null）。
+- **传输层不复制**：`HttpClientInvoker` / `SoapInvoker` 统一走 `spring-support-common-starter` 的 `ChannelHttp`（`getRaw` / `postRaw` 已收敛到 `ChannelHttp.send(method, ...)`），不得另建 `java.net.http` 客户端。
 
 ## 交付闸门
 不反向依赖 `spring-*`；无重复实现；`mvn -o -q compile -DskipTests` EXIT=0；编码 `BOM=0 / U+FFFD=0`。任一项不满足不得声称完成。

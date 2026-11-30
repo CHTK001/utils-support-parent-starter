@@ -56,6 +56,39 @@ ChatClient.create("jitllm", "")
 - `models()`：扫描模型目录（`baseUrl` 或模型文件父目录）下全部 `*.gguf`；无法定位目录时仅返回当前配置模型。
 - 模型权重按路径做进程级缓存，多客户端实例共享；`JitllmSupport.releaseAll()` 可整体释放（宿主停机钩子场景）。
 
+## 配置与生命周期
+
+`JitllmChatClient` 直接读取 `ChatClientSetting` 的 `model`、`baseUrl`、`system`、`temperature`、`maxTokens`、`topP`；链式方法会覆盖构造时的值。其余字段不被本实现使用。
+
+| 方法/属性 | 行为 |
+| --- | --- |
+| `model(String)` | GGUF 文件名或绝对路径；构造阶段只解析路径，不加载权重。 |
+| `baseUrl` / 链式 `model` | `baseUrl` 表示模型目录；为空时回退 `./models`（`JitllmConstants.DEFAULT_MODEL_DIR`）。 |
+| `system` / `addUserHistory` / `addAssistantHistory` / `history(List)` | 组装系统提示、增量历史与外部一次性历史；外部历史覆盖增量历史。 |
+| `newChat()` | 清空增量历史和外部历史，不影响已加载模型。 |
+| `close()` | 等同 `newChat()`，**不卸载共享模型**；需要释放权重与 GPU 资源时调用 `JitllmSupport.releaseAll()`。 |
+| `chatSyncWithResponse` | 返回文本与聚合 `usage`。 |
+| `chat(prompt, consumer[, onComplete, onError])` | 真流式：`START` → 多次 `STREAMING` → `STOP`；异常时发 `ERROR` 并回调 `onError`。 |
+| `models()` | 扫描模型目录下 `*.gguf`；目录不可定位时只返回当前 `model`。上下文窗口等元数据在未加载模型时保持未知，不臆造。 |
+
+`JitllmSupport` 是本模块的公开工具类：`resolveModelPath(setting)` 按「绝对路径存在 → 直接用；否则 `baseUrl/model`；`baseUrl` 为空用 `./models/model`」解析，文件不存在抛 `IllegalArgumentException`；`loadModel(Path)` 按绝对路径做进程级缓存并加锁，避免同一模型并发装载；`releaseAll()` 关闭全部缓存模型（仅建议停机钩子调用）；`toJitllmMessages(...)` 与 `wrap(action, e)` 分别处理消息转换和异常包装。
+
+## 向量嵌入
+
+GGUF 嵌入模型走 `EmbeddingClient`，SPI 同为 `jitllm`：
+
+```java
+import com.chua.common.support.ai.embedding.EmbeddingClient;
+
+try (EmbeddingClient embedding = EmbeddingClient.create("jitllm", "")) {
+    float[] vector = embedding.model("bge-small-zh-v1.5")
+            .embedding("需要向量化的文本");
+    System.out.println(vector.length);
+}
+```
+
+`JitllmEmbeddingTranslator` 使用 `ModelRegistry` 登记的 GGUF 嵌入模型。当前内置 `bge-m3`（1024 维）、`bge-small-zh-v1.5`（512 维）、`nomic-embed-text-v1.5`（768 维），文件默认落在 `../llama3/`，可用 `ModelRegistry.ensureDownloaded(modelId)` 预取。嵌入模型与对话模型是不同权重，不能拿对话 GGUF 当嵌入模型使用；模型未登记或文件缺失时初始化失败，不会静默返回零向量。
+
 ## 支持的模型族
 
 Llama 3、Mistral、Qwen 2.5 / 3 / 3.8、Phi-3、IBM Granite 3.3 / 4.0、Gemma 4、DeepSeek-R1-Distill 等 GGUF 模型（以 jitLLM 上游支持列表为准）。

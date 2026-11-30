@@ -18,7 +18,7 @@ Cloudflare Tunnel 内嵌客户端：管理官方 `cloudflared` 守护进程，�
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-cloudflared-starter</artifactId>
-    <version>4.0.0.42</version>
+    <version>4.0.0.51</version>
 </dependency>
 ```
 
@@ -121,7 +121,7 @@ CloudflareTunnelClient
 
 ## 环境要求
 
-- **Java 8+**（本仓库统一 Java 25）
+- **Java 25**（与本仓库一致）
 - **cloudflared**：Quick Tunnel 免账号；命名隧道需 Zero Trust 账户与 Token
 - **网络**：需能访问 Cloudflare 边缘网络（TCP 443）
 

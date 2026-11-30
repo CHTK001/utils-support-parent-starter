@@ -41,6 +41,15 @@ public record BackupManifest(String database, String createdAt, String checksumA
      */
     public BackupManifest {
         files = files == null ? List.of() : List.copyOf(files);
+        if (!ALGORITHM_SHA256.equalsIgnoreCase(checksumAlgorithm) || files.isEmpty()) {
+            throw new IllegalArgumentException("备份清单必须包含 SHA-256 文件条目");
+        }
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (FileEntry entry : files) {
+            if (!names.add(entry.fileName().toLowerCase(java.util.Locale.ROOT))) {
+                throw new IllegalArgumentException("备份清单重复文件: " + entry.fileName());
+            }
+        }
     }
 
     /**
@@ -51,6 +60,13 @@ public record BackupManifest(String database, String createdAt, String checksumA
      * @param sha256 文件内容的 SHA-256 十六进制串（小写）
      */
     public record FileEntry(String fileName, long sizeBytes, String sha256) {
+        public FileEntry {
+            if (fileName == null || fileName.contains("/") || fileName.contains("\\")
+                    || fileName.contains(":") || !fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".sql")
+                    || sizeBytes < 0 || sha256 == null || !sha256.matches("(?i)[0-9a-f]{64}")) {
+                throw new IllegalArgumentException("无效的备份清单文件条目: " + fileName);
+            }
+        }
     }
 
     /**

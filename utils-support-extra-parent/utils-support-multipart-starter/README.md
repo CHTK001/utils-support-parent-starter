@@ -1,6 +1,6 @@
 # utils-support-multipart-starter
 
-基于 Apache Commons FileUpload2 的 `multipart/form-data` 解析器模块：为 common-starter 的 `MultipartParser` SPI 提供名为 `fileupload` 的实现，供 HTTP 服务器实现解析文件上传与表单字段。
+`multipart/form-data` 解析器模块：为 common-starter 的 `MultipartParser` SPI 提供两个实现——纯 JDK 的默认实现 `jdk`，以及基于 Apache Commons FileUpload2 的实现 `fileupload`，供 HTTP 服务器实现解析文件上传与表单字段。
 
 - **坐标**：`com.chua:utils-support-multipart-starter`（名称 `Utils Support Multipart Starter`）
 - **版本**：`4.0.0.51`（父模块 `utils-support-extra-parent` ← `utils-support-parent-starter`）
@@ -25,7 +25,7 @@
 
 | 它是 | 说明 |
 |---|---|
-| `MultipartParser` SPI 的实现 | 模块内唯一实现类 `ApacheMultipartParser`，SPI 名称 `fileupload`，注解 `@Spi("fileupload")` + `@SpiDescribe("Apache Commons FileUpload2 解析器")` |
+| `MultipartParser` SPI 的实现 | `JdkMultipartParser`：纯 JDK，SPI 名称 `jdk`，`@SpiDefault` 默认实现；`ApacheMultipartParser`：FileUpload2，SPI 名称 `fileupload` |
 | 文件上传解析器 | `parse(...)` 将 multipart 请求体中的文件部分解析为 `List<FormFile>`（字段名、文件名、内容类型、字节数据） |
 | 表单字段解析器 | `parseFormFields(...)` 将 multipart 请求体中的普通表单字段解析为 `Map<String, String>`（UTF-8 解码、保持顺序） |
 | GraalVM Native Image 友好 | 自带 `META-INF/native-image/com.chua/utils-support-multipart-starter/` 下的 reflect / proxy / resource 配置 |
@@ -42,17 +42,21 @@
 
 ## 核心 API 与速查表
 
-模块源码只有一个类：`com.chua.multipart.support.ApacheMultipartParser`（`@author CH`，`@since 2026/07/17`）。
+模块源码有两个实现类：
+
+- `com.chua.multipart.support.JdkMultipartParser`：纯 JDK 实现，SPI 名称 `jdk`，带 `@SpiDefault`，是 `MultipartParser` 的默认实现；
+- `com.chua.multipart.support.ApacheMultipartParser`：基于 Apache Commons FileUpload2，SPI 名称 `fileupload`。
 
 | 入口 | 签名 / 形式 | 说明 |
 |---|---|---|
-| 获取解析器（推荐） | `ServiceProvider.of(MultipartParser.class).getExtension("fileupload")` | common-starter 内部消费方（`HttpServerRequest`、`NioServerRequest`）即以此方式获取 |
-| 直接实例化 | `new ApacheMultipartParser()` | 公有无参构造；native-image `reflect-config.json` 已登记其全部构造器 / 方法 / 字段 |
-| `support` | `boolean support(String contentType)` | `contentType` 非空且转小写后以 `multipart/form-data` 开头时返回 `true` |
-| `parse` | `List<FormFile> parse(byte[] body, String contentType)` | 解析文件部分；`body` 为 null / 空或 `contentType` 为 null 时返回空列表；跳过普通表单字段；解析失败（IOException）返回空列表 |
-| `parseFormFields` | `Map<String, String> parseFormFields(byte[] body, String contentType)` | 只解析普通表单字段；返回有序 Map（`Wraps.linkedMap()`），值为 UTF-8 解码字符串；`body` 为 null / 空或解析失败时返回空 Map |
+| 获取默认解析器 | `ServiceProvider.of(MultipartParser.class).getExtension("jdk")` | 返回纯 JDK 实现；扩展名未命中时也会回退到它（`@SpiDefault`） |
+| 获取 Apache 解析器 | `ServiceProvider.of(MultipartParser.class).getExtension("fileupload")` | common-starter 内部消费方（`HttpServerRequest`、`NioServerRequest`）即以此方式获取 |
+| 直接实例化 | `new JdkMultipartParser()` / `new ApacheMultipartParser()` | 均有公有无参构造；native-image `reflect-config.json` 已登记两个类的构造器 / 方法 / 字段 |
+| `support` | `boolean support(String contentType)` | 两者均识别 `multipart/form-data`（忽略大小写）；JDK 实现要求类型段精确相等，Apache 实现为前缀匹配 |
+| `parse` | `List<FormFile> parse(byte[] body, String contentType)` | 只返回带文件名的 part；`body` 为 null / 空、`contentType` 为 null、或缺少 boundary 时返回空列表 |
+| `parseFormFields` | `Map<String, String> parseFormFields(byte[] body, String contentType)` | 只返回普通表单字段；值为 UTF-8 解码字符串并保持出现顺序（JDK 实现为 `LinkedHashMap`，Apache 实现为 `Wraps.linkedMap()`） |
 | `FormFile`（契约类，来自 common-starter） | `getFieldName()` / `getFileName()` / `getContentType()` / `getData()` / `getSize()` | 上传文件描述：表单字段名、原始文件名、内容类型、字节数据、大小 |
-| SPI 注册文件 | `META-INF/services/com.chua.common.support.network.server.request.MultipartParser` | 文件内容为 `com.chua.multipart.support.ApacheMultipartParser` |
+| SPI 注册文件 | `META-INF/services/com.chua.common.support.network.server.request.MultipartParser` | 文件内容为 `com.chua.multipart.support.ApacheMultipartParser` 与 `com.chua.multipart.support.JdkMultipartParser` 两行 |
 
 ---
 
@@ -70,14 +74,15 @@
 
 ### 2. 最短可运行示例
 
-调用方式与本仓 common-starter 消费方一致（见 `HttpServerRequest` / `NioServerRequest`）：
+按名称选择实现（纯 JDK / Apache），调用方式与本仓 common-starter 消费方一致（见 `HttpServerRequest` / `NioServerRequest`）：
 
 ```java
 import com.chua.common.support.network.server.request.FormFile;
 import com.chua.common.support.network.server.request.MultipartParser;
 import com.chua.common.support.spi.ServiceProvider;
 
-MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
+// 纯 JDK 默认实现；如需 FileUpload2 实现改为 getExtension("fileupload")
+MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
 
 if (parser.support(contentType)) {
     // 文件部分：字段名 / 文件名 / 内容类型 / 字节数据
@@ -103,16 +108,20 @@ if (parser.support(contentType)) {
 - `src/main/resources` 下仅有 SPI 注册文件与 native-image 配置，无 `application.yml` / `*.properties` / `AutoConfiguration.imports`；
 - Java 源码中无配置类（无 `@ConfigurationProperties` 等）。
 
-解析行为在代码中固定：字符集为 UTF-8；FileUpload2 临时目录取系统属性 `java.io.tmpdir`；流读取缓冲区为 8192 字节。
+解析行为在代码中固定，无运行期开关：
+
+- 纯 JDK 实现：UTF-8 解码；按字节定位 boundary，文件内容原样保留，不写临时文件；兼容 `filename*`（RFC 5987）与 `Content-Transfer-Encoding` 的 `base64` / `quoted-printable` 编码。
+- Apache 实现：字符集为 UTF-8；FileUpload2 临时目录取系统属性 `java.io.tmpdir`；流读取缓冲区为 8192 字节。
 
 ---
 
 ## SPI 扩展点
 
 - **SPI 接口**：`com.chua.common.support.network.server.request.MultipartParser`（定义于 common-starter，接口带 `@Spi` 注解）。抽象方法为 `parse` 与 `support`；`parseFormFields` 为 default 方法（默认返回空 Map）。
-- **本模块注册方式**：标准 Java SPI 文件 `META-INF/services/com.chua.common.support.network.server.request.MultipartParser`，注册实现 `com.chua.multipart.support.ApacheMultipartParser`，SPI 名称 `fileupload`。
+- **本模块注册方式**：标准 Java SPI 文件 `META-INF/services/com.chua.common.support.network.server.request.MultipartParser`，注册两个实现：`com.chua.multipart.support.JdkMultipartParser`（SPI 名称 `jdk`，`@SpiDefault`）与 `com.chua.multipart.support.ApacheMultipartParser`（SPI 名称 `fileupload`）。
+- **默认实现语义**：`@SpiDefault` 只作用于「扩展名未命中」的回退路径；显式 `getExtension("fileupload")` 仍返回 Apache 实现，不会被默认实现抢占。`getPriority()` 按 `@Spi(order)` 排序，不识别默认标记。
 - **消费方**：common-starter 的 `HttpServerRequest` 与 `NioServerRequest` 在处理 multipart 请求时，通过 `ServiceProvider.of(MultipartParser.class).getExtension("fileupload")` 拉取实现。
-- **替换 / 新增实现**：common-starter 本身未内置其他 `MultipartParser` 实现；接口 javadoc 亦说明「默认无内置实现，可通过扩展模块引入」。如需替换，按同一 `META-INF/services` 机制注册自己的实现类即可。
+- **替换 / 新增实现**：common-starter 本身未内置 `MultipartParser` 实现；如需替换，按同一 `META-INF/services` 机制注册自己的实现类即可（同名实现会冲突，扩展名应保持唯一）。
 
 ---
 
@@ -126,10 +135,10 @@ utils-support-parent-starter (com.chua:4.0.0.51, JDK 25)
 
 | 依赖 | 版本 | 说明 |
 |---|---|---|
-| `com.chua:utils-support-common-starter` | `${project.version}`（4.0.0.51） | SPI 契约（`MultipartParser`、`FormFile`）、`@Spi` / `@SpiDescribe`、`ServiceProvider`、`Wraps` |
-| `org.apache.commons:commons-fileupload2-jakarta` | `${commons.fileupload2.version}`（2.0.0-M1） | 提供 `JakartaServletFileUpload` |
-| `org.apache.commons:commons-fileupload2-core` | `${commons.fileupload2.version}`（2.0.0-M1） | 提供 `DiskFileItemFactory`、`FileItemInput`、`RequestContext` 等 |
-| `jakarta.servlet:jakarta.servlet-api` | 6.1.0（`provided`） | FileUpload2 jakarta 适配的编译期依赖 |
+| `com.chua:utils-support-common-starter` | `${project.version}`（4.0.0.51） | SPI 契约（`MultipartParser`、`FormFile`）、`@Spi` / `@SpiDefault` / `@SpiDescribe`、`ServiceProvider`、`Wraps` |
+| `org.apache.commons:commons-fileupload2-jakarta` | `${commons.fileupload2.version}`（2.0.0-M1） | 仅供 `ApacheMultipartParser`：提供 `JakartaServletFileUpload` |
+| `org.apache.commons:commons-fileupload2-core` | `${commons.fileupload2.version}`（2.0.0-M1） | 仅供 `ApacheMultipartParser`：提供 `DiskFileItemFactory`、`FileItemInput`、`RequestContext` 等 |
+| `jakarta.servlet:jakarta.servlet-api` | 6.1.0（`provided`） | FileUpload2 jakarta 适配的编译期依赖；`JdkMultipartParser` 不引用它 |
 
 构建命令（仓库约定）：
 

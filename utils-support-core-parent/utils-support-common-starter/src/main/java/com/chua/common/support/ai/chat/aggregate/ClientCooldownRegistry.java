@@ -274,6 +274,7 @@ public final class ClientCooldownRegistry {
      * @return true 表示应进入冷却
      */
     private static boolean shouldCooldown(Throwable error) {
+        if (com.chua.common.support.ai.chat.LocalCapacityException.isLocal(error)) return false;
         if (error == null) {
             return true;
         }

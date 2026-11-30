@@ -15,6 +15,7 @@ import com.chua.common.support.ai.skill.SkillManager;
 import com.chua.common.support.spi.ServiceProvider;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 import reactor.core.publisher.Flux;
@@ -108,6 +109,50 @@ import com.chua.common.support.utils.StringUtils;
  * @since 2026/07/15
  */
 public interface Agent extends AutoCloseable {
+
+    /**
+     * 返回实现真实支持的可配置能力；查询不得启动运行时或发起网络请求。
+     *
+     * @return 能力标识，如 {@code mode:SINGLE}、{@code decision-risk}
+     */
+    default Set<String> supportedFeatures() {
+        return Set.of();
+    }
+
+    /**
+     * 当前运行时是否具备执行所需的本地条件。
+     *
+     * @return true 表示可用
+     */
+    default boolean available() {
+        return true;
+    }
+
+    /**
+     * 返回运行时不可用的原因。
+     *
+     * @return 不可用原因，可用时为 null
+     */
+    default String unavailableReason() {
+        return null;
+    }
+
+    /**
+     * 设置异步子任务的上下文捕获器；在发起编排的线程捕获，再包裹每个工作任务。
+     * @param capture 捕获当前调用上下文的工厂，不得返回 null
+     * @return 当前实例
+     */
+    default Agent executionContext(java.util.function.Supplier<java.util.function.UnaryOperator<Runnable>> capture) {
+        throw new UnsupportedOperationException("当前 Agent 不支持编排上下文传递");
+    }
+
+    /**
+     * 在当前调用线程捕获身份等宿主上下文；底层不依赖具体业务或框架。
+     * @return 任务包装器
+     */
+    default java.util.function.UnaryOperator<Runnable> captureExecutionContext() {
+        return java.util.function.UnaryOperator.identity();
+    }
 
     /**
      * 创建指定 provider 的 Agent
@@ -873,6 +918,31 @@ public interface Agent extends AutoCloseable {
      */
     default Agent decisionsClient(DecisionsClient decisionsClient) {
         return this;
+    }
+
+    /**
+     * 配置决策模型的风险审批与决策工具能力。
+     *
+     * <p>调用方拥有注入的决策客户端，Agent 关闭时不得关闭该客户端。
+     * 不支持决策能力的实现必须明确拒绝启用配置。</p>
+     *
+     * @param config 决策配置，null 等同于禁用
+     * @return 当前 Agent
+     */
+    default Agent decisionConfig(AgentDecisionConfig config) {
+        if (config != null && config.enabled()) {
+            throw new UnsupportedOperationException("当前 Agent 不支持决策配置");
+        }
+        return this;
+    }
+
+    /**
+     * 返回当前决策配置。
+     *
+     * @return 决策配置，默认禁用
+     */
+    default AgentDecisionConfig decisionConfig() {
+        return AgentDecisionConfig.disabled();
     }
 
     /**

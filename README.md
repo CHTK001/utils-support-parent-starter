@@ -2,7 +2,7 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **237 个 Maven 模块：本根模块、12 个分组父模块、224 个叶子模块**。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
+当前源码目录包含 **232 个 Maven 模块：本根模块、12 个分组父模块、219 个叶子模块**。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
 ## 安装与选择
 
@@ -26,7 +26,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 
 ## 完整模块目录
 
-标记 **未登记** 的 8 个叶子目录有独立 POM，但没有登记在所属父 POM 的 `<modules>` 中，因此根目录默认 reactor 不构建它们。索引收录不改变构建登记。
+标记 **未登记** 的 3 个叶子目录有独立 POM，但没有登记在所属父 POM 的 `<modules>` 中，因此根目录默认 reactor 不构建它们。索引收录不改变构建登记。
 
 ### 核心工具（16）
 
@@ -44,7 +44,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-network-starter](utils-support-core-parent/utils-support-network-starter/README.md)：Vert.x HTTP/WebSocket、Socket 与服务过滤器。
 - [utils-support-osgi-bundle-starter](utils-support-core-parent/utils-support-osgi-bundle-starter/README.md)：宿主与插件共享的零依赖 OSGi 契约。
 - [utils-support-osgi-starter](utils-support-core-parent/utils-support-osgi-starter/README.md)：Apache Felix 插件容器与 SPI 桥接。
-- [utils-support-otp-starter](utils-support-core-parent/utils-support-otp-starter/README.md)：OTP 消息推送与记录查询；**未登记**。
+- [utils-support-otp-starter](utils-support-core-parent/utils-support-otp-starter/README.md)：OTP 消息推送与记录查询。
 - [utils-support-payment-starter](utils-support-core-parent/utils-support-payment-starter/README.md)：支付渠道、请求、响应与支付场景契约。
 - [utils-support-spring-starter](utils-support-core-parent/utils-support-spring-starter/README.md)：Spring 环境、Bean、日期转换与 Web 工具桥接。
 - [utils-support-springboot-starter](utils-support-core-parent/utils-support-springboot-starter/README.md)：Spring Boot 自动配置与 API 配置桥接。
@@ -84,7 +84,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-word-starter](utils-support-filesystem-parent/utils-support-word-starter/README.md)：Word 文件操作与导出。
 - [utils-support-zxing-starter](utils-support-filesystem-parent/utils-support-zxing-starter/README.md)：二维码、条码识别与生成。
 
-### 数据任务与检索（8）
+### 数据任务与检索（7）
 
 父模块：[utils-support-datatask-parent](utils-support-datatask-parent/README.md)。
 
@@ -176,7 +176,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 
 - [utils-support-webrtc-starter](utils-support-webrtc-parent/utils-support-webrtc-starter/README.md)：Java 服务端与浏览器客户端的屏幕共享、信令及数据通道控制。
 
-### 深度学习与本地推理（20）
+### 深度学习与本地推理（17）
 
 父模块：[utils-support-deeplearning-parent](utils-support-deeplearning-parent/README.md)。
 
@@ -269,7 +269,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-undertow-starter](utils-support-middleware-parent/utils-support-undertow-starter/README.md)：嵌入式 Undertow 容器。
 - [utils-support-zookeeper-starter](utils-support-middleware-parent/utils-support-zookeeper-starter/README.md)：ZooKeeper 服务发现。
 
-### 扩展工具（21）
+### 扩展工具（20）
 
 父模块：[utils-support-extra-parent](utils-support-extra-parent/README.md)。
 

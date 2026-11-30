@@ -2,6 +2,8 @@ package com.chua.deeplearning.support.agentscope;
 
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.chat.ChatCall;
+import com.chua.common.support.ai.chat.LocalCapacityException;
 import com.chua.common.support.ai.chat.ChatMessage;
 import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
@@ -58,11 +60,6 @@ public class ChatClientModelAdapter implements Model {
 
     private final ChatClient chatClient; // 对话客户端
     private final String modelName; // 模型名称
-    /**
-     * 复用的 OpenAI 客户端实例。
-     * 懒加载并同步创建，避免每次调用模型时新建连接，降低网络开销。
-     */
-    private volatile OpenAIClient openAiClient;
 
     /**
      * 对话客户端模型适配器。
@@ -79,27 +76,13 @@ public class ChatClientModelAdapter implements Model {
      *
      * @return 打开AI客户端 对象
      */
-    private OpenAIClient getOpenAiClient() {
-        if (openAiClient == null) {
-            synchronized (this) {
-                if (openAiClient == null) {
-                    String apiKey = chatClient.getApiKey();
-                    String baseUrl = chatClient.getBaseUrl();
-                    if (StringUtils.isBlank(apiKey)) {
-                        apiKey = "";
-                    }
-                    if (StringUtils.isBlank(baseUrl)) {
-                        baseUrl = "https://api.openai.com/v1";
-                    }
-                    openAiClient = OpenAIOkHttpClient.builder()
-                            .apiKey(apiKey)
-                            .baseUrl(baseUrl)
-                            .timeout(Duration.ofSeconds(120))
-                            .build();
-                }
-            }
-        }
-        return openAiClient;
+    private OpenAIClient getOpenAiClient(ChatClient selected) {
+        String apiKey = selected.getApiKey();
+        String baseUrl = selected.getBaseUrl();
+        return OpenAIOkHttpClient.builder()
+                .apiKey(StringUtils.isBlank(apiKey) ? "" : apiKey)
+                .baseUrl(StringUtils.isBlank(baseUrl) ? "https://api.openai.com/v1" : baseUrl)
+                .timeout(Duration.ofSeconds(120)).build();
     }
 
     @Override
@@ -154,11 +137,15 @@ public class ChatClientModelAdapter implements Model {
             final List<ChatMessage> fallbackHistory = history;
             final String fallbackPrompt = prompt;
             final String fallbackSystemPrompt = systemPrompt;
-            return streamWithTools(messages, tools, systemPrompt, options)
+            return Flux.defer(() -> {
+                var output = new java.util.concurrent.atomic.AtomicBoolean();
+                return streamWithTools(messages, tools, fallbackSystemPrompt, options, output)
                     .onErrorResume(e -> {
+                        if (output.get() || LocalCapacityException.isLocal(e)) return Flux.error(e);
                         log.warn("[ChatClientModelAdapter] 原生工具流式失败，降级文本流式: {}", e.getMessage(), e);
                         return streamText(fallbackHistory, fallbackPrompt, tools, fallbackSystemPrompt);
-                    })
+                    });
+            })
                     .subscribeOn(reactor.core.scheduler.Schedulers.boundedElastic());
         }
 
@@ -184,7 +171,10 @@ public class ChatClientModelAdapter implements Model {
         final String sysPrompt = systemPrompt;
 
         return Flux.create(sink -> {
+            ChatCall call = new ChatCall(chatClient, failure -> { });
+            sink.onCancel(call::cancel);
             try {
+                if (sink.isCancelled()) return;
                 String sessionId = "agentscope-" + modelName + "-" + UUID.randomUUID().toString().substring(0, 8);
                 chatClient.newChat();
                 chatClient.session(sessionId);
@@ -201,7 +191,7 @@ public class ChatClientModelAdapter implements Model {
                 }
 
                 chatClient.chat(finalPrompt, resp -> {
-                    if (resp == null) {
+                    if (resp == null || call.isFinished() || sink.isCancelled()) {
                         return;
                     }
                     switch (resp.getState()) {
@@ -219,6 +209,7 @@ public class ChatClientModelAdapter implements Model {
                             }
                         }
                         case STOP -> {
+                            call.close();
                             sink.next(ChatResponse.builder()
                                     .content(List.of())
                                     .finishReason("stop")
@@ -226,13 +217,19 @@ public class ChatClientModelAdapter implements Model {
                                     .build());
                             sink.complete();
                         }
-                        case ERROR -> sink.error(new RuntimeException(
-                                resp.getErrorMessage() != null ? resp.getErrorMessage() : "stream error"));
+                        case ERROR -> { /* The typed error callback preserves admission/cancellation failures. */ }
                         // 兜底：未预期的流式状态取值，显式失败避免静默丢失消息
                         default -> throw new IllegalStateException("未预期的取值: " + resp.getState());
                     }
-                });
+                }, () -> {
+                    call.close();
+                    sink.complete();
+                }, failure -> {
+                    call.fail(failure);
+                    if (!sink.isCancelled()) sink.error(failure);
+                }, call);
             } catch (Exception e) {
+                call.fail(e);
                 sink.error(e);
             }
         }, reactor.core.publisher.FluxSink.OverflowStrategy.BUFFER);
@@ -248,19 +245,38 @@ public class ChatClientModelAdapter implements Model {
      * @return 流式 ChatResponse Flux
      */
     private Flux<ChatResponse> streamWithTools(List<Msg> messages, List<ToolSchema> tools,
-                                               String systemPrompt, GenerateOptions options) {
-        ChatCompletionCreateParams params = buildToolParams(messages, tools, systemPrompt, options);
+                                               String systemPrompt, GenerateOptions options,
+                                               java.util.concurrent.atomic.AtomicBoolean output) {
         return Flux.create(sink -> {
-            try (com.openai.core.http.StreamResponse<ChatCompletionChunk> stream =
-                         /**
-                          * create Streaming
-                          * @return 返回值
-                         */
-                         getOpenAiClient().chat().completions().createStreaming(params)) {
+            var current = new java.util.concurrent.atomic.AtomicReference<ChatCall>();
+            Thread worker = Thread.currentThread();
+            var running = new java.util.concurrent.atomic.AtomicBoolean(true);
+            sink.onCancel(() -> {
+                if (running.get()) worker.interrupt();
+                ChatCall call = current.get();
+                if (call != null) call.cancel();
+            });
+            ChatCall call = null;
+            OpenAIClient sdk = null;
+            try {
+                if (sink.isCancelled()) return;
+                call = chatClient.openCall();
+                current.set(call);
+                if (sink.isCancelled()) call.cancel();
+                if (call.isFinished()) return;
+                ChatCompletionCreateParams params = buildToolParams(messages, tools, systemPrompt, options, call.client());
+                sdk = getOpenAiClient(call.client());
+                OpenAIClient transport = sdk;
+                call.onCancel(transport::close);
+                try (com.openai.core.http.StreamResponse<ChatCompletionChunk> stream =
+                             sdk.chat().completions().createStreaming(params)) {
+                call.onCancel(stream::close);
+                if (call.isFinished()) return;
                 Map<Integer, ToolCallAcc> accumulators = Wraps.linkedMap();
                 final ChatUsage[] usage = {null};
 
                 stream.stream().forEach(chunk -> {
+                    if (sink.isCancelled()) throw new java.util.concurrent.CancellationException();
                     chunk.usage().ifPresent(u -> usage[0] = toAgentscopeUsage(u));
                     for (var choice : chunk.choices()) {
                         var delta = choice.delta();
@@ -271,14 +287,17 @@ public class ChatClientModelAdapter implements Model {
                         // 实时下发，避免思考阶段长时间无任何输出
                         String reasoning = extractReasoning(delta);
                         if (StringUtils.isNotEmpty(reasoning)) {
+                            output.set(true);
                             sink.next(thinkingDelta(reasoning));
                         }
                         delta.content().ifPresent(c -> {
                             if (!c.isEmpty()) {
+                                output.set(true);
                                 sink.next(textDelta(c));
                             }
                         });
                         delta.toolCalls().ifPresent(list -> {
+                            if (!list.isEmpty()) output.set(true);
                             for (var tc : list) {
                                 int idx = (int) tc.index();
                                 ToolCallAcc acc = accumulators.computeIfAbsent(idx, k -> new ToolCallAcc());
@@ -315,9 +334,15 @@ public class ChatClientModelAdapter implements Model {
                             .usage(usage[0])
                             .build());
                 }
+                }
+                call.close();
                 sink.complete();
             } catch (Exception e) {
-                sink.error(e);
+                if (call != null) call.fail(e);
+                if (!sink.isCancelled()) sink.error(e);
+            } finally {
+                running.set(false);
+                if (sdk != null) sdk.close();
             }
         }, reactor.core.publisher.FluxSink.OverflowStrategy.BUFFER);
     }
@@ -332,8 +357,8 @@ public class ChatClientModelAdapter implements Model {
      * @return 请求参数
      */
     private ChatCompletionCreateParams buildToolParams(List<Msg> messages, List<ToolSchema> tools,
-                                                       String systemPrompt, GenerateOptions options) {
-        String modelId = chatClient.getModel();
+                                                       String systemPrompt, GenerateOptions options, ChatClient selected) {
+        String modelId = selected.getModel();
         if (StringUtils.isBlank(modelId)) {
             modelId = "gpt-4o";
         }

@@ -141,7 +141,7 @@ GetCertificateDetail(certificateId) ← 拿证书链 + certIdentifier(PEM) + not
 
 ## 配置说明
 
-本模块为零配置模块，引入依赖后即可使用。
+本模块没有 Spring 配置绑定，也没有 `application.yml` 属性前缀；AccessKey/SecretKey、地域、Bucket、模板等参数通过各自的 `Setting` 对象或构造参数传入。引入依赖只代表 SPI 实现可用，调用云服务仍需有效凭据与已开通的产品权限。
 
 ---
 

@@ -121,6 +121,7 @@ public final class SkywalkingQueries {
                   startTime endTime endpointName type peer component isError layer
                   tags { key value }
                   logs { time data { key value } }
+                  refs { traceId parentSegmentId parentSpanId type }
                 }
               }
             }""";

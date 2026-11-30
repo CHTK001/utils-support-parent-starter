@@ -3,6 +3,7 @@ package com.chua.common.support.lang.cmd;
 import java.io.File;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * 命令执行器 SPI 接口。
@@ -164,6 +165,111 @@ public interface CmdExecutor extends AutoCloseable {
      */
     default CmdResult executeWithOutput(String[] command, long timeout, TimeUnit unit, LineCallback callback) {
         return executeWithOutput(joinCommand(command), timeout, unit, callback);
+    }
+
+    // ==================== 会话执行 ====================
+
+    /**
+     * 是否支持会话式执行。
+     *
+     * <p>会话把「启动」和「等待结束」拆开，允许在命令运行期间取进程号、实时输出与关闭能力。
+     * 不支持的实现 {@link #open(String[], CmdOptions)} 会抛
+     * {@link UnsupportedOperationException}，调用方应先用本方法判断。</p>
+     *
+     * @return 支持会话返回 {@code true}
+     */
+    default boolean supportsSession() {
+        return false;
+    }
+
+    /**
+     * 是否具备整棵进程树的终止能力。
+     *
+     * <p>不具备该能力的实现只能终止直接子进程，孙进程可能继续存活；此时
+     * {@link CmdSession#treeAlive()} 退化为 {@link CmdSession#isAlive()} 的快照，
+     * 不能作为「树已清空」的证明。</p>
+     *
+     * @return 能保证整树终止返回 {@code true}
+     */
+    default boolean supportsTreeTermination() {
+        return false;
+    }
+
+    /**
+     * 以会话方式启动数组形式的命令。
+     *
+     * <p>数组形式直接对应进程参数列表，不经 Shell 解析，语义与
+     * {@link #execute(String[])} 一致。启动参数在会话生命周期内不可变更。</p>
+     *
+     * @param command 程序名与参数数组
+     * @param options 启动参数，不允许为 {@code null}
+     * @return 已启动的会话
+     * @throws UnsupportedOperationException 实现不支持会话时
+     * @throws IllegalStateException 进程无法启动时
+     */
+    default CmdSession open(String[] command, CmdOptions options) {
+        throw new UnsupportedOperationException(getName() + " does not support session execution");
+    }
+
+    /**
+     * 以会话方式启动字符串形式的命令。
+     *
+     * <p>语义与 {@link #execute(String)} 一致：命令字符串需要按实现自身的规则解析为参数列表。
+     * 支持会话的实现应让 {@link #execute(String)} 等价于
+     * {@code open(command, options).await()}，不允许维护第二条独立的执行路径。</p>
+     *
+     * @param command 命令字符串
+     * @param options 启动参数，不允许为 {@code null}
+     * @return 已启动的会话
+     * @throws UnsupportedOperationException 实现不支持会话时
+     * @throws IllegalStateException 进程无法启动时
+     */
+    default CmdSession open(String command, CmdOptions options) {
+        throw new UnsupportedOperationException(getName() + " does not support session execution");
+    }
+
+    /**
+     * 以会话方式启动数组形式的命令，并在进程创建前登记输出监听器。
+     *
+     * <p>与先 {@link #open(String[], CmdOptions)} 再 {@link CmdSession#onOutput(Consumer)}
+     * 相比，本方法保证监听器能看到进程的第一行输出。支持会话的实现应覆写此方法，
+     * 把监听器随会话一起注册；默认实现退化为「启动后立即注册」，存在极小窗口的
+     * 早期输出丢失风险，仅作为兼容兜底。</p>
+     *
+     * @param command  程序名与参数数组
+     * @param options  启动参数，不允许为 {@code null}
+     * @param listener 输出监听器，可为 {@code null}
+     * @return 已启动的会话
+     * @throws UnsupportedOperationException 实现不支持会话时
+     * @throws IllegalStateException 进程无法启动时
+     */
+    default CmdSession open(String[] command, CmdOptions options, Consumer<CmdOutputLine> listener) {
+        CmdSession session = open(command, options);
+        if (listener != null) {
+            session.onOutput(listener);
+        }
+        return session;
+    }
+
+    /**
+     * 以会话方式启动字符串形式的命令，并在进程创建前登记输出监听器。
+     *
+     * <p>语义同 {@link #open(String[], CmdOptions, Consumer)}，命令字符串按实现自身的
+     * 规则解析为参数列表。</p>
+     *
+     * @param command  命令字符串
+     * @param options  启动参数，不允许为 {@code null}
+     * @param listener 输出监听器，可为 {@code null}
+     * @return 已启动的会话
+     * @throws UnsupportedOperationException 实现不支持会话时
+     * @throws IllegalStateException 进程无法启动时
+     */
+    default CmdSession open(String command, CmdOptions options, Consumer<CmdOutputLine> listener) {
+        CmdSession session = open(command, options);
+        if (listener != null) {
+            session.onOutput(listener);
+        }
+        return session;
     }
 
     // ==================== 扩展参数执行（工作目录/环境变量/标准输入） ====================

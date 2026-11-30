@@ -16,6 +16,10 @@ import com.chua.common.support.utils.CollectionUtils;
  *       结果按声明顺序收集后交给聚合器合并。</li>
  * </ul>
  *
+ * <p>同步与流式执行使用同一任务内核及聚合器。子工具、思考与轨迹事件即时转发，
+ * 子正文保留在步骤结果中，最终正文只输出一次。任一子 Agent 错误、取消、等待审批或提问
+ * 都会停止编排；并行模式禁止重复使用同一可变 Agent 实例。</p>
+ *
  * @param mode       编排模式，不应为 null
  * @param agents     参与编排的 Agent 列表（按执行/收集顺序），不应为空
  * @param input      初始输入文本，可为 null（按空串处理）

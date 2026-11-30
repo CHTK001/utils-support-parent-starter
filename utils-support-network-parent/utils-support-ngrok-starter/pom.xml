@@ -15,7 +15,6 @@
     <name>Utils Support Ngrok Starter</name>
     <description>Ngrok 内嵌客户端，基于 ngrok-java Agent SDK，提供链式 API 启动 HTTP/TCP/TLS 隧道。</description>
     <properties>
-        <ngrok.version>1.1.1</ngrok.version>
         <os-maven-plugin.version>1.7.1</os-maven-plugin.version>
     </properties>
     <dependencies>

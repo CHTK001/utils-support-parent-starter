@@ -1,0 +1,2 @@
+toxic-bert=com.chua.deeplearning.support.onnx.moderation.OnnxModerationClient
+onnx=com.chua.deeplearning.support.onnx.moderation.OnnxModerationClient

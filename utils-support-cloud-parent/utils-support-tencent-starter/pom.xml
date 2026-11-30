@@ -40,9 +40,5 @@
             <version>${wx.version}</version>
         </dependency>
         <!-- 日志门面：TenpayProvider 使用 @Slf4j，实际实现由宿主提供 -->
-        <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-api</artifactId>
-        </dependency>
     </dependencies>
 </project>

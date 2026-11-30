@@ -10,3 +10,4 @@ decisions=com.chua.openai.support.OpenAiDecisionsClient
 system-one=com.chua.openai.support.OpenAiDecisionsClient
 systemone=com.chua.openai.support.OpenAiDecisionsClient
 typesafe=com.chua.openai.support.OpenAiDecisionsClient
+jev=com.chua.openai.support.OpenAiDecisionsClient

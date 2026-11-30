@@ -11,7 +11,7 @@ Zvec 是阿里巴巴开源的嵌入式向量数据库（C++ 内核 + JNI 绑定�
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-zvec-starter</artifactId>
-    <version>${project.version}</version>
+    <version>4.0.0.51</version>
 </dependency>
 ```
 
@@ -24,6 +24,23 @@ macosx-x86_64 原生库，运行时按平台自动解压加载，不需要另装
 ## SPI 名称
 
 `zvec`（SPI 注册键统一大写为 `ZVEC`，查找大小写不敏感）。
+
+## SPI 发现
+
+业务只依赖 `VectorStorage` / `VectorStorageProvider`，不直接引用 `ZvecVectorStorage`：
+
+```java
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.vector.VectorStorageProvider;
+
+System.out.println(ServiceProvider.of(VectorStorageProvider.class).getExtensions()); // 包含 zvec
+var descriptor = ServiceProvider.of(VectorStorageProvider.class)
+        .getExtension("zvec")
+        .descriptor();
+System.out.println(descriptor.fields());
+```
+
+`descriptor()` 返回前端可渲染的字段定义；`toProperties(config)` 把键值配置转成 `ZvecStorageProperties`；`create(dimension, algorithm, properties)` 才创建存储。`VectorStorageProvider.createDynamic(name, dimension, algorithm, config)` 是这三步的组合入口。
 
 ## 配置项
 
@@ -54,6 +71,23 @@ try (VectorStorage storage = VectorStorageProvider.createDynamic(
 
 也可用链式入口：`VectorStorageProvider.of("zvec").dimension(1024).algorithm("COSINE").build()`
 （该入口不读取键值配置，集合目录取默认值）。
+
+## API 与返回值
+
+| 方法 | 返回 | 说明 |
+| --- | --- | --- |
+| `add(String id, float[] vector)` | boolean | 主键已存在返回 false，不覆盖 |
+| `add(Vector)` | boolean | 默认实现转调 `add(id, vector)`；批量写入由调用方循环 |
+| `update(String id, float[] vector)` | boolean | 主键不存在返回 false |
+| `remove(String id)` | boolean | 主键不存在返回 false |
+| `removeByIdPrefix(String prefix)` | int | 快照迭代后批量删除，返回删除条数 |
+| `search(float[] query, int topK)` | `List<Vector>` | `metadata.score` 按当前比较算法重算并降序 |
+| `size()` | int | 取 `CollectionStats.docCount`，未 flush 的写入也计入 |
+| `clear()` | void | 销毁集合并按当前 schema 重建 |
+| `rebuild()` | void | flush + optimize |
+| `close()` | void | 先 flush 再释放；最后一个实例关闭时释放原生库 |
+
+`search` 返回的 `Vector.id()` 是主键，`metadata` 只含 `score`；不要把 `score` 当成不同算法间可直接比较的绝对分数。`topK` 大于 `queryEf` 时实际候选深度会按 `topK` 提升。
 
 ## 语义与实现约定
 

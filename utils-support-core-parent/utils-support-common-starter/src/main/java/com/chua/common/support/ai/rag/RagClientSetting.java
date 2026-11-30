@@ -2,6 +2,7 @@ package com.chua.common.support.ai.rag;
 
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.embedding.EmbeddingClient;
+import com.chua.common.support.ai.rerank.RerankClient;
 import com.chua.common.support.ai.splitter.TextSplitter;
 import com.chua.common.support.file.txtractor.TextExtractor;
 import com.chua.common.support.vector.VectorStorage;
@@ -87,4 +88,15 @@ public class RagClientSetting {
      * RAG 问答系统提示词，置于检索上下文之前。
      */
     private String systemPrompt;
+
+    /**
+     * 可选重排客户端；为 null 时跳过重排，保持向量召回顺序。
+     */
+    private RerankClient rerankClient;
+
+    /**
+     * 重排后保留条数；<=0 表示保留全部重排结果。
+     */
+    @Builder.Default
+    private int rerankTopN = 0;
 }

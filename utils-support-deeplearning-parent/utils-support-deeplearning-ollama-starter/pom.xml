@@ -23,9 +23,5 @@
             <groupId>io.github.ollama4j</groupId>
             <artifactId>ollama4j</artifactId>
         </dependency>
-        <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-api</artifactId>
-        </dependency>
     </dependencies>
 </project>

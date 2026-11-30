@@ -1,6 +1,16 @@
-# SafeTensor 多模型推理服务
+# utils-support-deeplearning-safetensors-starter
 
-通过 Python FastAPI 服务托管多种 AI 模型，Java 端通过 HTTP 调用进行推理。
+通过 Python FastAPI 服务托管多种 AI 模型，Java 端通过 HTTP 调用进行推理。Java 模块只做协议与结果映射，不含模型权重，也不执行本地推理。
+
+## 安装
+
+```xml
+<dependency>
+    <groupId>com.chua</groupId>
+    <artifactId>utils-support-deeplearning-safetensors-starter</artifactId>
+    <version>4.0.0.51</version>
+</dependency>
+```
 
 ## 支持的模型类型
 
@@ -47,24 +57,86 @@
 
 ## Java 端调用
 
+### 统一 SPI 门面（推荐）
+
+业务代码只依赖公共 AI 门面，用 SPI 名 `safetensors` 选择本模块实现。模型 ID 来自 `SafeTensorModelRegistry`，不需要在代码里引用实现类。
+
 ```java
-SafeTensorServiceClient client = new SafeTensorServiceClient("127.0.0.1", 8765);
+import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.embedding.EmbeddingClient;
+import com.chua.common.support.spi.ServiceProvider;
+
+// 枚举当前 classpath 下的实现；包含本模块的 safetensors
+System.out.println(ServiceProvider.of(ChatClient.class).getExtensions());
+
+try (ChatClient chat = ChatClient.create("safetensors", "")) {
+    String answer = chat.model("qwen2.5-0.5b").chatSync("你好");
+    System.out.println(answer);
+}
+
+try (EmbeddingClient embedding = EmbeddingClient.create("safetensors", "")) {
+    float[] vector = embedding.model("qwen3-embedding-8b").embedding("需要向量化的文本");
+    System.out.println(vector.length);
+}
+```
+
+模块注册的门面与模型类型：
+
+| 门面 | SPI 名 | 模型类型过滤 | 可用模型示例 |
+| --- | --- | --- | --- |
+| `ChatClient` | `safetensors` | `llm`、`vlm` | `qwen2.5-0.5b`、`minimind-3v` |
+| `EmbeddingClient` | `safetensors` | `text_embedding` | `qwen3-embedding-8b`、`gte-large` |
+| `ImageClient` | `safetensors` | `image_gen` | `tiny-sd`、`sd1.5`、`flux1-schn` |
+| `VirtualClient` | `safetensors` | `asr` | `whisper-large-v3`、`sensevoice` |
+| `TextToAudioClient` | `safetensors` | `tts` | `kokoro`、`facade-tts` |
+| `LayoutDetector` | 模型注册 | — | `indra-layout`、`oxr-layout`、`oxr-layout-detect` |
+
+`SafeTensorModelRegistry` 提供模型发现：`allModels()`、`byType("llm")`、`byId("qwen2.5-0.5b")`、`allTypes()`、`resolveType(modelId)`。注册表是 Python 服务 `MODEL_REGISTRY` 的 Java 镜像，**登记不等于权重已下载**；服务端实际能否加载由 `/models` 与本地模型目录决定。
+
+**地址限制**：`SafeTensorBulkModelProvider` 把模型注册到 `ModelRegistry` 时使用硬编码的 `localhost:8765`，所以上述统一门面只适用于 Python 服务跑在本机 8765 的场景。服务在其它主机或端口时，应使用带 `host`/`port` 构造器的翻译器，或直接使用下面的 HTTP 客户端；修改 `ChatClientSetting.baseUrl` 不会改变这条 HTTP 地址。
+
+### 直接使用 HTTP 客户端
+
+`SafeTensorServiceClient` 不做模型名映射，`model_name` / `model_type` / `input` / `params` 原样发给 Python 服务；适合服务不在本机 8765、或需要直接访问 `train` / `download` 的场景。
+
+```java
+import com.chua.deeplearning.support.safetensors.SafeTensorServiceClient;
+import java.util.Base64;
+import java.util.Map;
+
+var client = new SafeTensorServiceClient("127.0.0.1", 8765);
+if (!client.health()) {
+    throw new IllegalStateException("safetensor 服务未就绪");
+}
 
 // ASR 语音识别（MiniMind-3o）
-Map<String, Object> result = client.infer("minimind-3o", "asr",
-    Map.of("audio", Base64.getEncoder().encodeToString(audioBytes)),
-    Map.of());
+var asr = client.infer("minimind-3o", "asr",
+        Map.of("audio", Base64.getEncoder().encodeToString(audioBytes)),
+        Map.of());
 
 // LLM 文本生成（Qwen2.5）
-Map<String, Object> result = client.infer("qwen2.5-0.5b", "llm",
-    Map.of("text", "你的问题"),
-    Map.of());
+var llm = client.infer("qwen2.5-0.5b", "llm",
+        Map.of("text", "你的问题"),
+        Map.of());
 
 // 翻译（同 LLM，直接在 prompt 中指示翻译方向）
-Map<String, Object> result = client.infer("qwen2.5-0.5b", "llm",
-    Map.of("text", "Translate to English: 今天天气真好"),
-    Map.of());
+var translated = client.infer("qwen2.5-0.5b", "llm",
+        Map.of("text", "Translate to English: 今天天气真好"),
+        Map.of());
 ```
+
+客户端方法：
+
+| 方法 | 端点 | 超时 | 说明 |
+| --- | --- | --- | --- |
+| `health()` | `GET /health` | 5 秒 | 连接失败或非 200 返回 false，不抛异常。 |
+| `infer(model, type, input, params)` | `POST /infer` | 30 分钟 | 非 200 抛 `RuntimeException`，消息含状态码与响应体。 |
+| `train(model, type, input, params)` | `POST /train` | 30 分钟 | 训练/评估/保存/加载等操作，失败同样抛异常。 |
+| `downloadModel(model, source, revision)` | `POST /download` | 1 小时 | `source` 为 `modelscope` / `huggingface`；`revision` 可为空。 |
+
+构造器只接受 `host` 与 `port`，内部固定 `http://host:port` 和 HTTP/1.1，连接超时 30 秒。它没有关闭方法，JDK `HttpClient` 由 GC 回收。
+
+`SafeTensorModelTranslator` 在推理异常时记录错误并返回 `null`，不会把异常抛给门面调用方；需要区分「服务失败」与「模型返回空」时应直接使用 `SafeTensorServiceClient`。
 
 ## Python 服务启动
 

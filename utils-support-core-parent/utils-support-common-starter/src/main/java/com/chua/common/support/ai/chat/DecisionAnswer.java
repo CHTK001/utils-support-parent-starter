@@ -204,7 +204,58 @@ public record DecisionAnswer(
         if (type == null || !type.isNoul()) {
             return null;
         }
-        return label != null && YES_LABEL.equals(label);
+        if (YES_LABEL.equalsIgnoreCase(label)) {
+            return true;
+        }
+        return NO_LABEL.equalsIgnoreCase(label) ? false : null;
+    }
+
+    /**
+     * 校验 NOUL 答案自身携带的证据是否相互一致。
+     *
+     * <p>协议适配器负责校验原始 JSON 的结构（例如数组中的重复标签）；进入共享契约后，
+     * 各客户端仍可能直接构造本记录，因此这里再次校验结论、概率和已解析分布之间的关系。
+     * 未提供可选概率证据不在本方法中判无效，调用方仍应按自己的最低置信度策略处理。</p>
+     *
+     * @return true 表示 NOUL 结论及其已提供证据一致
+     */
+    public boolean hasValidNoulEvidence() {
+        Boolean result = predicate();
+        if (result == null) {
+            return false;
+        }
+        if (probability != null && !matchesPredicate(probability, result)) {
+            return false;
+        }
+        if (confidence != null && !isUnitInterval(confidence)) {
+            return false;
+        }
+        if (probabilities == null) {
+            return true;
+        }
+        if (probabilities.size() != 2
+                || !probabilities.containsKey(YES_LABEL)
+                || !probabilities.containsKey(NO_LABEL)) {
+            return false;
+        }
+        Double yes = probabilities.get(YES_LABEL);
+        Double no = probabilities.get(NO_LABEL);
+        if (!isUnitInterval(yes) || !isUnitInterval(no)
+                || Math.abs(yes + no - 1d) > 1e-6d) {
+            return false;
+        }
+        if (probability != null && Math.abs(probability - yes) > 1e-6d) {
+            return false;
+        }
+        return result == (yes > 0.5d) && yes != 0.5d;
+    }
+
+    private static boolean matchesPredicate(Double value, boolean predicate) {
+        return isUnitInterval(value) && value != 0.5d && predicate == (value > 0.5d);
+    }
+
+    private static boolean isUnitInterval(Double value) {
+        return value != null && Double.isFinite(value) && value >= 0d && value <= 1d;
     }
 
     /**

@@ -14,7 +14,6 @@
     <description>核心基础包：工具类、接口、SPI</description>
     <properties>
         <maven.compiler.parameters>true</maven.compiler.parameters>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
     <build>
         <plugins>

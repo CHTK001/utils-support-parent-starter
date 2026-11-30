@@ -369,7 +369,8 @@ public abstract class SwitchingChatClient implements ChatClient {
                 attempt.close();
                 root.close();
                 onSuccess(picked, prompt, System.currentTimeMillis() - start);
-                done.run();
+                try { consumer.accept(ChatResponse.builder().state(ChatResponse.State.STOP).build()); }
+                finally { done.run(); }
             };
             try {
                 picked.client().chat(prompt, response -> {

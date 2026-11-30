@@ -1,1 +1,2 @@
 com.chua.multipart.support.ApacheMultipartParser
+com.chua.multipart.support.JdkMultipartParser

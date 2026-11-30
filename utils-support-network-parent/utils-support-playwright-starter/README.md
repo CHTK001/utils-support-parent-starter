@@ -62,8 +62,8 @@
 | --- | --- | --- |
 | URL 截图 / 长截图 | `PlaywrightScreenshot.screenshot(url, outFile)` / `fullPageScreenshot(url, outFile)` | 均有带 `Consumer<ScreenshotConfig>` 的重载 |
 | 页面加载等待 | `ScreenshotConfig.setWaitSelector(...)` / `setExtraWaitMillis(...)` | 等待指定元素或网络空闲后再截图 |
-| 浏览器渲染抓取 | `new PlaywrightFetcher().fetch(SpiderRequest)` | SPI 名 `playwright`，返回渲染后 HTML；用完调 `close()` |
-| 浏览器渲染解析 | `new PlaywrightParser().parse(SpiderResponse)` | SPI 名 `playwright`，提取 JS 执行后的标题与纯文本 |
+| 浏览器渲染抓取 | `ServiceProvider.of(SpiderFetcher.class).getNewExtension("playwright").fetch(SpiderRequest)` | SPI 名 `playwright`，返回渲染后 HTML；实现另提供 `close()` |
+| 浏览器渲染解析 | `ServiceProvider.of(SpiderParser.class).getNewExtension("playwright").parse(SpiderResponse)` | SPI 名 `playwright`，提取 JS 执行后的标题与纯文本 |
 | 通用浏览器引擎 | `BrowserEngine.of("playwright")`（SPI）→ `PlaywrightBrowserEngine` | `openPage(BrowserOptions)` 懒启动 Chromium，返回 `BrowserPage` |
 | 通义千问对话 | `ChatClient.create("qwen-proxy", cookieString)` | appKey 传 Cookie 串 `token=xxx; ssxmod_itna=xxx` |
 | 豆包对话 | `ChatClient.create("doubao-proxy", cookieString)` | appKey 传 Cookie 串 `sessionid=xxx; ttwid=xxx; passport_csrf_token=xxx` |
@@ -106,24 +106,41 @@ PlaywrightScreenshot.screenshot("https://example.com", "out/custom.png", config 
 `SpiderRequest` / `SpiderResponse` / `SpiderResult` 来自 `utils-support-crawler-starter`：
 
 ```java
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.crawler.support.SpiderFetcher;
+import com.chua.crawler.support.SpiderParser;
 import com.chua.crawler.support.model.SpiderRequest;
 import com.chua.playwright.support.spider.PlaywrightFetcher;
 import com.chua.playwright.support.spider.PlaywrightParser;
 
-try (PlaywrightFetcher fetcher = new PlaywrightFetcher()) {
+// 枚举可用抓取器/解析器；包含 playwright
+System.out.println(ServiceProvider.of(SpiderFetcher.class).getExtensions());
+System.out.println(ServiceProvider.of(SpiderParser.class).getExtensions());
+
+SpiderFetcher fetcher = ServiceProvider.of(SpiderFetcher.class).getNewExtension("playwright");
+SpiderParser parser = ServiceProvider.of(SpiderParser.class).getNewExtension("playwright");
+try {
     // 导航 + 等待 NETWORKIDLE + 额外 1s 动态渲染，返回渲染后的完整 HTML
     var response = fetcher.fetch(SpiderRequest.builder()
             .url("https://example.com/spa-page")
             .build());
 
-    try (PlaywrightParser parser = new PlaywrightParser()) {
-        // 在浏览器中重新渲染 HTML，提取 JS 执行后的标题与 body.innerText
-        var result = parser.parse(response);
-        System.out.println(result.getTitle());
-        System.out.println(result.getText());
+    // 在浏览器中重新渲染 HTML，提取 JS 执行后的标题与 body.innerText
+    var result = parser.parse(response);
+    System.out.println(result.getTitle());
+    System.out.println(result.getText());
+} finally {
+    // SPI 接口未声明 close；Playwright 实现各自提供 close()，需按实现类型释放浏览器
+    if (fetcher instanceof PlaywrightFetcher pf) {
+        pf.close();
+    }
+    if (parser instanceof PlaywrightParser pp) {
+        pp.close();
     }
 }
 ```
+
+`getNewExtension` 每次新建实例，避免关闭共享实例影响其它调用方；`getExtension` 返回共享实例，只适合无会话状态的读取。
 
 ### 3.3 通用浏览器引擎 SPI
 

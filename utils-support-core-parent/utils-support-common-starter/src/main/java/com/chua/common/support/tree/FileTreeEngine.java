@@ -405,7 +405,8 @@ public final class FileTreeEngine<K extends Comparable<K>, V>
     }
 
     /**
-     * 将已有契约表示的右斜二叉树导入磁盘树。清空和每条写入都实际提交到磁盘清单。
+     * 将已有契约表示的右斜二叉树导入磁盘树。先校验并批量构建替代分片，再一次提交清单；
+     * 提交成功后替换内存视图并删除旧分片。
      *
      * @param root 二叉树根节点
      */
@@ -840,7 +841,8 @@ public final class FileTreeEngine<K extends Comparable<K>, V>
                 if (end == start) {
                     throw new IllegalStateException("磁盘树页容量超限；无法构建内部索引页");
                 }
-                if (end - start == 1 && level.size() > 1) {
+                // 尾部单子页保留这一层；仍有后续子页却无法配对时才是真正超容量。
+                if (end - start == 1 && end < level.size()) {
                     throw new IllegalStateException("磁盘树页容量超限；内部页无法容纳分隔键和两个子页");
                 }
                 parents.add(new PageRef(appendPage(shard, parent), level.get(end - 1).maxKey));

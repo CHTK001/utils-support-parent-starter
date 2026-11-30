@@ -12,7 +12,7 @@ RocksDB 嵌入式键值数据库支持模块
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-rocksdb-starter</artifactId>
-    <version>${project.version}</version>
+    <version>4.0.0.51</version>
 </dependency>
 ```
 
@@ -138,7 +138,7 @@ series.purge("ms_monitor_metric_cpu", 1L, "cpu_usage", System.currentTimeMillis(
 
 ## 配置说明
 
-本模块为零配置模块，引入依赖后即可使用。RocksDB 为嵌入式数据库，数据存储在本地文件目录。
+本模块没有 Spring 配置绑定，也没有 `application.yml` 属性前缀；RocksDB 是嵌入式数据库，数据目录必须由调用方通过 `addDataSource(name, path)`（同步引擎）或 `SeriesEngine` 的 `path` 属性显式指定。引入依赖只代表 SPI 实现可用，不会自动创建或打开某个目录。
 
 ## 并发语义
 

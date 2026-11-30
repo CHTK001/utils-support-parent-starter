@@ -14,9 +14,21 @@
 
 支付请求与响应契约由传递依赖的 [payment-starter](../../utils-support-core-parent/utils-support-payment-starter/README.md) 提供。
 
-## 创建渠道并发起支付
+## SPI 发现与配置边界
 
-使用有配置的构造器。无参构造器仅供 SPI 发现，内部支付服务为 `null`，不能直接用于实际下单。
+`PaymentChannel` 是 SPI：`ServiceProvider.of(PaymentChannel.class).getExtensions()` 可枚举渠道，`PaymentChannel.getChannel("tenpay")` 取实例。但 `PaymentChannel` 只有无参 SPI 工厂，取到的 `TenpayProvider` 内部 `WxPayService` 为 `null`，**不能用于实际下单**。这是当前契约的限制，不是配置没读到。
+
+```java
+import com.chua.payment.spi.PaymentChannel;
+import com.chua.common.support.spi.ServiceProvider;
+
+System.out.println(ServiceProvider.of(PaymentChannel.class).getExtensions()); // 包含 tenpay
+PaymentChannel discovered = PaymentChannel.getChannel("tenpay"); // 仅发现，不能下单
+```
+
+需要商户配置时必须使用带 `TenpayConfig` 的构造器，下面的完整示例展示从配置到下单的过程。
+
+## 创建渠道并发起支付
 
 ```java
 import com.chua.payment.spi.PaymentChannel;

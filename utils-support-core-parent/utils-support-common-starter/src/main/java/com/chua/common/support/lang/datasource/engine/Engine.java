@@ -12,6 +12,8 @@ import com.chua.common.support.lang.datasource.engine.wrapper.SqlQueryBuilder;
 import com.chua.common.support.lang.datasource.flyway.DefaultFlyway;
 import com.chua.common.support.lang.datasource.flyway.Flyway;
 import com.chua.common.support.lang.datasource.meta.MetaData;
+import com.chua.common.support.network.invoker.InvocationRequest;
+import com.chua.common.support.network.invoker.Invoker;
 import com.chua.common.support.spi.ServiceProvider;
 
 import java.util.List;
@@ -45,6 +47,14 @@ import com.chua.common.support.utils.CollectionUtils;
  * <b>能力探测</b>：并非所有引擎都支持全部能力。使用前先问
  * {@link #supportsSql()}（是否支持原生语句）与 {@link #supportsMeta()}（是否支持元数据操作），
  * 不要用 {@code getExecutor() == null} 之类的实现细节代替判断。
+ * </p>
+ * <p>
+ * <b>调用器能力</b>：本接口同时是 {@link Invoker}。直接式调用用
+ * {@link #invoke(InvocationRequest)} 提交 {@link SqlInvocation}（语句级原语：
+ * 执行 / 查询 / 单行 / 计数 / 存在性），由各引擎按其 {@code supportsSql()} 能力执行；
+ * 声明式代理不受支持——引擎是本地数据访问，没有可代理的远端接口，调用 {@code create}
+ * 会明确抛 {@link UnsupportedOperationException}。对象级读写归 ORM 调用器，不在引擎里做
+ * 实体映射。
  * </p>
  * <p>
  * <b>拦截器</b>：所有原生语句与 Lambda 终端执行都会回调 {@link #interceptors()} 返回的
@@ -127,7 +137,7 @@ import com.chua.common.support.utils.CollectionUtils;
  * @author CH
  * @since 2024/12/12
  */
-public interface Engine extends AutoCloseable {
+public interface Engine extends Invoker, AutoCloseable {
 
     /**
      * Engine SPI 扩展名，用于 {@code META-INF/extensions/} 注册与 SPI 查找。

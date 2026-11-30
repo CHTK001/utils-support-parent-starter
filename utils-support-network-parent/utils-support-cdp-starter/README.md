@@ -23,12 +23,12 @@
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-cdp-starter</artifactId>
-    <version>4.0.0.42</version>
+    <version>4.0.0.51</version>
 </dependency>
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-crawler-starter</artifactId>
-    <version>4.0.0.42</version>
+    <version>4.0.0.51</version>
 </dependency>
 ```
 

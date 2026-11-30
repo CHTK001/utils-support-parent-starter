@@ -14,13 +14,30 @@ JDK 25：
 </dependency>
 ```
 
-POM 直接依赖 `utils-support-common-starter` 与 `tablesaw-core:0.44.4`，无需数据库服务。`Engine` SPI 名为 `tablesaw`；CSV 加载/保存是实现扩展方法，使用这些方法时可直接创建 `TablesawEngine`。
+POM 直接依赖 `utils-support-common-starter` 与 `tablesaw-core:0.44.4`，无需数据库服务。`Engine` SPI 名为 `tablesaw`，只做查询、更新、删除时按 SPI 使用公共 `Engine` 契约：
+
+```java
+import com.chua.common.support.lang.datasource.engine.Engine;
+import com.chua.common.support.spi.ServiceProvider;
+
+System.out.println(ServiceProvider.of(Engine.class).getExtensions()); // 包含 tablesaw
+Engine engine = Engine.create("tablesaw");
+// 先通过 store(...) 或实现扩展的 load(...) 装入数据，再用 Engine 的
+// query/update/delete 契约查询；调用方不需要知道 TablesawEngine 类型
+System.out.println(engine.query(Person.class).ge(Person::getAge, 18).count());
+```
+
+`Engine.create` 返回 SPI 共享实例；本实现的 `close()` 会清空内存注册表，是否关闭由宿主统一决定，业务不要在每个查询里关闭共享引擎。
+
+CSV 的 `load` / `save`、`store`、`getTable` 等是本实现的扩展方法，公共 `Engine` 契约上没有；需要这些能力时才窄化到 `TablesawEngine`。这是实现类型出现的唯一理由，不应把 `new TablesawEngine()` 当作通用查询入口。
 
 ## 从 CSV 加载、查询并保存
 
 实体需要无参构造器及可写属性；以下类名 `Person` 对应内存表名 `person`，CSV 的列名为 `name,age`。
 
 ```java
+import com.chua.common.support.lang.datasource.engine.Engine;
+import com.chua.common.support.spi.ServiceProvider;
 import com.chua.tablesaw.support.engine.TablesawEngine;
 
 public class TablesawExample {
@@ -35,7 +52,9 @@ public class TablesawExample {
     }
 
     public static void main(String[] args) {
-        try (var engine = new TablesawEngine()) {
+        // SPI 新建独立引擎；load/save 是本实现的扩展方法，取到后窄化
+        Engine spi = ServiceProvider.of(Engine.class).getNewExtension("tablesaw");
+        try (var engine = (TablesawEngine) spi) {
             engine.load("person", "people.csv", "UTF-8");
             var adults = engine.query(Person.class)
                     .ge(Person::getAge, 18)
@@ -63,7 +82,8 @@ public class TablesawExample {
 var person = new TablesawExample.Person();
 person.setName("Alice");
 person.setAge(28);
-try (var engine = new TablesawEngine()) {
+Engine spi = ServiceProvider.of(Engine.class).getNewExtension("tablesaw");
+try (var engine = (TablesawEngine) spi) {
     engine.store("person", java.util.List.of(person));
     long count = engine.query(TablesawExample.Person.class)
             .ge(TablesawExample.Person::getAge, 18).count();

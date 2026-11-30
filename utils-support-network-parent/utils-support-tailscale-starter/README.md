@@ -10,7 +10,7 @@ Tailscale Funnel 客户端：通过子进程调用官方 `tailscale` 命令行�
 - **子进程管理**：`create()` 自动定位 CLI → `url()`/`port()` 指定本地服务 → `start()` 建隧道
 - **链式 API**：与 `CloudflareTunnelClient` 对标的单端点风格，try-with-resources 优雅关闭
 - **输出消费**：独立线程持续消费 stdout 直至进程退出，避免管道满而挂起
-- **面试/错误转换**：`failed to connect to local tailscaled process` 与 `please run tailscale up` 会转为 `IllegalStateException`，而非挂起
+- **异常/错误转换**：`failed to connect to local tailscaled process` 与 `please run tailscale up` 会转为 `IllegalStateException`，而非挂起
 - **认证 Key 注入**：`authKey()` 写入子进程的 `TS_AUTHKEY` 环境变量（同 `tailscale up --auth-key`）
 - **跨平台定位**：Windows 自动查 `C:\Program Files\Tailscale\tailscale.exe`，Linux/macOS 查 PATH（可通过 `TAILSCALE_BIN` 或 `binary()` 指定）
 
@@ -22,7 +22,7 @@ Tailscale Funnel 客户端：通过子进程调用官方 `tailscale` 命令行�
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-tailscale-starter</artifactId>
-    <version>4.0.0.50</version>
+    <version>4.0.0.51</version>
 </dependency>
 ```
 
@@ -123,7 +123,7 @@ Spring Boot 项目直接引入 `spring-support-tailscale-starter` 即可。
 
 | Tailscale CLI | utils-support-tailscale-starter | spring-support-tailscale-starter |
 |:-------------:|:-------------------------------:|:--------------------------------:|
-| 1.102.4       | 4.0.0.50                        | 4.0.0.51                         |
+| 1.102.4       | 4.0.0.51                        | 4.0.0.51                         |
 
 ---
 

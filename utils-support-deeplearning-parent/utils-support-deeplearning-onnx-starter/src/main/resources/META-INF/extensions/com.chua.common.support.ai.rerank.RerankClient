@@ -1,0 +1,2 @@
+bge=com.chua.deeplearning.support.onnx.rerank.OnnxRerankClient
+onnx=com.chua.deeplearning.support.onnx.rerank.OnnxRerankClient

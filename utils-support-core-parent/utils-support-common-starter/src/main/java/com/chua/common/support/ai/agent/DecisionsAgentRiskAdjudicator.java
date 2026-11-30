@@ -30,6 +30,16 @@ import com.chua.common.support.utils.StringUtils;
  */
 public class DecisionsAgentRiskAdjudicator implements AgentRiskAdjudicator {
 
+    /** 只用于决策证据出站脱敏，不在此处重复定义隐私/凭据规则。 */
+    private static final AgentContentGuard EVIDENCE_GUARD = HeuristicAgentContentGuard.builder()
+            .detectInjection(false)
+            .extraSecretPattern("(?i)(?:\"|')?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|authorization|client[_-]?secret)(?:\"|')?\\s*[:=]\\s*(?:\"(?:\\\\.|[^\"\\\\])*\"?|'(?:\\\\.|[^'\\\\])*'?|[^\\s,;\"'&}]+)")
+            .extraSecretPattern("(?i)authorization\\s*[:=]\\s*[^\\r\\n,}]*")
+            .extraSecretPattern("(?i)--(?:password|passwd|token|api[_-]?key|client[_-]?secret)(?:\\s+|=)(?:\"[^\"]*\"?|'[^']*'?|[^\\s]+)")
+            .extraSecretPattern("(?i)[a-z][a-z0-9+.-]*://[^\\s/@]+:[^\\s/@]+@")
+            .extraSecretPattern("(?s)-----BEGIN\\s+[A-Z ]*PRIVATE KEY-----[\\s\\S]*")
+            .build();
+
     /**
      * 送给决策模型的问题名（同一请求内唯一，答案按名回填）
      */
@@ -39,6 +49,9 @@ public class DecisionsAgentRiskAdjudicator implements AgentRiskAdjudicator {
      * 送审证据中工具入参的最大保留字符数
      */
     public static final int MAX_EVIDENCE_CHARS = 2000;
+
+    /** 置信度不足时不自动批准或拒绝，统一转人工确认。 */
+    public static final double MIN_DECISION_CONFIDENCE = 0.80d;
 
     /**
      * 决策客户端
@@ -50,10 +63,13 @@ public class DecisionsAgentRiskAdjudicator implements AgentRiskAdjudicator {
      */
     private final boolean autoApproveHighRisk;
 
+    /** 自动裁决所需的最低置信度。 */
+    private final double minimumConfidence;
+
     /**
      * 构造裁决器（高风险默认转人工确认）。
      *
-     * @param decisionsClient 决策客户端，不应为 null
+     * @param decisionsClient 决策客户端；不可用时为 null，中风险转人工
      */
     public DecisionsAgentRiskAdjudicator(DecisionsClient decisionsClient) {
         this(decisionsClient, false);
@@ -62,15 +78,26 @@ public class DecisionsAgentRiskAdjudicator implements AgentRiskAdjudicator {
     /**
      * 构造裁决器。
      *
-     * @param decisionsClient     决策客户端，不应为 null
+     * @param decisionsClient     决策客户端；不可用时为 null，中风险转人工
      * @param autoApproveHighRisk 高风险是否允许决策模型放行
      */
     public DecisionsAgentRiskAdjudicator(DecisionsClient decisionsClient, boolean autoApproveHighRisk) {
-        if (decisionsClient == null) {
-            throw new NullPointerException("decisionsClient 不能为 null");
-        }
+        this(decisionsClient, autoApproveHighRisk, MIN_DECISION_CONFIDENCE);
+    }
+
+    /**
+     * 构造可配置置信度的裁决器。
+     *
+     * @param decisionsClient 决策客户端；不可用时为 null，中风险转人工
+     * @param autoApproveHighRisk 高风险是否允许决策模型放行
+     * @param minimumConfidence 自动裁决所需的最低置信度
+     */
+    public DecisionsAgentRiskAdjudicator(DecisionsClient decisionsClient, boolean autoApproveHighRisk,
+                                        double minimumConfidence) {
+        new AgentDecisionConfig(true, true, false, autoApproveHighRisk, minimumConfidence);
         this.decisionsClient = decisionsClient;
         this.autoApproveHighRisk = autoApproveHighRisk;
+        this.minimumConfidence = minimumConfidence;
     }
 
     /**
@@ -123,6 +150,10 @@ public class DecisionsAgentRiskAdjudicator implements AgentRiskAdjudicator {
      * @return 裁决结论（任何失败均兜底为需人工确认）
      */
     private AgentRiskDecision adjudicateByDecisionModel(AgentRiskRequest request, String level) {
+        if (decisionsClient == null) {
+            return new AgentRiskDecision(AgentRiskDecision.Verdict.CONFIRM_REQUIRED, level,
+                    "决策供应商不可用，转人工确认", null);
+        }
         try {
             String evidence = buildEvidence(request, level);
             DecisionQuestion question = DecisionQuestion.noul(QUESTION_NAME,
@@ -135,8 +166,29 @@ public class DecisionsAgentRiskAdjudicator implements AgentRiskAdjudicator {
                 return new AgentRiskDecision(AgentRiskDecision.Verdict.CONFIRM_REQUIRED, level,
                         "决策模型未给出结论，转人工确认", null);
             }
+            if (!answer.hasValidNoulEvidence()) {
+                return new AgentRiskDecision(AgentRiskDecision.Verdict.CONFIRM_REQUIRED, level,
+                        "决策证据无效或相互矛盾，转人工确认", null);
+            }
             Boolean predicate = answer.predicate();
-            Double confidence = answer.probability();
+            Double probability = answer.probability() != null ? answer.probability()
+                    : answer.probabilities() == null ? null : answer.probabilities().get(DecisionAnswer.YES_LABEL);
+            if (probability != null && (!Double.isFinite(probability) || probability < 0d
+                    || probability > 1d || probability == 0.5d
+                    || predicate == null || predicate != (probability > 0.5d))) {
+                return new AgentRiskDecision(AgentRiskDecision.Verdict.CONFIRM_REQUIRED, level,
+                        "决策概率无效或与结论矛盾，转人工确认", null);
+            }
+            Double confidence = answer.confidence() != null ? answer.confidence()
+                    : probability == null ? null : Math.max(probability, 1d - probability);
+            if (confidence != null && probability != null) {
+                confidence = Math.min(confidence, Math.max(probability, 1d - probability));
+            }
+            if (predicate == null || confidence == null || !Double.isFinite(confidence)
+                    || confidence < minimumConfidence || confidence > 1d) {
+                return new AgentRiskDecision(AgentRiskDecision.Verdict.CONFIRM_REQUIRED, level,
+                        "决策置信度不足，转人工确认", confidence);
+            }
             if (Boolean.TRUE.equals(predicate)) {
                 return new AgentRiskDecision(AgentRiskDecision.Verdict.ALLOW, level,
                         "决策模型允许执行（风险等级 " + level + "）", confidence);
@@ -149,7 +201,7 @@ public class DecisionsAgentRiskAdjudicator implements AgentRiskAdjudicator {
                     "决策模型答案不明确，转人工确认", confidence);
         } catch (Exception e) {
             return new AgentRiskDecision(AgentRiskDecision.Verdict.CONFIRM_REQUIRED, level,
-                    "决策调用失败，转人工确认: " + e.getMessage(), null);
+                    "决策调用失败，转人工确认", null);
         }
     }
 
@@ -163,22 +215,26 @@ public class DecisionsAgentRiskAdjudicator implements AgentRiskAdjudicator {
     private String buildEvidence(AgentRiskRequest request, String level) {
         StringBuilder sb = new StringBuilder();
         sb.append("请裁决一次 AI Agent 工具调用是否放行。\n");
-        if (request.agentId() != null) {
-            sb.append("Agent: ").append(request.agentId()).append('\n');
-        }
-        if (request.sessionId() != null) {
-            sb.append("会话: ").append(request.sessionId()).append('\n');
-        }
         sb.append("工具: ").append(request.toolName()).append('\n');
         sb.append("风险等级: ").append(level).append('\n');
         sb.append("入参: ");
         String input = request.toolInput();
         if (StringUtils.isEmpty(input)) {
             sb.append("(无)");
-        } else if (input.length() <= MAX_EVIDENCE_CHARS) {
-            sb.append(input);
         } else {
-            sb.append(input, 0, MAX_EVIDENCE_CHARS).append("...(已截断)");
+            boolean truncated = input.length() > MAX_EVIDENCE_CHARS;
+            String boundedInput = truncated ? input.substring(0, MAX_EVIDENCE_CHARS) : input;
+            AgentContentVerdict verdict = EVIDENCE_GUARD.inspect(new AgentContentRequest(
+                    AgentContentKind.MODEL_OUTPUT, null, null, boundedInput, null));
+            // 护栏达到审计上限时可能停止后续规则，整段省略以免泄露尚未检查的凭据。
+            if (verdict.action() == AgentContentVerdict.Action.BLOCK || verdict.findings().size() >= 64) {
+                sb.append("(敏感信息过多，已省略入参)");
+            } else {
+                sb.append(verdict.content() != null ? verdict.content() : boundedInput);
+            }
+            if (truncated) {
+                sb.append("...(已截断)");
+            }
         }
         return sb.toString();
     }

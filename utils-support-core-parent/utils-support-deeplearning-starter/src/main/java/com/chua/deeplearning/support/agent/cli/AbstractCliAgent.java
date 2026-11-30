@@ -1,0 +1,854 @@
+package com.chua.deeplearning.support.agent.cli;
+
+import com.chua.common.support.ai.agent.Agent;
+import com.chua.common.support.ai.agent.AgentBudget;
+import com.chua.common.support.ai.agent.AgentCancellationToken;
+import com.chua.common.support.ai.agent.AgentCompressionConfig;
+import com.chua.common.support.ai.agent.AgentContentGuard;
+import com.chua.common.support.ai.agent.AgentDebugHook;
+import com.chua.common.support.ai.agent.AgentDecisionConfig;
+import com.chua.common.support.ai.agent.AgentDefinition;
+import com.chua.common.support.ai.agent.AgentEvalHook;
+import com.chua.common.support.ai.agent.AgentLoopGuard;
+import com.chua.common.support.ai.agent.AgentMode;
+import com.chua.common.support.ai.agent.AgentOrchestrator;
+import com.chua.common.support.ai.agent.AgentPlanConfirmation;
+import com.chua.common.support.ai.agent.AgentPlanHook;
+import com.chua.common.support.ai.agent.AgentResponse;
+import com.chua.common.support.ai.agent.AgentRetryConfig;
+import com.chua.common.support.ai.agent.AgentRiskAdjudicator;
+import com.chua.common.support.ai.agent.AgentStreamEvent;
+import com.chua.common.support.ai.agent.AgentToolSafetyPolicy;
+import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.chat.ChatClientSetting;
+import com.chua.common.support.ai.chat.DecisionsClient;
+import com.chua.common.support.ai.mcp.McpManager;
+import com.chua.common.support.ai.memory.MemoryConfig;
+import com.chua.common.support.ai.skill.SkillHandler;
+import com.chua.common.support.ai.skill.SkillManager;
+import com.chua.common.support.lang.json.Json;
+import com.chua.common.support.lang.json.JsonNode;
+import com.chua.common.support.utils.DigestUtils;
+import com.chua.common.support.utils.PathContainment;
+import com.chua.deeplearning.support.engine.CliModelRunner;
+import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
+
+import java.io.IOException;
+import java.net.URI;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+
+/**
+ * Shared contract, session isolation and lifecycle for optional native CLI Agents.
+ *
+ * <p>These executors are SINGLE leaves. They use the selected channel's model,
+ * endpoint and API key without enforcing any model/vendor naming convention.
+ * Native read-only permissions do not implement the host tool approval bridge.</p>
+ *
+ * @author CH
+ * @since 4.0.0.51
+ */
+public abstract class AbstractCliAgent implements Agent {
+
+    /** Default bounded duration even when the caller has no time budget. */
+    private static final long DEFAULT_TIMEOUT_MILLIS = 300_000;
+
+    /** Prompt limit prevents allocating unbounded pipe buffers. */
+    private static final int MAX_INPUT_CHARS = 4 * 1024 * 1024;
+
+    /** Provider identifier, independent of model provider. */
+    private final String provider;
+
+    /** Existing-only native executable locator. */
+    private final CliModelRunner.CliDescriptor descriptor;
+
+    /** Active invocation; one instance cannot run two turns concurrently. */
+    private final AtomicReference<CliAgentProcess> active = new AtomicReference<>();
+
+    /** Closed agents cannot create additional processes. */
+    private final AtomicBoolean closed = new AtomicBoolean();
+
+    /** Cooperative interruption and loop counters. */
+    private volatile AgentLoopGuard guard = new AgentLoopGuard();
+
+    /** External cancellation token. */
+    private volatile AgentCancellationToken cancellation = AgentCancellationToken.none();
+
+    /** Channel client used only as a configuration source, never closed here. */
+    private volatile ChatClient client;
+
+    /** Main Agent metadata. */
+    private volatile AgentDefinition definition;
+
+    /** Explicitly authorized workspace; never falls back to process cwd. */
+    private volatile Path workspace;
+
+    /** Business session identity, distinct from the native CLI session UUID. */
+    private volatile String businessSession;
+
+    /**
+     * Creates an optional executor without starting or installing anything.
+     *
+     * @param provider Agent SPI name
+     * @param binary native executable name
+     */
+    protected AbstractCliAgent(String provider, String binary) {
+        this.provider = provider;
+        descriptor = new CliModelRunner.CliDescriptor(provider, binary, List.of(), null, null);
+    }
+
+    /**
+     * Declares only capabilities actually implemented by this adapter.
+     *
+     * @return immutable capability names
+     */
+    @Override
+    public Set<String> supportedFeatures() {
+        return Set.of("mode:SINGLE", "stream", "native-session", "native-read-only", "shell-control");
+    }
+
+    /** @return true when an existing native executable can be used directly */
+    @Override
+    public boolean available() {
+        return executable() != null;
+    }
+
+    /** @return actionable availability reason without starting a CLI */
+    @Override
+    public String unavailableReason() {
+        return available() ? null : "Install the native CLI and set deeplearning.cli." + provider
+                + ".bin to its executable; shell wrappers are not executed";
+    }
+
+    /**
+     * Resolves an existing executable, including known Windows npm native layouts.
+     *
+     * @return executable path, or null
+     */
+    final Path executable() {
+        Path located = CliModelRunner.probe(descriptor);
+        if (located == null) {
+            return null;
+        }
+        String name = located.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (!System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")
+                || name.endsWith(".exe")) {
+            return located;
+        }
+        return npmExecutable(located.getParent());
+    }
+
+    /**
+     * Looks for a known native npm executable without evaluating a shell wrapper.
+     *
+     * @param npmDirectory directory containing the PATH wrapper
+     * @return native executable, or null
+     */
+    protected abstract Path npmExecutable(Path npmDirectory);
+
+    /**
+     * Builds individual argv entries for a native turn.
+     *
+     * @param executable existing native executable
+     * @param channel explicit channel configuration
+     * @param nativeSession previous native session, or null
+     * @return argv without secrets or user prompt
+     */
+    protected abstract List<String> command(Path executable, Channel channel, String nativeSession);
+
+    /**
+     * Creates an isolated child environment.
+     *
+     * @param channel channel configuration
+     * @param stateDirectory isolated native state root
+     * @return child-only environment overlay
+     */
+    protected abstract Map<String, String> environment(Channel channel, Path stateDirectory) throws IOException;
+
+    /**
+     * Dispatches an event to the corresponding native parser.
+     *
+     * @param protocol invocation-local parser
+     * @param event parsed JSON object
+     */
+    protected abstract void parse(CliAgentProtocol protocol, JsonNode event);
+
+    /**
+     * Runs a turn and aggregates only the common stream's text and usage.
+     *
+     * @param input user prompt
+     * @return completed response
+     */
+    @Override
+    public AgentResponse run(String input) {
+        StringBuilder output = new StringBuilder();
+        AtomicReference<com.chua.common.support.ai.AiUsage> usage = new AtomicReference<>();
+        execute(input, new CliAgentProcess(), event -> {
+            if (event.getType() == AgentStreamEvent.Type.REASONING_DELTA) {
+                output.append(event.getDelta());
+            } else if (event.getType() == AgentStreamEvent.Type.COMPLETE) {
+                usage.set(event.getUsage());
+            }
+        });
+        return AgentResponse.builder().output(output.toString()).mode(AgentMode.SINGLE.name())
+                .selectedAgent(agentId()).usage(usage.get())
+                .metadata(Map.of("provider", provider, "permissions", "native-read-only")).build();
+    }
+
+    /**
+     * Executes blocking native I/O on boundedElastic; subscriber cancellation owns
+     * only this subscription's process, including cancellation before startup.
+     *
+     * @param input user prompt
+     * @return real native event stream
+     */
+    @Override
+    public Flux<AgentStreamEvent> runStream(String input) {
+        return Flux.<AgentStreamEvent>create(sink -> {
+            CliAgentProcess execution = new CliAgentProcess();
+            sink.onCancel(execution::cancel);
+            if (!sink.isCancelled()) {
+                try {
+                    execute(input, execution, event -> {
+                        if (!sink.isCancelled()) {
+                            sink.next(event);
+                        }
+                    });
+                    sink.complete();
+                } catch (RuntimeException e) {
+                    if (!sink.isCancelled()) {
+                        sink.next(AgentStreamEvent.builder().type(AgentStreamEvent.Type.ERROR)
+                                .agentId(agentId()).toolOutput(e.getMessage())
+                                .timestamp(System.currentTimeMillis()).build());
+                        sink.complete();
+                    }
+                }
+            }
+        }).subscribeOn(Schedulers.boundedElastic());
+    }
+
+    /**
+     * Validates, locks and runs one process. Partial or failed output never emits
+     * COMPLETE and never replaces the saved successful native session.
+     *
+     * @param input user input
+     * @param execution process owner
+     * @param receiver common event consumer
+     */
+    private void execute(String input, CliAgentProcess execution, Consumer<AgentStreamEvent> receiver) {
+        if (input == null || input.isBlank() || input.length() > MAX_INPUT_CHARS) {
+            throw new IllegalArgumentException("A non-blank prompt within the CLI size limit is required");
+        }
+        if (closed.get()) {
+            throw new IllegalStateException("Native CLI Agent is closed");
+        }
+        if (!active.compareAndSet(null, execution)) {
+            throw new IllegalStateException("Native CLI Agent already has an active turn");
+        }
+        try {
+            if (closed.get()) {
+                throw new IllegalStateException("Native CLI Agent is closed");
+            }
+            guard.reset();
+            Channel channel = channel();
+            String displayId = agentId();
+            String businessId = businessSession;
+            Path root = workspace;
+            if (root == null || !Files.isDirectory(root)) {
+                throw new IllegalStateException("An existing explicit Agent workspace is required");
+            }
+            Path binary = executable();
+            if (binary == null) {
+                throw new IllegalStateException(unavailableReason());
+            }
+            Path state = stateDirectory(root, channel, displayId, businessId);
+            Path lockPath = owned(state, "turn.lock");
+            try (FileChannel lockChannel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                 FileLock lock = lockChannel.tryLock()) {
+                if (lock == null) {
+                    throw new IllegalStateException("This native CLI session already has an active turn");
+                }
+                Path sessionPath = owned(state, "native-session");
+                String previous = readSession(sessionPath, businessId);
+                CliAgentProtocol protocol = new CliAgentProtocol(displayId, receiver);
+                int exit = execution.execute(command(binary, channel, previous), environment(channel, state), root,
+                        input, channel.timeoutMillis(), () -> cancellation.isCancelled() || guard.isInterrupted(), line -> {
+                            JsonNode event;
+                            try {
+                                event = Json.parse(line);
+                            } catch (RuntimeException e) {
+                                throw new IllegalStateException("Native CLI produced invalid JSON");
+                            }
+                            if (!event.isObject()) {
+                                throw new IllegalStateException("Native CLI produced a non-object JSON event");
+                            }
+                            parse(protocol, event);
+                        });
+                if (protocol.failure() != null) {
+                    throw new IllegalStateException(protocol.failure());
+                }
+                if (exit != 0 || !protocol.complete()) {
+                    String diagnosis = execution.diagnostic();
+                    throw new IllegalStateException(diagnosis != null ? diagnosis
+                            : "Native CLI ended without a successful terminal event (exit=" + exit + ")");
+                }
+                if (businessId != null && protocol.sessionId() != null) {
+                    Files.writeString(sessionPath, protocol.sessionId(), StandardCharsets.UTF_8);
+                }
+                receiver.accept(AgentStreamEvent.builder().type(AgentStreamEvent.Type.COMPLETE)
+                        .agentId(displayId).usage(protocol.usage()).timestamp(System.currentTimeMillis()).build());
+            } catch (OverlappingFileLockException e) {
+                throw new IllegalStateException("This native CLI session already has an active turn");
+            }
+        } catch (CancellationException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException("Native CLI invocation interrupted");
+        } catch (IOException e) {
+            throw new IllegalStateException("Native CLI could not start or access its isolated session state");
+        } catch (java.util.concurrent.TimeoutException e) {
+            throw new IllegalStateException("Native CLI invocation timed out");
+        } finally {
+            execution.close();
+            active.compareAndSet(execution, null);
+        }
+    }
+
+    /**
+     * Snapshots explicit channel credentials without invoking a model.
+     *
+     * @return validated channel configuration
+     */
+    private Channel channel() {
+        ChatClient current = client;
+        if (current == null) {
+            throw new IllegalStateException("An explicit ChatClient channel is required");
+        }
+        ChatClientSetting setting = current.getSetting();
+        String model = current.getModel();
+        if ((model == null || model.isBlank()) && setting != null) {
+            model = setting.getModel();
+        }
+        String key = current.getApiKey();
+        if (model == null || model.isBlank() || key == null || key.isBlank()) {
+            throw new IllegalStateException("The native CLI requires an explicit channel model and API key");
+        }
+        if (key.chars().anyMatch(value -> value < 32 || value == 127)) {
+            // ProcessBuilder's invalid-environment exception includes the value.
+            throw new IllegalArgumentException("The native CLI channel API key contains unsupported control characters");
+        }
+        String endpoint = current.getBaseUrl();
+        if (endpoint != null && !endpoint.isBlank()) {
+            URI uri;
+            try {
+                uri = URI.create(endpoint);
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("The native CLI channel endpoint is invalid");
+            }
+            if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null) {
+                throw new IllegalArgumentException("The native CLI requires an HTTP(S) endpoint without embedded credentials");
+            }
+        }
+        if (setting != null && setting.getExtraHeaders() != null && !setting.getExtraHeaders().isEmpty()) {
+            throw unsupported("custom channel HTTP headers");
+        }
+        long timeout = setting != null && setting.getTimeoutMillis() != null && setting.getTimeoutMillis() > 0
+                ? setting.getTimeoutMillis() : DEFAULT_TIMEOUT_MILLIS;
+        String system = getSystemPrompt();
+        if ((system == null || system.isBlank()) && setting != null) {
+            system = setting.getSystem();
+        }
+        return new Channel(model, key, endpoint, system, timeout);
+    }
+
+    /**
+     * Creates a private state namespace distinct for workspace, user channel,
+     * Agent, business session and model. No user credentials are persisted.
+     *
+     * @param root authorized workspace
+     * @param channel immutable channel snapshot
+     * @param displayId snapshot of the configured Agent identity
+     * @param businessId snapshot of the configured business session identity
+     * @return private state directory
+     * @throws IOException directory creation failure
+     */
+    final Path stateDirectory(Path root, Channel channel, String displayId, String businessId) throws IOException {
+        Path base = Path.of(System.getProperty("deeplearning.agent.cli.state-dir",
+                Path.of(System.getProperty("java.io.tmpdir"), "chua-agent-cli").toString())).toAbsolutePath().normalize();
+        Files.createDirectories(base);
+        String identity = Json.toJson(List.of(provider, root.toRealPath().toString(), displayId,
+                businessId == null ? java.util.UUID.randomUUID().toString() : businessId,
+                channel.model(), channel.endpoint() == null ? "" : channel.endpoint(), DigestUtils.sha256(channel.key())));
+        Path state = PathContainment.requireUnaliased(base, base.resolve(DigestUtils.sha256(identity)));
+        Files.createDirectories(state);
+        if (Files.getFileStore(state).supportsFileAttributeView("posix")) {
+            Files.setPosixFilePermissions(state, PosixFilePermissions.fromString("rwx------"));
+        }
+        return state;
+    }
+
+    /**
+     * Validates one owned state path against symlink redirection.
+     *
+     * @param state private namespace
+     * @param name fixed file/directory name
+     * @return contained path
+     */
+    protected static Path owned(Path state, String name) {
+        return PathContainment.requireUnaliased(state, state.resolve(name));
+    }
+
+    /**
+     * Loads only a bounded native UUID; corrupt state requires explicit recovery.
+     *
+     * @param path native session mapping
+     * @param businessId snapshot of the configured business session identity
+     * @return UUID or null
+     * @throws IOException state read failure
+     */
+    private String readSession(Path path, String businessId) throws IOException {
+        if (businessId == null || !Files.exists(path)) {
+            return null;
+        }
+        if (Files.size(path) > 128) {
+            throw new IllegalStateException("Native CLI session mapping is invalid");
+        }
+        String value = Files.readString(path, StandardCharsets.UTF_8).trim();
+        try {
+            return java.util.UUID.fromString(value).toString();
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("Native CLI session mapping is invalid");
+        }
+    }
+
+    /** @return stable display identifier */
+    private String agentId() {
+        AgentDefinition current = definition;
+        return current != null && current.getId() != null ? current.getId() : provider;
+    }
+
+    /**
+     * Creates a native argv list with an executable first.
+     *
+     * @param executable native binary
+     * @param arguments individual arguments
+     * @return mutable argv for subclass additions
+     */
+    protected static List<String> arguments(Path executable, String... arguments) {
+        List<String> result = new ArrayList<>(arguments.length + 16);
+        result.add(executable.toString());
+        result.addAll(List.of(arguments));
+        return result;
+    }
+
+    /**
+     * Explicit immutable channel snapshot. String rendering excludes credentials.
+     *
+     * @param model arbitrary model identifier
+     * @param key secret API key, passed only via child environment
+     * @param endpoint optional compatible protocol endpoint
+     * @param system optional instructions
+     * @param timeoutMillis finite execution timeout
+     */
+    protected record Channel(String model, String key, String endpoint, String system, long timeoutMillis) {
+        /** @return credential-free channel description */
+        @Override
+        public String toString() {
+            return "Channel[model=" + model + ", timeoutMillis=" + timeoutMillis + "]";
+        }
+    }
+
+    /**
+     * Reports unsupported configuration before a process is started.
+     *
+     * @param feature configured capability
+     * @return explicit configuration failure
+     */
+    protected UnsupportedOperationException unsupported(String feature) {
+        return new UnsupportedOperationException(provider + " does not support " + feature
+                + "; use a runtime advertising the corresponding Agent capability");
+    }
+
+    /** @param value desired mode @return this Agent */
+    @Override
+    public Agent mode(AgentMode value) {
+        if (value != null && value != AgentMode.SINGLE) {
+            throw unsupported("mode " + value);
+        }
+        return this;
+    }
+
+    /** @param value channel client @return this Agent */
+    @Override
+    public Agent chatClient(ChatClient value) {
+        client = value;
+        return this;
+    }
+
+    /** @param agentId child identifier @param value child channel @return this Agent */
+    @Override
+    public Agent chatClient(String agentId, ChatClient value) {
+        throw unsupported("child Agent channels");
+    }
+
+    /** @param value explicit workspace @return this Agent */
+    @Override
+    public Agent workspace(String value) {
+        workspace = value == null || value.isBlank() ? null : Path.of(value).toAbsolutePath().normalize();
+        return this;
+    }
+
+    /** @param value business session identity @return this Agent */
+    @Override
+    public Agent sessionId(String value) {
+        businessSession = value == null || value.isBlank() ? null : value;
+        return this;
+    }
+
+    /** @param value metadata and supported configuration @return this Agent */
+    @Override
+    public Agent definition(AgentDefinition value) {
+        if (value != null) {
+            if (value.isPlanning() || !value.getAgents().isEmpty() || value.isMcp()
+                    || value.getMcpManager() != null || value.getSkillManager() != null
+                    || value.getMemoryConfig() != null || value.getPlanHook() != null || value.getDebugHook() != null) {
+                throw unsupported("planning, children, MCP, skills, managed memory or hooks in AgentDefinition");
+            }
+            retryConfig(value.getRetryConfig());
+            compressionConfig(value.getCompressionConfig());
+            maxToolIterations(value.getMaxToolIterations());
+            planMaxTask(value.getPlanMaxTask());
+        }
+        definition = value;
+        return this;
+    }
+
+    /** @return current metadata */
+    @Override
+    public AgentDefinition getDefinition() {
+        return definition;
+    }
+
+    /** @return configured system instructions */
+    @Override
+    public String getSystemPrompt() {
+        return definition == null ? null : definition.getSystemPrompt();
+    }
+
+    /** @param enabled requested shell access @return this Agent */
+    @Override
+    public Agent shellTool(boolean enabled) {
+        if (enabled) {
+            throw unsupported("shell execution; native tools are restricted to read-only access");
+        }
+        return this;
+    }
+
+    /** @param enabled MCP flag @return this Agent */
+    @Override
+    public Agent mcp(boolean enabled) {
+        if (enabled) {
+            throw unsupported("host MCP tools");
+        }
+        return this;
+    }
+
+    /** @param value global MCP manager @return this Agent */
+    @Override
+    public Agent mcpManager(McpManager value) {
+        if (value != null) {
+            throw unsupported("host MCP tools");
+        }
+        return this;
+    }
+
+    /** @param id child ID @param value MCP manager @return this Agent */
+    @Override
+    public Agent mcpManager(String id, McpManager value) {
+        if (value != null) {
+            throw unsupported("child MCP tools");
+        }
+        return this;
+    }
+
+    /** @param value global skills @return this Agent */
+    @Override
+    public Agent skillManager(SkillManager value) {
+        if (value != null) {
+            throw unsupported("host skills");
+        }
+        return this;
+    }
+
+    /** @param id child ID @param value skills @return this Agent */
+    @Override
+    public Agent skillManager(String id, SkillManager value) {
+        if (value != null) {
+            throw unsupported("child skills");
+        }
+        return this;
+    }
+
+    /** @param name skill name @param description description @param handler callback @return this Agent */
+    @Override
+    public Agent skill(String name, String description, SkillHandler handler) {
+        throw unsupported("host skill callbacks");
+    }
+
+    /** @param value child definition @return this Agent */
+    @Override
+    public Agent subAgent(AgentDefinition value) {
+        if (value != null) {
+            throw unsupported("child Agents");
+        }
+        return this;
+    }
+
+    /** @param value managed memory configuration @return this Agent */
+    @Override
+    public Agent memoryConfig(MemoryConfig value) {
+        if (value != null) {
+            throw unsupported("host MemoryManager; native conversation history is independent");
+        }
+        return this;
+    }
+
+    /** @param enabled planning flag @return this Agent */
+    @Override
+    public Agent plan(boolean enabled) {
+        if (enabled) {
+            throw unsupported("host planning");
+        }
+        return this;
+    }
+
+    /** @param enabled initial planning mode @return this Agent */
+    @Override
+    public Agent startInPlanMode(boolean enabled) {
+        return plan(enabled);
+    }
+
+    /** @param value planning task bound @return this Agent */
+    @Override
+    public Agent planMaxTask(int value) {
+        if (value > 0) {
+            throw unsupported("host planning task limits");
+        }
+        return this;
+    }
+
+    /** @param value host tool iteration bound @return this Agent */
+    @Override
+    public Agent maxToolIterations(int value) {
+        if (value > 0) {
+            throw unsupported("host tool iteration limits");
+        }
+        return this;
+    }
+
+    /** @param value retry specification @return this Agent */
+    @Override
+    public Agent retryConfig(AgentRetryConfig value) {
+        if (value != null && value.getMaxRetries() != 0) {
+            throw unsupported("host retries; replay could duplicate native side effects");
+        }
+        return this;
+    }
+
+    /** @param value retry count @return this Agent */
+    @Override
+    public Agent maxRetries(int value) {
+        if (value != 0) {
+            throw unsupported("host retries");
+        }
+        return this;
+    }
+
+    /** @param value retry backoff @return this Agent */
+    @Override
+    public Agent retryBackoff(AgentRetryConfig.BackoffStrategy value) {
+        throw unsupported("host retry backoff");
+    }
+
+    /** @param value retry delay @return this Agent */
+    @Override
+    public Agent retryBaseDelay(long value) {
+        throw unsupported("host retry delay");
+    }
+
+    /** @param value host compression configuration @return this Agent */
+    @Override
+    public Agent compressionConfig(AgentCompressionConfig value) {
+        if (value != null && value.isEnabled()) {
+            throw unsupported("host compression configuration");
+        }
+        return this;
+    }
+
+    /** @param value host budget @return this Agent */
+    @Override
+    public Agent budget(AgentBudget value) {
+        if (value != null && value.isBounded()) {
+            throw unsupported("host budgets; configure the channel timeout for a process deadline");
+        }
+        return this;
+    }
+
+    /** @param value host risk callback @return this Agent */
+    @Override
+    public Agent riskAdjudicator(AgentRiskAdjudicator value) {
+        if (value != null) {
+            throw unsupported("host risk callbacks; native read-only permissions are enforced instead");
+        }
+        return this;
+    }
+
+    /** @param value decision client @return this Agent */
+    @Override
+    public Agent decisionsClient(DecisionsClient value) {
+        if (value != null) {
+            throw unsupported("host AI decision callbacks");
+        }
+        return this;
+    }
+
+    /** @param value requested decision configuration @return this Agent */
+    @Override
+    public Agent decisionConfig(AgentDecisionConfig value) {
+        if (value != null && value.enabled()) {
+            throw unsupported("host AI decision configuration; native tool approval has no host callback bridge");
+        }
+        return this;
+    }
+
+    /** @return disabled host decision configuration */
+    @Override
+    public AgentDecisionConfig decisionConfig() {
+        return AgentDecisionConfig.disabled();
+    }
+
+    /** @param value host tool policy @return this Agent */
+    @Override
+    public Agent toolSafetyPolicy(AgentToolSafetyPolicy value) {
+        if (value != null) {
+            throw unsupported("host tool safety callbacks");
+        }
+        return this;
+    }
+
+    /** @param value host content guard @return this Agent */
+    @Override
+    public Agent contentGuard(AgentContentGuard value) {
+        if (value != null) {
+            throw unsupported("host content guard callbacks");
+        }
+        return this;
+    }
+
+    /** @param value plan confirmation hook @return this Agent */
+    @Override
+    public Agent planConfirmation(AgentPlanConfirmation value) {
+        if (value != null) {
+            throw unsupported("host plan confirmation");
+        }
+        return this;
+    }
+
+    /** @param value debug hook @return this Agent */
+    @Override
+    public Agent debugHook(AgentDebugHook value) {
+        if (value != null) {
+            throw unsupported("host debug hooks");
+        }
+        return this;
+    }
+
+    /** @param value plan hook @return this Agent */
+    @Override
+    public Agent planHook(AgentPlanHook value) {
+        if (value != null) {
+            throw unsupported("host plan hooks");
+        }
+        return this;
+    }
+
+    /** @param value evaluation hook @return this Agent */
+    @Override
+    public Agent evalHook(AgentEvalHook value) {
+        if (value != null) {
+            throw unsupported("host evaluation hooks");
+        }
+        return this;
+    }
+
+    /** @param value host orchestrator @return this Agent */
+    @Override
+    public Agent orchestrator(AgentOrchestrator value) {
+        if (value != null) {
+            throw unsupported("host orchestration");
+        }
+        return this;
+    }
+
+    /** @param value loop guard @return this Agent */
+    @Override
+    public Agent loopGuard(AgentLoopGuard value) {
+        guard = value == null ? new AgentLoopGuard() : value;
+        return this;
+    }
+
+    /** @return current cooperative loop guard */
+    @Override
+    public AgentLoopGuard loopGuard() {
+        return guard;
+    }
+
+    /** @param value external cancellation token @return this Agent */
+    @Override
+    public Agent cancellationToken(AgentCancellationToken value) {
+        cancellation = value == null ? AgentCancellationToken.none() : value;
+        return this;
+    }
+
+    /** @return external cancellation token */
+    @Override
+    public AgentCancellationToken cancellationToken() {
+        return cancellation;
+    }
+
+    /** @return this Agent after requesting interruption */
+    @Override
+    public Agent interrupt() {
+        guard.interrupt();
+        CliAgentProcess running = active.get();
+        if (running != null) {
+            running.cancel();
+        }
+        return this;
+    }
+
+    /** Permanently closes the adapter and releases its current native process. */
+    @Override
+    public void close() {
+        closed.set(true);
+        interrupt();
+    }
+}

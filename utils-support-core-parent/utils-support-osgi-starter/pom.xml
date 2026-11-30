@@ -14,10 +14,6 @@
     </description>
     <properties>
         <maven.compiler.parameters>true</maven.compiler.parameters>
-        <java.version>25</java.version>
-        <maven.compiler.source>25</maven.compiler.source>
-        <maven.compiler.target>25</maven.compiler.target>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <felix.version>7.0.5</felix.version>
         <felix.gogo.runtime.version>1.1.6</felix.gogo.runtime.version>
         <felix.gogo.shell.version>1.1.4</felix.gogo.shell.version>

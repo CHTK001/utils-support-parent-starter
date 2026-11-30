@@ -14,33 +14,65 @@ WeVisOne-VL 的远程视觉推理客户端。Java 侧实现 `VlmClient`（SPI `w
 
 ## 快速开始
 
-先由运维准备 [python](python) 中的推理服务及模型，客户端连接已经就绪的地址：
+先由运维准备 [python](python) 中的推理服务及模型。业务代码按 SPI 获取 `VlmClient`，不直接依赖实现类：
 
 ```java
-import com.chua.deeplearning.support.wevisone.WevisoneVlClient;
+import com.chua.deeplearning.support.image.VlmClient;
 import com.chua.deeplearning.support.image.VlmRequest;
 import com.chua.deeplearning.support.image.VlmTask;
+import com.chua.common.support.spi.ServiceProvider;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-WevisoneVlClient client = new WevisoneVlClient(System.getenv("WEVISONE_URL"))
-        .timeoutSeconds(180);
-if (!client.available()) {
-    throw new IllegalStateException("视觉推理服务尚未就绪");
-}
+// 枚举当前可用的 VLM 实现；包含 wevisone
+System.out.println(ServiceProvider.of(VlmClient.class).getExtensions());
+
+VlmClient client = VlmClient.create("wevisone").model("WeVisOne-VL-2B");
 byte[] image = Files.readAllBytes(Path.of("photo.png"));
 var result = client.infer(VlmRequest.of(image, VlmTask.DETECTION, "cat\nperson"));
 System.out.println(result.text());
 System.out.println(result.objects());
 ```
 
-也可用 `VlmClient.create("wevisone")` 获取 SPI 实例；需要指定服务地址时使用具体类型的 `baseUrl(...)`。
+`VlmClient.create(name)` 内部是 `ServiceProvider.of(VlmClient.class).getNewExtension(name)`，换实现只改 SPI 名。`infer(VlmRequest)` 是接口方法，支持结构化结果；不支持指令式推理的实现按契约抛 `UnsupportedOperationException`。
+
+服务不在默认地址、或需要调整超时/就绪检查时，再用 SPI 实例做一次窄化：
+
+```java
+import com.chua.deeplearning.support.wevisone.WevisoneVlClient;
+
+VlmClient client = VlmClient.create("wevisone").model("WeVisOne-VL-2B");
+if (client instanceof WevisoneVlClient wevisone) {
+    wevisone.baseUrl(System.getenv("WEVISONE_URL")).timeoutSeconds(180);
+    if (!wevisone.available()) {
+        throw new IllegalStateException("视觉推理服务尚未就绪");
+    }
+}
+```
+
+`baseUrl(...)`、`timeoutSeconds(...)`、`available()` 是 WeVisOne 实现自己的方法，公共 `VlmClient` 上没有；先用 `instanceof` 判断再窄化，避免换实现后强转失败。`available()` 会请求 `/status`，只有服务可达且模型已加载才返回 true。
 
 ## 能力和结果
 
-`infer(VlmRequest)` 支持 [VlmTask](../../utils-support-core-parent/utils-support-deeplearning-starter/src/main/java/com/chua/deeplearning/support/image/VlmTask.java) 定义的指令任务，包括检测、指代、点、计数、分割、抠图、OCR 和自由提示。任务字段、参考框及抠图解码选项由请求传递，提示词协议由服务端实现。
+`infer(VlmRequest)` 支持 [VlmTask](../../utils-support-core-parent/utils-support-deeplearning-starter/src/main/java/com/chua/deeplearning/support/image/VlmTask.java) 定义的 11 类指令任务：
 
-`VlmResult` 返回任务、文本、对象、掩码及耗时。框和点采用归一化坐标，绘制时乘以原图尺寸；`targetMissing()` 可判断模型未找到目标。不要用空字符串推断所有任务的成功状态。
+| 枚举 | 任务键 | `query` 含义 | 结构化输出 |
+| --- | --- | --- | --- |
+| `DETECTION` | `detection` | 一个或多个类别，按行分隔 | 每个实例的框 |
+| `REFERRING` | `referring` | 一句话指代描述 | 目标框 |
+| `POINT` | `point` | 目标描述 | 中心点 |
+| `COUNT_BOX` | `count_box` | 待计数目标 | 数量与每个实例的框 |
+| `COUNT_POINT` | `count_point` | 待计数目标 | 数量与每个实例的中心点 |
+| `SEGMENTATION` | `segmentation` | 指代描述 | 框与二值/概率掩码 |
+| `MATTING` | `matting` | 指代描述 | 框与 alpha matte |
+| `OCR` | `ocr` | 可空 | 整图文字 |
+| `OCR_GROUNDING` | `ocr_grounding` | 待定位文字 | 文字所在框 |
+| `VISUAL_PROMPT` | `visual_prompt` | 可空，配合参考框 | 相似目标 |
+| `FREEFORM` | `freeform` | 原始自由指令 | 由服务端决定 |
+
+`VlmRequest` 是 record，紧凑构造器校验图像非空、任务非空，并把 `referenceBoxes` 做不可变拷贝。`prompt` 非空时优先于 `query` 透传；视觉提示任务用归一化坐标的 `referenceBoxes`；`decodeMatting` 默认 false，只有分割/抠图需要 alpha matte 时再打开，解码成本较高。
+
+`VlmResult` 返回任务、原始文本、对象、掩码及耗时。框和点采用归一化坐标，绘制时乘以原图尺寸；`targetMissing()` 在模型明确回答 `None` 或「无文本、无目标、无掩码」时为 true；`boxCount()` 只统计真正带框的对象，点任务中的纯点不计入。不要用空字符串推断所有任务的成功状态：自由问答可能返回空文本但仍属成功，定位任务则可能明确回答目标不存在。
 
 ## 协议与配置
 

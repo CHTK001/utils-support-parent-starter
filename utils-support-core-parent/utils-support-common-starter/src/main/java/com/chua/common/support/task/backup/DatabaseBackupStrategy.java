@@ -11,6 +11,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
@@ -45,8 +46,8 @@ import com.chua.common.support.utils.CollectionUtils;
  * <p>目录结构与文件备份保持一致，便于统一清理与恢复：
  * <pre>
  *   {backupDir}/
- *   ├── {yyyy-MM-dd}/database-{dbName}-{timestamp}.sql   ← 当天备份
- *   └── archive/{yyyy-MM-dd}.zip                          ← 历史备份压缩
+ *   ├── database-{yyyy-MM-dd}-{timestamp}-{id}/database.sql ← 当天备份批次
+ *   └── archive/database-{yyyy-MM-dd}-{timestamp}-{id}.zip   ← 历史备份压缩
  * </pre>
  *
  * <h3>可选能力</h3>
@@ -95,7 +96,7 @@ public class DatabaseBackupStrategy implements BackupStrategy {
     /**
      * 时间戳_fmt
      */
-    private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSSSSSSSS");
     /**
      * 文件前缀
      */
@@ -157,24 +158,27 @@ public class DatabaseBackupStrategy implements BackupStrategy {
         long start = System.currentTimeMillis();
         LocalDateTime startedAt = LocalDateTime.now();
         BackupHistoryStore historyStore = resolveHistoryStore(config);
+        Path batchDir = null;
+        boolean exported = false;
         try {
             validate(config);
             String dbName = extractDbName(config.getJdbcUrl());
             Files.createDirectories(config.getBackupDir());
 
-            // 1. 导出当前数据库到当天目录
-            String today = LocalDate.now().format(DATE_FMT);
-            Path todayDir = config.getBackupDir().resolve(today);
-            Files.createDirectories(todayDir);
+            // 每次备份拥有独立目录；原子创建防止同秒任务覆盖清单和脚本。
+            batchDir = Files.createDirectory(config.getBackupDir().resolve(FILE_PREFIX
+                    + LocalDate.now().format(DATE_FMT) + "-" + startedAt.format(TS_FMT)
+                    + "-" + UUID.randomUUID()));
             List<Path> files = new ArrayList<>();
             fire(config, event(config, dbName, BackupEvent.PHASE_START).build());
-            ExportOutcome outcome = exportDatabase(config, todayDir, files, dbName);
+            ExportOutcome outcome = exportDatabase(config, batchDir, files, dbName);
 
             // 1b. 写备份清单（各 SQL 脚本字节数 + SHA-256 校验和），供恢复侧恢复前校验
             Path manifestFile = null;
             if (config.isWriteManifest()) {
-                manifestFile = writeManifest(todayDir, files, dbName);
+                manifestFile = writeManifest(batchDir, files, dbName);
             }
+            exported = true;
 
             // 2. 归档昨日 + 清理过期（目录结构与文件备份一致）
             if (config.isCompressArchives()) {
@@ -184,7 +188,7 @@ public class DatabaseBackupStrategy implements BackupStrategy {
 
             long duration = System.currentTimeMillis() - start;
             long totalSize = files.stream().mapToLong(DatabaseBackupStrategy::sizeOf).sum();
-            BackupResult result = BackupResult.success(todayDir, files, totalSize, duration, manifestFile);
+            BackupResult result = BackupResult.success(batchDir, files, totalSize, duration, manifestFile);
 
             // 3. 可选：上传远端（依赖 utils-support-ssh-starter 等 SPI 实现；manifest 一并上传）
             List<Path> uploadFiles = new ArrayList<>(files);
@@ -202,6 +206,9 @@ public class DatabaseBackupStrategy implements BackupStrategy {
             recordHistory(historyStore, config, dbName, true, result, null, startedAt, duration);
             return result;
         } catch (Exception e) {
+            if (!exported && batchDir != null) {
+                deleteDirectory(batchDir);
+            }
             log.error("[backup] 数据库备份失败: {}", e.getMessage(), e);
             BackupResult failure = BackupResult.failure("数据库备份失败: " + e.getMessage());
             fire(config, BackupEvent.builder()
@@ -281,6 +288,9 @@ public class DatabaseBackupStrategy implements BackupStrategy {
      * 按事件阶段分发到对应监听器回调；单个监听器异常只告警，不中断备份与其余监听器。
      */
     private void fire(DatabaseBackupConfig config, BackupEvent event) {
+        if (config == null) {
+            return;
+        }
         List<BackupListener> listeners = config.getListeners();
         if (CollectionUtils.isEmpty(listeners)) {
             return;
@@ -338,7 +348,7 @@ public class DatabaseBackupStrategy implements BackupStrategy {
     private ExportOutcome exportDatabase(DatabaseBackupConfig config, Path todayDir, List<Path> files,
                                          String dbName) throws Exception {
         loadDriverIfPresent(config.getDriverClass());
-        Path target = todayDir.resolve(FILE_PREFIX + dbName + "-" + LocalDateTime.now().format(TS_FMT) + ".sql");
+        Path target = todayDir.resolve("database.sql");
 
         try (Connection conn = DriverManager.getConnection(config.getJdbcUrl(), config.getUsername(), config.getPassword())) {
             // 一致性快照：单连接事务（REPEATABLE_READ，不支持时回退 SERIALIZABLE）包住全表导出，
@@ -364,8 +374,9 @@ public class DatabaseBackupStrategy implements BackupStrategy {
                     writer.write("-- 数据库: " + dbName);
                     writer.newLine();
                     writer.newLine();
+                    boolean nativeStructure = writeNativeStructure(writer, conn, meta, quote, tables);
                     for (String table : tables) {
-                        long rows = writeTable(writer, conn, meta, config, quote, table);
+                        long rows = writeTable(writer, conn, meta, config, quote, table, nativeStructure);
                         finished++;
                         totalRows += rows;
                         fire(config, event(config, dbName, BackupEvent.PHASE_TABLE)
@@ -477,7 +488,8 @@ public class DatabaseBackupStrategy implements BackupStrategy {
      * @return 该表导出的行数
      */
     private long writeTable(BufferedWriter writer, Connection conn, DatabaseMetaData meta,
-                            DatabaseBackupConfig config, String quote, String table) throws SQLException, IOException {
+                            DatabaseBackupConfig config, String quote, String table,
+                            boolean nativeStructure) throws SQLException, IOException {
         Set<String> primaryKeys = new LinkedHashSet<>();
         try (ResultSet rs = meta.getPrimaryKeys(conn.getCatalog(), config.getSchema(), table)) {
             while (rs.next()) {
@@ -485,11 +497,59 @@ public class DatabaseBackupStrategy implements BackupStrategy {
             }
         }
 
-        writer.write(buildCreateTable(conn, meta, config, quote, table, primaryKeys));
+        if (!nativeStructure) {
+            writer.write(buildCreateTable(conn, meta, config, quote, table, primaryKeys));
+        }
         writer.newLine();
         long rows = exportRows(writer, conn, config, quote, table);
         writer.newLine();
         return rows;
+    }
+
+    /**
+     * 使用数据库自身的结构导出，保留约束、索引、生成列和 identity 当前序列位置。
+     * H2 一次导出所有选中表，使外键在全部建表之后出现；不导出用户、口令或 SET 命令。
+     * MySQL/MariaDB 使用 SHOW CREATE TABLE，不再由 JDBC 的有限列信息猜测 DDL。
+     */
+    private boolean writeNativeStructure(BufferedWriter writer, Connection conn, DatabaseMetaData meta,
+                                         String quote, List<String> tables) throws SQLException, IOException {
+        String product = meta.getDatabaseProductName().toLowerCase(Locale.ROOT);
+        if (tables.isEmpty()) {
+            return true;
+        }
+        if (product.contains("mysql") || product.contains("mariadb")) {
+            for (String table : tables) {
+                try (Statement statement = conn.createStatement();
+                     ResultSet rs = statement.executeQuery("SHOW CREATE TABLE " + quote(table, quote))) {
+                    if (!rs.next()) {
+                        throw new SQLException("未取得原生建表语句: " + table);
+                    }
+                    writer.write(rs.getString(2));
+                    writer.write(";\n");
+                }
+            }
+            return true;
+        }
+        if (!"h2".equals(product)) {
+            return false;
+        }
+        String selected = tables.stream().map(table -> quote(table, quote))
+                .collect(java.util.stream.Collectors.joining(", "));
+        try (Statement statement = conn.createStatement();
+             ResultSet rs = statement.executeQuery("SCRIPT NODATA TABLE " + selected)) {
+            while (rs.next()) {
+                String sql = rs.getString(1).trim();
+                if (sql.startsWith("CREATE USER ") || sql.startsWith("SET ") || sql.startsWith("--")) {
+                    continue;
+                }
+                writer.write(sql);
+                if (!sql.endsWith(";")) {
+                    writer.write(';');
+                }
+                writer.newLine();
+            }
+        }
+        return true;
     }
 
     /**
@@ -672,7 +732,7 @@ public class DatabaseBackupStrategy implements BackupStrategy {
      * 用数据库引用符包裹标识符。
      */
     private String quote(String identifier, String quoteString) {
-        return quoteString + identifier + quoteString;
+        return quoteString + identifier.replace(quoteString, quoteString + quoteString) + quoteString;
     }
 
     /**
@@ -734,33 +794,62 @@ public class DatabaseBackupStrategy implements BackupStrategy {
     // ==================== 归档与上传 ====================
 
     /**
-     * 将昨日备份目录压缩为 ZIP（目录结构与按天文件备份一致），成功后删除原目录。
+     * 对往日的每个批次单独归档。ZIP 通过同一完整性校验后才替换源目录，
+     * 多批次不再混装；混有其他文件或不完整的目录保留并告警。
      */
     private void archiveYesterday(DatabaseBackupConfig config) {
-        String yesterday = LocalDate.now().minusDays(1).format(DATE_FMT);
-        Path yesterdayDir = config.getBackupDir().resolve(yesterday);
-        if (!Files.exists(yesterdayDir)) {
-            return;
-        }
-        Path zipFile = config.getBackupDir().resolve(ARCHIVE_DIR).resolve(yesterday + ".zip");
-        try {
-            Files.createDirectories(zipFile.getParent());
-            try (ZipOutputStream zipStream = new ZipOutputStream(Files.newOutputStream(zipFile));
-                 Stream<Path> walk = Files.walk(yesterdayDir)) {
-                walk.filter(Files::isRegularFile).forEach(file -> {
-                    try {
-                        zipStream.putNextEntry(new ZipEntry(
-                                yesterdayDir.relativize(file).toString().replace('\\', '/')));
-                        Files.copy(file, zipStream);
-                        zipStream.closeEntry();
-                    } catch (IOException e) {
-                        throw new UncheckedIOException(e);
+        try (Stream<Path> dirs = Files.list(config.getBackupDir())) {
+            for (Path batch : dirs.filter(path -> Files.isDirectory(path,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS)).toList()) {
+                LocalDate date = parseDateDir(batch.getFileName().toString());
+                if (date == null || !date.isBefore(LocalDate.now())) {
+                    continue;
+                }
+                Path zipFile = config.getBackupDir().resolve(ARCHIVE_DIR)
+                        .resolve(batch.getFileName() + ".zip");
+                Path staging = null;
+                try {
+                    List<Path> files;
+                    try (Stream<Path> entries = Files.list(batch)) {
+                        files = entries.toList();
                     }
-                });
+                    if (files.stream().anyMatch(file -> !Files.isRegularFile(file,
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                            || !(file.getFileName().toString().endsWith(".sql")
+                            || file.getFileName().toString().equals(BackupManifest.MANIFEST_FILE_NAME)))
+                            || !BackupVerifier.verify(batch).success()) {
+                        log.warn("[backup] 批次不完整或混有其他产物，保留原目录: {}", batch);
+                        continue;
+                    }
+                    Files.createDirectories(zipFile.getParent());
+                    if (Files.exists(zipFile)) {
+                        log.warn("[backup] 归档已存在，不覆盖: {}", zipFile);
+                        continue;
+                    }
+                    staging = Files.createTempFile(zipFile.getParent(), "database-archive-", ".zip");
+                    try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(staging))) {
+                        for (Path file : files) {
+                            zip.putNextEntry(new ZipEntry(file.getFileName().toString()));
+                            Files.copy(file, zip);
+                            zip.closeEntry();
+                        }
+                    }
+                    if (!BackupVerifier.verify(staging).success()) {
+                        throw new IOException("归档完整性校验未通过");
+                    }
+                    Files.move(staging, zipFile);
+                    staging = null;
+                    deleteDirectory(batch);
+                } catch (Exception e) {
+                    log.warn("[backup] 批次归档失败，保留原目录 {}: {}", batch, e.getMessage());
+                } finally {
+                    if (staging != null) {
+                        quietDelete(staging);
+                    }
+                }
             }
-            deleteDirectory(yesterdayDir);
-        } catch (Exception e) {
-            log.warn("[backup] 归档昨日数据库备份失败: {}", e.getMessage());
+        } catch (IOException e) {
+            log.warn("[backup] 扫描数据库批次失败: {}", e.getMessage());
         }
     }
 
@@ -825,6 +914,22 @@ public class DatabaseBackupStrategy implements BackupStrategy {
             if (ageDays > 0) {
                 LocalDate cutoff = LocalDate.now().minusDays(ageDays);
                 removed += cleanExpiredDateDirs(config.getBackupDir(), cutoff);
+                Path archives = config.getBackupDir().resolve(ARCHIVE_DIR);
+                if (Files.isDirectory(archives)) {
+                    try (Stream<Path> entries = Files.list(archives)) {
+                        for (Path zip : entries.filter(Files::isRegularFile).toList()) {
+                            String name = zip.getFileName().toString();
+                            if (!name.endsWith(".zip")) {
+                                continue;
+                            }
+                            LocalDate date = parseDateDir(name.substring(0, name.length() - 4));
+                            if (date != null && date.isBefore(cutoff) && isPureDatabaseArchive(zip)) {
+                                Files.delete(zip);
+                                removed++;
+                            }
+                        }
+                    }
+                }
             }
             if (config.getMaxBackupCount() > 0) {
                 removed += enforceMaxBackupCount(config);
@@ -872,7 +977,8 @@ public class DatabaseBackupStrategy implements BackupStrategy {
         try (Stream<Path> files = Files.list(dir)) {
             for (Path file : files.filter(Files::isRegularFile).toList()) {
                 String name = file.getFileName().toString();
-                if ((name.startsWith(FILE_PREFIX) && name.toLowerCase(Locale.ROOT).endsWith(".sql"))
+                if (((name.startsWith(FILE_PREFIX) || name.equals("database.sql"))
+                        && name.toLowerCase(Locale.ROOT).endsWith(".sql"))
                         || BackupManifest.MANIFEST_FILE_NAME.equalsIgnoreCase(name)) {
                     quietDelete(file);
                     removed++;
@@ -895,7 +1001,7 @@ public class DatabaseBackupStrategy implements BackupStrategy {
             for (Path dir : dirs.filter(Files::isDirectory).toList()) {
                 LocalDate date = parseDateDir(dir.getFileName().toString());
                 if (date != null && !listDatabaseScripts(dir).isEmpty()) {
-                    units.add(new BackupUnit(date, dir, null));
+                    units.add(new BackupUnit(date, backupOrderKey(dir), lastModifiedMillis(dir), dir, null));
                 }
             }
         } catch (IOException e) {
@@ -911,7 +1017,7 @@ public class DatabaseBackupStrategy implements BackupStrategy {
                             .replaceAll("(?i)\\.zip$", "");
                     LocalDate date = parseDateDir(baseName);
                     if (date != null && containsDatabaseScripts(zip)) {
-                        units.add(new BackupUnit(date, null, zip));
+                        units.add(new BackupUnit(date, backupOrderKey(zip), lastModifiedMillis(zip), null, zip));
                     }
                 }
             } catch (IOException e) {
@@ -922,7 +1028,11 @@ public class DatabaseBackupStrategy implements BackupStrategy {
         if (units.size() <= max) {
             return 0;
         }
-        units.sort(Comparator.comparing(BackupUnit::date).reversed());
+        units.sort(Comparator.comparing(BackupUnit::date)
+                .thenComparing(BackupUnit::orderKey)
+                .thenComparingLong(BackupUnit::modifiedMillis)
+                .thenComparing(unit -> (unit.dir() != null ? unit.dir() : unit.zip()).getFileName().toString())
+                .reversed());
         int removed = 0;
         for (int i = max; i < units.size(); i++) {
             BackupUnit unit = units.get(i);
@@ -954,7 +1064,8 @@ public class DatabaseBackupStrategy implements BackupStrategy {
             return files.filter(Files::isRegularFile)
                     .filter(p -> {
                         String name = p.getFileName().toString();
-                        return name.startsWith(FILE_PREFIX) && name.toLowerCase(Locale.ROOT).endsWith(".sql");
+                        return (name.startsWith(FILE_PREFIX) || name.equals("database.sql"))
+                                && name.toLowerCase(Locale.ROOT).endsWith(".sql");
                     })
                     .toList();
         } catch (IOException e) {
@@ -970,7 +1081,8 @@ public class DatabaseBackupStrategy implements BackupStrategy {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 String baseName = entry.getName().substring(entry.getName().lastIndexOf('/') + 1);
-                if (baseName.startsWith(FILE_PREFIX) && baseName.toLowerCase(Locale.ROOT).endsWith(".sql")) {
+                if ((baseName.startsWith(FILE_PREFIX) || baseName.equals("database.sql"))
+                        && baseName.toLowerCase(Locale.ROOT).endsWith(".sql")) {
                     return true;
                 }
             }
@@ -978,6 +1090,36 @@ public class DatabaseBackupStrategy implements BackupStrategy {
             log.warn("[backup] 读取归档失败: {} - {}", zipFile, e.getMessage());
         }
         return false;
+    }
+
+    /**
+     * 提取批次名中的时间排序键；同一秒内再由文件系统修改时间和完整名称稳定排序。
+     */
+    private static String backupOrderKey(Path path) {
+        String name = path.getFileName().toString();
+        int timestampStart = FILE_PREFIX.length() + 10 + 1;
+        if (name.startsWith(FILE_PREFIX) && name.length() > timestampStart) {
+            int end = timestampStart;
+            while (end < name.length() && Character.isDigit(name.charAt(end))) {
+                end++;
+            }
+            if (end - timestampStart >= 14) {
+                return name.substring(timestampStart, end);
+            }
+        }
+        return name;
+    }
+
+    /**
+     * 读取备份单元的文件系统时间；读取失败时回退为零，不影响清理安全性。
+     */
+    private static long lastModifiedMillis(Path path) {
+        try {
+            FileTime time = Files.getLastModifiedTime(path, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            return time.toMillis();
+        } catch (IOException e) {
+            return 0L;
+        }
     }
 
     /**
@@ -996,7 +1138,8 @@ public class DatabaseBackupStrategy implements BackupStrategy {
                 if (BackupManifest.MANIFEST_FILE_NAME.equalsIgnoreCase(baseName)) {
                     continue;
                 }
-                if (baseName.startsWith(FILE_PREFIX) && baseName.toLowerCase(Locale.ROOT).endsWith(".sql")) {
+                if ((baseName.startsWith(FILE_PREFIX) || baseName.equals("database.sql"))
+                        && baseName.toLowerCase(Locale.ROOT).endsWith(".sql")) {
                     hasScript = true;
                     continue;
                 }
@@ -1014,6 +1157,9 @@ public class DatabaseBackupStrategy implements BackupStrategy {
      */
     private LocalDate parseDateDir(String name) {
         try {
+            if (name.startsWith(FILE_PREFIX) && name.length() > FILE_PREFIX.length() + 10) {
+                return LocalDate.parse(name.substring(FILE_PREFIX.length(), FILE_PREFIX.length() + 10), DATE_FMT);
+            }
             return LocalDate.parse(name, DATE_FMT);
         } catch (Exception e) {
             return null;
@@ -1045,7 +1191,7 @@ public class DatabaseBackupStrategy implements BackupStrategy {
     /**
      * 一份备份单元：日期目录备份（dir）或归档 ZIP 备份（zip），二者取其一。
      */
-    private record BackupUnit(LocalDate date, Path dir, Path zip) {
+    private record BackupUnit(LocalDate date, String orderKey, long modifiedMillis, Path dir, Path zip) {
     }
 
     /**

@@ -8,7 +8,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
@@ -16,14 +15,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.regex.Matcher;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 /**
  * 数据库恢复预检
@@ -104,7 +98,6 @@ public final class RestorePreflight {
         long start = System.currentTimeMillis();
         List<CheckItem> checks = new ArrayList<>();
         List<Path> tempDirs = new ArrayList<>();
-        List<String> createdTables = new ArrayList<>();
         try {
             List<Path> scripts = resolveScripts(config, checks, tempDirs);
             if (scripts == null) {
@@ -137,7 +130,6 @@ public final class RestorePreflight {
                 beginSnapshot(conn, checks);
                 int[] executed = {0};
                 int[] skipped = {0};
-                List<String> tablesBefore = List.of();
                 try {
                     if (!config.isSkipEmptyCheck()) {
                         int existing = countUserTables(conn);
@@ -147,7 +139,6 @@ public final class RestorePreflight {
                         }
                         checks.add(new CheckItem("空库检查", true, "目标库无业务表"));
                     }
-                    tablesBefore = collectUserTables(conn);
                     for (Path script : scripts) {
                         try (InputStream in = Files.newInputStream(script)) {
                             FlywayScripts.forEachStatement(in, raw -> {
@@ -167,10 +158,6 @@ public final class RestorePreflight {
                                     try (Statement statement = conn.createStatement()) {
                                         statement.execute(sql);
                                         executed[0]++;
-                                        String created = extractCreateTableName(sql);
-                                        if (created != null && !createdTables.contains(created)) {
-                                            createdTables.add(created);
-                                        }
                                     } catch (SQLException e) {
                                         if (!config.isContinueOnError()) {
                                             throw new RuntimeException(e.getMessage(), e);
@@ -189,7 +176,7 @@ public final class RestorePreflight {
                             "可执行 " + executed[0] + " 条" + (skipped[0] > 0 ? "，跳过 " + skipped[0] + " 条" : "")));
                 } finally {
                     rollbackQuietly(conn);
-                    dropCreatedTablesQuietly(conn, tablesBefore, createdTables, checks);
+                    checks.add(new CheckItem("试运行回滚", true, "事务已回滚；未执行额外 DROP 或自动提交"));
                 }
                 return finish(MODE_DRY_RUN, checks, statements, start, null);
             }
@@ -231,41 +218,16 @@ public final class RestorePreflight {
             }
             Path tempDir = Files.createTempDirectory("db-preflight-");
             tempDirs.add(tempDir);
-            List<Path> scripts = new ArrayList<>();
-            try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(file), StandardCharsets.UTF_8)) {
-                ZipEntry entry;
-                while ((entry = zip.getNextEntry()) != null) {
-                    if (entry.isDirectory()) {
-                        continue;
-                    }
-                    String entryName = entry.getName();
-                    if (entryName.startsWith("/") || entryName.contains("..")) {
-                        continue;
-                    }
-                    String baseName = entryName.substring(entryName.lastIndexOf('/') + 1);
-                    if (!baseName.toLowerCase(Locale.ROOT).endsWith(".sql")) {
-                        continue;
-                    }
-                    Path target = tempDir.resolve(baseName).normalize();
-                    if (!target.startsWith(tempDir)) {
-                        continue;
-                    }
-                    if (Files.exists(target)) {
-                        target = tempDir.resolve(entryName.replace('/', '_')).normalize();
-                    }
-                    Files.copy(zip, target, StandardCopyOption.REPLACE_EXISTING);
-                    scripts.add(target);
-                }
-            }
+            List<Path> scripts = BackupArchive.extract(file, tempDir);
             if (scripts.isEmpty()) {
                 checks.add(new CheckItem("脚本可读", false, "ZIP 归档中未找到 .sql 脚本: " + file));
                 return null;
             }
-            scripts.sort(Comparator.comparing(path -> path.getFileName().toString()));
             checks.add(new CheckItem("脚本可读", true, scripts.size() + " 个脚本（ZIP 归档解包）"));
             return scripts;
         }
-        if (!Files.exists(file)) {
+        if (!file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".sql")
+                || !Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             checks.add(new CheckItem("脚本可读", false, "脚本不存在: " + file));
             return null;
         }
@@ -274,7 +236,7 @@ public final class RestorePreflight {
             return null;
         }
         checks.add(new CheckItem("脚本可读", true, file.toString()));
-        return List.of(file);
+        return List.of(file.toAbsolutePath());
     }
 
     /**
@@ -299,7 +261,7 @@ public final class RestorePreflight {
     private static BackupManifest resolveManifest(DatabaseRestoreConfig config, List<Path> scripts,
                                                   List<CheckItem> checks) throws IOException {
         Path manifestFile = null;
-        Path source = config.getScriptFile();
+        Path source = scripts.get(0);
         if (source != null && source.getParent() != null) {
             Path sibling = source.getParent().resolve(BackupManifest.MANIFEST_FILE_NAME);
             if (Files.exists(sibling)) {
@@ -323,6 +285,12 @@ public final class RestorePreflight {
         }
         BackupManifest manifest = BackupManifest.fromJson(Files.readString(manifestFile, StandardCharsets.UTF_8));
         if (config.isVerifyChecksum()) {
+            BackupVerifier.VerificationResult verified = BackupVerifier.verify(
+                    config.getScriptFile().toString().toLowerCase(Locale.ROOT).endsWith(".zip")
+                            ? source.getParent() : source);
+            if (!verified.success()) {
+                throw new IllegalStateException(String.join("; ", verified.errors()));
+            }
             for (Path script : scripts) {
                 String scriptName = script.getFileName().toString();
                 BackupManifest.FileEntry entry = manifest.entryFor(scriptName);
@@ -421,71 +389,6 @@ public final class RestorePreflight {
             }
         }
         return count;
-    }
-
-    /**
-     * 采集目标库业务表名（过滤系统 schema）。
-     */
-    private static List<String> collectUserTables(Connection conn) throws SQLException {
-        DatabaseMetaData meta = conn.getMetaData();
-        List<String> tables = new ArrayList<>();
-        try (ResultSet rs = meta.getTables(conn.getCatalog(), null, "%", new String[]{"TABLE"})) {
-            while (rs.next()) {
-                String schema = rs.getString("TABLE_SCHEM");
-                if (schema != null && DatabaseBackupStrategy.SYSTEM_SCHEMAS.contains(schema.toLowerCase(Locale.ROOT))) {
-                    continue;
-                }
-                String table = rs.getString("TABLE_NAME");
-                if (table != null && !table.isBlank()) {
-                    tables.add(table);
-                }
-            }
-        }
-        return tables;
-    }
-
-    /**
-     * 删除试运行期间新建的表：DDL 在 H2/MySQL 等数据库会隐式提交、无法随事务回滚，
-     * 回滚后显式 DROP 本次新建（执行前不存在）的表，恢复目标库原状。逐表吞异常，尽力而为。
-     */
-    private static void dropCreatedTablesQuietly(Connection conn, List<String> tablesBefore,
-                                                 List<String> createdTables, List<CheckItem> checks) {
-        if (createdTables.isEmpty()) {
-            return;
-        }
-        try {
-            conn.setAutoCommit(true);
-        } catch (SQLException e) {
-            log.warn("[backup] 试运行清理切换自动提交失败: {}", e.getMessage());
-        }
-        Set<String> before = new HashSet<>();
-        for (String name : tablesBefore) {
-            before.add(name.toUpperCase(Locale.ROOT));
-        }
-        Set<String> created = new HashSet<>();
-        for (String name : createdTables) {
-            created.add(name.toUpperCase(Locale.ROOT));
-        }
-        List<String> dropped = new ArrayList<>();
-        List<String> missed = new ArrayList<>();
-        try {
-            for (String current : collectUserTables(conn)) {
-                String key = current.toUpperCase(Locale.ROOT);
-                if (created.contains(key) && !before.contains(key)) {
-                    try (Statement statement = conn.createStatement()) {
-                        statement.execute("DROP TABLE IF EXISTS " + current);
-                        dropped.add(current);
-                    } catch (SQLException e) {
-                        missed.add(current + "（" + e.getMessage() + "）");
-                    }
-                }
-            }
-        } catch (SQLException e) {
-            missed.add(e.getMessage());
-        }
-        checks.add(new CheckItem("试运行清理", missed.isEmpty(),
-                "本次新建表 " + createdTables.size() + " 张，已删除 " + dropped.size()
-                        + (missed.isEmpty() ? "，目标库已恢复原状" : "，未删净: " + missed)));
     }
 
     /**

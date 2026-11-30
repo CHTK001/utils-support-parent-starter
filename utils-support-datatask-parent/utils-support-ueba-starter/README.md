@@ -9,31 +9,31 @@ UEBA（用户实体行为分析）分析引擎模块。提供 IP 异常流量检
 ### 1. 添加依赖
 
 ```xml
-<!-- 推理 -->
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-ueba-starter</artifactId>
-    <version>4.0.0.42</version>
+    <version>4.0.0.51</version>
 </dependency>
-<!-- 训练 + 推理（含 Python 训练脚本） -->
-<dependency>
-    <groupId>com.chua</groupId>
-    <artifactId>utils-support-ueba-starter</artifactId>
-    <version>4.0.0.42</version>
-</dependency>
-<!-- 可选：ONNX 预训练模型（需训练后放入 models-parent） -->
+<!-- 可选：ONNX 预训练模型；该制品属于 models 仓，版本以其发布为准 -->
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-models-onnx-ueba</artifactId>
-    <version>4.0.0.42</version>
+    <version>4.0.0.51</version>
 </dependency>
 ```
 
-### 2. 基础推理（规则回退）
+推理与训练在同一个 starter 内：训练能力是 `Ueba.training()` 构建器，不是单独制品；Python CLI 脚本随模块资源提供。
 
-无需模型文件即可运行，自动降级到规则评分。
+## 统一入口
+
+`Ueba` 是模块的统一门面，负责把配置、模型目录、LLM 开关和训练器组装起来；业务不应直接 `new UebaEngine(...)`：
 
 ```java
+import com.chua.ueba.support.Ueba;
+import com.chua.ueba.support.engine.UebaEngine;
+import com.chua.ueba.support.dto.TrafficEvent;
+import com.chua.ueba.support.dto.UebaResult;
+
 try (UebaEngine engine = Ueba.engine().disableLlm().build()) {
     UebaResult result = engine.analyze(TrafficEvent.builder()
             .ip("192.168.1.100")
@@ -43,9 +43,15 @@ try (UebaEngine engine = Ueba.engine().disableLlm().build()) {
             .timestamp(System.currentTimeMillis())
             .responseTimeMs(120)
             .build());
-    System.out.println(result.getRiskLevel()); // NORMAL / LOW / MEDIUM / HIGH / CRITICAL
+    System.out.println(result.getRiskLevel());
 }
 ```
+
+`Ueba.engine()` 返回构建器，`build()` 才创建引擎；`Ueba.training()` 返回训练构建器。模型缺失时引擎自动降级到规则评分，不会因为未装 ONNX 模型而拒绝启动。
+
+### 2. 基础推理（规则回退）
+
+上例的 `disableLlm()` 就是规则回退路径：无需模型文件即可运行，`getRiskLevel()` 返回 `NORMAL` / `LOW` / `MEDIUM` / `HIGH` / `CRITICAL`。启用 LLM 后仍保留规则评分，模型不可用时自动降级。
 
 ### 3. 配置驱动
 

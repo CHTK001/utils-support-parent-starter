@@ -14,13 +14,11 @@
     <description>ASM 和 Javassist 代理实现模块</description>
     <properties>
         <maven.compiler.parameters>true</maven.compiler.parameters>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!--
-          ASM 与 Javassist 版本统一由 utils-support-parent-starter 管理（见父 pom 的
-          asm.version / dependencyManagement）。此处不再自定义 asm.version，
+          ASM 与 Javassist 的版本统一由 utils-support-parent-starter 管理（见父 pom 的
+          asm.version / dependencyManagement）；此处不再自定义版本，
           否则会覆盖父级版本，导致同一进程出现两个 ASM 版本。
         -->
-        <javassist.version>3.33.0-GA</javassist.version>
     </properties>
     <dependencies>
         <dependency>

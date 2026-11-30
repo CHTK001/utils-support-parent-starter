@@ -7,6 +7,15 @@
   "allPublicMethods": true,
   "allDeclaredFields": true,
   "allPublicFields": true
+},
+{
+  "name": "com.chua.multipart.support.JdkMultipartParser",
+  "allDeclaredConstructors": true,
+  "allPublicConstructors": true,
+  "allDeclaredMethods": true,
+  "allPublicMethods": true,
+  "allDeclaredFields": true,
+  "allPublicFields": true
 }
 
 ]

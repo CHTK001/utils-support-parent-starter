@@ -1,6 +1,6 @@
 # utils-support-datasearch-starter
 
-数据源适配与检索实现集合：视频/音乐搜索、天气与地理信息等在线查询，AI 工具的本地用量和会话解析，技能/插件/MCP 目录，以及模型价格与能力目录。它不负责宿主的数据落库、账号权限、任务调度或模型推理。
+数据源适配与检索实现集合：视频/音乐搜索、天气与地理信息等在线查询，AI 工具的本地用量和会话解析，技能/插件/MCP 目录，以及模型价格与能力目录。另有一个可选的 `ServerFilter`，把这些查询能力暴露为统一 REST 接口。它不负责宿主的数据落库、账号权限、任务调度或模型推理。
 
 ## 安装与依赖
 
@@ -14,19 +14,34 @@ JDK 25：
 </dependency>
 ```
 
-当前依赖包含 common、datasource、Playwright、Jsoup、Reactor、zstd-jni，以及仅用于 `DatabaseUsageParser` 容器注解的 `spring-boot-autoconfigure`（可选，不引入 spring-jdbc 或连接池）。核心调用通过公共门面或 `ServiceProvider` 查找 SPI；不是所有查询都需要浏览器。POM 的历史描述提到 WebDAV/JDBC/同步输入，实际文件存储、数据库和同步执行能力应分别查看对应模块。
+当前依赖包含 common、datasource、SQLite、Playwright、Jsoup、Reactor、zstd-jni，以及仅用于 `DatabaseUsageParser` 容器注解的 `spring-boot-autoconfigure`（可选，不引入 spring-jdbc 或连接池）。核心调用通过公共门面或 `ServiceProvider` 查找 SPI；不是所有查询都需要浏览器。POM 的历史描述提到 WebDAV/JDBC/同步输入，实际文件存储、数据库和同步执行能力应分别查看对应模块。
+
+SPI 实现主要登记在 `META-INF/services`（标准 `ServiceLoader` 索引），部分同时带 `@Spi` 名称；`ServiceProvider` 会同时读取两类来源。取实现名不要只凭接口猜，按下面各节的名称或直接 `getExtensions()` 枚举。
 
 ## 视频与音乐
 
 ```java
 import com.chua.common.support.datasearch.video.model.VideoSearch;
+import com.chua.common.support.datasearch.video.spi.ResourceProvider;
 import com.chua.common.support.datasearch.video.spi.VideoSearchService;
 import com.chua.common.support.datasearch.music.spi.MusicSourceProvider;
 import com.chua.common.support.spi.ServiceProvider;
 
+// 先枚举当前可用的视频源 / 音乐源
+System.out.println(ServiceProvider.of(ResourceProvider.class).getExtensions());
+System.out.println(ServiceProvider.of(MusicSourceProvider.class).getExtensions());
+
+// 单源检索：按 SPI 名选源，返回该源自己的分页结果
 var search = new VideoSearch("纪录片");
 search.setPage(1);
 search.setPageSize(10);
+ResourceProvider bilibili = ServiceProvider.of(ResourceProvider.class).getExtension("bilibili");
+if (bilibili == null) {
+    throw new IllegalStateException("bilibili 视频源未安装");
+}
+System.out.println(bilibili.searchResource(search).getData());
+
+// 聚合检索：VideoSearchService 遍历全部 ResourceProvider（跳过封禁源），单源异常不影响整体
 var videos = new VideoSearchService().search(search);
 System.out.println(videos.getData());
 
@@ -37,21 +52,99 @@ if (music == null) {
 System.out.println(music.search("民乐", 1, 10));
 ```
 
-`VideoSearchService` 依次查询已登记且未被 `VideoProviderRegistry` 封禁的 `ResourceProvider`，单源异常跳过。结果合并各源当前页，total 为各源 total 之和；没有全局去重或再次分页，返回行数可能超过 pageSize。需要限定某个源时直接选对应 `ResourceProvider`。
+`VideoSearchService` 不是另一套实现，而是对 `ResourceProvider` SPI 的聚合门面：依次查询已登记且未被 `VideoProviderRegistry` 封禁的源，单源异常跳过。结果合并各源当前页，total 为各源 total 之和；没有全局去重或再次分页，返回行数可能超过 pageSize。需要限定某个源时按 SPI 名取对应 `ResourceProvider`；新增视频源只需注册 SPI，聚合门面无需改动。
 
 视频扩展还包含字幕查询、下载链接和 `VipParseService`；解析依赖源实际返回的地址，不保证解除平台权限限制。音乐注册源为 `tx` 与 `netease`，接口包括歌曲/歌单搜索、分类、歌单详情与曲目详情；数据和播放地址受上游登录、地域、版权与接口变化影响。
+
+## 天气、定位与逆地理编码
+
+```java
+import com.chua.common.support.datasearch.weather.spi.WeatherProvider;
+import com.chua.common.support.datasearch.geocode.spi.GeocodeProvider;
+import com.chua.common.support.spi.ServiceProvider;
+
+var weatherProvider = ServiceProvider.of(WeatherProvider.class).getExtension("open-meteo");
+if (weatherProvider == null) {
+    throw new IllegalStateException("天气数据源未安装");
+}
+var beijing = weatherProvider.getWeather("北京");
+var byCoord = weatherProvider.getWeather(39.9042, 116.4074, 3);
+System.out.println(beijing.weatherCode() + " / " + beijing.tempC());
+System.out.println(byCoord.forecast().size());
+
+var geocode = ServiceProvider.of(GeocodeProvider.class).getExtension("bigdatacloud");
+if (geocode != null) {
+    System.out.println(geocode.reverseGeocode(39.9042, 116.4074));
+    System.out.println(geocode.ipToAddress("8.8.8.8"));
+}
+```
+
+天气注册两个源：`open-meteo`（首选，支持城市名与经纬度，提供 WMO 4677 天气码、逐小时和逐日预报，进程内 LRU 缓存 32 条 / 30 分钟）与 `wttr-in`（只保证城市名查询，没有 WMO 码口径）。坐标查询返回 `null` 表示该源不支持或不可达，调用方应换源，不要当成「当地无数据」。`WeatherInfo` 是 record，`weatherCode` 是图标与文案的唯一依据，`weatherDesc` 只用于展示。
+
+逆地理编码当前注册 `bigdatacloud`：`reverseGeocode` 把经纬度转地址，`ipToAddress` 先经 `LocationProvider` 定位再逆编码，定位失败时回退行政信息拼接。两个方法失败都返回空值而非抛异常。在线源的可用性、配额与响应格式由第三方决定，本模块没有离线兜底数据。
+
+## 其它查询族
+
+| 领域 | 主要 SPI/入口 | 注册名或实现 | 配置与边界 |
+| --- | --- | --- | --- |
+| 天气、定位与地理 | `WeatherProvider`、`LocationProvider`、`GeocodeProvider`、`RegionProvider` | `open-meteo`、`wttr-in`、`bigdatacloud`、`alibaba` | 按接口传城市、IP 或坐标；地区数据来自在线源 |
+| 生活与语言数据 | `HolidayProvider`、`HanziProvider`、`IdiomProvider`、`PoetryProvider`、`PhoneLocationProvider`、`HoroscopeProvider` | 各 `Online*Provider` | 数据来自实际在线源，格式/可用性可能变化 |
+| 汇率、台风、快递 | `ExchangeRateProvider`、`TyphoonProvider`、`ExpressProvider` | `open-exchange`、浙江台风、快递查询实现 | 接口存在与具体实现可用性分别确认；快递不能仅凭契约声称已有可用平台 |
+| 临时邮箱与短信 | `EmailProvider`、`SmsCodeProvider` | Mail.tm、MailNest、LuckMail、FCE、接码号、免费号码 | 邮箱/号码与消息来自第三方服务；接码短信读取使用 Playwright 且受站点挑战限制 |
+| 表情、代理与软件 | `EmojiProvider`、`ProxyFetcher`、`SoftwareProvider` | Doutula、Bing、多个代理列表源、npm/pip/cargo 等包管理器 | 在线检索、代理列表、包管理器软件信息；列表存在不证明代理可达或软件已安装 |
+
+各 SPI 注册名及实现见本模块 `src/main/resources/META-INF/services` 和 `META-INF/extensions`。在线接口需要真实网络与可能的 API Key/Cookie；本地解析需要相应文件及读取权限。Playwright 路径还需要浏览器和可用会话。当前模块没有统一的“零配置即可全部使用”保证。
+
+## 内置 REST 接口
+
+`DataSearchServerFilter` 实现 `ServerFilter`，把上述查询暴露在 `/datasearch/**`，响应统一为 `{"code":200,"msg":"ok","data":...}`；实现不存在时返回 `code=404`，缺少必填参数返回 `code=400`。它只在被加入宿主的 `Server` 过滤链后生效，引入依赖不会自动启动服务。
+
+| 方法 | 路径与参数 |
+| --- | --- |
+| GET | `/datasearch` 或 `/datasearch/`：接口索引 |
+| GET | `/datasearch/page`、`/datasearch/ui`：内置查询页 |
+| GET | `/datasearch/idiom/get?word=`、`/idiom/search?keyword=&limit=`、`/idiom/chain?word=&limit=`、`/idiom/first-char?char=&limit=`、`/idiom/random` |
+| GET | `/datasearch/poetry/random`、`/poetry/author?author=&limit=`、`/poetry/search?keyword=&limit=` |
+| GET | `/datasearch/hanzi/get?character=`、`/hanzi/search?keyword=&limit=`、`/hanzi/random` |
+| GET | `/datasearch/phone?phone=`、`/horoscope?sign=&type=`、`/weather?city=`、`/express?trackingNo=` |
+| GET | `/datasearch/holiday/check?date=yyyy-MM-dd`、`/holiday/list?year=` |
+| GET | `/datasearch/region?level=`、`/region/children?parent=`、`/region/tree?level=` |
+| GET | `/datasearch/exchange/rate?from=&to=`、`/exchange/rates?base=` |
+| GET | `/datasearch/typhoon/active`、`/typhoon/detail?tfid=` |
+| GET | `/datasearch/location/self`、`/location/ip?ip=`、`/geocode/reverse?lat=&lon=`、`/geocode/ip?ip=` |
+| GET | `/datasearch/emoji/search?keyword=&page=&source=`、`/emoji/sources` |
+
+`limit` 缺省或非法时为 `0`，具体含义由各 Provider 决定（通常表示不限制或使用默认值）。`region` 的 `level` 缺省为 2，非数字也回落到 2。过滤器排序为 `Integer.MAX_VALUE - 50`，只处理 HTTP 协议；挂载前应确认没有其它过滤器占用 `/datasearch` 前缀。
+
+```java
+import com.chua.common.support.datasearch.server.filter.DataSearchServerFilter;
+
+// 以宿主实际的 Server 类型为准，这里只表达「加入过滤链」
+server.addFilter(new DataSearchServerFilter());
+```
+
+以上是过滤器契约用法；本 README 未启动服务器，也未调用任何在线路由。
 
 ## AI 工具的本地用量
 
 ```java
-import com.chua.common.support.datasearch.usage.spi.impl.ScnetUsageParser;
+import com.chua.common.support.datasearch.usage.spi.UsageParser;
+import com.chua.common.support.spi.ServiceProvider;
 import java.time.Duration;
 
+// 枚举当前 classpath 下的用量解析器；包含 scnet、opencode、claude-code 等
+System.out.println(ServiceProvider.of(UsageParser.class).getExtensions());
+
 // 不传参数时读取当前用户主目录；这里仅消费前 100 条，避免全量收集。
-var parser = new ScnetUsageParser();
+UsageParser parser = ServiceProvider.of(UsageParser.class).getExtension("scnet");
+if (parser == null) {
+    throw new IllegalStateException("SCNet 用量解析器未安装");
+}
 var sample = parser.streamAll().take(100).collectList().block(Duration.ofSeconds(30));
 System.out.println(sample);
 ```
+
+`UsageParser` 是 SPI：`getExtensions()` 枚举解析器名，`getExtension(name)` 取实例，`getNewExtension(name, args...)` 可把自定义根目录传给构造器。新增工具格式只需实现接口并注册，不需要修改调用方。
 
 `UsageParser.streamAll()` 返回 `Flux<AiUsage>`。实现包括 OpenCode、Claude Code、Codex、Gemini CLI、Qoder、SCNet 等本地格式；`ConversationParser.streamMessages()` 平行提供会话消息流，二者处理的维度不同。用量缺失不表示某工具未安装，可能是路径、权限或记录格式不匹配。
 
@@ -66,7 +159,26 @@ System.out.println(sample);
 - `AgentEditorProvider` 读取 MCP 配置、列出已安装编辑器、生成连接配置，并可显式安装/卸载配置；`autoBind()` 绑定音乐和视频 SPI，不会自动启动外部 MCP 服务。
 - `ModelsDevIndicator` 与 `ModelMetricsProvider` 的 models.dev、OpenRouter、Vercel、Artificial Analysis 适配提供模型目录/价格信息。目录快照不证明某模型在用户渠道中可用，也不代替真实推理或账单。
 
-只读检查编辑器配置的例子：
+技能和插件的市场源、本地扫描器都是 SPI，先用名称枚举再取实现：
+
+```java
+import com.chua.common.support.datasearch.skill.spi.SkillOnlineProvider;
+import com.chua.common.support.datasearch.skill.spi.SkillOfflineProvider;
+import com.chua.common.support.datasearch.plugin.spi.PluginOnlineProvider;
+import com.chua.common.support.datasearch.plugin.spi.PluginOfflineProvider;
+import com.chua.common.support.spi.ServiceProvider;
+
+System.out.println(ServiceProvider.of(SkillOnlineProvider.class).getExtensions());
+System.out.println(ServiceProvider.of(SkillOfflineProvider.class).getExtensions());
+System.out.println(ServiceProvider.of(PluginOnlineProvider.class).getExtensions());
+System.out.println(ServiceProvider.of(PluginOfflineProvider.class).getExtensions());
+
+var clawHub = ServiceProvider.of(SkillOnlineProvider.class).getExtension("clawhub");
+```
+
+市场源和本地扫描器可以同时存在，结果分别读取；换市场只改 SPI 名。
+
+`AgentEditorProvider` 是编辑器配置的**辅助门面**，不是 SPI：它负责聚合各编辑器的 MCP 配置路径、安装/卸载和 `autoBind()`。这类“跨多个 SPI 的编排”由专门类承担，业务不应自己拼各编辑器的配置文件路径。
 
 ```java
 import com.chua.common.support.datasearch.agent.AgentEditorProvider;
@@ -77,20 +189,6 @@ System.out.println(editors.readAllMcpConfigs());
 ```
 
 `installTo/installToAll/uninstallFrom` 会改写本地编辑器配置，使用前应确认目标目录与合并行为。读取出的配置也可能含令牌，不应直接写入共享日志。外部 MCP 安装器还可能依赖 Node、Python 或包管理器，不能视为引入依赖就安装完成。
-
-## 其它查询族与运行条件
-
-| 领域 | 主要 SPI/入口 | 配置与边界 |
-| --- | --- | --- |
-| 天气、定位与地理 | `WeatherProvider`、`LocationProvider`、`GeocodeProvider`、`RegionProvider` | Open-Meteo、wttr.in、IP/地理信息源；按接口传城市、IP 或坐标 |
-| 生活与语言数据 | `HolidayProvider`、`HanziProvider`、`IdiomProvider`、`PoetryProvider`、`PhoneLocationProvider`、`HoroscopeProvider` | 数据来自实际在线源，格式/可用性可能变化 |
-| 汇率、台风、快递 | `ExchangeRateProvider`、`TyphoonProvider`、`ExpressProvider` | 接口存在与具体实现可用性分别确认；快递不能仅凭契约声称已有可用平台 |
-| 临时邮箱与短信 | `EmailProvider`、`SmsCodeProvider` | 邮箱/号码与消息来自第三方服务；接码号的短信读取使用 Playwright 且受站点挑战限制 |
-| 表情、代理与软件 | `EmojiProvider`、`ProxyFetcher`、`SoftwareProvider` | 在线检索、代理列表、包管理器软件信息；列表存在不证明代理可达或软件已安装 |
-
-各 SPI 注册名及实现见本模块 `src/main/resources/META-INF/services` 和 `META-INF/extensions`。在线接口需要真实网络与可能的 API Key/Cookie；本地解析需要相应文件及读取权限。Playwright 路径还需要浏览器和可用会话。当前模块没有统一的“零配置即可全部使用”保证。
-
-`DataSearchServerFilter` 是可选的服务器过滤链适配，加入宿主链路后才提供相应 HTTP 入口，不会在依赖引入时自动启动服务。
 
 ## 离线回归入口
 

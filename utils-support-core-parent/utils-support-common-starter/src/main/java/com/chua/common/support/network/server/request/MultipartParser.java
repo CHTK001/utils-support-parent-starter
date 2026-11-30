@@ -9,7 +9,9 @@ import java.util.Map;
  * Multipart/form-data 解析器 SPI。
  *
  * <p>将 multipart 请求体解析为 {@link FormFile} 列表，供各 HttpServer 实现按需调用。
- * 默认无内置实现，可通过扩展模块引入（如 {@code Apache Commons FileUpload}）。
+ * 本接口不绑定具体实现：{@code utils-support-multipart-starter} 提供纯 JDK 实现
+ * （SPI 名称 {@code jdk}，标记为默认实现）与基于 Apache Commons FileUpload2 的实现
+ * （SPI 名称 {@code fileupload}）。
  *
  * @author CH
  * @since 2026/07/17

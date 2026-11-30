@@ -36,7 +36,8 @@
 
 | 维度 | 是 | 不是 |
 | --- | --- | --- |
-| 数据面 | SkyWalking OAP 的 **HTTP GraphQL 查询客户端**（默认 `http://127.0.0.1:12800`，端点路径 `/graphql`） | 不是 SkyWalking Agent，不做埋点、采样、数据上报 |
+| 数据面 | SkyWalking OAP 的 **HTTP GraphQL 查询客户端**（默认 `http://127.0.0.1:12800`，端点路径 `/graphql`） | 不安装 Agent、不做埋点、采样或遥测上报 |
+| Agent 上下文 | 可选 `TraceContextProvider` SPI：反射读取宿主已有 toolkit 的当前 trace / segment / span | 不启动 Agent；缺少 Agent、toolkit 或活动上下文时返回空 |
 | 引擎 | `OtnlEngine` 的只读 SPI 实现（SPI 名 `skywalking`） | 不是可写数据源：`addDataSource` / `store` / `insert` 一律拒绝 |
 | 依赖 | 只依赖 JDK `HttpClient` + Jackson + `utils-support-common-starter` + `spring-boot-autoconfigure` | 不依赖 SkyWalking 官方 jar，不会与 agent 版本打架 |
 | 装配 | Spring Boot 自动配置 + SPI 惰性创建**双通道** | 不注册 `OtnlEngine` Bean（避免「两个实例、两份 HTTP 连接池」） |
@@ -44,11 +45,12 @@
 
 ### 1.3 模块规模
 
-- Java 源文件 **9** 个，分三个子包：
+- Java 源文件 **10** 个，分四个子包：
   - `client`（6 个）：`SkywalkingOapClient`、`SkywalkingQueries`、`SkywalkingSettings`、`SkywalkingTimes`、`SkywalkingVersion`、`SkywalkingException`
   - `config`（2 个）：`SkywalkingAutoConfiguration`、`SkywalkingProperties`
   - `engine`（1 个）：`SkywalkingOtnlEngine`
-- SPI 登记：`src/main/resources/META-INF/extensions/com.chua.common.support.apm.OtnlEngine`
+  - `context`（1 个）：`SkywalkingTraceContextProvider`
+- SPI 登记：`com.chua.common.support.apm.OtnlEngine` 与 `com.chua.common.support.trace.TraceContextProvider`
 - 自动配置登记：`src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`
 
 ---
@@ -197,7 +199,8 @@ skywalking=com.chua.skywalking.support.engine.SkywalkingOtnlEngine
 ```
 
 - 实现类标注 `@Spi("skywalking")`，由 `ServiceProvider.of(OtnlEngine.class).getExtension("skywalking")` 惰性创建；`SkywalkingAutoConfiguration` **不**注册 `OtnlEngine` Bean，只把配置写进 `SkywalkingSettings`，让 SPI 引擎读到同一份连接参数。
-- **本模块不定义新的 SPI 扩展点**：模块内 9 个类均为具体实现 / 工具，没有留出供第三方实现的接口。想接别的 APM 后端，请在自己的模块实现 `OtnlEngine` 并用别的 SPI 名登记。
+- **本模块还实现通用上下文 SPI**：`com.chua.common.support.trace.TraceContextProvider`（契约位于 `utils-support-common-starter`），登记文件 `META-INF/extensions/com.chua.common.support.trace.TraceContextProvider`，名称同为 `skywalking`。它只通过反射调用宿主已有 `org.apache.skywalking.apm.toolkit.trace.TraceContext`；类缺失或无活动 span 时返回 `null`，不影响 OAP 查询能力。
+- 想接别的 APM 查询后端，请在自己的模块实现 `OtnlEngine` 并用不同 SPI 名登记；需要其他 trace 上下文来源时可实现通用 `TraceContextProvider`。
 
 ---
 
@@ -207,7 +210,7 @@ skywalking=com.chua.skywalking.support.engine.SkywalkingOtnlEngine
 
 | 依赖 | Scope | 用途 |
 | --- | --- | --- |
-| `com.chua:utils-support-common-starter` | compile | `OtnlEngine` SPI、`ServiceProvider`、`StringUtils` 等契约与工具 |
+| `com.chua:utils-support-common-starter` | compile | `OtnlEngine` / `TraceContextProvider` SPI、快照契约及通用工具 |
 | `com.fasterxml.jackson.core:jackson-databind` | compile | OAP GraphQL 响应的宽容解析（不生成强类型 POJO） |
 | `org.springframework.boot:spring-boot-autoconfigure` | compile | 运行时反射 `@AutoConfiguration` / `@ConfigurationProperties` |
 | `org.springframework.boot:spring-boot-configuration-processor` | provided | 配置元数据生成 |
@@ -219,7 +222,7 @@ skywalking=com.chua.skywalking.support.engine.SkywalkingOtnlEngine
 mvn -o -q compile -DskipTests
 ```
 
-> 本模块没有任何 SkyWalking 官方依赖，也不需要本地部署 agent；只要网络可达 OAP 的 HTTP 端口（默认 12800）即可工作。
+> 本模块没有任何 SkyWalking 官方依赖。OAP 查询只需网络可达 OAP HTTP 端口（默认 12800）；Logger 上下文增强则要求宿主另外部署 Agent 并提供 toolkit，缺少时只是不附加 SkyWalking ID。
 
 ---
 
@@ -227,7 +230,8 @@ mvn -o -q compile -DskipTests
 
 | 能力 | 去哪找 |
 | --- | --- |
-| 埋点、采样、链路上报（Java agent / 探针） | SkyWalking 官方 agent；本模块只是**查询端** |
+| 埋点、采样、链路上报（Java agent / 探针） | SkyWalking 官方 agent；本模块不安装 Agent，只可读取宿主已有上下文 |
+| 通用 trace 上下文契约 | `utils-support-common-starter` 的 `TraceContextProvider` / `TraceContextSnapshot` |
 | `OtnlEngine` 接口、`OtnlQuery` / `OtnlMetricQuery` 等查询条件与 `Otnl*` 结果模型 | `utils-support-common-starter`（`com.chua.common.support.apm`） |
 | OpenTelemetry 数据源 | `utils-support-opentelemetry-starter`（同父模块） |
 | APM 模块的整体启停、`plugin.apm.*` 配置 | 上层 Spring APM 模块；本模块只落地 `skywalking.*` 连接参数 |

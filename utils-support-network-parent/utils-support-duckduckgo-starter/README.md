@@ -1,6 +1,16 @@
 # utils-support-duckduckgo-starter
 
-把 <https://duck.ai> 的网页对话封装成统一的 `ChatClient`，不需要 API Key。
+把 <https://duck.ai> 的网页对话封装成统一的 `ChatClient`，不需要 API Key。模块通过 SPI 注册 `duck` 与 `duckduckgo` 两个名称，指向同一个实现。
+
+## 安装
+
+```xml
+<dependency>
+    <groupId>com.chua</groupId>
+    <artifactId>utils-support-duckduckgo-starter</artifactId>
+    <version>4.0.0.51</version>
+</dependency>
+```
 
 ## 特点
 
@@ -15,6 +25,10 @@
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ChatClientSetting;
 import com.chua.common.support.ai.chat.ChatResponse;
+import com.chua.common.support.spi.ServiceProvider;
+
+// 枚举当前 ChatClient 实现；包含 duck / duckduckgo
+System.out.println(ServiceProvider.of(ChatClient.class).getExtensions());
 
 ChatClient client = ChatClient.create(ChatClientSetting.builder()
         .provider("duck")          // 或 "duckduckgo"

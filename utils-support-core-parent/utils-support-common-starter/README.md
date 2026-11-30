@@ -1771,6 +1771,72 @@ client.close();
 | `ai.memory` / `ai.context` / `ai.runtime` | 记忆、上下文、运行时 |
 | `ai.rule` / `ai.translate` / `ai.bot` | 规则、翻译、机器人 |
 
+#### Agent 运行时
+
+`ai.agent.Agent` 是统一的 Agent 门面，具体实现由 `Agent.create(provider)` 从 SPI 取。本模块只定义契约、事件、目标状态机与配置对象；`opencode`、`langchain4j`、`agentscope` 等实现分布在 deeplearning 各 starter。
+
+```java
+import com.chua.common.support.ai.agent.Agent;
+import com.chua.common.support.ai.agent.AgentResponse;
+import com.chua.common.support.ai.agent.AgentStreamEvent;
+
+import java.util.concurrent.CompletableFuture;
+
+try (Agent agent = Agent.create("langchain4j")) {
+    // 同步
+    AgentResponse response = agent.run("总结这份需求");
+    System.out.println(response.getOutput());
+
+    // 异步
+    CompletableFuture<AgentResponse> future = agent.runAsync("继续");
+
+    // 流式：逐字增量 + 工具步骤 + 聚合用量
+    agent.runStream("查找配置并解释").subscribe(event -> {
+        if (event.getType() == AgentStreamEvent.Type.REASONING_DELTA) {
+            System.out.print(event.getDelta());
+        } else if (event.getType() == AgentStreamEvent.Type.TOOL_START) {
+            System.out.println("[tool] " + event.getToolName());
+        } else if (event.getType() == AgentStreamEvent.Type.ERROR) {
+            System.err.println(event.getToolOutput());
+        }
+    });
+}
+```
+
+`Agent.create(String)` 只按名称取实现；`create(String, Object)` 把参数传给实现构造。`Agent` 继承 `AutoCloseable`，应使用 try-with-resources 或显式 `close()`，由实现释放会话、子进程或 Harness。
+
+运行时装配：
+
+| 方法 | 作用 |
+| --- | --- |
+| `mode(AgentMode)` | `SINGLE` 单 Agent；`ROUTER` 由主 Agent 选子 Agent；`AUTO` 同 ROUTER 但自主决定是否委派；`PIPELINE` 子 Agent 串联；`FAN_OUT` 子 Agent 并行合并；`PLAN_AND_EXECUTE` 先规划再执行。默认 `AUTO`。 |
+| `chatClient(...)` / `chatClient(agentId, ...)` | 设置全局或指定子 Agent 的对话客户端。 |
+| `mcpManager(...)` / `skillManager(...)` | 设置全局或指定子 Agent 的 MCP / 技能管理器；专属优先于全局。 |
+| `subAgent(AgentDefinition)` | 注册子 Agent 定义，主 Agent 的路由提示由此生成。 |
+| `skill(name, description, handler)` | 注册“提示 + 处理器”式技能。 |
+| `tool(AgentTool)` / `tools(List)` | 注册进程内 function-calling 工具（签名 + Schema + 处理器），同名后注册覆盖先注册；不支持进程内执行的后端必须抛 `UnsupportedOperationException`，不能静默忽略。`tools()` 只返回本进程注册项。 |
+| `disableTool(String)` | 按名称从下发给模型的工具面中移除，MCP / 技能 / 后端原生工具都可关闭。 |
+| `mcp(boolean)` | 关闭后不加载任何 MCP 与技能工具，退化为纯路由。 |
+| `maxToolIterations(int)` | LLM → 工具 → LLM 的最大轮数，默认 5；0 或负数表示业务上不限制，但实现仍保留硬安全上限。 |
+| `loopGuard(AgentLoopGuard)` | 注入死循环判定与中断信号；turn 开始 `reset()`，每次工具调用前 `recordToolCall(...)`，循环点检查 `isInterrupted()`。 |
+| `interrupt()` / `isInterrupted()` | 从任意线程请求中断本轮；实现应在循环点收尾并释放资源。 |
+| `memoryConfig(MemoryConfig)` | 记忆体存储路径、长度限制、总结客户端；未设置时用默认工作间文件存储。 |
+| `compressionConfig(...)` | 两阶段上下文压缩：达到阈值保存基线快照并压缩，之后每 N 轮做偏差矫正；未设置不生效。 |
+| `maxRetries(int)` / `retryBackoff(...)` / `retryBaseDelay(long)` / `retryConfig(...)` | 失败重试：-1 无限、0 不重试（默认）、N 次；退避支持固定、线性、指数。 |
+| `plan(boolean)` / `startInPlanMode(boolean)` | 注册 Plan 工具；后者让首轮就处于只读 Plan，不产生文件写入或命令执行。 |
+| `sessionId(String)` / `workspace(String)` | 会话状态键与文件/shell 工具的工作根目录。 |
+| `decisionsClient(DecisionsClient)` / `decisionConfig(AgentDecisionConfig)` | 决策模型（System one / decisions 协议）与风险审批工具；调用方持有客户端，Agent 关闭时不得关闭它。 |
+
+目标循环与人工确认：
+
+- `goal(SessionGoal)` / `attachGoal(GoalTracker)` / `goalMaxRounds(int)` / `goalPauseTimeout(long)` 绑定目标状态机；`runGoal()` 反复推进直到完成、失败、取消或到达轮次上限。
+- `hasGoal()` / `goalStatus()` / `pauseGoal()` / `resumeGoal()` / `cancelGoal(reason)` 查询与切换状态；`GoalStatus` 的 state 为 `PENDING` / `RUNNING` / `PAUSED` / `COMPLETED` / `FAILED` 等。
+- 流式执行收到 `CONFIRMATION_REQUEST` 时携带 `replyId` 与 `confirmations`，用户批准/拒绝后调用 `resumeStream(replyId, decisions[, feedback])`；`feedback` 非空时实现应注入修改意见让模型重新规划。
+- 收到 `QUESTION_REQUEST` 时携带 `replyId` 与 `questions`，答案经 `answerQuestion(replyId, answers)` 回传。
+- `pendingToolRecovery(boolean)` 控制是否允许恢复被暂停的待执行工具；关闭后恢复方法必须直接返回错误事件。
+
+**默认实现边界**：接口里的目标循环、进程内工具、按名禁用工具、人工确认恢复等能力默认抛 `UnsupportedOperationException` 或返回错误事件。调用前应按实现能力判断，不能假设所有 provider 都支持。`AgentStreamEvent.Type` 包含 `REASONING_DELTA`、`THINKING_DELTA`、`TOOL_START`、`TOOL_RESULT`、`COMPLETE`、`TRACE`、`CONFIRMATION_REQUEST`、`QUESTION_REQUEST`、`ERROR`；正文增量在 `delta`，工具输出在 `toolOutput`，执行轨迹在 `trace`。
+
 ### 9.3 RAG（`ai.rag`）
 
 ```java

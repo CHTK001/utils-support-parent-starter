@@ -14,7 +14,6 @@
     <description>Apache Fory 高性能多语言序列化模块：零反射、引用跟踪、跨语言互操作</description>
     <properties>
         <maven.compiler.parameters>true</maven.compiler.parameters>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
     <dependencies>
