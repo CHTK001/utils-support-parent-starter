@@ -48,7 +48,8 @@ public class OnnxModerationClient implements ModerationClient {
         this.setting = setting == null ? ModerationClientSetting.builder().build() : setting;
         this.model = StringUtils.isBlank(this.setting.getModel())
                 ? ToxicBertTranslator.MODEL_ID : this.setting.getModel().trim();
-        this.threshold = this.setting.getThreshold() > 0 ? this.setting.getThreshold() : 0.5d;
+        this.threshold = this.setting.getThreshold() >= 0d && this.setting.getThreshold() <= 1d
+                ? this.setting.getThreshold() : 0.5d;
     }
 
     /**
@@ -65,7 +66,10 @@ public class OnnxModerationClient implements ModerationClient {
      */
     @Override
     public ModerationClient threshold(double threshold) {
-        this.threshold = threshold > 0 ? threshold : 0.5d;
+        if (!Double.isFinite(threshold) || threshold < 0d || threshold > 1d) {
+            throw new IllegalArgumentException("审核阈值必须为 [0, 1] 范围的有限数: " + threshold);
+        }
+        this.threshold = threshold;
         return this;
     }
 
@@ -76,8 +80,7 @@ public class OnnxModerationClient implements ModerationClient {
     public ModerationResult moderate(String text) {
         ITranslator<String, float[]> translator = resolveTranslator();
         float[] scores = translator.translate(text == null ? "" : text);
-        String[] labels = translator instanceof ToxicBertTranslator toxic
-                ? toxic.labels() : new String[scores == null ? 0 : scores.length];
+        String[] labels = ToxicBertTranslator.labelsFor(model);
         Map<String, Double> categories = new LinkedHashMap<>();
         double max = 0d;
         if (scores != null) {

@@ -326,6 +326,7 @@ public abstract class SwitchingChatClient implements ChatClient {
         private final int attempts = maxAttempts > 0 ? Math.min(maxAttempts, pending.size()) : pending.size();
         private final ChatCall root;
         private int attempted;
+        private boolean announced;
 
         private StreamInvocation(String prompt, Consumer<ChatResponse> consumer, Runnable done,
                                  Consumer<Throwable> failed, ChatCall external) {
@@ -339,6 +340,16 @@ public abstract class SwitchingChatClient implements ChatClient {
 
         private void next(Throwable last) {
             if (root.isFinished()) return;
+            if (!announced && attempts > 0) {
+                announced = true;
+                try {
+                    consumer.accept(ChatResponse.builder().state(ChatResponse.State.START).build());
+                } catch (RuntimeException failure) {
+                    root.fail(failure);
+                    failed.accept(failure);
+                    return;
+                }
+            }
             SwitchingMember picked = attempted < attempts ? select(pending, prompt, attempted++) : null;
             if (picked == null) {
                 Throwable failure = last != null ? last : new IllegalStateException("[" + kind() + "] 全部成员调用失败");
@@ -389,7 +400,11 @@ public abstract class SwitchingChatClient implements ChatClient {
                                 || StringUtils.isNotEmpty(response.getFullContent())
                                 || CollectionUtils.isNotEmpty(response.getToolCalls())
                                 || response.getConfirmationRequest() != null || response.getTrace() != null) output.set(true);
-                        consumer.accept(response);
+                        try {
+                            consumer.accept(response);
+                        } catch (RuntimeException failure) {
+                            error.accept(failure);
+                        }
                     }
                 }, complete, error, attempt);
             } catch (Throwable failure) { error.accept(failure); }

@@ -79,7 +79,11 @@ public final class CodexCliAgent extends AbstractCliAgent {
         config(argv, "model_providers.chua-channel.base_url",
                 channel.endpoint() == null || channel.endpoint().isBlank()
                         ? "https://api.openai.com/v1" : channel.endpoint());
-        for (String feature : List.of("shell_tool", "unified_exec", "js_repl", "code_mode",
+        // Codex performs file reads through command_execution. Keep its own shell
+        // available under sandbox_mode=read-only so a read-only agent can still
+        // inspect the workspace; writes remain denied by the sandbox.
+        argv.addAll(List.of("--config", "features.shell_tool=true"));
+        for (String feature : List.of("unified_exec", "js_repl", "code_mode",
                 "multi_agent", "multi_agent_v2", "hooks", "plugins", "browser_use", "computer_use",
                 "image_generation", "codex_apps_mcp_2026_07_28",
                 "memories", "remote_control", "daemon_auto_start")) {
@@ -101,17 +105,17 @@ public final class CodexCliAgent extends AbstractCliAgent {
      * Encodes a TOML string value as a single argv element.
      *
      * <p>Codex 0.172 splits a double-quoted multi-word value at spaces after the
-     * Windows argument round-trip; a TOML literal string keeps the whole value in
-     * one argument. Values containing the triple-quote delimiter fall back to a
-     * JSON-escaped basic string.</p>
+     * Windows argument round-trip. JSON string escaping is valid TOML basic-string
+     * escaping, and replacing literal spaces with {@code \u0020} keeps the value in
+     * one argv token while TOML decodes them back to spaces. This also handles
+     * apostrophes, quotes, newlines and the {@code '''} delimiter.</p>
      *
      * @param argv destination argument list
      * @param key trusted configuration key
      * @param value arbitrary string value
      */
     private static void config(List<String> argv, String key, String value) {
-        String encoded = value.contains("'''") ? Json.toJson(value) : "'''" + value + "'''";
-        argv.addAll(List.of("--config", key + "=" + encoded));
+        argv.addAll(List.of("--config", key + "=" + Json.toJson(value).replace(" ", "\\u0020")));
     }
 
     /**

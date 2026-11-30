@@ -82,8 +82,9 @@ public final class ArtQrRenderer {
         ByteMatrix matrix = encode(content);
         BufferedImage last = null;
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            double paleAlpha = 0.50d - 0.10d * attempt;
-            int maxLuminance = 72 - 12 * attempt;
+            // 高版本二维码模块密，底图必须更淡，否则亮模块被染成中灰导致误判
+            double paleAlpha = (matrix.getWidth() > 80 ? 0.22d : 0.40d) - 0.05d * attempt;
+            int maxLuminance = 70 - 10 * attempt;
             last = draw(matrix, target, Math.max(256, size), paleAlpha, maxLuminance);
             if (verify(last, content)) {
                 return last;
@@ -145,7 +146,8 @@ public final class ArtQrRenderer {
                                       int size, double paleAlpha, int maxLuminance) {
         int modules = matrix.getWidth();
         int cells = modules + QUIET_ZONE * 2;
-        int cell = Math.max(4, size / cells);
+        // 每模块至少 6px：大版本二维码在 720px 下会掉到 3~4px，扫码器读不出来
+        int cell = Math.max(6, (int) Math.ceil((double) size / cells));
         int imageSize = cell * cells;
         BufferedImage canvas = new BufferedImage(imageSize, imageSize, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = canvas.createGraphics();
@@ -160,7 +162,7 @@ public final class ArtQrRenderer {
             g.drawImage(target.getScaledInstance(imageSize, imageSize, Image.SCALE_SMOOTH), 0, 0, null);
             g.setComposite(original);
             // 暗模块：按当前画布平均色取色，压到最大亮度以下，整格圆角填充
-            int arc = Math.max(2, cell / 3);
+            int arc = cell >= 9 ? cell / 3 : 0;
             for (int y = 0; y < modules; y++) {
                 for (int x = 0; x < modules; x++) {
                     if (matrix.get(x, y) != 1) {

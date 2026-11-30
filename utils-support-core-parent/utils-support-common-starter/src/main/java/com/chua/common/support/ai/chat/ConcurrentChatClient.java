@@ -94,6 +94,10 @@ public final class ConcurrentChatClient {
         ChatCall admission = admit();
         try {
             ChatCall nested = delegate.openCall();
+            if (nested.isFinished()) {
+                admission.fail(null);
+                return nested;
+            }
             ChatCall result = new ChatCall(nested.client(), error -> {
                 try { nested.fail(error); } finally { admission.fail(error); }
             });

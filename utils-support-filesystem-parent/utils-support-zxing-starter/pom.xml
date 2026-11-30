@@ -10,10 +10,6 @@
     <artifactId>utils-support-zxing-starter</artifactId>
     <dependencies>
         <dependency>
-            <groupId>org.iherus</groupId>
-            <artifactId>qrext4j</artifactId>
-        </dependency>
-        <dependency>
             <groupId>com.github.liuyueyi.media</groupId>
             <artifactId>qrcode-plugin</artifactId>
         </dependency>

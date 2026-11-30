@@ -60,7 +60,7 @@
 - 子进程环境用 `CmdOptions.withEnvironmentInheritance(false)` + 本模块白名单快照，只注入渠道凭据；`null` stdin 必须关闭管道，让读取标准输入的子进程得到 EOF。
 - 超时由会话看门狗主动关闭并置 `TIMED_OUT`；取消与关闭必须整树终止（`supportsTreeTermination()=true`），不能只杀直接子进程。
 - 离线验证：`temp/cmd-session-probe/{CmdSessionProbe,CliAgentProcessProbe}.java`，真实 `pwsh` 子进程 32/32 + 10/10；不等同真实 codex/claude 二进制或线上验收。
-- **Codex 0.172 实测口径（2026-11-30）**：`codex exec` 已不接受尾部 `-`（报 `unexpected argument '-'`），省略 prompt 即读 stdin；`--config` 的多词值（如 `developer_instructions="You are ..."`）会被拆成多个参数（报 `unexpected argument 'are'`），必须用 TOML 三单引号字面量 `'''...'''`，含 `'''` 时回退 JSON 基本字符串。`AgentDefinition.mcp` 的布尔默认 `true` 只是元数据，不得据此拒绝只读 CLI；要拒绝的是显式 `mcpManager(...)` / `mcp(true)`。`AgentExecutionSettings` 默认 `shell_tool=true` 对 `native-read-only` 运行时必须跳过开启，否则平台默认配置会中断 Codex 会话。**主机技能仍未隔离**：`--ignore-user-config` + 隔离 `CODEX_HOME` + `features.skip_host_skill_discovery=true` 仍会加载 `~/.agents/skills`，把 `HOME`/`USERPROFILE` 指到隔离目录也无效且引入 PATH 别名警告（已回退）；不要把“声明无平台技能”当成主机技能不可见。默认状态目录在 `%TEMP%` 会触发 Codex 的 PATH 别名警告，生产应设 `deeplearning.agent.cli.state-dir` 到稳定目录。magpie 账号 401 `USER_INACTIVE` 时所有依赖模型的 Codex 能力都无法验收，不能用静态/进程测试替代。
+- **Codex 0.172 实测口径（2026-11-30）**：`codex exec` 已不接受尾部 `-`（报 `unexpected argument '-'`），省略 prompt 即读 stdin；`--config` 的多词值（如 `developer_instructions="You are ..."`）会被拆成多个参数（报 `unexpected argument 'are'`）。**编码口径 = JSON 基本字符串 + 把字面空格写成 TOML `\u0020`**（TOML 解码回空格），可承载撇号、引号、换行、`'''` 和 20K 长文本；只把空格包进双引号、或只用 `'''` 字面量，都会在某个输入上被拆词。`AgentDefinition.mcp` 的布尔默认 `true` 只是元数据，不得据此拒绝只读 CLI；要拒绝的是显式 `mcpManager(...)` / `mcp(true)`。`AgentExecutionSettings` 默认 `shell_tool=true` 对 `native-read-only` 运行时必须跳过开启，否则平台默认配置会中断 Codex 会话；但 **Codex 自己的 `features.shell_tool` 不能关**——文件读取通过 `command_execution`（`Get-Content`）完成，实测 `shell_tool=true` + `sandbox_mode=read-only` 可读、写入被沙箱拒绝（`Access to the path ... is denied`），关掉 `shell_tool` 等于连读取通道一起关掉。Codex 的临时 `{"type":"error","message":"Reconnecting... 429..."}` 不是终态失败，只有 `turn.failed` 才是；解析器必须在 `turn.completed` 后忽略临时 error，否则成功回合会被误判。协议探针已覆盖会话 ID、文本增量去重、工具开始/结果、usage/cache、非法会话与快照替换（32/32）；生命周期探针覆盖缺工作区、空/超大 prompt、并发回合、同会话锁、运行中关闭（3+2+2+3 全过）。**主机技能仍未隔离**：`--ignore-user-config` + 隔离 `CODEX_HOME` + `features.skip_host_skill_discovery=true` 仍会加载 `~/.agents/skills`，把 `HOME`/`USERPROFILE` 指到隔离目录也无效且引入 PATH 别名警告（已回退）；不要把“声明无平台技能”当成主机技能不可见。默认状态目录在 `%TEMP%` 会触发 Codex 的 PATH 别名警告，生产应设 `deeplearning.agent.cli.state-dir` 到稳定目录。**隔离配置会丢失自定义模型目录**（`magpie-models.json`）：目录外模型回落到无工具元数据，只能文本对话；模型工具能力不能靠模型名猜。magpie 的 `group/gpt-6.1-sol` 可能 401 `USER_INACTIVE`、SiliconFlow 402、OpenRouter 401、WorkBuddy 403；`opencode-go/hungerg-free` 实测可用（偶发 429 后仍完成），但会触发用量限制（本轮 21:35 UTC+8 前不可再用）。任何依赖模型的结论都不能用静态/进程测试替代。
 
 ## Invoker 统一调用契约（2026-11-30 定版）
 
@@ -77,6 +77,14 @@
 - **不为对象映射另立 Invoker**：引擎已提供 `insert` / `insertBatch` / `getData` 与 `query(Class)` 包装器等对象级能力，够用就复用；再建一个 ORM 调用器会变成同一能力的第二份实现（R4/S0），本层不提供。
 - **SPI 索引**：`SoapInvoker` / `HttpClientInvoker` 的索引在 `spring-support-common-starter`，文件名为 `META-INF/extensions/com.chua.common.support.network.invoker.Invoker`（跨包实现必须登记，否则 `getInvoker("soap")` 静默返回 null）。
 - **传输层不复制**：`HttpClientInvoker` / `SoapInvoker` 统一走 `spring-support-common-starter` 的 `ChannelHttp`（`getRaw` / `postRaw` 已收敛到 `ChannelHttp.send(method, ...)`），不得另建 `java.net.http` 客户端。
+
+## ChatClient 调用生命周期（2026-11-30 定版）
+
+- `ChatCall` 是一次调用的唯一所有权：`close()` / `fail()` / `cancel()` 竞争同一终态，只有赢家执行 completion；`finish(error)` 用于包装层判断自己是否是终态赢家。取消必须幂等，晚注册的取消动作也要立即执行。
+- 带 `ChatCall` 的五参数 `chat(...)` 是流式生命周期入口：实现必须把外部取消连到真实传输，并在完成 / 失败时结算同一个 call；默认实现只用于兼容无取消能力的旧客户端。
+- `ConcurrentChatClient` 必须同时覆盖 `chatSync`、`chatSyncWithResponse`、三 / 四 / 五参数 `chat`、`chatAsync` 与 `openCall`；返回流方法不等于完成，释放只能由 STOP / onComplete / error / 取消触发。
+- `SwitchingChatClient` 只有在成员真正 STOP 或 onComplete 后才算成功；正文、思考或工具输出之后不得切换成员；同步路径必须原样返回成员的 `ChatSyncResponse`（保留 usage），`openCall()` 返回选中成员的凭据。
+- 本地容量失败（`LocalCapacityException`）与取消不是上游健康信号：`ClientCooldownRegistry` 与 `SwitchingChatClient#isMemberUnavailable` 必须排除它们。
 
 ## 交付闸门
 不反向依赖 `spring-*`；无重复实现；`mvn -o -q compile -DskipTests` EXIT=0；编码 `BOM=0 / U+FFFD=0`。任一项不满足不得声称完成。

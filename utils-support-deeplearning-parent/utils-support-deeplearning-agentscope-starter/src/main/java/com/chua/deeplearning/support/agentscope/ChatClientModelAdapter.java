@@ -172,6 +172,7 @@ public class ChatClientModelAdapter implements Model {
 
         return Flux.create(sink -> {
             ChatCall call = new ChatCall(chatClient, failure -> { });
+            var terminal = new java.util.concurrent.atomic.AtomicBoolean();
             sink.onCancel(call::cancel);
             try {
                 if (sink.isCancelled()) return;
@@ -209,6 +210,7 @@ public class ChatClientModelAdapter implements Model {
                             }
                         }
                         case STOP -> {
+                            if (!terminal.compareAndSet(false, true)) return;
                             call.close();
                             sink.next(ChatResponse.builder()
                                     .content(List.of())
@@ -217,20 +219,27 @@ public class ChatClientModelAdapter implements Model {
                                     .build());
                             sink.complete();
                         }
-                        case ERROR -> { /* The typed error callback preserves admission/cancellation failures. */ }
+                        case ERROR -> {
+                            if (!terminal.compareAndSet(false, true)) return;
+                            RuntimeException failure = new RuntimeException(
+                                    resp.getErrorMessage() != null ? resp.getErrorMessage() : "stream error");
+                            call.fail(failure);
+                            sink.error(failure);
+                        }
                         // 兜底：未预期的流式状态取值，显式失败避免静默丢失消息
                         default -> throw new IllegalStateException("未预期的取值: " + resp.getState());
                     }
                 }, () -> {
+                    if (!terminal.compareAndSet(false, true)) return;
                     call.close();
                     sink.complete();
                 }, failure -> {
                     call.fail(failure);
-                    if (!sink.isCancelled()) sink.error(failure);
+                    if (terminal.compareAndSet(false, true) && !sink.isCancelled()) sink.error(failure);
                 }, call);
             } catch (Exception e) {
                 call.fail(e);
-                sink.error(e);
+                if (terminal.compareAndSet(false, true) && !sink.isCancelled()) sink.error(e);
             }
         }, reactor.core.publisher.FluxSink.OverflowStrategy.BUFFER);
     }

@@ -17,8 +17,8 @@ import java.util.List;
  * ONNX 本地重排客户端（SPI provider = bge / onnx）。
  *
  * <p>按模型标识从本地引擎取 {@link BgeRerankerTranslator}，逐条对
- * 「查询 + 文档」打分并按分数降序返回。模型由注册表按需下载或由
- * {@code -Drerank.model.dir} 指定目录。</p>
+ * 「查询 + 文档」打分并按分数降序返回。兼容 MS MARCO MiniLM / BGE 等单输出交叉编码模型；
+ * 模型由注册表按需下载或由 {@code -Drerank.model.dir} 指定目录。</p>
  *
  * @author CH
  * @since 4.0.0.52

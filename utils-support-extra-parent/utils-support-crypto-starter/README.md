@@ -185,6 +185,6 @@ java -Dchua.crypto.server-id=node1 -jar app-secure.jar    # 容灾迁移固定�
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-crypto-starter</artifactId>
-    <version>4.0.0.42</version>
+    <version>4.0.0.51</version>
 </dependency>
 ```

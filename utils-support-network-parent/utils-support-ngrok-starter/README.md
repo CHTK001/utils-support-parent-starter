@@ -18,7 +18,7 @@ Ngrok 内嵌客户端，基于官方 [ngrok-java](https://github.com/ngrok/ngrok
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-ngrok-starter</artifactId>
-    <version>4.0.0.42</version>
+    <version>4.0.0.51</version>
 </dependency>
 ```
 

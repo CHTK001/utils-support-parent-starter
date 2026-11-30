@@ -1,6 +1,7 @@
 package com.chua.common.support.lang.cmd;
 
 import java.io.File;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +11,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -18,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * 命令会话能力验收：真实拉起本机进程，覆盖启动/等待分离、实时推送、有界回放、
@@ -89,6 +93,20 @@ public final class ProcessCmdSessionChecks {
             phase("executeRegressions", "lifecycle", segment, () -> executeRegressions(executor));
             phase("parallelSessions", "lifecycle", segment, () -> parallelSessions(executor));
             phase("outputBufferUnit", "lifecycle", segment, () -> outputBufferUnit());
+            phase("registryStubUnit", "edge", segment, () -> registryStubUnit());
+            phase("outputBoundaryUnit", "edge", segment, () -> outputBoundaryUnit());
+            phase("optionsValidationUnit", "edge", segment, () -> optionsValidationUnit());
+            phase("openParity", "edge", segment, () -> openParity(executor));
+            phase("sessionIdentity", "edge", segment, () -> sessionIdentity(executor));
+            phase("reentrantClose", "edge", segment, () -> reentrantClose(executor));
+            phase("stdinFloodClose", "edge", segment, () -> stdinFloodClose(executor));
+            phase("unicodeLongLine", "edge", segment, () -> unicodeLongLine(executor));
+            phase("interruptClose", "edge", segment, () -> interruptClose(executor));
+            phase("daemonThreads", "edge", segment, () -> daemonThreads(executor));
+            phase("emptyLines", "edge", segment, () -> emptyLines(executor));
+            phase("gbkEncoding", "edge", segment, () -> gbkEncoding(executor));
+            phase("nullInputs", "edge", segment, () -> nullInputs(executor));
+            phase("crossExecutorRegistry", "edge", segment, () -> crossExecutorRegistry(executor));
         } finally {
             CmdSessions.instance().closeAll();
             executor.close();
@@ -220,6 +238,10 @@ public final class ProcessCmdSessionChecks {
         check("null stdin closes the pipe",
                 closedResult.getExitCode() == 0 && closedResult.getStdout().isEmpty());
         remove(closed);
+
+        CmdSession quickExit = executor.open(shell("exit 0"), CmdOptions.none().withStdin("payload".repeat(1000)));
+        check("stdin write failure does not break exit", quickExit.await().getExitCode() == 0);
+        remove(quickExit);
     }
 
     /**
@@ -732,6 +754,12 @@ public final class ProcessCmdSessionChecks {
         check("isolated environment drops parent variables", isolated.stdout().text().contains("PATH-UNSET"));
         remove(isolated);
 
+        CmdSession overridden = executor.open(shell(isWindows() ? "echo %PATH%" : "echo \"$PATH\""),
+                CmdOptions.none().withEnvironment(Map.of("PATH", "cmd-probe-path")));
+        overridden.await();
+        check("environment override wins", overridden.stdout().text().contains("cmd-probe-path"));
+        remove(overridden);
+
         Path temporary = Files.createTempDirectory("cmd-session-cwd");
         try {
             CmdSession cwd = executor.open(shell(printDirectoryCommand()),
@@ -743,6 +771,20 @@ public final class ProcessCmdSessionChecks {
             remove(cwd);
         } finally {
             Files.deleteIfExists(temporary);
+        }
+
+        Path unicodeDirectory = Files.createTempDirectory("cmd-会话-");
+        try {
+            CmdSession unicodeCwd = executor.open(shell("echo marker> marker.txt"),
+                    CmdOptions.none().withWorkingDirectory(unicodeDirectory.toFile()));
+            check("unicode working directory exits", unicodeCwd.await().getExitCode() == 0);
+            Path marker = unicodeDirectory.resolve("marker.txt");
+            check("unicode working directory is honored", Files.exists(marker)
+                    && Files.readString(marker, StandardCharsets.UTF_8).contains("marker"));
+            remove(unicodeCwd);
+        } finally {
+            Files.deleteIfExists(unicodeDirectory.resolve("marker.txt"));
+            Files.deleteIfExists(unicodeDirectory);
         }
 
         Map<String, String> mutable = new HashMap<>();
@@ -984,6 +1026,14 @@ public final class ProcessCmdSessionChecks {
         check("executeAsync timeout result", timeoutResult.get() != null && timeoutResult.get().isTimeout()
                 && timeoutResult.get().getExitCode() == CmdResult.EXIT_CODE_TIMEOUT);
 
+        boolean nullCallbackAccepted = true;
+        try {
+            executor.executeAsync(shell("exit 0"), null);
+        } catch (RuntimeException e) {
+            nullCallbackAccepted = false;
+        }
+        check("executeAsync accepts null callback", nullCallbackAccepted);
+
         CmdResult array = executor.execute(shell("echo array-arg"));
         check("array execute passes arguments", array.getStdout().contains("array-arg"));
         CmdResult string = executor.execute("echo string-arg");
@@ -1113,6 +1163,358 @@ public final class ProcessCmdSessionChecks {
         long begin = System.currentTimeMillis();
         phase.run();
         System.out.println("PHASE " + name + " " + (System.currentTimeMillis() - begin) + "ms");
+    }
+
+    /**
+     * 注册表纯内存契约：终态优先淘汰、活动会话淘汰、零 TTL、并发注册。
+     */
+    private static void registryStubUnit() throws Exception {
+        long now = System.currentTimeMillis();
+        CmdSessions registry = new CmdSessions(60000L, 2);
+        StubSession first = new StubSession("stub-1", now, true);
+        StubSession second = new StubSession("stub-2", now + 1L, true);
+        registry.register(first);
+        registry.register(second);
+        check("stub registry keeps two sessions", registry.size() == 2);
+
+        StubSession third = new StubSession("stub-3", now + 2L, true);
+        registry.register(third);
+        check("terminal overflow evicts the earliest ended",
+                first.closeCalls() > 0 && registry.get(first.id()) == null);
+        check("terminal overflow keeps newer sessions",
+                registry.get(second.id()) == second && registry.get(third.id()) == third);
+
+        CmdSessions activeRegistry = new CmdSessions(60000L, 1);
+        StubSession older = new StubSession("active-1", now, false);
+        StubSession newer = new StubSession("active-2", now + 1L, false);
+        activeRegistry.register(older);
+        activeRegistry.register(newer);
+        check("active overflow closes the older session", older.closeCalls() > 0);
+        check("active overflow keeps the newer session", activeRegistry.get(newer.id()) == newer);
+
+        CmdSessions zeroTtl = new CmdSessions(0L, 4);
+        StubSession terminalStub = new StubSession("ttl-1", now, true);
+        zeroTtl.register(terminalStub);
+        check("zero ttl evicts and closes terminal stub",
+                zeroTtl.get(terminalStub.id()) == null && terminalStub.closeCalls() > 0);
+
+        StubSession activeStub = new StubSession("ttl-2", now, false);
+        zeroTtl.register(activeStub);
+        check("zero ttl keeps active stub", zeroTtl.get(activeStub.id()) == activeStub);
+        zeroTtl.closeAll();
+        check("closeAll closes active stub", activeStub.closeCalls() > 0);
+
+        CmdSessions concurrent = new CmdSessions(60000L, 8);
+        List<StubSession> stubs = new CopyOnWriteArrayList<>();
+        List<Throwable> failures = new CopyOnWriteArrayList<>();
+        Thread[] threads = new Thread[4];
+        for (int t = 0; t < threads.length; t++) {
+            final int threadIndex = t;
+            threads[t] = new Thread(() -> {
+                try {
+                    for (int n = 0; n < 50; n++) {
+                        StubSession stub = new StubSession("c-" + threadIndex + "-" + n,
+                                now + threadIndex * 1000L + n, false);
+                        stubs.add(stub);
+                        concurrent.register(stub);
+                    }
+                } catch (Throwable e) {
+                    failures.add(e);
+                }
+            }, "probe-registry-" + t);
+            threads[t].setDaemon(true);
+            threads[t].start();
+        }
+        for (Thread thread : threads) {
+            thread.join(10000L);
+        }
+        check("concurrent registry has no failures", failures.isEmpty());
+        check("concurrent registry respects the limit", concurrent.size() <= 8);
+        concurrent.closeAll();
+        check("concurrent registry empties after closeAll", concurrent.size() == 0);
+        check("concurrent registry closes every stub",
+                stubs.stream().allMatch(stub -> stub.closeCalls() > 0));
+    }
+
+    /**
+     * 回放缓冲边界：恰好装满、零头、延迟截断。
+     */
+    private static void outputBoundaryUnit() {
+        CmdOutput exact = new CmdOutput(3, 3);
+        for (int i = 0; i < 3; i++) {
+            exact.append("e" + i);
+        }
+        check("exact capacity does not truncate", exact.size() == 3 && !exact.truncated()
+                && exact.lines().equals(List.of("e0", "e1", "e2")));
+
+        CmdOutput tailOnly = new CmdOutput(0, 2);
+        for (int i = 0; i < 3; i++) {
+            tailOnly.append("t" + i);
+        }
+        check("zero head keeps only tail", tailOnly.lines().equals(List.of("t1", "t2"))
+                && tailOnly.truncated());
+
+        CmdOutput lateTruncate = new CmdOutput(1, 5);
+        for (int i = 0; i < 6; i++) {
+            lateTruncate.append("l" + i);
+        }
+        check("filling the tail is not truncation", !lateTruncate.truncated() && lateTruncate.size() == 6);
+        lateTruncate.append("l6");
+        check("tail overflow marks truncation", lateTruncate.truncated()
+                && lateTruncate.lines().equals(List.of("l0", "l2", "l3", "l4", "l5", "l6")));
+
+        boolean immutableLines = false;
+        try {
+            lateTruncate.lines().add("x");
+        } catch (UnsupportedOperationException e) {
+            immutableLines = true;
+        }
+        check("replay lines are immutable", immutableLines);
+
+        boolean immutableHead = false;
+        try {
+            lateTruncate.head(1).add("x");
+        } catch (UnsupportedOperationException e) {
+            immutableHead = true;
+        }
+        check("replay head is immutable", immutableHead);
+
+        check("truncated replay text joins retained lines",
+                lateTruncate.text().equals(String.join("\n", lateTruncate.lines())));
+    }
+
+    /**
+     * 启动参数边界：负数拒绝、零超时、饱和换算、空编码回退。
+     */
+    private static void optionsValidationUnit() {
+        boolean badLimits = false;
+        try {
+            CmdOptions.none().withOutputLimits(-1, 0);
+        } catch (IllegalArgumentException e) {
+            badLimits = true;
+        }
+        check("negative replay limit is rejected", badLimits);
+
+        boolean badTimeout = false;
+        try {
+            CmdOptions.none().withTimeout(-1L);
+        } catch (IllegalArgumentException e) {
+            badTimeout = true;
+        }
+        check("negative timeout is rejected", badTimeout);
+        check("zero timeout means no timeout", !CmdOptions.timeout(0L).hasTimeout());
+        check("saturated timeout stays positive",
+                CmdOptions.timeout(Long.MAX_VALUE, TimeUnit.DAYS).timeoutMillis() > 0);
+        check("null charset falls back", CmdOptions.none().withCharset(null).charset() != null);
+    }
+
+    /**
+     * 字符串与数组入口的退出码一致，null 字符串走终态失败。
+     *
+     * @param executor 执行器
+     * @throws Exception 验收失败
+     */
+    private static void openParity(ProcessCmdExecutor executor) throws Exception {
+        CmdSession stringSession = executor.open("exit 3", CmdOptions.none());
+        CmdSession arraySession = executor.open(shell("exit 3"), CmdOptions.none());
+        check("string open keeps exit code", stringSession.await().getExitCode() == 3);
+        check("array open keeps exit code", arraySession.await().getExitCode() == 3);
+        check("string session exposes its command", "exit 3".equals(stringSession.command()));
+        remove(stringSession);
+        remove(arraySession);
+
+        CmdSession nullCommand = executor.open((String) null, CmdOptions.none());
+        check("null string command is a terminal failure",
+                nullCommand.state().isTerminal()
+                        && Integer.valueOf(CmdResult.EXIT_CODE_ERROR).equals(nullCommand.exitCode()));
+        remove(nullCommand);
+    }
+
+    /**
+     * 会话标识与命令回显。
+     *
+     * @param executor 执行器
+     * @throws Exception 验收失败
+     */
+    private static void sessionIdentity(ProcessCmdExecutor executor) throws Exception {
+        CmdSession session = executor.open(shell("exit 0"), CmdOptions.none());
+        String id = session.id();
+        boolean valid = id.length() == 36;
+        try {
+            UUID.fromString(id);
+        } catch (IllegalArgumentException e) {
+            valid = false;
+        }
+        check("session id is a uuid", valid);
+        check("session command is not empty", !session.command().isEmpty());
+        session.await();
+        remove(session);
+    }
+
+    /**
+     * 监听器在读取线程内关闭会话：允许阻塞到排空上限，但不能死锁。
+     *
+     * @param executor 执行器
+     * @throws Exception 验收失败
+     */
+    private static void reentrantClose(ProcessCmdExecutor executor) throws Exception {
+        CmdSession session = executor.open(delayedLines("line"), CmdOptions.none());
+        AtomicBoolean closed = new AtomicBoolean();
+        session.onOutput(line -> {
+            if (closed.compareAndSet(false, true)) {
+                session.close(false);
+            }
+        });
+        check("reentrant close reaches terminal", session.awaitTermination(30L, TimeUnit.SECONDS));
+        check("reentrant close kills the process", !session.isAlive());
+        check("reentrant listener observed output", closed.get());
+        remove(session);
+    }
+
+    /**
+     * 标准输入写入被阻塞时关闭：写入线程不能拖住 close。
+     *
+     * @param executor 执行器
+     * @throws Exception 验收失败
+     */
+    private static void stdinFloodClose(ProcessCmdExecutor executor) throws Exception {
+        CmdSession session = executor.open(sleep(30), CmdOptions.none().withStdin("x".repeat(1000000)));
+        Thread.sleep(200L);
+        long begin = System.currentTimeMillis();
+        session.close(false);
+        long elapsed = System.currentTimeMillis() - begin;
+        check("close returns with a blocked stdin writer", elapsed < 5000L);
+        check("close kills process with a blocked stdin writer", !session.isAlive());
+        remove(session);
+    }
+
+    /**
+     * 长 UTF-8 行跨管道分片读取：多字节字符不能被拆坏。
+     *
+     * @param executor 执行器
+     * @throws Exception 验收失败
+     */
+    private static void unicodeLongLine(ProcessCmdExecutor executor) throws Exception {
+        int length = 10000;
+        CmdSession session = executor.open(helper("unicodeLong", String.valueOf(length)),
+                CmdOptions.none().withCharset(StandardCharsets.UTF_8));
+        session.await();
+        check("long utf-8 line stays one line", session.stdout().size() == 1);
+        String line = session.stdout().lines().get(0);
+        check("long utf-8 line keeps its length", line.length() == length);
+        check("long utf-8 line keeps its content", line.startsWith("中") && line.endsWith("中"));
+        remove(session);
+    }
+
+    /**
+     * 中断状态下的 close：必须仍然等到进程退出，并恢复中断标记。
+     *
+     * @param executor 执行器
+     * @throws Exception 验收失败
+     */
+    private static void interruptClose(ProcessCmdExecutor executor) throws Exception {
+        CmdSession session = executor.open(sleep(30), CmdOptions.none());
+        AtomicBoolean failed = new AtomicBoolean();
+        AtomicBoolean interrupted = new AtomicBoolean();
+        Thread closer = new Thread(() -> {
+            Thread.currentThread().interrupt();
+            try {
+                session.close(true);
+            } catch (Throwable t) {
+                failed.set(true);
+            }
+            interrupted.set(Thread.currentThread().isInterrupted());
+        }, "probe-interrupt-close");
+        closer.setDaemon(true);
+        closer.start();
+        closer.join(10000L);
+        check("interrupting close still kills the process", !session.isAlive());
+        check("interrupting close preserves the flag", interrupted.get());
+        check("interrupting close does not throw", !failed.get());
+        remove(session);
+    }
+
+    /**
+     * 会话工作线程必须是守护线程，不能阻止 JVM 退出。
+     *
+     * @param executor 执行器
+     * @throws Exception 验收失败
+     */
+    private static void daemonThreads(ProcessCmdExecutor executor) throws Exception {
+        CmdSession session = executor.open(sleep(30), CmdOptions.none());
+        Thread.sleep(200L);
+        List<Thread> sessionThreads = Thread.getAllStackTraces().keySet().stream()
+                .filter(thread -> thread.getName().startsWith("cmd-session-"))
+                .toList();
+        check("session threads are daemon",
+                !sessionThreads.isEmpty() && sessionThreads.stream().allMatch(Thread::isDaemon));
+        session.close(false);
+        remove(session);
+    }
+
+    /**
+     * 空行：计数、内容与文本拼接。
+     *
+     * @param executor 执行器
+     * @throws Exception 验收失败
+     */
+    private static void emptyLines(ProcessCmdExecutor executor) throws Exception {
+        CmdSession session = executor.open(shell(isWindows() ? "echo.& echo." : "printf '\\n\\n'"),
+                CmdOptions.none());
+        session.await();
+        check("blank lines are counted", session.stdout().size() == 2);
+        check("blank lines stay empty", session.stdout().lines().equals(List.of("", "")));
+        check("blank line replay joins with newline", session.stdout().text().equals("\n"));
+        remove(session);
+    }
+
+    /**
+     * GBK 输出：非 UTF-8 编码按配置解码。
+     *
+     * @param executor 执行器
+     * @throws Exception 验收失败
+     */
+    private static void gbkEncoding(ProcessCmdExecutor executor) throws Exception {
+        CmdSession session = executor.open(helper("gbk"),
+                CmdOptions.none().withCharset(Charset.forName("GBK")));
+        session.await();
+        check("gbk output is decoded", session.stdout().lines().equals(List.of("中文GBK")));
+        remove(session);
+    }
+
+    /**
+     * execute 的空值/空数组入口统一返回错误码。
+     *
+     * @param executor 执行器
+     */
+    private static void nullInputs(ProcessCmdExecutor executor) {
+        CmdResult nullString = executor.execute((String) null);
+        CmdResult emptyString = executor.execute("");
+        CmdResult nullArray = executor.execute((String[]) null);
+        CmdResult emptyArray = executor.execute(new String[0]);
+        check("execute rejects null and empty commands",
+                nullString.getExitCode() == CmdResult.EXIT_CODE_ERROR
+                        && emptyString.getExitCode() == CmdResult.EXIT_CODE_ERROR
+                        && nullArray.getExitCode() == CmdResult.EXIT_CODE_ERROR
+                        && emptyArray.getExitCode() == CmdResult.EXIT_CODE_ERROR);
+    }
+
+    /**
+     * 全局注册表跨执行器生效。
+     *
+     * @param executor 执行器
+     * @throws Exception 验收失败
+     */
+    private static void crossExecutorRegistry(ProcessCmdExecutor executor) throws Exception {
+        ProcessCmdExecutor second = new ProcessCmdExecutor();
+        try {
+            CmdSession left = executor.open(sleep(30), CmdOptions.none());
+            CmdSession right = second.open(sleep(30), CmdOptions.none());
+            CmdSessions.instance().closeAll();
+            check("closeAll covers all executors", !left.isAlive() && !right.isAlive());
+        } finally {
+            second.close();
+        }
     }
 
     /**
@@ -1326,6 +1728,213 @@ public final class ProcessCmdSessionChecks {
     }
 
     /**
+     * 注册表验收用的内存会话：不拉起进程，只暴露状态、结果与关闭计数。
+     */
+    private static final class StubSession implements CmdSession {
+
+        private final String id;
+
+        private final long startTime;
+
+        private final long endTime;
+
+        private final AtomicInteger closeCalls = new AtomicInteger();
+
+        private final CompletableFuture<CmdResult> completion = new CompletableFuture<>();
+
+        private final CmdOutput stdout = new CmdOutput(1, 1);
+
+        private final CmdOutput stderr = new CmdOutput(1, 1);
+
+        private volatile boolean terminal;
+
+        StubSession(String id, long startTime, boolean terminal) {
+            this.id = id;
+            this.startTime = startTime;
+            this.endTime = startTime + 1L;
+            this.terminal = terminal;
+            if (terminal) {
+                completion.complete(result());
+            }
+        }
+
+        /**
+         * 关闭调用次数。
+         *
+         * @return 调用次数
+         */
+        int closeCalls() {
+            return closeCalls.get();
+        }
+
+        /**
+         * 构造结果快照。
+         *
+         * @return 结果
+         */
+        private CmdResult result() {
+            return CmdResult.builder()
+                    .exitCode(0)
+                    .command("stub " + id)
+                    .startTime(startTime)
+                    .endTime(endTime)
+                    .timeout(false)
+                    .build();
+        }
+
+        /**
+         * Id
+         */
+        @Override
+        public String id() {
+            return id;
+        }
+
+        /**
+         * Command
+         */
+        @Override
+        public String command() {
+            return "stub " + id;
+        }
+
+        /**
+         * Pid
+         */
+        @Override
+        public long pid() {
+            return -1L;
+        }
+
+        /**
+         * State
+         */
+        @Override
+        public CmdSessionState state() {
+            return terminal ? CmdSessionState.CLOSED : CmdSessionState.RUNNING;
+        }
+
+        /**
+         * IsAlive
+         */
+        @Override
+        public boolean isAlive() {
+            return false;
+        }
+
+        /**
+         * TreeAlive
+         */
+        @Override
+        public boolean treeAlive() {
+            return false;
+        }
+
+        /**
+         * ExitCode
+         */
+        @Override
+        public Integer exitCode() {
+            return terminal ? Integer.valueOf(0) : null;
+        }
+
+        /**
+         * StartTimeMillis
+         */
+        @Override
+        public long startTimeMillis() {
+            return startTime;
+        }
+
+        /**
+         * EndTimeMillis
+         */
+        @Override
+        public long endTimeMillis() {
+            return terminal ? endTime : 0L;
+        }
+
+        /**
+         * Stdout
+         */
+        @Override
+        public CmdOutput stdout() {
+            return stdout;
+        }
+
+        /**
+         * Stderr
+         */
+        @Override
+        public CmdOutput stderr() {
+            return stderr;
+        }
+
+        /**
+         * OnOutput
+         */
+        @Override
+        public void onOutput(Consumer<CmdOutputLine> listener) {
+            // 内存会话没有输出
+        }
+
+        /**
+         * Completion
+         */
+        @Override
+        public CompletableFuture<CmdResult> completion() {
+            return completion;
+        }
+
+        /**
+         * Await
+         */
+        @Override
+        public CmdResult await() throws InterruptedException {
+            if (!terminal) {
+                close(false);
+            }
+            return result();
+        }
+
+        /**
+         * AwaitTermination
+         */
+        @Override
+        public boolean awaitTermination(long timeout, TimeUnit unit) {
+            return true;
+        }
+
+        /**
+         * ToResult
+         */
+        @Override
+        public CmdResult toResult() {
+            return terminal ? result() : null;
+        }
+
+        /**
+         * 关闭会话（内存会话直接置终态）
+         */
+        @Override
+        public void close() {
+            close(false);
+        }
+
+        /**
+         * Close
+         */
+        @Override
+        public void close(boolean graceful) {
+            closeCalls.incrementAndGet();
+            if (!terminal) {
+                terminal = true;
+                completion.complete(result());
+            }
+        }
+    }
+
+    /**
      * 验收辅助进程：用固定字节/行序列产生可断言的输出与退出码。
      */
     public static final class StreamHelper {
@@ -1349,6 +1958,13 @@ public final class ProcessCmdSessionChecks {
                     break;
                 case "unicode":
                     System.out.write("中文输出\n".getBytes(StandardCharsets.UTF_8));
+                    break;
+                case "unicodeLong":
+                    int unicodeLength = Integer.parseInt(args[1]);
+                    System.out.write(("中".repeat(unicodeLength) + "\n").getBytes(StandardCharsets.UTF_8));
+                    break;
+                case "gbk":
+                    System.out.write("中文GBK\n".getBytes(Charset.forName("GBK")));
                     break;
                 case "flood":
                     int count = Integer.parseInt(args[1]);

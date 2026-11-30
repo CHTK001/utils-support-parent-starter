@@ -28,10 +28,12 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -752,13 +754,19 @@ public class RagPipeline implements RagClient {
                 return sources;
             }
             List<RagResponse.Source> reranked = new ArrayList<>(results.size());
+            Set<Integer> seen = new HashSet<>(results.size());
             for (RerankResult result : results) {
-                if (result.index() < 0 || result.index() >= sources.size()) {
+                if (result.index() < 0 || result.index() >= sources.size() || !seen.add(result.index())) {
                     continue;
                 }
                 RagResponse.Source source = sources.get(result.index());
+                double score = Double.isFinite(result.score()) ? result.score() : 0d;
                 reranked.add(new RagResponse.Source(source.documentId(), source.content(),
-                        result.score(), source.isImage(), source.metadata()));
+                        score, source.isImage(), source.metadata()));
+            }
+            if (reranked.isEmpty()) {
+                // 重排结果全部越界/重复时不能把召回结果丢掉，退回原顺序
+                return sources;
             }
             int limit = rerankTopN > 0 ? Math.min(rerankTopN, reranked.size()) : reranked.size();
             return new ArrayList<>(reranked.subList(0, limit));

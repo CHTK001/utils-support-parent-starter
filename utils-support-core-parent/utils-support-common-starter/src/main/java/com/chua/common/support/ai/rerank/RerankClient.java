@@ -29,7 +29,7 @@ public interface RerankClient extends AutoCloseable, PooledObjectClient<RerankCl
      */
     static RerankClient create(RerankClientSetting setting) {
         String provider = setting == null || setting.getProvider() == null
-                ? "bge" : setting.getProvider();
+                ? "onnx" : setting.getProvider();
         return ServiceProvider.of(RerankClient.class).getNewExtension(provider, setting);
     }
 

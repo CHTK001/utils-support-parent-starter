@@ -31,10 +31,6 @@
             <version>${hikaricp.version}</version>
         </dependency>
         <dependency>
-            <groupId>net.openhft</groupId>
-            <artifactId>chronicle-queue</artifactId>
-        </dependency>
-        <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-chronicle-starter</artifactId>
             <version>${project.version}</version>

@@ -14,7 +14,7 @@ import java.util.List;
  * @param traceId      链路 ID
  * @param segmentId    段 ID（同一进程内的一段调用）
  * @param spanId       Span ID
- * @param parentSpanId 父 Span ID，根 Span 为 null/空
+ * @param parentSpanId 父 Span ID，根 Span 为 null/空；0 是合法父 Span ID
  * @param serviceName  所属服务
  * @param instanceName 所属实例
  * @param endpointName 端点名/操作名
@@ -48,8 +48,8 @@ public record OtnlSpan(String traceId,
                        long durationMs,
                        boolean error,
                        List<OtnlTag> tags,
-                        List<OtnlSpanLog> logs,
-                        List<OtnlSpanRef> refs) {
+                       List<OtnlSpanLog> logs,
+                       List<OtnlSpanRef> refs) {
 
     public OtnlSpan {
         tags = tags == null ? List.of() : List.copyOf(tags);
@@ -80,5 +80,8 @@ public record OtnlSpan(String traceId,
      * @since 4.0.0.51
      */
     public record OtnlSpanLog(long time, List<OtnlTag> tags) {
+        public OtnlSpanLog {
+            tags = tags == null ? List.of() : List.copyOf(tags);
+        }
     }
 }

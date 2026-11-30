@@ -43,7 +43,7 @@
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-common-starter</artifactId>
-    <version>4.0.0.50</version>
+    <version>4.0.0.51</version>
 </dependency>
 ```
 

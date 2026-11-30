@@ -115,6 +115,10 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
      */
     protected final AtomicLong heartbeatFailures = new AtomicLong();
     /**
+     * 上次心跳探活时间戳（毫秒；用于按 {@code heartbeatIntervalMillis} 控制探活频率）
+     */
+    private final AtomicLong lastHeartbeatAtMillis = new AtomicLong();
+    /**
      * 成员新增次数（含自身注册与远端合并入表）
      */
     protected final AtomicLong nodesAdded = new AtomicLong();
@@ -601,9 +605,18 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
      * 心跳探活：对表内非自身节点逐心跳，连续失败达阈值剔除。
      */
     protected void healthCheck() {
-        if (setting.getHeartbeatIntervalMillis() <= 0) {
+        long interval = setting.getHeartbeatIntervalMillis();
+        if (interval <= 0) {
             return;
         }
+        // 探活频率以 heartbeatIntervalMillis 为准（发现轮周期可能更短，不能把它当心跳周期）；
+        // discoveryRound 由单线程执行器驱动，这里无需加锁。
+        long now = System.currentTimeMillis();
+        long last = lastHeartbeatAtMillis.get();
+        if (last > 0 && now - last < interval) {
+            return;
+        }
+        lastHeartbeatAtMillis.set(now);
         Set<Discovery> services = getServiceAll(setting.getServicePath());
         for (Discovery d : services) {
             if (d == null || d.getServerId() == null

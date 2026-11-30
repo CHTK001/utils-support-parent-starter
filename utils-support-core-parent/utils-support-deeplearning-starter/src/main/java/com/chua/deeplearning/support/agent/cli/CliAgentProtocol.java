@@ -63,6 +63,9 @@ final class CliAgentProtocol {
     /** Native error mapped to a credential-free message. */
     private String failure;
 
+    /** Last transient error; only used when no successful terminal event arrives. */
+    private String transientError;
+
     /** Usage reported by this invocation. */
     private AiUsage usage;
 
@@ -178,8 +181,13 @@ final class CliAgentProtocol {
                         .cacheTokens(nonNegative(tokens, "cached_input_tokens")).build();
             }
             complete = true;
-        } else if ("turn.failed".equals(type) || "error".equals(type)) {
+        } else if ("turn.failed".equals(type)) {
             failure = "Codex CLI reported an unsuccessful turn; check the channel and native permissions";
+        } else if ("error".equals(type)) {
+            // Reconnect / rate-limit errors are retried by Codex; a later
+            // turn.completed decides success. Keep the message only for a
+            // stream that ends without a terminal event.
+            transientError = "Codex CLI reported a stream error; check the channel and native permissions";
         } else if (type.startsWith("item.")) {
             JsonNode item = node.get("item");
             String itemType = text(item, "type");
@@ -294,7 +302,7 @@ final class CliAgentProtocol {
 
     /** @return credential-free native failure, or null */
     String failure() {
-        return failure;
+        return failure != null ? failure : (complete ? null : transientError);
     }
 
     /** @return this invocation's native usage, or null when absent */

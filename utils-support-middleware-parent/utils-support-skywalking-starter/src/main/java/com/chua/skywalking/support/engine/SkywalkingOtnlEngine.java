@@ -386,6 +386,7 @@ public class SkywalkingOtnlEngine implements OtnlEngine {
             long start = 0L;
             long end = 0L;
             boolean error = false;
+            boolean globalRootSeen = false;
             for (JsonNode node : data.path("queryTrace").path("spans")) {
                 String spanService = decodeServiceName(node.path("serviceCode").asText(""));
                 long spanStart = node.path("startTime").asLong(0L);
@@ -397,10 +398,6 @@ public class SkywalkingOtnlEngine implements OtnlEngine {
                 String parent = node.hasNonNull("parentSpanId") && node.path("parentSpanId").asLong(-1) >= 0
                         ? String.valueOf(node.path("parentSpanId").asLong()) : null;
                 String spanEndpoint = node.path("endpointName").asText("");
-                if (parent == null) {
-                    serviceName = serviceName == null ? spanService : serviceName;
-                    endpointName = endpointName == null ? spanEndpoint : endpointName;
-                }
                 List<OtnlTag> tags = new ArrayList<>();
                 for (JsonNode tag : node.path("tags")) {
                     tags.add(OtnlTag.of(tag.path("key").asText(""), tag.path("value").asText("")));
@@ -418,6 +415,17 @@ public class SkywalkingOtnlEngine implements OtnlEngine {
                     refs.add(new OtnlSpan.OtnlSpanRef(ref.path("traceId").asText(traceId),
                             ref.path("parentSegmentId").asText(""),
                             ref.path("parentSpanId").asText(""), ref.path("type").asText("")));
+                }
+                // 优先用没有跨段引用的真正全局根；分布式链路首条可能是下游 segment 根。
+                if (parent == null && refs.isEmpty()) {
+                    if (!globalRootSeen) {
+                        serviceName = spanService;
+                        endpointName = spanEndpoint;
+                        globalRootSeen = true;
+                    }
+                } else if (parent == null && !globalRootSeen && serviceName == null) {
+                    serviceName = spanService;
+                    endpointName = spanEndpoint;
                 }
                 spans.add(new OtnlSpan(traceId, node.path("segmentId").asText(""),
                         String.valueOf(node.path("spanId").asLong(0L)), parent,

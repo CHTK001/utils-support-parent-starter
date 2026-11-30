@@ -22,10 +22,6 @@
             <artifactId>langchain4j-core</artifactId>
             <version>${langchain4j.version}</version>
         </dependency>
-        <dependency>
-            <groupId>dev.langchain4j</groupId>
-            <artifactId>langchain4j-embeddings-bge-small-zh-v15-q</artifactId>
-        </dependency>
     </dependencies>
     <build>
         <plugins>

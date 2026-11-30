@@ -20,8 +20,8 @@ import java.util.Set;
 /**
  * BGE Reranker 交叉编码翻译器（ONNX）。
  *
- * <p>输入「查询 + 文档」一对文本，输出相关性分数；模型为
- * {@code bge-reranker-v2-m3}（或同结构的 bge-reranker 系列）。查询与文档
+ * <p>输入「查询 + 文档」一对文本，输出相关性分数；兼容 BGE Reranker 与
+ * MS MARCO MiniLM 等单输出交叉编码模型。查询与文档
  * 经 tokenizer 拼成一对（[CLS] q [SEP] d [SEP]），单次前向得到 1 个 logit
  * （sigmoid）或 2 个 logit（softmax 取正类）。</p>
  *
@@ -37,7 +37,7 @@ public class BgeRerankerTranslator implements ITranslator<String[], float[]> {
     /**
      * 默认模型标识（与注册表一致）。
      */
-    public static final String MODEL_ID = "bge-reranker-v2-m3";
+    public static final String MODEL_ID = "ms-marco-minilm-l6";
 
     /**
      * 默认最大序列长度。

@@ -691,7 +691,8 @@ public interface ChatClient extends AutoCloseable, PooledObjectClient<ChatClient
         CompletableFuture<ChatSyncResponse> result = new CompletableFuture<>();
         Thread worker = Thread.ofVirtual().unstarted(() -> {
             try {
-                if (!result.isCancelled()) result.complete(chatSyncWithResponse(prompt));
+                if (result.isCancelled()) return;
+                result.complete(chatSyncWithResponse(prompt));
             } catch (Throwable failure) { result.completeExceptionally(failure); }
         });
         result.whenComplete((value, failure) -> { if (result.isCancelled()) worker.interrupt(); });

@@ -24,11 +24,6 @@
             <artifactId>utils-support-runtime-apm</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-runtime-protocol</artifactId>
-            <version>${project.version}</version>
-        </dependency>
         <!-- sqlite 落盘：驱动打进 agent fat jar，agent 模式（bootstrap CL）下仍可启用 apm.storage.type=sqlite -->
         <dependency>
             <groupId>org.xerial</groupId>

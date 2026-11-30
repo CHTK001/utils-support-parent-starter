@@ -20,5 +20,8 @@ public record RerankResult(int index, double score, String document) {
         if (index < 0) {
             throw new IllegalArgumentException("重排结果下标不能为负: " + index);
         }
+        if (!Double.isFinite(score)) {
+            throw new IllegalArgumentException("重排分数必须为有限数: " + score);
+        }
     }
 }

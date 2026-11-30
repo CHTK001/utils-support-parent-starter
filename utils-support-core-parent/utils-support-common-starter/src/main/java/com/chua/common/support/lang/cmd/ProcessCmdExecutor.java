@@ -1563,15 +1563,34 @@ public class ProcessCmdExecutor implements CmdExecutor {
                     if (current.isAlive()) {
                         current.destroyForcibly();
                     }
-                    try {
-                        current.waitFor();
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
+                    waitForExit(current);
                 }
                 awaitDrain();
                 finishTerminal(timeoutRequested
                         ? Integer.valueOf(CmdResult.EXIT_CODE_TIMEOUT) : safeExitValue(current));
+            }
+        }
+
+        /**
+         * 等待直接子进程退出，期间忽略中断并在结束后恢复中断标记。
+         *
+         * <p>{@link Process#waitFor()} 是可中断方法：中断会让它立即抛异常返回，
+         * 若直接把异常向上传递，close 可能在没有等到进程退出时就返回，破坏
+         * 「close 返回后 isAlive() == false」的契约。这里循环等待到进程真正退出。</p>
+         *
+         * @param target 直接子进程
+         */
+        private static void waitForExit(Process target) {
+            boolean interrupted = false;
+            while (target.isAlive()) {
+                try {
+                    target.waitFor();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
             }
         }
 

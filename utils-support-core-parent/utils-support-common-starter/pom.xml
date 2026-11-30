@@ -85,11 +85,8 @@
         <!--
             Eclipse Collections：collection.wrap 包的默认集合后端（降低内存）。
             作为普通依赖引入，保证默认可解析；若下游显式排除，后端 SPI 会自动回退 JDK 实现。
+            api 由 eclipse-collections 传递提供，无需重复声明。
         -->
-        <dependency>
-            <groupId>org.eclipse.collections</groupId>
-            <artifactId>eclipse-collections-api</artifactId>
-        </dependency>
         <dependency>
             <groupId>org.eclipse.collections</groupId>
             <artifactId>eclipse-collections</artifactId>

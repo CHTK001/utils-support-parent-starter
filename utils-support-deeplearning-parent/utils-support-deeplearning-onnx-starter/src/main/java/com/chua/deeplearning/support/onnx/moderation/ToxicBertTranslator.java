@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Toxic-BERT 文本审核翻译器（ONNX）。
@@ -51,6 +52,11 @@ public class ToxicBertTranslator implements ITranslator<String, float[]> {
     private static final String[] DEFAULT_LABELS = {
             "toxic", "severe_toxic", "obscene", "threat", "insult", "identity_hate"
     };
+
+    /**
+     * 模型标识 → 标签表缓存（跨翻译器实例共享，避免依赖引擎返回对象的具体类型）。
+     */
+    private static final Map<String, String[]> LABEL_CACHE = new ConcurrentHashMap<>();
 
     /**
      * ONNX 运行环境。
@@ -116,6 +122,26 @@ public class ToxicBertTranslator implements ITranslator<String, float[]> {
     }
 
     /**
+     * 按模型标识读取标签表（不要求调用方持有翻译器实例）。
+     *
+     * <p>引擎可能返回代理对象，调用方不能依赖 {@code instanceof} 取标签；
+     * 这里按模型目录的 {@code config.json} 读取并缓存。</p>
+     *
+     * @param modelId 模型标识
+     * @return 标签表
+     */
+    public static String[] labelsFor(String modelId) {
+        String id = modelId == null || modelId.isBlank() ? MODEL_ID : modelId.trim();
+        String[] cached = LABEL_CACHE.get(id);
+        if (cached != null) {
+            return cached.clone();
+        }
+        String[] resolved = readLabels(resolveModelDir(id).resolve("config.json"));
+        LABEL_CACHE.put(id, resolved);
+        return resolved.clone();
+    }
+
+    /**
      * 加载模型、分词器与标签。
      *
      * @throws Exception 加载失败
@@ -124,7 +150,7 @@ public class ToxicBertTranslator implements ITranslator<String, float[]> {
         if (session != null) {
             return;
         }
-        Path dir = resolveModelDir();
+        Path dir = resolveModelDir(modelId);
         Path model = dir.resolve("model.onnx");
         Path tk = dir.resolve("tokenizer.json");
         if (!Files.isRegularFile(model) || !Files.isRegularFile(tk)) {
@@ -142,6 +168,7 @@ public class ToxicBertTranslator implements ITranslator<String, float[]> {
                 .optMaxLength(DEFAULT_MAX_LEN)
                 .build();
         labels = readLabels(dir.resolve("config.json"));
+        LABEL_CACHE.put(modelId, labels);
         log.info("[Moderation] ONNX 已加载: {} labels={}", model, labels.length);
     }
 
@@ -150,7 +177,7 @@ public class ToxicBertTranslator implements ITranslator<String, float[]> {
      *
      * @return 模型目录
      */
-    private Path resolveModelDir() {
+    private static Path resolveModelDir(String modelId) {
         String explicit = System.getProperty("moderation.model.dir");
         if (explicit != null && !explicit.isBlank()) {
             Path path = Path.of(explicit.trim());
