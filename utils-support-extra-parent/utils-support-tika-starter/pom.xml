@@ -33,7 +33,11 @@
             </exclusions>
         </dependency>
         <!-- 离线环境兜底：显式钉住 pdfbox 2.0.33 全家桶（本地仓库已有 jar，
-             避免 tika-parsers 传递依赖按中央仓库 metadata 校验导致离线解析失败） -->
+             避免 tika-parsers 传递依赖按中央仓库 metadata 校验导致离线解析失败）。
+             这几个 2.x/1.x 制品必须留在本模块内联：根 dependencyManagement 管的是
+             pdfbox 3.0.8 家族（pdf-starter 在用），一旦上提会把 2.0.33 的 fontbox
+             灌进 3.x 子树（实测 pdf-starter 的 fontbox 被从 3.0.8 降级到 2.0.33），
+             属「被第三方库传递引入的 GA」例外，不上提。 -->
         <dependency>
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>pdfbox</artifactId>
@@ -41,10 +45,12 @@
         <dependency>
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>fontbox</artifactId>
+            <version>2.0.33</version>
         </dependency>
         <dependency>
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>pdfbox-tools</artifactId>
+            <version>2.0.33</version>
             <exclusions>
                 <!-- pdfbox-debugger 为调试工具，离线仓库缺失且运行不需要 -->
                 <exclusion>
@@ -56,6 +62,7 @@
         <dependency>
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>jempbox</artifactId>
+            <version>1.8.17</version>
         </dependency>
         <dependency>
             <groupId>org.apache.pdfbox</groupId>
@@ -64,6 +71,7 @@
         <dependency>
             <groupId>org.apache.pdfbox</groupId>
             <artifactId>xmpbox</artifactId>
+            <version>2.0.33</version>
         </dependency>
         <dependency>
             <groupId>org.apache.pdfbox</groupId>

@@ -2440,39 +2440,15 @@
             </dependency>
             <dependency>
                 <groupId>org.apache.pdfbox</groupId>
-                <artifactId>fontbox</artifactId>
-                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
-                <version>2.0.33</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.pdfbox</groupId>
                 <artifactId>jbig2-imageio</artifactId>
                 <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
                 <version>3.0.5</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.pdfbox</groupId>
-                <artifactId>jempbox</artifactId>
-                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
-                <version>1.8.17</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.pdfbox</groupId>
                 <artifactId>pdfbox-io</artifactId>
                 <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
                 <version>3.0.8</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.pdfbox</groupId>
-                <artifactId>pdfbox-tools</artifactId>
-                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
-                <version>2.0.33</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.pdfbox</groupId>
-                <artifactId>xmpbox</artifactId>
-                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
-                <version>2.0.33</version>
             </dependency>
             <dependency>
                 <groupId>org.apache.solr</groupId>
