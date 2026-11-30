@@ -161,14 +161,12 @@ public final class ConcurrentChatClient {
         if (call.isFinished()) return;
         AtomicBoolean terminal = new AtomicBoolean();
         Consumer<Throwable> failed = failure -> {
-            if (terminal.compareAndSet(false, true)) {
-                call.fail(failure);
+            if (terminal.compareAndSet(false, true) && call.finish(failure)) {
                 error.accept(failure);
             }
         };
         Runnable complete = () -> {
-            if (terminal.compareAndSet(false, true)) {
-                call.close();
+            if (terminal.compareAndSet(false, true) && call.finish(null)) {
                 done.run();
             }
         };
@@ -178,8 +176,7 @@ public final class ConcurrentChatClient {
                 if (response.getState() == ChatResponse.State.ERROR) {
                     failed.accept(new IllegalStateException(response.getErrorMessage()));
                 } else if (response.getState() == ChatResponse.State.STOP) {
-                    if (terminal.compareAndSet(false, true)) {
-                        call.close();
+                    if (terminal.compareAndSet(false, true) && call.finish(null)) {
                         try { consumer.accept(response); } finally { done.run(); }
                     }
                 } else consumer.accept(response);

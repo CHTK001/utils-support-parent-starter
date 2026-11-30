@@ -27,7 +27,7 @@
 | [openai](utils-support-openai-starter/README.md) | OpenAI 兼容对话、向量、翻译、决策、图像、音频、视频与能力探测 |
 | [qiniu](utils-support-qiniu-starter/README.md) | Kodo 存储；对话实现返回固定未支持提示 |
 | [qq](utils-support-qq-starter/README.md) | QQ Bot REST/WebSocket 消息 |
-| [tencent](utils-support-tencent-starter/README.md) | 微信支付：下单、查询、关单、退款与回调 |
+| [tencent](utils-support-tencent-starter/README.md) | 微信支付下单（仅 `pay()`；查单、关单、退款、通知验签未实现） |
 | [tencentcloud](utils-support-tencentcloud-starter/README.md) | 腾讯云短信与模板查询 |
 | [webhook](utils-support-webhook-starter/README.md) | 通用文本/Markdown/JSON 消息推送 |
 | [wechat](utils-support-wechat-starter/README.md) | 公众号、小程序、企业微信推送与个人微信 Bot |

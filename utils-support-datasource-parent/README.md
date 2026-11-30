@@ -21,7 +21,7 @@
 | [parquet](utils-support-parquet-starter/README.md) | Parquet 列式文件 |
 | [neo4j](utils-support-neo4j-starter/README.md) | 图数据库适配 |
 | [nitrite](utils-support-nitrite-starter/README.md) | 嵌入式文档数据库 |
-| [rocksdb](utils-support-rocksdb-starter/README.md) | KV/文档/全文领域接口；拒绝通用 ORM 语义 |
+| [rocksdb](utils-support-rocksdb-starter/README.md) | KV/文档/全文检索与 Lambda ORM（内存过滤分页）；另有时序引擎 |
 | [hbase](utils-support-hbase-starter/README.md) | HBase 宽列表 |
 | [elasticsearch](utils-support-elasticsearch-starter/README.md) | Elasticsearch 索引与搜索 |
 | [lucene](utils-support-lucene-starter/README.md) | 本地全文索引 |

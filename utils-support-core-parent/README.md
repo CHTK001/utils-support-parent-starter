@@ -21,7 +21,7 @@
 | [springboot](utils-support-springboot-starter/README.md) | Spring Boot 自动装配、对象上下文和 API 配置 |
 | [osgi](utils-support-osgi-starter/README.md) | Felix 框架、bundle 管理、动态服务与 SPI 桥 |
 | [osgi-bundle](utils-support-osgi-bundle-starter/README.md) | 仅依赖 JDK 的插件生命周期及宿主契约 |
-| [otp](utils-support-otp-starter/README.md) | 一次性密码消息推送及记录；目录存在，未登记到本父 POM，默认 reactor 不构建 |
+| [otp](utils-support-otp-starter/README.md) | 一次性密码消息推送及记录；基于 `MessagePush` / `MessageEnvironment` |
 
 ## 安装与使用
 
@@ -39,6 +39,6 @@
 
 ## 构建
 
-在仓库根执行 `mvn -pl utils-support-core-parent -am compile -DskipTests`。离线仓库已备齐时可加 `-o`。`otp` 未参与此 reactor，按其 README 独立构建；本目录不包含独立业务服务。
+在仓库根执行 `mvn -pl utils-support-core-parent -am compile -DskipTests`。离线仓库已备齐时可加 `-o`。表内 16 个模块均登记在本父 POM 的 reactor 中；本目录不包含独立业务服务。
 
 返回 [仓库完整目录](../README.md)。

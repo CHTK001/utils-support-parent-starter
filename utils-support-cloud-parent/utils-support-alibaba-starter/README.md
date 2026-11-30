@@ -1,36 +1,135 @@
 # utils-support-alibaba-starter
 
-阿里云集成模块：OSS、短信、通义千问大模型、CAS 数字证书管理
+阿里云官方 SDK 的 SPI 实现集合：通义千问对话、通义万相生图、OSS 对象存储、短信、语音电话、支付宝支付，以及 ACME/CAS 数字证书。业务代码从公共契约进入，不直接依赖实现类。
 
----
-
-## 快速开始
-
-### 1. 添加依赖
+## 安装
 
 ```xml
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-alibaba-starter</artifactId>
-    <version>${project.version}</version>
+    <version>4.0.0.51</version>
 </dependency>
 ```
 
----
+## 统一 SPI 入口
 
-## 功能概览
+| 公共契约 | SPI 名 | 本模块实现 | 前置条件 |
+| --- | --- | --- | --- |
+| `ChatClient` | `alibaba` | `AlibabaChatClient` | DashScope API Key |
+| `ImageClient` | `alibaba` | `AlibabaImageClient` | DashScope API Key |
+| `FileStorage` | `oss` | `AliYunFileStorage` | OSS AccessKey/Secret、Bucket、Endpoint |
+| `MessagePush` | `alibaba-sms` | `AlibabaSmsMessagePush` | `sms.accessKey` / `sms.secretKey` / `sms.signName` / `sms.templateCode` |
+| `VoiceCall` | `alibaba-voice` | `AlibabaVoiceCall` | 阿里云语音服务参数 |
+| `PaymentChannel` | `alipay` | `AlipayProvider` | `AlipayConfig`（AppId、应用私钥、支付宝公钥等） |
+| `AcmeProvider` | `cas` | `AlibabaCasProvider` | CAS SDK（provided，见下文） |
 
-| 类/接口 | 说明 |
-|---------|------|
-| `AlibabaChatClient` | 阿里云通义千问大模型对话客户端 基于 DashScope 通义千问 API 的 实现，通过 HTTP 协议 调用阿里云模型服务灵积（DashScope）的对话接 |
-| `AlipayLoginProvider` | 支付宝登录渠道实现 基于 alipay-sdk-java 的 实现授权码登录。 支持小程序授权码登录、H5/APP 授权登录。 (SPI: `alipay`) |
-| `AlibabaImageClient` | 阿里云通义万相图片生成客户端 基于 DashScope 通义万相 API 的 实现，通过 HTTP 协议 调用通义万相（Wanx）系列模型的图片生成接口。 |
-| `AlipayConfig` | 支付宝配置 |
-| `AlipayProvider` | 支付宝支付渠道实现 (SPI: `alipay`) |
-| `AlibabaSmsPush` | 阿里云短信推送实现 基于阿里云 Dysmsapi SDK 的短信发送实现。 |
-| `AliYunFileStorage` | 阿里云 OSS 文件存储实现。 基于阿里云 OSS SDK 实现 SPI 接口，提供对象存储的上传、下载、删除、列表等操作。 (SPI: `oss`) |
-| `AlibabaVoiceCall` | 阿里云语音电话实现（基于 dysmsapi Tea SDK） 通过阿里云 dysmsapi20170525 SDK 的 Tea-OpenAPI 框架调用语音服务 |
-| `AlibabaCasProvider` | 阿里云数字证书管理服务（CAS）证书申请/续签/吊销 AcmeProvider SPI 实现 (SPI: `cas`)，详见下方「CAS 数字证书」 |
+先枚举当前 classpath 的实现，再按名称创建：
+
+```java
+import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.image.ImageClient;
+import com.chua.common.support.spi.ServiceProvider;
+
+System.out.println(ServiceProvider.of(ChatClient.class).getExtensions());  // 包含 alibaba
+System.out.println(ServiceProvider.of(ImageClient.class).getExtensions()); // 包含 alibaba
+```
+
+### 对话与生图
+
+```java
+import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.chat.ChatClientSetting;
+import com.chua.common.support.ai.image.ImageClient;
+import com.chua.common.support.ai.image.ImageClientSetting;
+import java.awt.image.BufferedImage;
+
+try (ChatClient chat = ChatClient.create(ChatClientSetting.builder()
+        .provider("alibaba")
+        .appKey(System.getenv("DASHSCOPE_API_KEY"))
+        .model("qwen-plus")
+        .build())) {
+    System.out.println(chat.system("你是简洁的中文助手").chatSync("你好"));
+}
+
+try (ImageClient image = ImageClient.create(ImageClientSetting.builder()
+        .provider("alibaba")
+        .appKey(System.getenv("DASHSCOPE_API_KEY"))
+        .model("wanx-v1")
+        .build())) {
+    BufferedImage png = image.size(1024, 1024).generate("水墨风格的山谷，留白构图");
+}
+```
+
+`ChatClient.create(provider, apiKey)` 只传 API Key；需要 `baseUrl`、代理、默认模型时用 `ChatClientSetting`。`ImageClient.create(provider, apiKey)` 同理，宽高由 `size(width, height)` 指定。
+
+### OSS 对象存储
+
+```java
+import com.chua.common.support.storage.FileStorage;
+import com.chua.common.support.storage.setting.BucketSetting;
+
+BucketSetting bucket = BucketSetting.builder()
+        .bucket(System.getenv("OSS_BUCKET"))
+        .endpoint("https://oss-cn-hangzhou.aliyuncs.com")
+        .accessKeyId(System.getenv("ALIYUN_ACCESS_KEY_ID"))
+        .accessKeySecret(System.getenv("ALIYUN_ACCESS_KEY_SECRET"))
+        .build();
+
+try (FileStorage storage = FileStorage.createStorage("oss", bucket)) {
+    // storage.putObject(PutObjectRequest.builder()...build());
+}
+```
+
+`endpoint` 必须是 OSS 服务地址；不同地域的 endpoint 不能混用。`FileStorage` 的失败通过 `ResultCode.FAILURE` 返回，不抛异常，调用方需要检查结果码。
+
+### 短信与语音
+
+短信与语音使用 `MessageEnvironment` 传凭据；SPI 实例由公共门面按名称新建：
+
+```java
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.task.message.MessageEnvironment;
+import com.chua.common.support.task.message.MessagePush;
+import com.chua.common.support.network.voice.VoiceCall;
+
+MessageEnvironment smsEnv = new MessageEnvironment()
+        .set("sms.accessKey", System.getenv("ALIYUN_ACCESS_KEY_ID"))
+        .set("sms.secretKey", System.getenv("ALIYUN_ACCESS_KEY_SECRET"))
+        .set("sms.signName", System.getenv("ALIYUN_SMS_SIGN"))
+        .set("sms.templateCode", System.getenv("ALIYUN_SMS_TEMPLATE"));
+MessagePush sms = ServiceProvider.of(MessagePush.class)
+        .getNewExtension("alibaba-sms", smsEnv);
+
+MessageEnvironment voiceEnv = new MessageEnvironment()
+        .set("voice.accessKey", System.getenv("ALIYUN_ACCESS_KEY_ID"))
+        .set("voice.secretKey", System.getenv("ALIYUN_ACCESS_KEY_SECRET"))
+        .set("voice.ttsCode", System.getenv("ALIYUN_VOICE_TTS_CODE"))
+        .set("voice.calledShowNumber", System.getenv("ALIYUN_VOICE_SHOW_NUMBER"));
+VoiceCall voice = ServiceProvider.of(VoiceCall.class)
+        .getNewExtension("alibaba-voice", voiceEnv);
+```
+
+`MessagePush.send(MessageRequest)`、`VoiceCall.call(CallRequest)` 的具体参数以契约与阿里云控制台配置为准；未开通短信/语音服务时，SDK 会返回对应业务错误。
+
+### 支付宝
+
+`PaymentChannel` 的 `getChannel("alipay")` 只能拿到无参实例，无法携带商户配置；实际支付使用 `AlipayProvider(AlipayConfig)`：
+
+```java
+import com.chua.alibaba.support.payment.AlipayConfig;
+import com.chua.alibaba.support.payment.AlipayProvider;
+import com.chua.payment.spi.PaymentChannel;
+
+PaymentChannel alipay = new AlipayProvider(AlipayConfig.builder()
+        .appId(System.getenv("ALIPAY_APP_ID"))
+        .privateKey(System.getenv("ALIPAY_PRIVATE_KEY"))
+        .alipayPublicKey(System.getenv("ALIPAY_PUBLIC_KEY"))
+        .notifyUrl(System.getenv("ALIPAY_NOTIFY_URL"))
+        .build());
+```
+
+本实现只覆写 `pay()`；退款、查单、关单等能力未实现，调用会落到契约默认的 `UnsupportedOperationException`。
 
 ---
 

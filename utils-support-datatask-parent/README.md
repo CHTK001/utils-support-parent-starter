@@ -11,7 +11,7 @@
 | [quartz](utils-support-quartz-starter/README.md) | Quartz 调度 SPI |
 | [datasync-agent](utils-support-datasync-agent-starter/README.md) | Agent Source/Sink、同步传输及接入端 |
 | [datasync](utils-support-datasync-starter/README.md) | 服务端 Mapping、执行器、调度和 Agent 管理 |
-| [datasearch](utils-support-datasearch-starter/README.md) | 音乐/视频/Web 搜索、目录提供器、MCP/技能、用量和模型目录 |
+| [datasearch](utils-support-datasearch-starter/README.md) | 视频/音乐、天气/地理、技能/插件/MCP 目录、AI 用量解析与模型目录；可选 `/datasearch/**` REST 过滤器 |
 | [ueba](utils-support-ueba-starter/README.md) | IP 异常、行为序列与语义解释管线 |
 
 ## 安装与选择

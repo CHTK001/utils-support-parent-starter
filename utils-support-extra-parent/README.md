@@ -8,7 +8,7 @@
 |---|---|
 | [asm](utils-support-asm-starter/README.md) | ASM/Javassist 代理与字节码操作 |
 | [ast](utils-support-ast-starter/README.md) | javac 编译期注解处理；需要配置处理器与 JDK exports |
-| [captcha](utils-support-captcha-starter/README.md) | 验证码生成与校验 |
+| [captcha](utils-support-captcha-starter/README.md) | 第三方打码平台客户端：提交、查询与轮询解析结果 |
 | [crypto](utils-support-crypto-starter/README.md) | 密钥策略/生命周期、数据及配置加密、密钥文件/加密狗 |
 | [jdk15on](utils-support-jdk15on-starter/README.md) | BouncyCastle SM2/SM3/SM4 国密 |
 | [desktop](utils-support-desktop-starter/README.md) | Windows/macOS/Linux 桌面通知 |

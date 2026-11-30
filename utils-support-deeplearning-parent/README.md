@@ -36,6 +36,6 @@
 
 引擎 jar 与模型权重分开准备。模型 ID、输入格式、资源下载/缓存、CPU/GPU 和原生库要求见具体 README；远程客户端须先有对应推理服务。注册表能列出模型不等于模型已下载、可加载或已通过推理。
 
-AgentScope/LangChain4j 消费统一 ChatClient，不自动提供模型凭据。safetensors、Mage、WeVisOne 的 Java 客户端也不会把 Python 服务自动部署到宿主。
+AgentScope/LangChain4j 消费统一 ChatClient，不自动提供模型凭据。safetensors、WeVisOne 的 Java 客户端也不会把 Python 服务自动部署到宿主。
 
-仓库根构建：`mvn -pl utils-support-deeplearning-parent -am compile -DskipTests`。表内明确未登记的三个模块不在默认 reactor 内。返回 [完整目录](../README.md)。
+仓库根构建：`mvn -pl utils-support-deeplearning-parent -am compile -DskipTests`。表内 17 个叶子模块均已登记在本父 POM 的 reactor 中。返回 [完整目录](../README.md)。

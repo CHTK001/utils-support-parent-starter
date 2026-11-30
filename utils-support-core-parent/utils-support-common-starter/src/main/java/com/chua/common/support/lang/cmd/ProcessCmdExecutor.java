@@ -496,6 +496,7 @@ public class ProcessCmdExecutor implements CmdExecutor {
             return session.await();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            session.close();
             return errorResult(session.command(), session.startTimeMillis(), e);
         }
     }

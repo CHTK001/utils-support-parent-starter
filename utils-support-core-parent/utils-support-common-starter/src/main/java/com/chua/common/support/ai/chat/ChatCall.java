@@ -49,10 +49,16 @@ public final class ChatCall implements AutoCloseable {
     }
     /** @param error terminal failure; null denotes success */
     public void fail(Throwable error) {
+        finish(error);
+    }
+    /** @param error terminal failure, or null @return true only for the winning terminal signal */
+    public boolean finish(Throwable error) {
         if (finished.compareAndSet(false, true)) {
             synchronized (cancellation) { cancellation.clear(); }
             completion.accept(error);
+            return true;
         }
+        return false;
     }
     @Override
     public void close() { fail(null); }

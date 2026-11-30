@@ -527,10 +527,12 @@ public abstract class AbstractCliAgent implements Agent {
     @Override
     public Agent definition(AgentDefinition value) {
         if (value != null) {
-            if (value.isPlanning() || !value.getAgents().isEmpty() || value.isMcp()
+            // The boolean mcp flag is a defaulted metadata field; host MCP is only
+            // enabled through mcpManager()/mcp(true), which still reject explicitly.
+            if (value.isPlanning() || !value.getAgents().isEmpty()
                     || value.getMcpManager() != null || value.getSkillManager() != null
                     || value.getMemoryConfig() != null || value.getPlanHook() != null || value.getDebugHook() != null) {
-                throw unsupported("planning, children, MCP, skills, managed memory or hooks in AgentDefinition");
+                throw unsupported("planning, children, managed MCP, skills, managed memory or hooks in AgentDefinition");
             }
             retryConfig(value.getRetryConfig());
             compressionConfig(value.getCompressionConfig());

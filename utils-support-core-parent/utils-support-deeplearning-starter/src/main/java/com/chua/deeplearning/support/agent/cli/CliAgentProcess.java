@@ -115,7 +115,7 @@ final class CliAgentProcess implements AutoCloseable {
                 .withMaxLineChars(MAX_LINE_CHARS)
                 // Diagnostics may contain credentials echoed by a native CLI.
                 // Consume live events, retaining no raw replay in the session.
-                .withOutputLimits(0, 0)
+                .withOutputLimits(200, 2000)
                 .withEnvironmentInheritance(false);
         CmdSession started;
         try {

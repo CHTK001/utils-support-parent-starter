@@ -2,7 +2,17 @@
 
 [jitLLM](https://github.com/beehive-lab/jitllm)（Java Inference Tornado toolkit）GPU 大模型推理集成：在 JVM 内加载 GGUF 模型，经 TornadoVM 自动加速到 GPU，提供统一的 `ChatClient` SPI 能力（`provider="jitllm"`）。
 
-## 依赖坐标
+## 安装
+
+```xml
+<dependency>
+    <groupId>com.chua</groupId>
+    <artifactId>utils-support-deeplearning-jitllm-starter</artifactId>
+    <version>4.0.0.51</version>
+</dependency>
+```
+
+### 引擎依赖坐标
 
 ```xml
 <dependency>

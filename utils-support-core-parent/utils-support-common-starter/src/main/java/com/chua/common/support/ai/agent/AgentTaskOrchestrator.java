@@ -274,6 +274,7 @@ public final class AgentTaskOrchestrator {
                 checkState();
                 StringBuilder text = new StringBuilder();
                 AtomicReference<AiUsage> reportedUsage = new AtomicReference<>();
+                AtomicBoolean receivedStop = new AtomicBoolean();
                 AtomicBoolean finished = new AtomicBoolean();
                 ChatCall call = new ChatCall(task.client(), ignored -> { });
                 activeCalls.add(call);
@@ -282,6 +283,7 @@ public final class AgentTaskOrchestrator {
                     if (!call.isFinished()) {
                         call.cancel();
                     }
+                    activeCalls.remove(call);
                 });
                 if (stopped.get() || sink.isCancelled()) {
                     call.cancel();
@@ -291,11 +293,14 @@ public final class AgentTaskOrchestrator {
                 sink.next(AgentStreamEvent.builder().type(AgentStreamEvent.Type.TOOL_START)
                         .agentId(task.id()).toolName("delegate_" + task.id()).toolInput(taskInput)
                         .timestamp(System.currentTimeMillis()).build());
-                Runnable complete = () -> {
-                    if (!finished.compareAndSet(false, true) || sink.isCancelled()) {
+                Runnable complete = task.context().apply(() -> {
+                    if (call.isFinished() || !finished.compareAndSet(false, true) || sink.isCancelled()) {
                         return;
                     }
                     try {
+                        if (task.client() != null && !receivedStop.get()) {
+                            throw new IllegalStateException("子 Agent 客户端结束时缺少 STOP 响应");
+                        }
                         checkState();
                         String output = guard(text.toString(), AgentContentKind.MODEL_OUTPUT);
                         AiUsage usage = reportedUsage.get();
@@ -313,22 +318,25 @@ public final class AgentTaskOrchestrator {
                         activeCalls.remove(call);
                         sink.error(error);
                     }
-                };
-                java.util.function.Consumer<Throwable> fail = error -> {
+                });
+                java.util.function.Consumer<Throwable> fail = error -> task.context().apply(() -> {
                     if (finished.compareAndSet(false, true)) {
                         call.cancel();
                         activeCalls.remove(call);
                         sink.error(new IllegalStateException("子 Agent " + task.id() + " 执行失败: "
                                 + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage()), error));
                     }
-                };
+                }).run();
                 try {
+                    if (call.isFinished() || stopped.get() || sink.isCancelled()) {
+                        return;
+                    }
                     if (task.agent() != null) {
                         invokeAgent(task, taskInput, sink, text, reportedUsage, call, complete, fail);
                         return;
                     }
-                    task.client().chat(taskInput, response -> {
-                        if (response == null || finished.get() || sink.isCancelled()) {
+                    task.client().chat(taskInput, response -> task.context().apply(() -> {
+                        if (response == null || call.isFinished() || finished.get() || sink.isCancelled()) {
                             return;
                         }
                         if (response.getConfirmationRequest() != null) {
@@ -346,13 +354,14 @@ public final class AgentTaskOrchestrator {
                             text.append(response.getContent());
                         }
                         if (response.getState() == ChatResponse.State.STOP) {
+                            receivedStop.set(true);
                             if (response.getFullContent() != null) {
                                 text.setLength(0);
                                 text.append(response.getFullContent());
                             }
                             reportedUsage.set(response.getUsage());
                         }
-                    }, complete, fail, call);
+                    }).run(), complete, fail, call);
                 } catch (RuntimeException error) {
                     fail.accept(error);
                 }
@@ -382,12 +391,15 @@ public final class AgentTaskOrchestrator {
                 }
                 task.agent().interrupt();
             }).run());
+            if (call.isFinished() || stopped.get() || sink.isCancelled()) {
+                return;
+            }
             Flux<AgentStreamEvent> events = task.agent().runStream(input);
             if (events == null) {
                 fail.accept(new IllegalStateException("子 Agent 没有返回事件流"));
                 return;
             }
-            Disposable current = events.subscribe(event -> {
+            Disposable current = events.subscribe(event -> task.context().apply(() -> {
                 if (call.isFinished() || sink.isCancelled()) {
                     return;
                 }
@@ -418,7 +430,7 @@ public final class AgentTaskOrchestrator {
                     }
                     default -> sink.next(event);
                 }
-            }, fail, () -> {
+            }).run(), fail, () -> {
                 if (!completed.get()) {
                     fail.accept(new IllegalStateException("子 Agent 事件流结束时缺少完成事件"));
                 } else {
@@ -433,7 +445,9 @@ public final class AgentTaskOrchestrator {
 
         /** 先停止传输，再向调用方报告错误或取消；借用客户端保持打开。 */
         private void cancelAll() {
-            stopped.set(true);
+            if (!stopped.compareAndSet(false, true)) {
+                return;
+            }
             for (ChatCall call : activeCalls) {
                 call.cancel();
             }
