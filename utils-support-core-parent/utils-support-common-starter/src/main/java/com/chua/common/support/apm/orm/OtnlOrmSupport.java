@@ -48,7 +48,7 @@ public final class OtnlOrmSupport {
     private static final Map<Class<?>, Map<String, Field>> FIELDS = new ConcurrentHashMap<>();
 
     /**
-     * LIKE 模式 -> 正则 编译缓存：同一模式反复匹配时避免重复 Pattern.compile [P3C]
+     * LIKE 模式 -> 正则 编译缓存：同一模式反复匹配时避免重复 Pattern.compile
      */
     private static final Map<String, Pattern> LIKE_PATTERN_CACHE = new ConcurrentHashMap<>();
 
@@ -235,7 +235,7 @@ public final class OtnlOrmSupport {
             return false;
         }
         String pattern = String.valueOf(expected);
-        // [P3C] 同一 LIKE 模式只编译一次，避免每次匹配都重复 Pattern.compile
+        // 同一 LIKE 模式只编译一次，避免每次匹配都重复 Pattern.compile
         Pattern compiled = LIKE_PATTERN_CACHE.computeIfAbsent(pattern, OtnlOrmSupport::compileLikeRegex);
         return compiled.matcher(String.valueOf(actual)).matches();
     }

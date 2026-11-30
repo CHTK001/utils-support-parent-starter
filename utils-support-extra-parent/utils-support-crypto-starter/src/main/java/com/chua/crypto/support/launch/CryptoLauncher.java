@@ -1,4 +1,4 @@
-package com.chua.crypto.support.launch; // [P3C CO-循环 豁免]
+package com.chua.crypto.support.launch;
 
 import com.chua.common.support.collection.wrap.Wraps;
 import java.io.File;
@@ -159,7 +159,7 @@ public final class CryptoLauncher {
         try {
             launch(args);
         } catch (Throwable t) {
-            System.err.println("[chua-crypto] 程序包启动失败: " + t.getMessage()); // [P3C E1 豁免]
+            System.err.println("[chua-crypto] 程序包启动失败: " + t.getMessage());
             throw new IllegalStateException("程序执行失败，请检查执行结果日志。");
         }
     }

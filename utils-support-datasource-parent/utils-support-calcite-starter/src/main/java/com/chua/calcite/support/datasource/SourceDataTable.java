@@ -364,7 +364,7 @@ public class SourceDataTable extends MutableDataTable {
         if (value == null || targetType.isInstance(value)) {
             return value;
         }
-        // 统一走 Converter 工具做类型转换，禁止手写逐类型分支（P3C 四十二）
+        // 统一走 Converter 工具做类型转换，禁止手写逐类型分支
         Object converted = Converter.convertIfNecessary(value, targetType);
         if (converted != null) {
             return converted;

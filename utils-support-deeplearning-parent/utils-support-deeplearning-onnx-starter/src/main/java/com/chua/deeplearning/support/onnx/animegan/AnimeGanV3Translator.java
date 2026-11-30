@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.animegan;
 
 import ai.djl.modality.cv.Image;
@@ -125,7 +124,7 @@ public class AnimeGanV3Translator implements Translator<Image, Image> {
         }
 
         Shape shape = array.getShape();
-        // [P3C 3.7 豁免] 张量形状维度下标
+        // 张量形状维度下标
         if (shape.get(0) != 1 || shape.get(1) != INPUT_SIZE || shape.get(2) != INPUT_SIZE || shape.get(3) != 3) {
             log.warn("AnimeGANv3 输入形状与期望不符，期望 [1, {}, {}, 3]，实际: {}",
                     INPUT_SIZE, INPUT_SIZE, shape);

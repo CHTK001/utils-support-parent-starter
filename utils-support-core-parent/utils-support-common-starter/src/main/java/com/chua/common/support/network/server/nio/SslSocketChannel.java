@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.network.server.nio;
 
 import lombok.extern.slf4j.Slf4j;
@@ -128,7 +127,7 @@ public class SslSocketChannel extends SocketChannel {
                     handshakeDone = true;
                     return;
                 }
-                // [P3C 修复] 补充 default 兜底分支：未预期的取值直接抛出异常
+                // 补充 default 兜底分支：未预期的取值直接抛出异常
                 default -> throw new IllegalStateException("未预期的取值: " + hs);
             }
         }
@@ -189,7 +188,7 @@ public class SslSocketChannel extends SocketChannel {
                 case CLOSED -> {
                     return -1;
                 }
-                // [P3C 修复] 补充 default 兜底分支：未预期的取值直接抛出异常
+                // 补充 default 兜底分支：未预期的取值直接抛出异常
                 default -> throw new IllegalStateException("未预期的取值: " + r.getStatus());
             }
         }
@@ -224,7 +223,7 @@ public class SslSocketChannel extends SocketChannel {
                 case BUFFER_UNDERFLOW ->
                         throw new SSLException("wrap 阶段不应出现 BUFFER_UNDERFLOW");
                 case CLOSED -> throw new SSLException("TLS 会话已关闭，无法写入");
-                // [P3C 修复] 补充 default 兜底分支：未预期的取值直接抛出异常
+                // 补充 default 兜底分支：未预期的取值直接抛出异常
                 default -> throw new IllegalStateException("未预期的取值: " + r.getStatus());
             }
         }

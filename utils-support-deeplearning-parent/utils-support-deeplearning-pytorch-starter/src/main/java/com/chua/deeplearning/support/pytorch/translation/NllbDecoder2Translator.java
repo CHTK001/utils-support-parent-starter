@@ -51,7 +51,7 @@ public class NllbDecoder2Translator implements NoBatchifyTranslator<NDList, Caus
     */
     @Override
     public CausalLMOutput processOutput(TranslatorContext ctx, NDList output) {
-        NDArray logitsOutput = output.get(0); // [P3C 四十一 豁免] NDArray 张量下标访问（非 List/Collection）
+        NDArray logitsOutput = output.get(0); // NDArray 张量下标访问（非 List/Collection）
         NDList pastKeyValuesOutput = output.subNDList(1, NUM_LAYERS * NUM_KV + 1);
         for (NDArray array : pastKeyValuesOutput) {
             array.setName(tupleName);

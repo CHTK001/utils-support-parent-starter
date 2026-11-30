@@ -32,7 +32,7 @@ public class OnnxFaceSegTranslator implements Translator<Image, Image> {
     /**
      * mask 类别映射（0/255 二值）：0 表示排除（背景/颈部/眼镜/口罩/衣领）。
      */
-    private static final int[] MASK_COLORMAP = {           // [P3C A20 豁免] 类到二值掩码映射
+    private static final int[] MASK_COLORMAP = { // 类到二值掩码映射
             0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 255, 0, 0, 0
     };
 
@@ -80,11 +80,8 @@ public class OnnxFaceSegTranslator implements Translator<Image, Image> {
         float[] data = new float[3 * INPUT_SIZE * INPUT_SIZE];
         for (int i = 0; i < pixels.length; i++) {
             int p = pixels[i];
-            // [P3C A20 豁免]
             data[i] = (((p >> 16) & 0xff) / 255f - 0.5f) / 0.5f;
-            // [P3C A20 豁免]
             data[i + INPUT_SIZE * INPUT_SIZE] = (((p >> 8) & 0xff) / 255f - 0.5f) / 0.5f;
-            // [P3C A20 豁免]
             data[i + 2 * INPUT_SIZE * INPUT_SIZE] = ((p & 0xff) / 255f - 0.5f) / 0.5f;
         }
         NDArray array = manager.create(data, new Shape(3, INPUT_SIZE, INPUT_SIZE));

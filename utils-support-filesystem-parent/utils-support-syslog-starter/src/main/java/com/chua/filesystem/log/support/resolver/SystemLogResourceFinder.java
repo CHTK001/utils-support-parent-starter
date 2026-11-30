@@ -115,7 +115,6 @@ public class SystemLogResourceFinder implements ResourceFinder {
      * @return 解析globstyle的结果
      */
     private LogQuery parseGlobStyle(String s) {
-        // [P3C A20 豁免]
         int maxResults = 100;
         String order = LogQuery.ORDER_DESC;
         String globPart = s;
@@ -143,7 +142,7 @@ public class SystemLogResourceFinder implements ResourceFinder {
                                 order = val.toLowerCase();
                             }
                         }
-                        // [P3C] 兜底：显式忽略未知的查询参数键，保持宽松解析语义
+                        // 兜底：显式忽略未知的查询参数键，保持宽松解析语义
                         default -> {
                         }
                     }

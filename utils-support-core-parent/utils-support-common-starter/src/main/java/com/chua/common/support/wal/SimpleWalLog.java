@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.wal;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -330,7 +329,7 @@ public class SimpleWalLog implements WalLog {
             return;
         }
         try {
-            // [P3C 1.10 豁免] Wal 基础设施 sun.misc.Unsafe.invokeCleaner 静态方法，无法用 ReflectUtils 替代
+            // Wal 基础设施 sun.misc.Unsafe.invokeCleaner 静态方法，无法用 ReflectUtils 替代
             Object result = mmapBufferRef.invoke(null, mmapBuffer);
             if (result instanceof Boolean) {
  // sun.misc.Unsafe.invoke清洁剂 返回 布尔值
@@ -348,14 +347,14 @@ public class SimpleWalLog implements WalLog {
     static {
         java.lang.reflect.Method m = null;
         try {
-            // [P3C 1.10 豁免] JDK 内部 Unsafe 反射，无法用 ReflectUtils 替代
+            // JDK 内部 Unsafe 反射，无法用 ReflectUtils 替代
             Class<?> unsafeCls =
-                    Class.forName("sun.misc.Unsafe"); // [P3C 1.10 豁免] Wal 基础设施 JDK 内部 Unsafe 类加载，无法用 ReflectUtils 替代
-            // [P3C 1.10 豁免] Wal 基础设施 JDK 内部 Unsafe 单例字段，无法用 ReflectUtils 替代
+                    Class.forName("sun.misc.Unsafe"); // Wal 基础设施 JDK 内部 Unsafe 类加载，无法用 ReflectUtils 替代
+            // Wal 基础设施 JDK 内部 Unsafe 单例字段，无法用 ReflectUtils 替代
             Field f = unsafeCls.getDeclaredField("theUnsafe");
-            f.setAccessible(true); // [P3C 1.10 豁免] Wal 基础设施 JDK 内部 Unsafe 字段放开访问，无法用 ReflectUtils 替代
+            f.setAccessible(true); // Wal 基础设施 JDK 内部 Unsafe 字段放开访问，无法用 ReflectUtils 替代
             Object unsafe = f.get(null);
-            // [P3C 1.10 豁免] Wal 基础设施 JDK 内部 Unsafe.invokeCleaner 方法，无法用 ReflectUtils 替代
+            // Wal 基础设施 JDK 内部 Unsafe.invokeCleaner 方法，无法用 ReflectUtils 替代
             m = unsafeCls.getMethod("invokeCleaner", java.nio.ByteBuffer.class);
  // 静态调用 invoke清洁剂 时无需 unsafe 实例（因为是 静态）
         } catch (ReflectiveOperationException e) {

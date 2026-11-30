@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.network.server.websocket;
 
 import com.chua.common.support.network.ProtocolType;
@@ -120,7 +119,6 @@ public class JdkWebSocketServer extends AbstractServer {
                     setting.resolveBacklog(2048));
             // 回写实际端口：port=0 时由内核分配，不回写会让 getPort() 恒为 0
             setting.setPort(serverSocket.getLocalPort());
-// [P3C C1 豁免] 场景化创建线程，需文档化
             executor = Executors.newVirtualThreadPerTaskExecutor();
             int shards = Math.min(8, Math.max(2, Runtime.getRuntime().availableProcessors()));
             broadcaster = new AsyncBroadcaster<>(shards, 256);

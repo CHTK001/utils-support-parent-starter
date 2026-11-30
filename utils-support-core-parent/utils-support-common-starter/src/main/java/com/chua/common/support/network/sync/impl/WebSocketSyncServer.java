@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.network.sync.impl;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -174,7 +173,6 @@ public class WebSocketSyncServer extends AbstractServer implements SyncServer, S
             setting.setPort(serverSocket.getLocalPort());
             // WebSocket 是长连接：缓存线程池「一连接一平台线程」，上千连接就上千平台线程，
             // 与百万连接目标冲突。改为虚拟线程池，每条连接只在有数据时才占用调度。
-// [P3C C1 豁免] 场景化创建线程，需文档化
             executor = Executors.newVirtualThreadPerTaskExecutor();
             // 广播分片数取 CPU 核数，封顶 8：分片太少慢客户端影响面大；注册时按片归档后，
             // 每帧总代价是 n 而不是 n×shards，所以分片数不再有遍历放大效应。

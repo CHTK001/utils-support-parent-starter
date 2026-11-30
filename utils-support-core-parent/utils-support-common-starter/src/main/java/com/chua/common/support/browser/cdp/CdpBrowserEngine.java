@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.browser.cdp;
 
 import com.chua.common.support.browser.BrowserEngine;
@@ -51,32 +50,32 @@ import com.chua.common.support.utils.CollectionUtils;
 public class CdpBrowserEngine implements BrowserEngine {
 
     /**
-     * Chrome 四段版本号匹配（用于 Chrome / Edge 品牌切换） [P3C C1 修复] 预编译正则提升为常量
+     * Chrome 四段版本号匹配（用于 Chrome / Edge 品牌切换） 预编译正则提升为常量
      */
     private static final Pattern CHROME_VERSION_PATTERN = Pattern.compile("Chrome/(\\d+\\.0\\.0\\.0)");
 
     /**
-     * Chrome / CriOS 主版本号匹配 [P3C C1 修复] 预编译正则提升为常量
+     * Chrome / CriOS 主版本号匹配 预编译正则提升为常量
      */
     private static final Pattern CHROME_MAJOR_VERSION_PATTERN = Pattern.compile("(?:Chrome|CriOS)/(\\d+)");
 
     /**
-     * 任意数字串匹配（UA 主版本解析兜底） [P3C C1 修复] 预编译正则提升为常量
+     * 任意数字串匹配（UA 主版本解析兜底） 预编译正则提升为常量
      */
     private static final Pattern FALLBACK_DIGITS_PATTERN = Pattern.compile("(\\d+)");
 
     /**
-     * Chrome 完整版本号匹配（x.y.z.w） [P3C C1 修复] 预编译正则提升为常量
+     * Chrome 完整版本号匹配（x.y.z.w） 预编译正则提升为常量
      */
     private static final Pattern CHROME_FULL_VERSION_PATTERN = Pattern.compile("Chrome/(\\d+\\.\\d+\\.\\d+\\.\\d+)");
 
     /**
-     * Android 平台版本号匹配 [P3C C1 修复] 预编译正则提升为常量
+     * Android 平台版本号匹配 预编译正则提升为常量
      */
     private static final Pattern ANDROID_VERSION_PATTERN = Pattern.compile("Android\\s+(\\d+)");
 
     /**
-     * iOS 平台版本号匹配 [P3C C1 修复] 预编译正则提升为常量
+     * iOS 平台版本号匹配 预编译正则提升为常量
      */
     private static final Pattern IOS_VERSION_PATTERN = Pattern.compile("OS (\\d+)_(\\d+)");
 

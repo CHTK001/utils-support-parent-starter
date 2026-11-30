@@ -77,7 +77,7 @@ public class PdfDocumentRenderer implements DocumentProvider {
      * @return 转换html转为pdf的结果
      */
     private boolean convertHtmlToPdf(File htmlFile, File pdfFile) {
-        // [P3C 4.x 安全] 使用参数数组直接调用，不经过 cmd /c 外壳，避免文件路径中的特殊字符引发命令注入
+        // 使用参数数组直接调用，不经过 cmd /c 外壳，避免文件路径中的特殊字符引发命令注入
         String[][] commands = {
                 {"wkhtmltopdf", "--encoding", "utf-8", "--enable-local-file-access",
                         htmlFile.getAbsolutePath(), pdfFile.getAbsolutePath()},

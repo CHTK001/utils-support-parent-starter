@@ -13,14 +13,14 @@ import java.util.Objects;
  * 调用方依赖本接口即可解耦具体算法实现（Weka 随机森林等模块提供实现）。
  * 行数据以「列名 -> 值」传递，特征列类型由实现从数据自动推断
  * （非空值均可解析为数值时为数值列，否则为类别列）。
- * 行数据属运行时动态 模式（各调用方列结构不同），故以 {@code Map} 承载（P3C 动态场景豁免）。</p>
+ * 行数据属运行时动态 模式（各调用方列结构不同），故以 {@code Map} 承载。</p>
  *
  * <p>使用流程：
  * <ol>
- *   <li>准备样本行：每行一个对象（Map），值可为 Number / String / null（缺失）</li>
- *   <li>{@link #train(String, List)} 训练，得到 {@link Model}</li>
- *   <li>{@link Model#predict(Map)} 预测新数据行</li>
- *   <li>{@link Model#evaluate(List)} 交叉验证评估</li>
+ * <li>准备样本行：每行一个对象（Map），值可为 Number / String / null（缺失）</li>
+ * <li>{@link #train(String, List)} 训练，得到 {@link Model}</li>
+ * <li>{@link Model#predict(Map)} 预测新数据行</li>
+ * <li>{@link Model#evaluate(List)} 交叉验证评估</li>
  * </ol>
  *
  * @author CH

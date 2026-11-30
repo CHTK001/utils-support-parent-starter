@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.qiniu.support.storage;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -97,7 +96,7 @@ public class QiniuKodoFileStorage extends AbstractFileStorage {
             String downloadUrl = auth.privateDownloadUrl(
                     endpoint + "/" + key, 3600);
             java.net.URL url = new java.net.URL(downloadUrl);
-            // [P3C 资源泄漏修复] 用 HEAD 连接取 Content-Type 后显式断开，不再遗留未关闭的 URLConnection
+            // 用 HEAD 连接取 Content-Type 后显式断开，不再遗留未关闭的 URLConnection
             java.net.HttpURLConnection contentTypeConnection = (java.net.HttpURLConnection) url.openConnection();
             contentTypeConnection.setRequestMethod("HEAD");
             String contentType = contentTypeConnection.getContentType();

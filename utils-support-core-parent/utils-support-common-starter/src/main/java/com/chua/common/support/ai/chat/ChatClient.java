@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.ai.chat;
 
 import com.chua.common.support.ai.chat.usage.UsagePersistChatClient;
@@ -43,13 +42,9 @@ import com.chua.common.support.utils.CollectionUtils;
  *       .model("gpt-4")
  *       .chat("讲个故事", response -> {
  *           switch (response.getState()) {
-                // [P3C E1 豁免] 场景化输出，非业务日志
  *               case START     -> System.out.println("开始");
-                // [P3C E1 豁免] 场景化输出，非业务日志
  *               case STREAMING -> System.out.print(response.getContent());
-                // [P3C E1 豁免] 场景化输出，非业务日志
  *               case STOP      -> System.out.println("\n完成");
-                // [P3C E1 豁免] 场景化输出，非业务日志
  *               case ERROR     -> System.err.println(response.getErrorMessage());
  *           }
  *       });
@@ -625,6 +620,16 @@ public interface ChatClient extends AutoCloseable, PooledObjectClient<ChatClient
     }
 
     /**
+     * Lifecycle-aware streaming entry point for wrappers that own admission permits.
+     * Implementations with cancellable transports should register their cancellation
+     * action on {@code call}; the default preserves legacy implementations.
+     */
+    default void chat(String prompt, Consumer<ChatResponse> consumer,
+                      Runnable onComplete, Consumer<Throwable> onError, ChatCall call) {
+        chat(prompt, consumer, onComplete, onError);
+    }
+
+    /**
      * 同步对话
      *
      * <p>发送请求并等待完整响应，返回全部文本内容。
@@ -680,6 +685,20 @@ public interface ChatClient extends AutoCloseable, PooledObjectClient<ChatClient
     default CompletableFuture<ChatSyncResponse> chatAsync(String prompt) {
         return CompletableFuture.supplyAsync(() -> chatSyncWithResponse(prompt));
     }
+
+    /**
+     * Open one native/external model call through the same admission boundary.
+     * @return call ownership; close on success, fail on error, cancel on disposal
+     */
+    default ChatCall openCall() {
+        return new ChatCall(this, error -> { });
+    }
+
+    /** @param waitMillis admission wait budget @return this client */
+    default ChatClient concurrencyWaitMillis(long waitMillis) { return this; }
+
+    /** Cancel outstanding work owned by this client. */
+    default void cancel() { }
 
     /**
      * 关闭客户端

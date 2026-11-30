@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.pytorch.feature;
 
 import ai.djl.modality.cv.Image;
@@ -58,7 +57,7 @@ public class PytorchImageFeatureTranslator implements Translator<Image, float[]>
     @Override
     public float[] processOutput(TranslatorContext ctx, NDList list) {
         NDArray output = list.singletonOrThrow();
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         while (output.getShape().dimension() > 1 && output.getShape().get(0) == 1) {
             output = output.squeeze(0);
         }

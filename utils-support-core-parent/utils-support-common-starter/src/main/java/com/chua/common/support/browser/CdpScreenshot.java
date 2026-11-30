@@ -207,13 +207,11 @@ public final class CdpScreenshot {
         /**
          * 视口宽度
          */
-        // [P3C A20 豁免]
         private int viewportWidth = 1280;
 
         /**
          * 视口高度
          */
-        // [P3C A20 豁免]
         private int viewportHeight = 720;
 
         /**

@@ -33,7 +33,6 @@ import java.util.concurrent.TimeUnit;
  * // 3. 定时监听
  * client.pull()
  *     .interval(30, TimeUnit.SECONDS)
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     .listener(e -> System.out.println(e.changeType() + ": " + e.filePath()))
  *     .progressListener(new ConsoleProgress())
  *     .start();
@@ -61,7 +60,6 @@ public class FetchOperation {
     /**
      * 定时轮询间隔（秒），默认 30。
      */
-    // [P3C A20 豁免]
     private long watchInterval = 30;
 
     /**
@@ -169,7 +167,7 @@ public class FetchOperation {
             throw new GitClientException("监听器不能为空，请先调用 listener()");
         }
         scheduler = ThreadUtils.newSingleThreadScheduledExecutor(r -> {
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
             Thread t = new Thread(r, "git-watch-" + client.getRepository().getDirectory().getParent());
             t.setDaemon(true);
             return t;

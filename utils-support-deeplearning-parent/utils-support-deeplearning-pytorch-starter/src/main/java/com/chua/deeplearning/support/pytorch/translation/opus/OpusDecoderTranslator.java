@@ -52,7 +52,7 @@ public class OpusDecoderTranslator implements NoBatchifyTranslator<NDList, Causa
     */
     @Override
     public CausalLMOutput processOutput(TranslatorContext ctx, NDList output) {
-        NDArray logitsOutput = output.get(0); // [P3C 四十一 豁免] NDArray 张量下标访问（非 List/Collection）
+        NDArray logitsOutput = output.get(0); // NDArray 张量下标访问（非 List/Collection）
         NDList pastKeyValuesOutput = output.subNDList(1, NUM_LAYERS * NUM_ATTENTION_HEADS + 1);
         for (NDArray array : pastKeyValuesOutput) {
             array.setName(tupleName);

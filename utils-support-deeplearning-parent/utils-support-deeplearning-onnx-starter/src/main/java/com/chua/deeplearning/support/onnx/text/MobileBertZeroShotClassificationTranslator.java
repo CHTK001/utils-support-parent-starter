@@ -126,7 +126,7 @@ public class MobileBertZeroShotClassificationTranslator implements Translator<Ma
     @Nonnull
     public Classifications processOutput(@Nonnull TranslatorContext ctx, @Nonnull NDList list) {
         NDArray logits = list.singletonOrThrow();
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (logits.getShape().dimension() == 2 && logits.getShape().get(0) == 1) {
             logits = logits.squeeze(0);
         }

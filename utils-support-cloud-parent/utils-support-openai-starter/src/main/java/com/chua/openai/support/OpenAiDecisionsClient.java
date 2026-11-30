@@ -1,6 +1,6 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.openai.support;
 
+import com.fasterxml.jackson.core.JsonParser;
 import com.chua.common.support.ai.AiUsage;
 import com.chua.common.support.ai.chat.AuthHeaders;
 import com.chua.common.support.ai.chat.DecisionsClient;
@@ -35,6 +35,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -72,7 +73,7 @@ import com.chua.common.support.utils.CollectionUtils;
  */
 @Slf4j
 @Spi({"openai", "siliconflow", "sensetime", "github", "gitee", "dots", "kilo", "custom",
-        "decisions", "system-one", "systemone", "typesafe"})
+        "decisions", "system-one", "systemone", "typesafe", "jev"})
 public class OpenAiDecisionsClient implements DecisionsClient {
 
     /**
@@ -195,11 +196,11 @@ public class OpenAiDecisionsClient implements DecisionsClient {
         }
         String provider = setting.getProvider();
         if ("system-one".equalsIgnoreCase(provider) || "systemone".equalsIgnoreCase(provider)
-                || "typesafe".equalsIgnoreCase(provider)) {
+                || "typesafe".equalsIgnoreCase(provider) || "jev".equalsIgnoreCase(provider)) {
             return DecisionsProtocol.SYSTEMONE;
         }
         String model = setting.getModel();
-        if (model != null && model.toLowerCase().startsWith("jev")) {
+        if (model != null && model.toLowerCase(Locale.ROOT).startsWith("jev")) {
             // jev 系列模型属于 SystemOne 端点
             return DecisionsProtocol.SYSTEMONE;
         }
@@ -404,20 +405,23 @@ public class OpenAiDecisionsClient implements DecisionsClient {
                                 try {
                                     response.close();
                                 } catch (Exception e) {
-                                    log.debug("关闭原始 HTTP 响应失败: {}", e.getMessage());
+                                    log.debug("关闭原始 HTTP 响应失败（{}）", e.getClass().getSimpleName());
                                 }
                             }
                         }
                     })
                     .get(timeout, TimeUnit.MILLISECONDS);
         } catch (Exception e) {
-            log.error("OpenAI 决策请求失败: {}", e.getMessage(), e);
-            throw new RuntimeException("OpenAI 决策请求失败: " + e.getMessage(), e);
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            log.warn("决策请求失败（{}）", e.getClass().getSimpleName());
+            throw new IllegalStateException("决策请求失败，未取得有效结论");
         } finally {
             try {
                 client.close();
             } catch (Exception e) {
-                log.debug("关闭原始 HTTP 客户端失败: {}", e.getMessage());
+                log.debug("关闭原始 HTTP 客户端失败（{}）", e.getClass().getSimpleName());
             }
         }
     }
@@ -733,7 +737,9 @@ public class OpenAiDecisionsClient implements DecisionsClient {
         if (StringUtils.isBlank(content)) {
             throw new IllegalStateException("OpenAI 决策响应为空: " + response.statusCode());
         }
-        JsonMapper mapper = ObjectMappers.jsonMapper();
+        JsonMapper mapper = JsonMapper.builder()
+                .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                .build();
         JsonNode root;
         try {
             root = mapper.readTree(content);
@@ -841,30 +847,84 @@ public class OpenAiDecisionsClient implements DecisionsClient {
         if (StringUtils.isNotBlank(refusal)) {
             return DecisionAnswer.refusal(name);
         }
-        // 未识别类型时，兜底：<label> 上存在即结论
+        if ("refusal".equalsIgnoreCase(type)) {
+            return DecisionAnswer.refusal(name);
+        }
+        // 显式未知类型不得按其它字段猜测为可用结论。
+        if (StringUtils.isNotBlank(type) && answerType == null) {
+            return DecisionAnswer.refusal(name);
+        }
+        // 缺省类型时按字段推断。
         if (answerType == null) {
-            if (StringUtils.isNotBlank(label)) {
-                answerType = guessAnswerType(node, label, choice, score, probabilities);
-            }
+            answerType = guessAnswerType(node, label, choice, score, probabilities);
             if (answerType == null) {
                 return DecisionAnswer.refusal(name);
             }
         }
         // NOUL → probability
         if (answerType == DecisionType.NOUL) {
-            if (probability == null) {
-                probability = 0.5;
+            for (String field : List.of("probability", "noul", "confidence")) {
+                if (node.hasNonNull(field) && number(node, field) == null) {
+                    return DecisionAnswer.refusal(name);
+                }
+            }
+            if (confidence != null && (!Double.isFinite(confidence) || confidence < 0d || confidence > 1d)) {
+                return DecisionAnswer.refusal(name);
+            }
+            if (noul != null && probability != null && Math.abs(noul - probability) > 1e-9d) {
+                return DecisionAnswer.refusal(name);
+            }
+            if (node.has("probabilities") && !validNoulProbabilityDistribution(node.get("probabilities"))) {
+                return DecisionAnswer.refusal(name);
+            }
+            if (node.hasNonNull("probabilities")) {
+                if (probabilities == null || probabilities.isEmpty()) {
+                    return DecisionAnswer.refusal(name);
+                }
+                for (Map.Entry<String, Double> entry : probabilities.entrySet()) {
+                    if ((!DecisionAnswer.YES_LABEL.equals(entry.getKey()) && !DecisionAnswer.NO_LABEL.equals(entry.getKey()))
+                            || entry.getValue() == null || !Double.isFinite(entry.getValue())
+                            || entry.getValue() < 0d || entry.getValue() > 1d) {
+                        return DecisionAnswer.refusal(name);
+                    }
+                }
+                Double yes = probabilities.get(DecisionAnswer.YES_LABEL);
+                Double no = probabilities.get(DecisionAnswer.NO_LABEL);
+                if ((yes != null && no != null && Math.abs(yes + no - 1d) > 1e-6d)
+                        || (probability != null && yes != null && Math.abs(probability - yes) > 1e-6d)
+                        || (probability != null && no != null && Math.abs(probability + no - 1d) > 1e-6d)) {
+                    return DecisionAnswer.refusal(name);
+                }
+            }
+            if (probability == null && probabilities != null) {
+                probability = probabilities.get(DecisionAnswer.YES_LABEL);
+            }
+            if (probability != null && (!Double.isFinite(probability) || probability < 0 || probability > 1)) {
+                return DecisionAnswer.refusal(name);
             }
             if (StringUtils.isBlank(label)) {
-                label = probability >= 0.5d ? DecisionAnswer.YES_LABEL : DecisionAnswer.NO_LABEL;
+                if (probability == null || probability == 0.5d) {
+                    return DecisionAnswer.refusal(name);
+                }
+                label = probability > 0.5d ? DecisionAnswer.YES_LABEL : DecisionAnswer.NO_LABEL;
+            } else if (DecisionAnswer.YES_LABEL.equalsIgnoreCase(label) || "true".equalsIgnoreCase(label)) {
+                label = DecisionAnswer.YES_LABEL;
+            } else if (DecisionAnswer.NO_LABEL.equalsIgnoreCase(label) || "false".equalsIgnoreCase(label)) {
+                label = DecisionAnswer.NO_LABEL;
+            } else {
+                return DecisionAnswer.refusal(name);
             }
-            if (CollectionUtils.isEmpty(probabilities)) {
+            if (probability != null && (probability == 0.5d
+                    || (DecisionAnswer.YES_LABEL.equals(label) != (probability > 0.5d)))) {
+                return DecisionAnswer.refusal(name);
+            }
+            if (probability != null && CollectionUtils.isEmpty(probabilities)) {
                 probabilities = new LinkedHashMap<>();
                 probabilities.put(DecisionAnswer.YES_LABEL, probability);
                 probabilities.put(DecisionAnswer.NO_LABEL, 1 - probability);
             }
             return new DecisionAnswer(name, DecisionType.NOUL, label, probability,
-                    null, null, null, probabilities, null, labelMass);
+                    null, null, confidence, probabilities, null, labelMass);
         }
         // CHOICE → choice
         if (answerType == DecisionType.CHOICE) {
@@ -918,7 +978,8 @@ public class OpenAiDecisionsClient implements DecisionsClient {
             return DecisionType.SCORE;
         }
         if (label != null && (DecisionAnswer.YES_LABEL.equalsIgnoreCase(label)
-                || DecisionAnswer.NO_LABEL.equalsIgnoreCase(label))) {
+                || DecisionAnswer.NO_LABEL.equalsIgnoreCase(label)
+                || "true".equalsIgnoreCase(label) || "false".equalsIgnoreCase(label))) {
             return DecisionType.NOUL;
         }
         if (CollectionUtils.isNotEmpty(probabilities)
@@ -927,6 +988,9 @@ public class OpenAiDecisionsClient implements DecisionsClient {
         }
         JsonNode noul = node.path("noul");
         if (!noul.isMissingNode() && !noul.isNull()) {
+            return DecisionType.NOUL;
+        }
+        if (number(node, "probability") != null) {
             return DecisionType.NOUL;
         }
         return null;
@@ -943,7 +1007,7 @@ public class OpenAiDecisionsClient implements DecisionsClient {
         if (StringUtils.isBlank(type)) {
             return null;
         }
-        String lowercase = type.trim().toLowerCase();
+        String lowercase = type.trim().toLowerCase(Locale.ROOT);
         if (protocol == DecisionsProtocol.SYSTEMONE) {
             return switch (lowercase) {
                 case "noul" -> DecisionType.NOUL;
@@ -997,6 +1061,57 @@ public class OpenAiDecisionsClient implements DecisionsClient {
             }
         }
         return result.isEmpty() ? null : result;
+    }
+
+    /**
+     * 校验 NOUL 概率分布的原始结构，避免解析时静默丢弃非法项或覆盖重复标签。
+     *
+     * @param fieldNode probabilities 原始节点
+     * @return 结构完整且仅包含 yes/no 两项
+     */
+    private static boolean validNoulProbabilityDistribution(JsonNode fieldNode) {
+        if (fieldNode == null || fieldNode.isNull()) {
+            return false;
+        }
+        Map<String, Double> values = new LinkedHashMap<>();
+        if (fieldNode.isObject()) {
+            for (Map.Entry<String, JsonNode> entry : fieldNode.properties()) {
+                if (!DecisionAnswer.YES_LABEL.equals(entry.getKey())
+                        && !DecisionAnswer.NO_LABEL.equals(entry.getKey())) {
+                    return false;
+                }
+                Double value = number(entry.getValue());
+                if (value == null || !Double.isFinite(value) || value < 0d || value > 1d
+                        || values.put(entry.getKey(), value) != null) {
+                    return false;
+                }
+            }
+        } else if (fieldNode.isArray()) {
+            for (JsonNode item : fieldNode) {
+                if (item == null || !item.isObject()) {
+                    return false;
+                }
+                String key = string(item, "value", null);
+                if (StringUtils.isBlank(key)) {
+                    key = string(item, "label", null);
+                }
+                if (StringUtils.isBlank(key)
+                        || (!DecisionAnswer.YES_LABEL.equals(key) && !DecisionAnswer.NO_LABEL.equals(key))) {
+                    return false;
+                }
+                Double value = number(item, "probability");
+                if (value == null || !Double.isFinite(value) || value < 0d || value > 1d
+                        || values.put(key, value) != null) {
+                    return false;
+                }
+            }
+        } else {
+            return false;
+        }
+        Double yes = values.get(DecisionAnswer.YES_LABEL);
+        Double no = values.get(DecisionAnswer.NO_LABEL);
+        return values.size() == 2 && yes != null && no != null
+                && Math.abs(yes + no - 1d) <= 1e-6d;
     }
 
     /**
@@ -1141,10 +1256,6 @@ public class OpenAiDecisionsClient implements DecisionsClient {
     private String defaultBaseUrlForProtocol() {
         String provider = setting.getProvider();
         if (protocol() == DecisionsProtocol.SYSTEMONE) {
-            return SYSTEMONE_URL;
-        }
-        if (provider != null && ("systemone".equalsIgnoreCase(provider)
-                || "typesafe".equalsIgnoreCase(provider))) {
             return SYSTEMONE_URL;
         }
         return DEFAULT_URL;
@@ -1302,7 +1413,8 @@ public class OpenAiDecisionsClient implements DecisionsClient {
             return null;
         }
         try {
-            return value.asDouble();
+            return value.isNumber() ? value.doubleValue()
+                    : value.isTextual() ? Double.valueOf(value.textValue()) : null;
         } catch (Exception e) {
             return null;
         }
@@ -1319,15 +1431,7 @@ public class OpenAiDecisionsClient implements DecisionsClient {
         if (node == null) {
             return null;
         }
-        JsonNode value = node.path(key);
-        if (value == null || value.isMissingNode() || value.isNull()) {
-            return null;
-        }
-        try {
-            return value.asDouble();
-        } catch (Exception e) {
-            return null;
-        }
+        return number(node.path(key));
     }
 
     /**

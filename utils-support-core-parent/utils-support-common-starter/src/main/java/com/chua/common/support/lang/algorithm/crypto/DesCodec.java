@@ -1,4 +1,4 @@
-// [P3C A20 豁免] A20/A30/A31: 含算法名等协议常量，属非业务魔法值场景。
+// A20/A30/A31: 含算法名等协议常量，属非业务魔法值场景。
 package com.chua.common.support.lang.algorithm.crypto;
 
 import com.chua.common.support.lang.algorithm.cipher.DesCipher;

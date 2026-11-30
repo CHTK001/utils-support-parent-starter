@@ -73,7 +73,6 @@ public class UdpScatterNodeServer extends AbstractServer {
             socket = createSocket();
             setting.setPort(socket.getLocalPort());
             running = true;
-// [P3C C1 豁免] 场景化创建线程，需文档化
             workerPool = Executors.newVirtualThreadPerTaskExecutor();
             workerPool.submit(this::receiveLoop);
             log.info("Scatter UdpNodeServer started on {}:{} multicastGroup={}",
@@ -116,7 +115,6 @@ public class UdpScatterNodeServer extends AbstractServer {
      * 接收Loop。
      */
     private void receiveLoop() {
-        // [P3C A20 豁免]
         byte[] buffer = new byte[65536];
         while (running) {
             try {

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.utils;
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.collection.ConcurrentReferenceHashMap;
@@ -783,10 +782,10 @@ public class ClassUtils {
      */
     public static Class<?> toClassConfident(String name, ClassLoader classLoader) {
         try {
-            return Class.forName(name, true, classLoader); // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体
+            return Class.forName(name, true, classLoader); // ClassUtils 为反射基础设施本体
         } catch (ClassNotFoundException e) {
             try {
-                return Class.forName(name); // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体
+                return Class.forName(name); // ClassUtils 为反射基础设施本体
             } catch (ClassNotFoundException ex) {
                 try {
                     throw new ClassNotFoundException("无法加载类: " + name, e);
@@ -1073,7 +1072,7 @@ public class ClassUtils {
             setAccessible(declaredConstructor);
             try {
                 params = createArgs(params, declaredConstructor);
-                return declaredConstructor.newInstance(params); // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（forObject 实例化封装）
+                return declaredConstructor.newInstance(params); // ClassUtils 为反射基础设施本体（forObject 实例化封装）
             } catch (Exception e) {
                 log.debug("[ClassUtils] 操作失败，已忽略: {}", e.getMessage());
             }
@@ -1138,7 +1137,7 @@ public class ClassUtils {
         Map<Constructor<?>, Object[]> allnull = Wraps.linkedMap(8);
         Map<Class<?>, Object> typeAndValue = createTypeAndValue(params);
         Constructor<?>[] declaredConstructors =
-                tClass.getDeclaredConstructors(); // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（构造器匹配创建实例）
+                tClass.getDeclaredConstructors(); // ClassUtils 为反射基础设施本体（构造器匹配创建实例）
         for (Constructor<?> declaredConstructor : declaredConstructors) {
             T algorithm = null;
             try {
@@ -1156,7 +1155,7 @@ public class ClassUtils {
                 setAccessible(constructor);
                 try {
                     Object newInstance =
-                            constructor.newInstance(entry.getValue()); // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（构造器兜底实例化）
+                            constructor.newInstance(entry.getValue()); // ClassUtils 为反射基础设施本体（构造器兜底实例化）
                     if (null != newInstance) {
                         return (T) newInstance;
                     }
@@ -1171,7 +1170,7 @@ public class ClassUtils {
                 setAccessible(constructor);
                 try {
                     Object newInstance =
-                            // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（全空参构造器兜底实例化）
+                            // ClassUtils 为反射基础设施本体（全空参构造器兜底实例化）
                             constructor.newInstance(entry.getValue());
                     if (null != newInstance) {
                         return (T) newInstance;
@@ -1281,7 +1280,7 @@ public class ClassUtils {
         }
         if (hasNone(args)) {
             setAccessible(declaredConstructor);
-            return (T) declaredConstructor.newInstance(args); // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（参数可转换时的构造器实例化）
+            return (T) declaredConstructor.newInstance(args); // ClassUtils 为反射基础设施本体（参数可转换时的构造器实例化）
         }
         loss.put(declaredConstructor, args);
         return null;
@@ -2177,18 +2176,18 @@ public class ClassUtils {
             Constructor<?> constructor = null;
             try {
                 constructor = MethodHandles.Lookup.class
-                        // [P3C 1.10 豁免] JDK 内部 MethodHandles.Lookup 私有构造器 + ClassUtils 为反射基础设施本体
+                        // JDK 内部 MethodHandles.Lookup 私有构造器 + ClassUtils 为反射基础设施本体
                         .getDeclaredConstructor(Class.class, Class.class, int.class);
             } catch (NoSuchMethodException e) {
                 constructor = MethodHandles.Lookup.class
-                        // [P3C 1.10 豁免] JDK 内部 MethodHandles.Lookup 私有构造器 + ClassUtils 为反射基础设施本体
+                        // JDK 内部 MethodHandles.Lookup 私有构造器 + ClassUtils 为反射基础设施本体
                         .getDeclaredConstructor(Class.class, int.class);
             }
             setAccessible(constructor);
             Class<?> declaringClass = method.getDeclaringClass();
             int allModes = MethodHandles.Lookup.PUBLIC | MethodHandles.Lookup.PRIVATE
                     | MethodHandles.Lookup.PROTECTED | MethodHandles.Lookup.PACKAGE;
-            // [P3C 1.10 豁免] JDK 内部 MethodHandles.Lookup 构造器调用 + ClassUtils 为反射基础设施本体
+            // JDK 内部 MethodHandles.Lookup 构造器调用 + ClassUtils 为反射基础设施本体
             return (constructor.getParameterCount() == 2
                     ? ((MethodHandles.Lookup) constructor.newInstance(declaringClass, allModes))
                     : ((MethodHandles.Lookup) constructor.newInstance(declaringClass, declaringClass.getSuperclass(),
@@ -2363,7 +2362,7 @@ public class ClassUtils {
         String name = "get" + StringUtils.firstUpperCase(field.getName());
         try {
             Method declaredMethod =
-                    target.getDeclaredMethod(name); // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（getFieldValue 优先 getter）
+                    target.getDeclaredMethod(name); // ClassUtils 为反射基础设施本体（getFieldValue 优先 getter）
             if (null != declaredMethod) {
                 setAccessible(declaredMethod);
                 return declaredMethod.invoke(value);
@@ -2373,7 +2372,7 @@ public class ClassUtils {
         }
         try {
             Method declaredMethod =
-                    // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（getFieldValue 同名方法回退）
+                    // ClassUtils 为反射基础设施本体（getFieldValue 同名方法回退）
                     target.getDeclaredMethod(field.getName());
             if (null != declaredMethod) {
                 setAccessible(declaredMethod);
@@ -2501,7 +2500,7 @@ public class ClassUtils {
             try {
                 if (Modifier.isFinal(field.getModifiers())) {
                     Field modifiers =
-                            // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（静态 final 字段需移除 final 修饰）
+                            // ClassUtils 为反射基础设施本体（静态 final 字段需移除 final 修饰）
                             Field.class.getDeclaredField("modifiers");
                     setAccessible(modifiers);
                     modifiers.setInt(field, field.getModifiers() & ~Modifier.FINAL);
@@ -2549,7 +2548,7 @@ public class ClassUtils {
         }
         try {
             Method declaredMethod =
-                    // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（setFieldValue 同名方法回退）
+                    // ClassUtils 为反射基础设施本体（setFieldValue 同名方法回退）
                     target.getDeclaredMethod(field.getName(), field.getType());
             if (null != declaredMethod) {
                 setAccessible(declaredMethod);
@@ -2583,7 +2582,7 @@ public class ClassUtils {
         value = Converter.convertIfNecessary(value, type1);
         String name = field.getName();
         try {
-            // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（setter 方法定位）
+            // ClassUtils 为反射基础设施本体（setter 方法定位）
             Method method = type.getMethod("set" + Character.toUpperCase(name.charAt(0)) + name.substring(1), type1);
             if (null != method) {
                 setAccessible(method);
@@ -3238,7 +3237,7 @@ public class ClassUtils {
         Throwable lastError = null;
         try {
             Constructor<?>[] declaredConstructors =
-                    protoMapClass.getDeclaredConstructors(); // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（newInstance 构造器枚举匹配）
+                    protoMapClass.getDeclaredConstructors(); // ClassUtils 为反射基础设施本体（newInstance 构造器枚举匹配）
             for (Constructor<?> declaredConstructor : declaredConstructors) {
                 if (declaredConstructor.getParameterCount() == args.length) {
                     try {
@@ -3321,7 +3320,7 @@ public class ClassUtils {
             return t;
         }
         Constructor<?>[] declaredConstructors =
-                target.getDeclaredConstructors(); // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（forObjectOfMap 构造器枚举匹配）
+                target.getDeclaredConstructors(); // ClassUtils 为反射基础设施本体（forObjectOfMap 构造器枚举匹配）
         for (Constructor<?> declaredConstructor : declaredConstructors) {
             Parameter[] parameters = declaredConstructor.getParameters();
             Object[] newArgs = createArgs(parameters, map);
@@ -3330,7 +3329,7 @@ public class ClassUtils {
             }
             setAccessible(declaredConstructor);
             try {
-                // [P3C 1.10 豁免] ClassUtils 为反射基础设施本体（forObjectOfMap 构造器反射实例化）
+                // ClassUtils 为反射基础设施本体（forObjectOfMap 构造器反射实例化）
                 return (T) declaredConstructor.newInstance(newArgs);
             } catch (Exception e) {
                 log.debug("[ClassUtils] 操作失败，已忽略: {}", e.getMessage());

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/协议状态行等非业务魔法值场景，豁免。
 package com.chua.common.support.network.webdav;
 
 import com.chua.common.support.network.server.filter.ReactiveFilterChain;

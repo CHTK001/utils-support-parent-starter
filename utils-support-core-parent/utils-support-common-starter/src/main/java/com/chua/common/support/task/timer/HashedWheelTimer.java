@@ -99,8 +99,7 @@ public class HashedWheelTimer implements Timer {
         for (int i = 0; i < slots; i++) {
             wheel[i] = new Slot();
         }
-        // [P3C 1.6.4 豁免] 虚拟线程执行器，由 JVM 调度，不存在平台线程/任务队列堆积导致 OOM 的风险
-// [P3C C1 豁免] 场景化创建线程，需文档化
+        // 虚拟线程执行器，由 JVM 调度，不存在平台线程/任务队列堆积导致 OOM 的风险
         this.taskExecutor = Executors.newThreadPerTaskExecutor(
                 Thread.ofVirtual().name("wheel-task-", 0).factory());
         this.running = true;
@@ -219,7 +218,7 @@ public class HashedWheelTimer implements Timer {
      * 到期任务先做周期重排（时间轴优先，不丢拍），再提交执行器并发运行。</p>
      */
     private void startTickThread() {
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         var t = new Thread(() -> {
             long startNanos = System.nanoTime();
             while (running) {
@@ -299,8 +298,8 @@ public class HashedWheelTimer implements Timer {
         try {
             log.error("[HashedWheelTimer] 任务执行失败: {}", taskName, failure);
         } catch (Throwable loggingFailure) {
-            // [P3C E1 豁免] SLF4J 日志系统自身不可用时，降级 stderr — 非应用输出
-            System.err.println("[HashedWheelTimer] 任务执行失败(日志系统不可用): " // [P3C E1 豁免]
+            // SLF4J 日志系统自身不可用时，降级 stderr — 非应用输出
+            System.err.println("[HashedWheelTimer] 任务执行失败(日志系统不可用): "
                     + taskName + " -> " + failure);
         }
     }

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.datasearch.email.spi.impl;
 
 import java.util.concurrent.ThreadLocalRandom;
@@ -60,7 +59,7 @@ public class MailTmEmailProvider implements EmailProvider {
                 log.warn("[MailTM] 无可用域名");
                 return null;
             }
-            String domain = members.get(0).path("domain").asText(); // [P3C 四十一 豁免] JsonNode 数组下标访问（非 List/Collection）
+            String domain = members.get(0).path("domain").asText(); // JsonNode 数组下标访问（非 List/Collection）
             if (domain.isBlank()) {
                 log.warn("[MailTM] 域名解析失败");
                 return null;

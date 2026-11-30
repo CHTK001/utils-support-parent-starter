@@ -80,7 +80,7 @@ public class SpringBeanDefinitionMethodInjector implements BeanDefinitionMethodI
         }
         try {
             // ClassUtils.setAccessible 为原生反射包装（内部直调 Method.setAccessible），已改由
-            // ReflectUtils.invoke（MethodHandle 私有查找）统一处理可访问性，P3C 1.10 合规
+            // ReflectUtils.invoke（MethodHandle 私有查找）统一处理可访问性
             ReflectUtils.invoke(instance, method.getName(), method.getReturnType(), method.getParameterTypes(), args);
         } catch (Exception e) {
             log.error("[spring-impl] 方法注入失败: {}.{}", instance.getClass().getName(), method.getName(), e);

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 仅含常量定义行，豁免。
 package com.chua.common.support.concurrent.circuit;
 
 import com.chua.common.support.lang.ast.BTreeNode;
@@ -105,13 +104,13 @@ public class DefaultBreakerJudge implements BreakerJudge {
 
     /**
      * LIKE 模式对应的正则缓存（Pattern 不可变且线程安全，可全局复用）
-     * [P3C C1 修复] 断路表达式固定、模式集合有限，缓存避免方法内反复编译同一正则
+     * 断路表达式固定、模式集合有限，缓存避免方法内反复编译同一正则
      */
     private static final Map<String, Pattern> LIKE_PATTERN_CACHE = new ConcurrentHashMap<>();
 
     /**
      * LIKE 正则编译器：把 LIKE 模式转义为正则并编译（% → .*，_ → .，其余正则元字符转义）
-     * [P3C C1 修复] 编译逻辑置于类级字段初始化，方法体内不再出现 Pattern.compile
+     * 编译逻辑置于类级字段初始化，方法体内不再出现 Pattern.compile
      */
     private static final Function<String, Pattern> LIKE_COMPILER = pattern -> {
         StringBuilder regex = new StringBuilder();

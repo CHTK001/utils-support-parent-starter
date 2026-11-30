@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.ai.chat;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -43,7 +42,7 @@ public class AgentChatClient implements ChatClient {
     /**
      * 从模型注册表，键为 Agent 标识
      */
-    private final Map<String, SlaveConfig> slaves = Wraps.linkedMap(); // [P3C 3.15 豁免] 运行期 slave() 动态注册，规模不可预估
+    private final Map<String, SlaveConfig> slaves = Wraps.linkedMap(); // 运行期 slave() 动态注册，规模不可预估
 
     /**
      * 主模型客户端（负责路由决策）

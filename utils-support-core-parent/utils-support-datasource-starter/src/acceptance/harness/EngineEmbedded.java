@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 import com.chua.common.support.lang.datasource.engine.Engine;
 import com.chua.datasource.support.annotation.TableName;
 
@@ -52,27 +51,22 @@ public final class EngineEmbedded {
             return title;
         }
 
-        // [P3C MJ-方法注释 豁免]
         public void setTitle(String title) {
             this.title = title;
         }
 
-        // [P3C MJ-方法注释 豁免]
         public String getBody() {
             return body;
         }
 
-        // [P3C MJ-方法注释 豁免]
         public void setBody(String body) {
             this.body = body;
         }
 
-        // [P3C MJ-方法注释 豁免]
         public Integer getAge() {
             return age;
         }
 
-        // [P3C MJ-方法注释 豁免]
         public void setAge(Integer age) {
             this.age = age;
         }
@@ -366,7 +360,6 @@ public final class EngineEmbedded {
         }
     }
 
-    // [P3C MJ-方法注释 豁免]
     private static void closeQuietly(Object o) {
         if (o instanceof AutoCloseable ac) {
             try {

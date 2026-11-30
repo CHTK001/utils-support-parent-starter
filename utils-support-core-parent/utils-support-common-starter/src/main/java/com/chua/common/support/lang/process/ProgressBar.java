@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.lang.process;
 
 import com.chua.common.support.lang.process.wrapped.ProgressBarWrappedInputStream;
@@ -77,7 +76,6 @@ public class ProgressBar implements AutoCloseable {
     public ProgressBar(String task, long initialMax, ProgressUnit unit) {
         this(
                 task, initialMax, 1000, false, false,
-                // [P3C E1 豁免]
                 System.out, ProgressBarStyle.ASCII, unit,
                 "", 1L, false, null,
                 ChronoUnit.SECONDS, 0L, Duration.ZERO

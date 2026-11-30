@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.audio;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -99,7 +98,7 @@ public class CampplusEmbeddingTranslator implements ITranslator<byte[], float[]>
             try (OrtSession.Result results = session.run(inputs)) {
  // 输出 shape: [1, 192]
                 float[][] output = (float[][]) results.get(0)
-                        .getValue(); // [P3C 3.7 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                        .getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
                 float[] embedding = output[0];
 
                 // L2 normalize

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.utils;
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.constant.DateFormatConstant;
@@ -41,7 +40,7 @@ import static java.util.Calendar.getInstance;
  * 日期比较、时区处理、工作日计算等。
  * 部分方法参考 Apache Commons Lang 实现。
  *
- * <p>[P3C-1.2 B2 豁免] 本类为公共日期工具 API，需保持对 {@link java.text.DateFormat} 参数和返回类型的支持
+ * <p> 本类为公共日期工具 API，需保持对 {@link java.text.DateFormat} 参数和返回类型的支持
  * （下游自行传入 {@code SimpleDateFormat} 或 {@code DateTimeFormatter}），因此本地以
  * {@code SimpleDateFormat} 实现模式转换/时区/容错解析。</p>
  *
@@ -604,7 +603,7 @@ public class DateUtils {
      * @throws ParseException 解析失败时抛出
      */
     public static Date format(String str, String pattern) throws ParseException {
-        // [P3C-1.2 B2] 公共 API，必须保持 String→Date 动态模式解析，Per-Call 新建
+        // 公共 API，必须保持 String→Date 动态模式解析，Per-Call 新建
         DateFormat df = new SimpleDateFormat(pattern);
         return df.parse(str);
     }
@@ -1159,7 +1158,7 @@ public class DateUtils {
      * @throws ParseException
      */
     public static Date parseDateWithLeniency(String str, String[] parsePatterns, Locale loc) throws ParseException {
-        // [P3C-1.2 B2] 必须为每个候选模式分别新建实例（applyPattern 不线程安全），Per-Call 创建
+        // 必须为每个候选模式分别新建实例（applyPattern 不线程安全），Per-Call 创建
         for (String dateFormat : parsePatterns) {
             SimpleDateFormat sdf2 = new SimpleDateFormat(dateFormat, loc);
             Date parse = null;
@@ -1267,7 +1266,7 @@ public class DateUtils {
                             return toDate(localDateTime);
                         }
                     } catch (ArithmeticException ex) {
-                        // [P3C 2.1.1 豁免] 溢出转译为受检解析异常（同 JDK Duration.parse 官方实现）
+                        // 溢出转译为受检解析异常（同 JDK Duration.parse 官方实现）
                         throw new DateTimeParseException("Text cannot be parsed to a Duration: overflow", str, 0, ex);
                     }
                 }
@@ -2230,7 +2229,7 @@ public class DateUtils {
             long val = Long.parseLong(parsed);
             return Math.multiplyExact(val, multiplier);
         } catch (NumberFormatException | ArithmeticException ex) {
-            // [P3C 2.1.1 豁免] 同 JDK Duration.parse#parseNumber 官方实现：解析失败统一转译为受检异常
+            // 同 JDK Duration.parse#parseNumber 官方实现：解析失败统一转译为受检异常
             throw new DateTimeParseException("Text cannot be parsed to a Duration: " + errorText, text, 0, ex);
         }
     }
@@ -2290,7 +2289,7 @@ public class DateUtils {
      * @return DateFormat
      * @see DateFormat
      *
-     * <p>[P3C-1.2 B2 豁免] 必须返回 {@link DateFormat} 抽象类型，否则 {@link #createDateFormat(String, String)} 的
+     * <p> 必须返回 {@link DateFormat} 抽象类型，否则 {@link #createDateFormat(String, String)} 的
      * 返回类型与 {@code format(Date, DateFormat)} 参数类型无法匹配；实现内部需要 {@code setLenient/setTimeZone}
      * 等不支持的动态 API，故使用 {@code SimpleDateFormat}。</p>
      */

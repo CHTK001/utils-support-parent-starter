@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.dingding.support.bot;
 
 import com.chua.common.support.network.client.ClientResponse;
@@ -798,10 +797,8 @@ public class DingTalkBotClient implements BotClient {
     private void startDispatch() {
         ExecutorService executor = inboundExecutor;
         if (executor == null || executor.isShutdown()) {
-// [P3C C1 豁免] 场景化创建线程，需文档化
             executor = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
                     new LinkedBlockingQueue<>(), runnable -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
                 Thread thread = new Thread(runnable, "dingtalk-bot-inbound");
                 thread.setDaemon(true);
                 return thread;
@@ -814,7 +811,7 @@ public class DingTalkBotClient implements BotClient {
      * 启动长连接线程
      */
     private void startWebSocketLoop() {
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         Thread thread = new Thread(this::runWebSocketLoop, "dingtalk-bot-ws");
         thread.setDaemon(true);
         wsThread = thread;
@@ -1123,9 +1120,7 @@ public class DingTalkBotClient implements BotClient {
         stopIdleWatchdog();
         ScheduledExecutorService executor = scheduler;
         if (executor == null) {
-// [P3C C1 豁免] 场景化创建线程，需文档化
             executor = new ScheduledThreadPoolExecutor(1, runnable -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
                 Thread thread = new Thread(runnable, "dingtalk-bot-idle");
                 thread.setDaemon(true);
                 return thread;

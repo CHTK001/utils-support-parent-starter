@@ -1,4 +1,4 @@
-// [P3C A20 豁免] A20/A30/A31: 帧布局固定长度常量（nonce/摘要长度），非业务魔法值。
+// A20/A30/A31: 帧布局固定长度常量（nonce/摘要长度），非业务魔法值。
 package com.chua.common.support.scatter.protocol;
 
 import javax.crypto.Mac;

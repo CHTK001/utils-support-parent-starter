@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 import com.chua.common.support.lang.datasource.engine.Engine;
 import com.chua.common.support.lang.datasource.engine.wrapper.SqlQueryBuilder;
 
@@ -176,7 +175,6 @@ public final class EngineQueryBuilder {
 
     // ==================== InMemoryEngine：真实执行 ====================
 
-    // [P3C MJ-方法注释 豁免]
     static void memorySuite(Engine e) {
         EngineFunctional.emit("--- query:memory (InMemoryEngine，真实执行) ---");
         String p = "memory.";
@@ -297,7 +295,6 @@ public final class EngineQueryBuilder {
 
     // ==================== H2：真实 SQL ====================
 
-    // [P3C MJ-方法注释 豁免]
     static void h2Suite() {
         EngineFunctional.emit("--- query:h2 (H2Engine，真实 SQL) ---");
         String p = "h2.";
@@ -462,7 +459,6 @@ public final class EngineQueryBuilder {
 
     // ==================== SQLite：第二方言 ====================
 
-    // [P3C MJ-方法注释 豁免]
     static void sqliteSuite() {
         EngineFunctional.emit("--- query:sqlite (SqliteEngine，第二方言) ---");
         String p = "sqlite.";

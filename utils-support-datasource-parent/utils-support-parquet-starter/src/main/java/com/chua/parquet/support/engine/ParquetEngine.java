@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.parquet.support.engine;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -904,7 +903,7 @@ public class ParquetEngine extends AbstractEngine {
      * @return 转换的结果
      */
     private static Object convert(Object v, Class<?> type) {
-        // 统一走 Converter 工具做类型转换，禁止手写逐类型分支（P3C 四十二）
+        // 统一走 Converter 工具做类型转换，禁止手写逐类型分支
         Object converted = Converter.convertIfNecessary(v, type);
         if (converted != null) {
             return converted;

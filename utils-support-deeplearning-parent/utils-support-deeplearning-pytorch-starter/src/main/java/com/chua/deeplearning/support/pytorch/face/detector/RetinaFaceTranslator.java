@@ -91,7 +91,6 @@ public class RetinaFaceTranslator implements Translator<Image, DetectedObjects> 
         if (!array.getDataType().equals(DataType.FLOAT32)) {
             array = array.toType(DataType.FLOAT32, false);
         }
-        // [P3C A20 豁免]
         NDArray mean = ctx.getNDManager().create(new float[]{104f, 117f, 123f}, new Shape(3, 1, 1));
         array = array.sub(mean);
         return new NDList(array);
@@ -264,7 +263,7 @@ public class RetinaFaceTranslator implements Translator<Image, DetectedObjects> 
      * @return squeeze的结果
      */
     private NDArray squeeze(NDArray array) {
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (array.getShape().dimension() == 3 && array.getShape().get(0) == 1) {
             return array.squeeze(0);
         }

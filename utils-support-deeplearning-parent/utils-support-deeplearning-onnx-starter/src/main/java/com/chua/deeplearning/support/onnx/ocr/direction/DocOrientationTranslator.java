@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.ocr.direction;
 
 import com.chua.deeplearning.support.ocr.DirectionInfo;
@@ -199,7 +198,7 @@ public class DocOrientationTranslator implements ITranslator<byte[], DirectionIn
                     Map<String, OnnxTensor> inputs = Map.of("x", tensor);
                     try (OrtSession.Result result = session.run(inputs)) {
                         float[][] output = (float[][]) result.get(0)
-                                .getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                                .getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
                         float[] scores = output[0];
                         int maxIdx = 0;
                         float maxVal = scores[0];

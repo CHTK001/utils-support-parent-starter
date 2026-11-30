@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.network.sync.netty;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -81,7 +80,6 @@ public class NettyWebSocketSyncServer extends AbstractServer implements SyncServ
             // 第 (max+1) 条连接的 handler 会由 accept 线程自己执行，accept 线程随即阻塞在
             // readFrames 上，之后所有新连接都进不来（实测 300 条并发长连接只接纳 200 条）。
             // 改为虚拟线程池：线程数与连接数解耦，一条连接只在有数据时占用调度。
-// [P3C C1 豁免] 场景化创建线程，需文档化
             executor = Executors.newVirtualThreadPerTaskExecutor();
             executor.submit(this::acceptLoop);
         } catch (Exception e) {

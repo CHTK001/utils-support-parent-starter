@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.embedding.wemm;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -263,7 +262,7 @@ public class WeMMEmbeddingTranslator implements ITranslator<String, float[]> {
         try (OnnxTensor inputIdsTensor = OnnxTensor.createTensor(ortEnv, LongBuffer.wrap(idsTrim), shape)) {
             inputs.put("input_ids", inputIdsTensor);
             try (OrtSession.Result result = session.run(inputs)) {
-                Object val = result.get(0).getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                Object val = result.get(0).getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
                 if (val instanceof float[][]) {
                     fullVec = ((float[][]) val)[0];
                 } else if (val instanceof float[][][]) {

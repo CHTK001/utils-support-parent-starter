@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.greptimedb.support.engine;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -598,7 +597,7 @@ public class GreptimeDbEngine extends AbstractEngine {
         }
         String core = buildSelectSql(entityClass, sql.selectColumns(), sql.joins(), sql.whereClause(),
                 sql.groupByColumn(), sql.havingClause(), List.of(), 0, 0);
-        // [P3C 1.4 豁免] core 由 buildSelectSql 内部生成（表/列名来自实体元数据，值已 ? 参数化），无外部输入
+        // core 由 buildSelectSql 内部生成（表/列名来自实体元数据，值已 ? 参数化），无外部输入
         String countSql = "SELECT COUNT(*) FROM (" + core + ") t_count";
         JdbcResult result = execQuery(countSql, params, null);
         List<Object[]> rows = result.rows();
@@ -880,7 +879,7 @@ public class GreptimeDbEngine extends AbstractEngine {
             throw new IllegalStateException("DELETE 必须携带 WHERE 条件（时序库删除需命中 tag/time 列）");
         }
         String table = tableNameOf(sql.entityClass());
-        // [P3C 1.4 豁免] table 来自实体注解元数据；where 由内部条件构建、列名经 normalizeColumns 归一化，值已参数绑定，无外部输入
+        // table 来自实体注解元数据；where 由内部条件构建、列名经 normalizeColumns 归一化，值已参数绑定，无外部输入
         String deleteSql = "DELETE FROM " + table + " WHERE "
                 + normalizeColumns(where, sql.entityClass());
         try {
@@ -1047,7 +1046,7 @@ public class GreptimeDbEngine extends AbstractEngine {
      * @return 转换后的值；无法按目标类型转换时回退为 空 处理，交由字段设置环节判定
      */
     private static Object convert(Object v, Class<?> type) {
-        // 统一走 Converter 工具做类型转换，禁止手写逐类型分支（P3C 四十二）
+        // 统一走 Converter 工具做类型转换，禁止手写逐类型分支
         Object converted = Converter.convertIfNecessary(v, type);
         if (converted != null) {
             return converted;

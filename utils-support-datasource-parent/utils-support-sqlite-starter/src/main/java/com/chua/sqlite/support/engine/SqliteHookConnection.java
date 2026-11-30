@@ -18,7 +18,6 @@ import com.chua.common.support.utils.StringUtils;
  *
  * <pre>{@code
  * try (SqliteHookConnection cdc = SqliteHookConnection.open("mydb.sqlite")) {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     cdc.onEvent(e -> System.out.println(e.getType() + " on " + e.getTable()));
  *     cdc.exec("INSERT INTO users(name) VALUES('Alice')");
  *
@@ -186,7 +185,7 @@ public final class SqliteHookConnection implements AutoCloseable {
                 case INSERT  -> SqliteChangeEvent.insert(safeTable, rowId);
                 case UPDATE  -> SqliteChangeEvent.update(safeTable, rowId);
                 case DELETE  -> SqliteChangeEvent.delete(safeTable, rowId);
-                // [P3C 修复] 补充 default 兜底分支：未预期的取值直接抛出异常
+                // 补充 default 兜底分支：未预期的取值直接抛出异常
                 default -> throw new IllegalStateException("未预期的取值: " + eventType);
             };
         } catch (Exception e) {

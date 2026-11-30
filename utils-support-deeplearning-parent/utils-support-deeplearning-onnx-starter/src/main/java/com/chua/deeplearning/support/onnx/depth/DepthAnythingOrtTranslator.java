@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.depth;
 
 import ai.onnxruntime.OnnxTensor;
@@ -144,7 +143,7 @@ public class DepthAnythingOrtTranslator implements ITranslator<byte[], byte[]>, 
             var inputs = Map.of("pixel_values", inputTensor);
             try (OrtSession.Result result = session.run(inputs)) {
                 float[][][] depth = (float[][][]) result.get(0)
-                        .getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                        .getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
                 int h = depth[0].length;
                 int w = depth[0][0].length;
 

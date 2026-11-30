@@ -150,7 +150,7 @@ public class PidFileProcessTracker implements ServiceProcessTracker {
             return cached;
         }
         try {
-            // [P3C 4.x 安全] 服务名参与命令行参数，先做白名单校验并改为参数数组调用，避免命令注入
+            // 服务名参与命令行参数，先做白名单校验并改为参数数组调用，避免命令注入
             if (serviceName == null || !SERVICE_NAME_PATTERN.matcher(serviceName).matches()) {
                 log.debug("[service] 服务名包含非法字符，跳过按名称查找 PID: {}", serviceName);
                 return -1;

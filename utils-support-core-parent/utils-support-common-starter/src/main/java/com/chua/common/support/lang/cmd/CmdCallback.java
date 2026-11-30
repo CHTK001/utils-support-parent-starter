@@ -12,11 +12,9 @@ import java.util.concurrent.TimeUnit;
  * <pre>{@code
  * CmdExecutors.executeAsync("ping -c 4 127.0.0.1", new CmdCallback() {
  *     public void onComplete(CmdResult result) {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *         System.out.println("执行完成: " + result);
  *     }
  *     public void onTimeout(String command, long timeout, TimeUnit unit) {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *         System.err.println("命令超时: " + command);
  *     }
  * });

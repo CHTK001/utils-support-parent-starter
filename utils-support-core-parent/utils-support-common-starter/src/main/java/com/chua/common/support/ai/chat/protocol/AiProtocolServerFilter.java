@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 仅含常量定义行，豁免。
 package com.chua.common.support.ai.chat.protocol;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -669,7 +668,7 @@ public class AiProtocolServerFilter extends UrlMappingServerFilter {
      * @throws Exception 处理异常
      */
     private void handleModels(ServerRequest request, ServerResponse response) throws Exception {
-        List<Map<String, Object>> data = Wraps.list(); // [P3C 3.15 豁免] 模型列表遍历自框架动态 models()，数量运行期不可预估
+        List<Map<String, Object>> data = Wraps.list(); // 模型列表遍历自框架动态 models()，数量运行期不可预估
         try {
             chatClient.models().forEach(md -> {
                 data.add(Map.of(
@@ -1474,13 +1473,13 @@ choice.put(KEY_INDEX, 0);
     private Map<String, Object> parseBody(ServerRequest request) {
         String bodyStr = request.getBodyString();
         if (StringUtils.isNullOrEmpty(bodyStr)) {
-            return Wraps.linkedMap(); // [P3C 3.15 豁免] 空集合归还语义，无填充，无容量需求
+            return Wraps.linkedMap(); // 空集合归还语义，无填充，无容量需求
         }
         try {
             return Json.fromJson(bodyStr, LinkedHashMap.class);
         } catch (Exception ex) {
             log.warn("{}parse-body-failed: {}", LOG_PROTOCOL_PREFIX, ex.getMessage(), ex);
-            return Wraps.linkedMap(); // [P3C 3.15 豁免] 空集合归还语义，无填充，无容量需求
+            return Wraps.linkedMap(); // 空集合归还语义，无填充，无容量需求
         }
     }
 

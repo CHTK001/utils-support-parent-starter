@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.lang.cmd;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -469,7 +468,6 @@ public final class CommandLine {
      * 将帮助信息打印到标准输出。
      */
     public void printHelp() {
-        // [P3C E1 豁免]
         printHelp(System.out);
     }
 

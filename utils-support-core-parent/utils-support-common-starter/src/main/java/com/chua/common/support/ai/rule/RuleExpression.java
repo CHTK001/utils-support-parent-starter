@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.ai.rule;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -163,7 +162,7 @@ public final class RuleExpression {
             case COLUMN -> resolve(node.getOperator(), context);
             case VALUE -> node.getValue();
             case FUNCTION, RAW -> throw new RuleException("表达式暂不支持函数调用与原始节点: " + text);
-            // [P3C] 兜底：未预期的节点类型直接失败，避免静默返回错误求值结果
+            // 兜底：未预期的节点类型直接失败，避免静默返回错误求值结果
             default -> throw new IllegalStateException("未预期的取值: " + node.getType());
         };
     }

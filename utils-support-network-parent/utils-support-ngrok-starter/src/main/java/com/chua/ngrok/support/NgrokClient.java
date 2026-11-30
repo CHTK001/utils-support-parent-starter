@@ -32,11 +32,9 @@ import com.chua.common.support.utils.StringUtils;
  *         .listenTcp()
  *         .block()) {
  *     // 隧道已建立，可读取 url
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     System.out.println(client.getUrls());
  * }
  * }</pre>隧道已建立，可读取 url
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     System.out.println(client.getUrls());
  * }
  * }</pre>

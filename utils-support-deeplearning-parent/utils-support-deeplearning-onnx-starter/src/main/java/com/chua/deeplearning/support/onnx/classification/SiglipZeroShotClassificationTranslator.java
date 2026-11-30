@@ -111,7 +111,6 @@ public class SiglipZeroShotClassificationTranslator implements Translator<Image,
         if (!DataType.FLOAT32.equals(array.getDataType())) {
             array = array.toType(DataType.FLOAT32, false);
         }
-        // [P3C A20 豁免]
         array = array.div(255f).sub(0.5f).div(0.5f).transpose(2, 0, 1).expandDims(0);
         array.setName("pixel_values");
 
@@ -177,24 +176,24 @@ public class SiglipZeroShotClassificationTranslator implements Translator<Image,
             if (array == null) {
                 continue;
             }
-            // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+            // 张量形状维度下标（Shape 维度数组，非集合首元素）
             if (array.getShape().dimension() == 2 && array.getShape().get(0) == 1 &&
                     array.getShape().get(1) == candidateCount) {
                 return array.squeeze(0);
             }
-            // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+            // 张量形状维度下标（Shape 维度数组，非集合首元素）
             if (array.getShape().dimension() == 2 && array.getShape().get(0) == candidateCount &&
                     array.getShape().get(1) == 1) {
                 return array.squeeze(1);
             }
-            // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+            // 张量形状维度下标（Shape 维度数组，非集合首元素）
             if (array.getShape().dimension() == 1 && array.getShape().get(0) == candidateCount) {
                 return array;
             }
         }
 
         NDArray fallback = list.getFirst();
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (fallback.getShape().dimension() == 2 && fallback.getShape().get(0) == 1) {
             return fallback.squeeze(0);
         }

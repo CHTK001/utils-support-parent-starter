@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.audio.sensevoice;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -353,7 +352,7 @@ public class SenseVoiceTranslator {
             feed.put("text_norm", tnT);
 
             try (OrtSession.Result r = session.run(feed)) {
-                OnnxTensor logits = (OnnxTensor) r.get(0); // [P3C 3.7 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                OnnxTensor logits = (OnnxTensor) r.get(0); // OrtSession.Result 模型输出索引（非 List/Collection）
                 float[] buf = toFloatArray(logits);
                 int vocabSize = (int) logits.getInfo().getShape()[2];
                 List<Integer> ids = greedyCtc(buf, vocabSize);

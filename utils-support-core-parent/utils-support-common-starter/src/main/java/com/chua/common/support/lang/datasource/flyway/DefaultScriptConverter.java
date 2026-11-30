@@ -337,7 +337,7 @@ public class DefaultScriptConverter implements ScriptConverter {
     private static final Pattern INTEGER_DISPLAY_WIDTH = Pattern.compile(
             "(?i)\\b(TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT)\\s*\\(\\s*\\d+\\s*\\)");
 
-    // ===== [P3C C1 修复] 以下正则常量由方法体内的 Pattern.compile(...) 提升而来，避免每次调用重复编译 =====
+    // ===== 以下正则常量由方法体内的 Pattern.compile(...) 提升而来，避免每次调用重复编译 =====
 
     /** ALTER TABLE ... ADD COLUMN 语句头（捕获组 1=表名，2=列名，3=列定义） */
     private static final Pattern ALTER_ADD_COLUMN_PATTERN = Pattern.compile(
@@ -750,7 +750,7 @@ public class DefaultScriptConverter implements ScriptConverter {
     /**
      * 判断文本里是否引用了指定表（FROM 后跟该表名，允许反引号定界）。
      *
-     * <p>[P3C C1 修复] 原实现按表名动态拼接正则并在方法体内编译；现统一用预编译的
+     * <p> 原实现按表名动态拼接正则并在方法体内编译；现统一用预编译的
      * {@link #FROM_TABLE_REF_PATTERN} 捕获 FROM 后的表名，再与目标表名比对。
      * 目标表名来自 {@code [A-Za-z_]\w*} 捕获组，不含正则元字符，且原正则带 {@code (?i)}，
      * 故按忽略大小写比对，语义与原拼接正则一致。</p>

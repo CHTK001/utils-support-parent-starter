@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.datasearch.video.spi.impl;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -62,7 +61,7 @@ public class DoubanResourceProvider extends AbstractResourceProvider {
 
     /**
      * 详情页 window.location.replace 跳转地址提取正则。
-     * <p>[P3C] Pattern 提升为类级常量，避免每次调用重复编译。</p>
+     * <p> Pattern 提升为类级常量，避免每次调用重复编译。</p>
      */
     private static final Pattern REDIRECT_PATTERN = Pattern.compile(
             "window\\.location\\.replace\\('(https?://[^']*)'\\)");

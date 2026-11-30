@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.neo4j.support.engine;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -938,7 +937,7 @@ public class Neo4jEngine implements Engine {
         if (!(value instanceof Number)) {
             return value;
         }
-        // 统一走 Converter 工具做类型转换，禁止手写逐类型分支（P3C 四十二）
+        // 统一走 Converter 工具做类型转换，禁止手写逐类型分支
         Object converted = Converter.convertIfNecessary(value, targetType);
         if (converted != null) {
             return converted;

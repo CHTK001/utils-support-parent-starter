@@ -16,13 +16,11 @@ import com.chua.common.support.task.pipeline.core.PipelineContext;
  * .addListener(new PipelineListener() {
  *     @Override
  *     public void onStart(PipelineContext<?> ctx) {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *         System.out.println("Pipeline started: " + ctx.getPipelineId());
  *     }
  *
  *     @Override
  *     public void beforeNode(PipelineContext<?> ctx) {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *         System.out.println("Enter node: " + ctx.getCurrentNodeId());
  *     }
  *

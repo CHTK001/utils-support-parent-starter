@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.wechat.support.restore.memory;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -698,7 +697,7 @@ public final class WechatMemoryMessages {
             "    .sort((a,b)=>a.localeCompare(b,'zh'));",
             "  for(const n of names){const " +
                     "o=document.createElement('option');o.value=n;o.textContent=n;who.appendChild(o);}",
-            "  const days=new Set(DATA.map(m=>m.d)).size;", // [P3C B10 豁免]
+            "  const days=new Set(DATA.map(m=>m.d)).size;",
             "  const span=DATA.length?DATA[0].t.slice(0,10)+' ~ '+DATA[DATA.length-1].t.slice(0,10):'-';",
             "  stats.innerHTML=`<span class=\"stat\">消息 <b>${DATA.length}</b></span>`",
             "    +`<span class=\"stat\">发送者 <b>${names.length}</b></span>`",

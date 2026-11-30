@@ -800,7 +800,7 @@ public class InMemoryEngine extends AbstractEngine {
             }
             values.append(')');
         }
-        // [P3C 1.4 豁免] table 由 SqlName.check 校验、columns 在 restoreRow 中逐个校验；值全部为 ? 绑定
+        // table 由 SqlName.check 校验、columns 在 restoreRow 中逐个校验；值全部为 ? 绑定
         return "INSERT INTO " + table + " (" + String.join(", ", columns) + ") VALUES " + values;
     }
 

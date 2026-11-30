@@ -1,5 +1,4 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
-// [P3C E1 豁免] E1: 含 System.out 的代码示例在 Javadoc <pre> 中，非实际执行。
+// E1: 含 System.out 的代码示例在 Javadoc <pre> 中，非实际执行。
 package com.chua.tailscale.support;
 
 import com.chua.common.support.lang.cmd.CliTool;

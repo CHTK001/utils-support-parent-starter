@@ -46,7 +46,7 @@ public final class CmdTranslateUtils {
     private static final Map<Pattern, String> LINUX_TO_WIN = Wraps.linkedMap();
 
     /**
-     * 待编译规则表：静态块内先登记，块尾统一编译 [P3C C1 修复] 避免在方法体内编译正则
+     * 待编译规则表：静态块内先登记，块尾统一编译 避免在方法体内编译正则
      */
     private static final List<String[]> PENDING_RULES = new ArrayList<>();
 
@@ -138,7 +138,7 @@ public final class CmdTranslateUtils {
         add("^pwd\\s*(.*)", ps("Get-Location | Select-Object -ExpandProperty Path"));
         add("^cd\\s+(.*)", "cd $1; pwd");
 
-        // [P3C C1 修复] 正则统一在类加载时一次性编译，方法体内不再出现 Pattern.compile
+        // 正则统一在类加载时一次性编译，方法体内不再出现 Pattern.compile
         for (String[] rule : PENDING_RULES) {
             LINUX_TO_WIN.put(Pattern.compile(rule[0], Pattern.CASE_INSENSITIVE), rule[1]);
         }

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.enhance.support.network.server.filter.security;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -388,7 +387,7 @@ public class CrawlerServerFilter implements ServerFilter {
      */
     private void startCleanup() {
         cleanupExecutor = ThreadUtils.newSingleThreadScheduledExecutor(r -> {
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
             var thread = new Thread(r, "crawler-filter-cleanup");
             thread.setDaemon(true);
             return thread;

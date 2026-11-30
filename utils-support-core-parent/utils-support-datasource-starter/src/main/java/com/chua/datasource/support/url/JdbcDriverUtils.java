@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 驱动类名映射表内容为查找数据而非业务魔法值，豁免。
 package com.chua.datasource.support.url;
 
 import java.util.LinkedHashMap;

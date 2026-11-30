@@ -140,8 +140,8 @@ public class CommandLine {
  }
 
  /**
-  * 打印帮助信息（根据已注册的命令自动组装）。（P3C E1 豁免：CLI 程序的标准输出契约）
-  */
+ * 打印帮助信息（根据已注册的命令自动组装）。
+ */
  public void help() {
  StringBuilder sb = new StringBuilder();
  sb.append("用法: ").append(programName).append(" [选项]\n\n");
@@ -160,7 +160,7 @@ public class CommandLine {
  }
  sb.append("\n");
  }
- System.out.println(sb); // [P3C E1 豁免]
+ System.out.println(sb);
  }
 
  /**

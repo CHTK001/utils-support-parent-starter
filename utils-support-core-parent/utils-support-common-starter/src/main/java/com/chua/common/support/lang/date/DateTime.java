@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.lang.date;
 
 import com.chua.common.support.constant.DateFormatConstant;
@@ -263,7 +262,7 @@ public final class DateTime {
             case DateUnit.SECOND -> dateTime.plusSeconds(amount);
             case DateUnit.MS -> dateTime.plusNanos(amount * 1000);
             case DateUnit.CUSTOM -> dateTime.plusDays(amount);
-            // [P3C] 补充 default 兜底：DateUnit 枚举后续扩展未覆盖时显式失败，不静默漏算
+            // 补充 default 兜底：DateUnit 枚举后续扩展未覆盖时显式失败，不静默漏算
             default -> throw new IllegalStateException("未预期的取值: " + unit);
         };
     }

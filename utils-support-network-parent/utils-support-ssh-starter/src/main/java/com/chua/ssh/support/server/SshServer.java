@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.ssh.support.server;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -278,7 +277,7 @@ public class SshServer extends AbstractServer {
         */
         @Override
         public void start(ChannelSession channel, Environment env) throws IOException {
-// [P3C C1 豁免] I/O 阻塞循环（aio/nio/ssh/ftp/终端），不适合交给通用执行器
+// I/O 阻塞循环（aio/nio/ssh/ftp/终端），不适合交给通用执行器
             thread = new Thread(this, "ssh-shell-" + channel.getSession().getIoSession().getRemoteAddress());
             thread.start();
         }

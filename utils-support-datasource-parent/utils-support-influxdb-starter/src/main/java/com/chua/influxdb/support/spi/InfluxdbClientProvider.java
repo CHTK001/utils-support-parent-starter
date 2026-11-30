@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.influxdb.support.spi;
 
 import com.chua.common.support.spi.annotations.Spi;
@@ -445,7 +444,7 @@ public class InfluxdbClientProvider implements MiddlewareClientProvider {
             if (!line.startsWith("{")) {
                 continue;
             }
-            // [P3C 修复] 正则提升为类级常量 JSON_KV_PATTERN，避免每行重复编译
+            // 正则提升为类级常量 JSON_KV_PATTERN，避免每行重复编译
             Matcher m = JSON_KV_PATTERN.matcher(line);
             var row = new LinkedHashMap<String, Object>();
             while (m.find()) {

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.export.support;
 
 import com.chua.common.support.export.ExportConfig;
@@ -74,7 +73,7 @@ public final class Placeholders {
 
     /**
      * 标签正则缓存：按前后缀组合的正则串复用（Pattern 不可变且线程安全）
-     * [P3C C1 修复] 动态正则无法提升为类级常量，改为缓存复用，避免构造器内重复编译
+     * 动态正则无法提升为类级常量，改为缓存复用，避免构造器内重复编译
      */
     private static final Map<String, Pattern> TAG_PATTERN_CACHE = new ConcurrentHashMap<>();
 
@@ -84,7 +83,7 @@ public final class Placeholders {
         ExportConfig config = context.config();
         String regex = Pattern.quote(config.getTagPrefix())
                 + "\\s*(.*?)\\s*" + Pattern.quote(config.getTagSuffix());
-        // [P3C C1 修复] 编译结果进缓存复用，同一前后缀组合只编译一次
+        // 编译结果进缓存复用，同一前后缀组合只编译一次
         this.pattern = TAG_PATTERN_CACHE.computeIfAbsent(regex, Pattern::compile);
     }
 

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.tablesaw.support.engine;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -956,7 +955,7 @@ public class TablesawEngine implements Engine {
                                           Method setter, Field field, Object value) {
         if (setter != null) {
             try {
-                // [P3C 1.10 豁免] 此处已持有精确 Method 句柄，ReflectUtils.invoke 会静默吞掉
+                // 此处已持有精确 Method 句柄，ReflectUtils.invoke 会静默吞掉
                 // 查找与调用失败，导致实体字段被无声丢弃，故保留原生 Method.invoke 并显式抛出异常
                 setter.invoke(instance, value);
             } catch (ReflectiveOperationException | RuntimeException e) {
@@ -1656,7 +1655,7 @@ public class TablesawEngine implements Engine {
      */
     private static Object readGetter(Object entity, Method getter, Class<?> entityClass) {
         try {
-            // [P3C 1.10 豁免] 此处已持有精确 Method 句柄，ReflectUtils.invoke 查找失败会静默返回 null，
+            // 此处已持有精确 Method 句柄，ReflectUtils.invoke 查找失败会静默返回 null，
             // 使存储环节丢字段且无从排查，故保留原生 Method.invoke 并显式抛出异常
             return getter.invoke(entity);
         } catch (ReflectiveOperationException | RuntimeException e) {
@@ -1732,12 +1731,12 @@ public class TablesawEngine implements Engine {
         }
         try {
             java.lang.reflect.Method writeReplace = column.getClass()
-                    // [P3C 1.10 豁免] writeReplace 为 lambda 隐藏类的私有零参方法，ReflectUtils 的 MethodHandle 路径无法访问，只能精确反射
+                    // writeReplace 为 lambda 隐藏类的私有零参方法，ReflectUtils 的 MethodHandle 路径无法访问，只能精确反射
                     .getDeclaredMethod("writeReplace");
-            // [P3C 1.10 豁免] 同上：必须拿到 SerializedLambda 才能还原属性名，无等价工具方法
+            // 同上：必须拿到 SerializedLambda 才能还原属性名，无等价工具方法
             ReflectUtils.setAccessibleAccessible(writeReplace);
             SerializedLambda lambda =
-                    (SerializedLambda) writeReplace.invoke(column); // [P3C 1.10 豁免] 同上：writeReplace 为 lambda 私有方法
+                    (SerializedLambda) writeReplace.invoke(column); // 同上：writeReplace 为 lambda 私有方法
             if (lambda == null) {
                 throw new IllegalStateException("无法解析 Lambda 列（writeReplace 返回空）: " + column);
             }

@@ -1,4 +1,4 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。 // [P3C CO-循环 豁免]
+// A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。 //
 package com.chua.deeplearning.support.agentscope;
 
 import com.chua.common.support.ai.AiUsage;
@@ -11,6 +11,7 @@ import com.chua.common.support.ai.agent.AgentContentGuard;
 import com.chua.common.support.ai.agent.AgentContentKind;
 import com.chua.common.support.ai.agent.AgentContentVerdict;
 import com.chua.common.support.ai.agent.AgentDebugHook;
+import com.chua.common.support.ai.agent.AgentDecisionConfig;
 import com.chua.common.support.ai.agent.AgentDefinition;
 import com.chua.common.support.ai.agent.AgentEvent;
 import com.chua.common.support.ai.agent.AgentEvalContext;
@@ -38,6 +39,7 @@ import com.chua.common.support.ai.agent.AgentTrace;
 import com.chua.common.support.ai.agent.ConfirmationDecision;
 import com.chua.common.support.ai.agent.ConfirmationItem;
 import com.chua.common.support.ai.agent.DecisionsAgentRiskAdjudicator;
+import com.chua.common.support.ai.agent.DecisionsAgentTool;
 import com.chua.common.support.ai.agent.ImageDefinition;
 import com.chua.common.support.ai.agent.SimpleAgentBudgetTracker;
 import com.chua.common.support.ai.agent.SimpleAgentOrchestrator;
@@ -121,6 +123,9 @@ public class AgentScopeAgent implements Agent {
      * 模式
     */
     private AgentMode mode = AgentMode.AUTO;
+    /** 宿主在发起线程捕获异步编排上下文。 */
+    private java.util.function.Supplier<java.util.function.UnaryOperator<Runnable>> executionContext =
+            java.util.function.UnaryOperator::identity;
     /**
      * 最大工具迭代次数
     */
@@ -198,6 +203,9 @@ public class AgentScopeAgent implements Agent {
      * 由门面按会话配置挂载，供决策类工具按选择调用；未配置时为 null
      */
     private DecisionsClient decisionsClient;
+
+    /** 显式决策配置；null 保留仅设置决策客户端时的兼容行为。 */
+    private volatile AgentDecisionConfig decisionConfig;
 
     /**
      * 是否允许 shell 工具：默认 true 沿用底层默认（开启）。
@@ -408,14 +416,16 @@ public class AgentScopeAgent implements Agent {
     }
 
     /**
-     * 获取风险裁决器；未显式设置时若有决策客户端则兜底为决策模型裁决，否则返回 null。
+     * 获取风险裁决器；先执行显式审批规则，再按配置执行决策审批。
      */
     @Override
     public AgentRiskAdjudicator riskAdjudicator() {
-        if (this.riskAdjudicator != null) {
+        AgentDecisionConfig config = decisionConfig();
+        if (!config.enabled() || !config.riskAssessment()) {
             return this.riskAdjudicator;
         }
-        return this.decisionsClient != null ? new DecisionsAgentRiskAdjudicator(this.decisionsClient) : null;
+        return new DecisionsAgentRiskAdjudicator(this.decisionsClient, config.autoApproveHighRisk(),
+                config.minimumConfidence()).after(this.riskAdjudicator);
     }
 
     /**
@@ -624,8 +634,22 @@ public class AgentScopeAgent implements Agent {
     */
     @Override
     public Agent mode(AgentMode mode) {
-        this.mode = mode != null ? mode : AgentMode.AUTO;
+        AgentMode effective = mode != null ? mode : AgentMode.AUTO;
+        this.mode = effective;
         return this;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Agent executionContext(java.util.function.Supplier<java.util.function.UnaryOperator<Runnable>> capture) {
+        executionContext = java.util.Objects.requireNonNull(capture, "capture");
+        return this;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public java.util.function.UnaryOperator<Runnable> captureExecutionContext() {
+        return executionContext.get();
     }
 
     /**
@@ -729,7 +753,8 @@ public class AgentScopeAgent implements Agent {
      */
     @Override
     public List<AgentTool> tools() {
-        return new java.util.ArrayList<>(localTools.values());
+        return new java.util.ArrayList<>(DecisionsAgentTool.include(localTools, decisionsClient,
+                decisionConfig()).values());
     }
 
     /**
@@ -1079,6 +1104,29 @@ public class AgentScopeAgent implements Agent {
         return this;
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public Agent decisionConfig(AgentDecisionConfig config) {
+        this.decisionConfig = config != null ? config : AgentDecisionConfig.disabled();
+        return this;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public AgentDecisionConfig decisionConfig() {
+        AgentDecisionConfig config = this.decisionConfig;
+        return config != null ? config : decisionsClient != null
+                ? AgentDecisionConfig.defaults() : AgentDecisionConfig.disabled();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public java.util.Set<String> supportedFeatures() {
+        return java.util.Set.of("mode:SINGLE", "mode:AUTO", "mode:ROUTER", "mode:PLAN_AND_EXECUTE", "mode:PIPELINE", "mode:FAN_OUT", "mcp", "skills", "memory",
+                "planning", "shell-control", "decision-risk", "decision-tool", "retry", "compression",
+                "budget", "stream", "resume");
+    }
+
     /**
      * 取决策客户端；未配置决策模型时为 {@code null}
      */
@@ -1267,6 +1315,10 @@ public class AgentScopeAgent implements Agent {
     */
     @Override
     public AgentResponse run(String input) {
+        if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
+            return com.chua.common.support.ai.agent.AgentTaskOrchestrator.run(
+                    this, mode, input, subAgentDefinitions, chatClients);
+        }
         // 轨迹收集队列：护栏 / 工具裁决轨迹在本队列暂存，同步路径无流式通道，
         // 运行结束时统一落日志与响应 metadata（观测不丢）。
         final Queue<AgentTrace> gateTraces = new ConcurrentLinkedQueue<>();
@@ -1653,6 +1705,10 @@ public class AgentScopeAgent implements Agent {
     */
     @Override
     public Flux<AgentStreamEvent> runStream(String input) {
+        if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
+            return com.chua.common.support.ai.agent.AgentTaskOrchestrator.runStream(
+                    this, mode, input, subAgentDefinitions, chatClients);
+        }
         // 轨迹收集队列：输入护栏 → drive 内的工具裁决 / 输出护栏轨迹统一经此下发前端
         final Queue<AgentTrace> gateTraces = new ConcurrentLinkedQueue<>();
         // 内容护栏：用户输入边界（注入默认阻断；脱敏命中替换后放行）
@@ -2582,7 +2638,7 @@ public class AgentScopeAgent implements Agent {
         }
 
         List<SubagentDeclaration> declarations = Wraps.list();
-        for (int i = 0; i < subAgentDefinitions.size(); i++) {
+        for (int i = 0; (mode == AgentMode.AUTO || mode == AgentMode.ROUTER) && i < subAgentDefinitions.size(); i++) {
             AgentDefinition subDef = subAgentDefinitions.get(i);
             String subId = StringUtils.defaultString(subDef.getId(), "sub-" + i);
 
@@ -2624,7 +2680,7 @@ public class AgentScopeAgent implements Agent {
             declarations.add(decl);
         }
 
-        boolean effectivePlan = this.planEnabled || this.planStartActive
+        boolean effectivePlan = this.planEnabled || this.planStartActive || this.mode == AgentMode.PLAN_AND_EXECUTE
                 || (definition != null && definition.isPlanning());
         int effectivePlanMaxTask = this.planMaxTask > 0
                 ? this.planMaxTask
@@ -3027,7 +3083,8 @@ public class AgentScopeAgent implements Agent {
                 log.warn("[AgentScope] 列举 MCP 工具失败: {}", e.getMessage(), e);
             }
         }
-        io.agentscope.core.tool.Toolkit toolkit = buildToolkit(skills, skillDescriptions, localTools,
+        io.agentscope.core.tool.Toolkit toolkit = buildToolkit(skills, skillDescriptions,
+                DecisionsAgentTool.include(localTools, decisionsClient, decisionConfig()),
                 mcpTools, globalMcpManager, disabledTools);
         if (toolkit != null) {
             builder.toolkit(toolkit);
@@ -3240,6 +3297,15 @@ public class AgentScopeAgent implements Agent {
             java.util.Collection<String> disabled) {
         java.util.Set<String> disabledNames = disabled == null
                 ? java.util.Collections.emptySet() : new java.util.LinkedHashSet<>(disabled);
+        if (localTools != null && localTools.containsKey(DecisionsAgentTool.NAME)) {
+            if (skills != null && skills.containsKey(DecisionsAgentTool.NAME)) {
+                throw new IllegalArgumentException("决策工具名称与技能冲突: " + DecisionsAgentTool.NAME);
+            }
+            if (mcpTools != null && mcpTools.stream().anyMatch(tool -> tool != null
+                    && DecisionsAgentTool.NAME.equals(tool.getName()))) {
+                throw new IllegalArgumentException("决策工具名称与 MCP 工具冲突: " + DecisionsAgentTool.NAME);
+            }
+        }
         // ask_user 未被禁用时始终可用：即使业务工具为空，agent 也应能向用户提问
         boolean askUserEnabled = !disabledNames.contains(ASK_USER_TOOL);
         boolean empty = (CollectionUtils.isEmpty(skills))

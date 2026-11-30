@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.generation;
 
 import ai.djl.modality.cv.Image;
@@ -32,7 +31,7 @@ public class TaesdDecoderTranslator implements Translator<NDList, Image> {
     public NDList processInput(TranslatorContext ctx, NDList input) {
         NDArray latent = input.singletonOrThrow();
  // Batchifier.STACK                 批量                          批量 dim
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (latent.getShape().dimension() >= 4 && latent.getShape().get(0) == 1) {
             latent = latent.squeeze(0);
         }
@@ -48,7 +47,7 @@ public class TaesdDecoderTranslator implements Translator<NDList, Image> {
             NDArray output = list.singletonOrThrow();
 
             // TAESD           (1, 3, h*8, w*8)          batch
-            // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+            // 张量形状维度下标（Shape 维度数组，非集合首元素）
             if (output.getShape().dimension() >= 4 && output.getShape().get(0) == 1) {
                 output = output.squeeze(0);
             }

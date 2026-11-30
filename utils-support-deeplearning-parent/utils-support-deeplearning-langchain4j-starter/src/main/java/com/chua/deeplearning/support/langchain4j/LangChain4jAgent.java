@@ -5,6 +5,7 @@ import com.chua.common.support.ai.agent.Agent;
 import com.chua.common.support.ai.agent.AgentCompressionConfig;
 import com.chua.common.support.ai.agent.AgentContextCompressionService;
 import com.chua.common.support.ai.agent.AgentDebugHook;
+import com.chua.common.support.ai.agent.AgentDecisionConfig;
 import com.chua.common.support.ai.agent.AgentDefinition;
 import com.chua.common.support.ai.agent.AgentHookEvent;
 import com.chua.common.support.ai.agent.AgentLoopGuard;
@@ -38,6 +39,7 @@ import com.chua.common.support.ai.agent.AgentSuspendState;
 import com.chua.common.support.ai.agent.AgentSuspendStore;
 import com.chua.common.support.ai.agent.AgentToolSafetyPolicy;
 import com.chua.common.support.ai.agent.DecisionsAgentRiskAdjudicator;
+import com.chua.common.support.ai.agent.DecisionsAgentTool;
 import com.chua.common.support.ai.agent.InMemoryAgentSuspendStore;
 import com.chua.common.support.ai.agent.SimpleAgentBudgetTracker;
 import com.chua.common.support.ai.agent.SimpleAgentOrchestrator;
@@ -74,6 +76,7 @@ import dev.langchain4j.internal.Json;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.request.json.JsonArraySchema;
 import dev.langchain4j.model.chat.request.json.JsonBooleanSchema;
 import dev.langchain4j.model.chat.request.json.JsonEnumSchema;
 import dev.langchain4j.model.chat.request.json.JsonIntegerSchema;
@@ -176,6 +179,9 @@ public class LangChain4jAgent implements Agent {
      * Agent 运行模式：AUTO / TOOL / DIRECT 等
      */
     private AgentMode mode = AgentMode.AUTO;
+    /** 宿主在发起线程捕获异步编排上下文。 */
+    private java.util.function.Supplier<java.util.function.UnaryOperator<Runnable>> executionContext =
+            java.util.function.UnaryOperator::identity;
 
     /**
      * 工具调用最大迭代次数，防止无限循环
@@ -235,10 +241,12 @@ public class LangChain4jAgent implements Agent {
     /**
      * 决策客户端（会话配置的决策模型）。
      *
-     * <p>本实现当前没有消费决策模型的内置工具，仅保存引用以兼容
-     * {@link Agent#decisionsClient(DecisionsClient)} 契约。</p>
+     * <p>用于风险审批与按需注册的通用决策工具，生命周期由调用方管理。</p>
      */
     private DecisionsClient decisionsClient;
+
+    /** 显式决策配置；null 保留仅设置决策客户端时的兼容行为。 */
+    private volatile AgentDecisionConfig decisionConfig;
 
     /**
      * 是否允许人工确认恢复：false 时 {@link #resumeStream} 直接返回 ERROR 事件
@@ -287,11 +295,6 @@ public class LangChain4jAgent implements Agent {
      * 内容护栏；null 时回落默认启发式护栏（{@link #contentGuard(AgentContentGuard)} 传 noop 显式关闭）
      */
     private volatile AgentContentGuard contentGuard;
-
-    /**
-     * 决策模型兜底裁决器缓存（懒创建，避免每次裁决都重建）
-     */
-    private volatile AgentRiskAdjudicator decisionsRiskAdjudicator;
 
     /**
      * 计划确认器：计划产出后先送审再执行，null 表示不送审
@@ -375,7 +378,6 @@ public class LangChain4jAgent implements Agent {
     /**
      * 重试基础延迟（毫秒）
      */
-    // [P3C A20 豁免]
     private long retryBaseDelay = 1000L;
 
     /**
@@ -431,8 +433,22 @@ public class LangChain4jAgent implements Agent {
      */
     @Override
     public Agent mode(AgentMode mode) {
-        this.mode = mode != null ? mode : AgentMode.AUTO;
+        AgentMode effective = mode != null ? mode : AgentMode.AUTO;
+        this.mode = effective;
         return this;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Agent executionContext(java.util.function.Supplier<java.util.function.UnaryOperator<Runnable>> capture) {
+        executionContext = java.util.Objects.requireNonNull(capture, "capture");
+        return this;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public java.util.function.UnaryOperator<Runnable> captureExecutionContext() {
+        return executionContext.get();
     }
 
     /**
@@ -574,7 +590,7 @@ public class LangChain4jAgent implements Agent {
      */
     @Override
     public List<AgentTool> tools() {
-        return new ArrayList<>(localTools.values());
+        return new ArrayList<>(effectiveLocalTools().values());
     }
 
     /**
@@ -896,6 +912,29 @@ public class LangChain4jAgent implements Agent {
         return this;
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public Agent decisionConfig(AgentDecisionConfig config) {
+        this.decisionConfig = config != null ? config : AgentDecisionConfig.disabled();
+        return this;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public AgentDecisionConfig decisionConfig() {
+        AgentDecisionConfig config = this.decisionConfig;
+        return config != null ? config : decisionsClient != null
+                ? AgentDecisionConfig.defaults() : AgentDecisionConfig.disabled();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public java.util.Set<String> supportedFeatures() {
+        return java.util.Set.of("mode:SINGLE", "mode:AUTO", "mode:ROUTER", "mode:PLAN_AND_EXECUTE", "mode:PIPELINE", "mode:FAN_OUT", "mcp", "skills", "memory",
+                "planning", "shell-control", "decision-risk", "decision-tool", "retry", "compression",
+                "budget", "stream", "resume");
+    }
+
     /**
      * 获取决策客户端
      *
@@ -1045,28 +1084,20 @@ public class LangChain4jAgent implements Agent {
     /**
      * 获取风险裁决器
      *
-     * <p>优先返回显式注入的裁决器；未注入且配置了 {@link DecisionsClient} 时，
-     * 懒创建并复用 {@link DecisionsAgentRiskAdjudicator} 作为兜底（低风险放行、
-     * 中风险交决策模型、高/危险级转人工确认）。</p>
+     * <p>先执行显式审批规则，只有其放行后才按配置执行决策审批，
+     * 不允许 AI 覆盖规则拒绝或人工确认结论。</p>
      *
      * @return 风险裁决器；两者皆未配置时返回 null（不做风险裁决）
      */
     @Override
     public AgentRiskAdjudicator riskAdjudicator() {
         AgentRiskAdjudicator explicit = this.riskAdjudicator;
-        if (explicit != null) {
+        AgentDecisionConfig config = decisionConfig();
+        if (!config.enabled() || !config.riskAssessment()) {
             return explicit;
         }
-        DecisionsClient client = this.decisionsClient;
-        if (client == null) {
-            return null;
-        }
-        AgentRiskAdjudicator fallback = this.decisionsRiskAdjudicator;
-        if (fallback == null) {
-            fallback = new DecisionsAgentRiskAdjudicator(client);
-            this.decisionsRiskAdjudicator = fallback;
-        }
-        return fallback;
+        return new DecisionsAgentRiskAdjudicator(this.decisionsClient, config.autoApproveHighRisk(),
+                config.minimumConfidence()).after(explicit);
     }
 
     /**
@@ -1423,6 +1454,10 @@ public class LangChain4jAgent implements Agent {
      */
     @Override
     public AgentResponse run(String input) {
+        if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
+            return com.chua.common.support.ai.agent.AgentTaskOrchestrator.run(
+                    this, mode, input, subAgentDefinitions, chatClients);
+        }
         AgentEvalContext evalContext = newEvalContext(input, "sync");
         fireEvalStart(evalContext);
         try {
@@ -1562,6 +1597,10 @@ public class LangChain4jAgent implements Agent {
      */
     @Override
     public Flux<AgentStreamEvent> runStream(String input) {
+        if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
+            return com.chua.common.support.ai.agent.AgentTaskOrchestrator.runStream(
+                    this, mode, input, subAgentDefinitions, chatClients);
+        }
         if (chatModel == null) {
             return Flux.just(errorEvent("ChatModel 未配置，请先调用 chatModel(...)"));
         }
@@ -1810,7 +1849,8 @@ public class LangChain4jAgent implements Agent {
             }
             return Flux.just(errorEvent("未找到待确认的暂停轮次: " + replyId));
         }
-        return Flux.create(sink -> {
+        // 恢复过程包含真实工具副作用；同一个返回流可能被框架重订阅，缓存首轮事件避免重复执行。
+        return Flux.<AgentStreamEvent>create(sink -> {
             try {
                 resumeRun(pause, decisions, feedback, sink);
             } catch (Exception e) {
@@ -1821,7 +1861,7 @@ public class LangChain4jAgent implements Agent {
             } finally {
                 sink.complete();
             }
-        }, FluxSink.OverflowStrategy.BUFFER);
+        }, FluxSink.OverflowStrategy.BUFFER).cache();
     }
 
     /**
@@ -1852,10 +1892,18 @@ public class LangChain4jAgent implements Agent {
         sink.next(AgentStreamEvent.trace(AgentTrace.of(
                 AgentTrace.KIND_AGENT_START, plan.agentId, null, "resume:" + pause.replyId)));
 
+        Map<String, Integer> requestIdCounts = new LinkedHashMap<>();
+        for (ToolExecutionRequest request : pause.pendingRequests) {
+            if (request != null && StringUtils.isNotBlank(request.id())) {
+                requestIdCounts.merge(request.id(), 1, Integer::sum);
+            }
+        }
+        Map<String, Integer> decisionIdCounts = new LinkedHashMap<>();
         Map<String, ConfirmationDecision> decisionMap = new LinkedHashMap<>();
         if (decisions != null) {
             for (ConfirmationDecision decision : decisions) {
-                if (decision != null && decision.getToolCallId() != null) {
+                if (decision != null && StringUtils.isNotBlank(decision.getToolCallId())) {
+                    decisionIdCounts.merge(decision.getToolCallId(), 1, Integer::sum);
                     decisionMap.put(decision.getToolCallId(), decision);
                 }
             }
@@ -1863,7 +1911,12 @@ public class LangChain4jAgent implements Agent {
         List<ChatMessage> history = new ArrayList<>(pause.history);
         List<ToolExecutionResultMessage> results = new ArrayList<>();
         for (ToolExecutionRequest request : pause.pendingRequests) {
-            ConfirmationDecision decision = decisionMap.get(request.id());
+            String toolCallId = request != null ? request.id() : null;
+            boolean uniqueRequestId = StringUtils.isNotBlank(toolCallId)
+                    && requestIdCounts.getOrDefault(toolCallId, 0) == 1;
+            boolean uniqueDecisionId = uniqueRequestId
+                    && decisionIdCounts.getOrDefault(toolCallId, 0) == 1;
+            ConfirmationDecision decision = uniqueDecisionId ? decisionMap.get(toolCallId) : null;
             String resultText;
             if (cancellationToken().isCancelled()) {
                 // 恢复轮被取消：待确认工具一律不执行，按取消语义回填
@@ -1899,7 +1952,9 @@ public class LangChain4jAgent implements Agent {
                         AgentTrace.KIND_TOOL_RESULT, plan.agentId, request.name(), resultText)));
             } else {
                 // 未批准（拒绝或未决策）一律不执行，回填拒绝文案作为工具结果
-                resultText = decision != null
+                resultText = !uniqueRequestId
+                        ? "工具调用 ID 缺失或不唯一，无法安全匹配用户决策，按拒绝处理"
+                        : decision != null
                         ? "用户拒绝执行该工具调用"
                         : "用户未对该工具调用作出决策，按拒绝处理";
                 sink.next(AgentStreamEvent.builder()
@@ -2165,8 +2220,9 @@ public class LangChain4jAgent implements Agent {
                     "执行工具 " + aiMessage.toolExecutionRequests().size() + " 个", iter + 1);
             List<ToolExecutionResultMessage> results = new ArrayList<>();
             List<ToolExecutionRequest> batchRequests = aiMessage.toolExecutionRequests();
+            Map<Integer, AgentRiskDecision> preflightDecisions = new LinkedHashMap<>();
             String batchAbort = null;
-            if (isParallelBatch(plan, batchRequests)) {
+            if (isParallelBatch(plan, batchRequests, preflightDecisions)) {
                 // 本批全部放行且安全策略允许并行：并行执行，结果按提交顺序回填
                 batchAbort = runParallelBatch(plan, batchRequests, results, iter, sink, budgetTracker);
             } else {
@@ -2189,7 +2245,8 @@ public class LangChain4jAgent implements Agent {
                         break;
                     }
                     // 风险门禁：拒绝 → 回填拒绝文案；需确认（含危险级硬底线）→ 挂起等待人工确认
-                    AgentRiskDecision decision = adjudicateTool(plan, toolRequest);
+                    AgentRiskDecision decision = preflightDecisions.containsKey(requestIndex)
+                            ? preflightDecisions.get(requestIndex) : adjudicateTool(plan, toolRequest);
                     if (decision != null && decision.verdict() == AgentRiskDecision.Verdict.DENY) {
                         String denyText = "风险裁决拒绝执行该工具调用: "
                                 + (decision.reason() != null ? decision.reason() : "未说明原因");
@@ -2416,7 +2473,7 @@ public class LangChain4jAgent implements Agent {
         plan.agentId = agentId();
         plan.maxIters = resolveMaxIters(this.maxToolIterations,
                 definition != null ? definition.getMaxToolIterations() : 0);
-        plan.planEnabled = planEnabled || planStartActive
+        plan.planEnabled = planEnabled || planStartActive || mode == AgentMode.PLAN_AND_EXECUTE
                 || (definition != null && definition.isPlanning());
         plan.planStartActive = planStartActive;
         plan.planMaxTask = planMaxTask > 0
@@ -2875,7 +2932,10 @@ public class LangChain4jAgent implements Agent {
             }
         }
 
-        for (AgentTool tool : localTools.values()) {
+        for (AgentTool tool : effectiveLocalTools().values()) {
+            if (DecisionsAgentTool.NAME.equals(tool.getName()) && names.contains(tool.getName())) {
+                throw new IllegalArgumentException("决策工具名称与 MCP 工具冲突: " + tool.getName());
+            }
             if (!isToolDisabled(tool.getName()) && names.add(tool.getName())) {
                 specs.add(ToolSpecification.builder()
                         .name(tool.getName())
@@ -2930,7 +2990,7 @@ public class LangChain4jAgent implements Agent {
             }
         }
 
-        for (AgentTool tool : localTools.values()) {
+        for (AgentTool tool : effectiveLocalTools().values()) {
             if (isToolDisabled(tool.getName())) {
                 continue;
             }
@@ -2949,6 +3009,52 @@ public class LangChain4jAgent implements Agent {
             });
         }
         return executors;
+    }
+
+    /**
+     * 装配本地工具、决策工具与真实子 Agent 委派工具。
+     *
+     * @return 独立工具表，SINGLE 模式不注册委派工具
+     */
+    private Map<String, AgentTool> effectiveLocalTools() {
+        Map<String, AgentTool> tools = DecisionsAgentTool.include(localTools, decisionsClient, decisionConfig());
+        if (mode != AgentMode.AUTO && mode != AgentMode.ROUTER) {
+            return tools;
+        }
+        for (AgentDefinition child : subAgentDefinitions) {
+            String childId = child.getId();
+            ChatClient childClient = chatClients.get(childId);
+            if (childClient == null) {
+                childClient = chatClients.get(null);
+            }
+            if (StringUtils.isBlank(childId) || childClient == null) {
+                throw new IllegalStateException("子 Agent 必须配置标识及可用的 ChatClient");
+            }
+            String toolName = "delegate_" + childId.replaceAll("[^a-zA-Z0-9_-]", "_");
+            if (toolName.length() > 64) {
+                throw new IllegalArgumentException("子 Agent 工具名称过长: " + childId);
+            }
+            ChatClient delegate = childClient;
+            AgentTool tool = AgentTool.builder()
+                    .name(toolName)
+                    .description("将任务委派给子 Agent " + childId + "。"
+                            + StringUtils.defaultString(child.getDescription(), child.getName()))
+                    .parameters(Map.of("type", "object", "properties",
+                            Map.of("task", Map.of("type", "string", "description", "委派任务和必要上下文")),
+                            "required", List.of("task"), "additionalProperties", false))
+                    .executor(arguments -> {
+                        Object task = arguments == null ? null : arguments.get("task");
+                        if (!(task instanceof String text) || StringUtils.isBlank(text)) {
+                            throw new IllegalArgumentException("子 Agent task 必须为非空字符串");
+                        }
+                        String instruction = child.getInstruction();
+                        return delegate.chatSync(StringUtils.isBlank(instruction) ? text : instruction + "\n\n" + text);
+                    }).build();
+            if (tools.putIfAbsent(toolName, tool) != null) {
+                throw new IllegalArgumentException("子 Agent 工具名称冲突: " + toolName);
+            }
+        }
+        return tools;
     }
 
     /**
@@ -3059,20 +3165,29 @@ public class LangChain4jAgent implements Agent {
      * @param schema MCP 工具的输入 模式
      * @return 参数描述对象
      */
-    @SuppressWarnings("unchecked")
     private static JsonObjectSchema buildParametersFromSchema(Map<String, Object> schema) {
         if (CollectionUtils.isEmpty(schema)) {
             return JsonObjectSchema.builder().additionalProperties(true).build();
         }
 
         JsonObjectSchema.Builder builder = JsonObjectSchema.builder()
-                .description("Parameters for the tool");
+                .description(schema.get("description") instanceof String description
+                        ? description : "Parameters for the tool");
 
         Object properties = schema.get("properties");
-        if (properties instanceof Map) {
-            for (Map.Entry<String, Object> entry : ((Map<String, Object>) properties).entrySet()) {
-                builder.addProperty(entry.getKey(), JsonStringSchema.builder().build());
+        if (properties instanceof Map<?, ?> entries) {
+            for (Map.Entry<?, ?> entry : entries.entrySet()) {
+                if (entry.getKey() instanceof String name) {
+                    builder.addProperty(name, buildSchemaElement(entry.getValue()));
+                }
             }
+        }
+
+        Object additional = schema.get("additionalProperties");
+        if (additional instanceof Boolean allowed) {
+            builder.additionalProperties(allowed);
+        } else if (additional instanceof Map<?, ?>) {
+            builder.additionalProperties(true);
         }
 
         Object required = schema.get("required");
@@ -3088,6 +3203,40 @@ public class LangChain4jAgent implements Agent {
             }
         }
         return builder.build();
+    }
+
+    /**
+     * 保留工具 JSON Schema 的类型、枚举与嵌套结构。
+     *
+     * @param value 参数模式
+     * @return LangChain4j 参数模式
+     */
+    private static JsonSchemaElement buildSchemaElement(Object value) {
+        if (!(value instanceof Map<?, ?> raw)) {
+            return JsonStringSchema.builder().build();
+        }
+        Map<String, Object> schema = new LinkedHashMap<>();
+        raw.forEach((key, item) -> {
+            if (key instanceof String name) {
+                schema.put(name, item);
+            }
+        });
+        String description = schema.get("description") instanceof String text ? text : null;
+        if (schema.get("enum") instanceof List<?> values && !values.isEmpty()
+                && values.stream().allMatch(String.class::isInstance)) {
+            return JsonEnumSchema.builder().description(description)
+                    .enumValues(values.stream().map(String.class::cast).toList()).build();
+        }
+        String type = schema.get("type") instanceof String text ? text : "string";
+        return switch (type) {
+            case "object" -> buildParametersFromSchema(schema);
+            case "array" -> JsonArraySchema.builder().description(description)
+                    .items(buildSchemaElement(schema.get("items"))).build();
+            case "integer" -> JsonIntegerSchema.builder().description(description).build();
+            case "number" -> JsonNumberSchema.builder().description(description).build();
+            case "boolean" -> JsonBooleanSchema.builder().description(description).build();
+            default -> JsonStringSchema.builder().description(description).build();
+        };
     }
 
     /**
@@ -3345,19 +3494,25 @@ public class LangChain4jAgent implements Agent {
      *
      * @param plan  运行计划
      * @param batch 本批工具请求
+     * @param preflightDecisions 按批次下标保存已裁决结论，不依赖可能缺失或重复的工具 ID
      * @return true 表示可并行
      */
-    private boolean isParallelBatch(RunPlan plan, List<ToolExecutionRequest> batch) {
+    private boolean isParallelBatch(RunPlan plan, List<ToolExecutionRequest> batch,
+                                    Map<Integer, AgentRiskDecision> preflightDecisions) {
         if (batch == null || batch.size() < 2) {
             return false;
         }
         AgentToolSafetyPolicy policy = toolSafetyPolicy();
         for (ToolExecutionRequest request : batch) {
-            AgentRiskDecision decision = adjudicateTool(plan, request);
-            if (decision != null && decision.verdict() != AgentRiskDecision.Verdict.ALLOW) {
+            if (!policy.isParallelSafe(request.name(), request.arguments())) {
                 return false;
             }
-            if (!policy.isParallelSafe(request.name(), request.arguments())) {
+        }
+        for (int index = 0; index < batch.size(); index++) {
+            ToolExecutionRequest request = batch.get(index);
+            AgentRiskDecision decision = adjudicateTool(plan, request);
+            preflightDecisions.put(index, decision);
+            if (decision != null && decision.verdict() != AgentRiskDecision.Verdict.ALLOW) {
                 return false;
             }
         }

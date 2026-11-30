@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.ai.calibration.train;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -62,7 +61,7 @@ public class TrainingData {
      * @return 负样本分数列表
      */
     public List<Double> getNegativeScores() {
-        List<Double> negatives = Wraps.list(); // [P3C 3.15 豁免] 多个可空字段值拷贝汇总，规模运行期决定
+        List<Double> negatives = Wraps.list(); // 多个可空字段值拷贝汇总，规模运行期决定
         if (notSimilarScores != null) {
             negatives.addAll(notSimilarScores);
         }

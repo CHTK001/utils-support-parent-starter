@@ -131,12 +131,10 @@ public class Yolo26ObbTranslator implements Translator<Image, ObbResult> {
         var manager = ctx.getNDManager();
         var array = input.toNDArray(manager, Image.Flag.COLOR);
 
-        // [P3C A20 豁免]
         var letterBoxResult = LetterBoxUtils.letterbox(manager, array, width, height, 114f,
                 LetterBoxUtils.PaddingPosition.CENTER);
         array = letterBoxResult.image;
 
-        // [P3C A20 豁免]
         array = array.toType(DataType.FLOAT32, false).div(255f);
         array = array.transpose(2, 0, 1);
 
@@ -192,7 +190,7 @@ public class Yolo26ObbTranslator implements Translator<Image, ObbResult> {
         var shape = reshaped.getShape();
         var buf = reshaped.toFloatArray();
 
-        var numberRows = Math.toIntExact(shape.get(0)); // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        var numberRows = Math.toIntExact(shape.get(0)); // 张量形状维度下标（Shape 维度数组，非集合首元素）
         var nFeatures = Math.toIntExact(shape.get(1));
 
         var rotatedBoxes = Wraps.<YoloRotatedBox>list();
@@ -240,7 +238,7 @@ public class Yolo26ObbTranslator implements Translator<Image, ObbResult> {
         var shape = rawResult.getShape();
         if (shape.dimension() == 2) {
  // [boxes, 特征]     [特征, boxes]
-            var boxes = shape.get(0); // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+            var boxes = shape.get(0); // 张量形状维度下标（Shape 维度数组，非集合首元素）
             var features = shape.get(1);
             if (features < boxes) {
                 return rawResult;

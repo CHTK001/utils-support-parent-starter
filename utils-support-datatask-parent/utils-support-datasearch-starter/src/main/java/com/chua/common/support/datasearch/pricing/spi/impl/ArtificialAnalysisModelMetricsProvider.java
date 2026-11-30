@@ -136,7 +136,6 @@ public class ArtificialAnalysisModelMetricsProvider extends AbstractModelMetrics
         while (am.find()) { anchors.add(new int[]{am.start(), am.end()}); }
         for (int k = 0; k < anchors.size(); k++) {
             int from = anchors.get(k)[0];
-            // [P3C A20 豁免]
             int to = k + 1 < anchors.size() ? anchors.get(k + 1)[0] : Math.min(html.length(), from + 6000);
             String win = html.substring(from, to);
 
@@ -314,7 +313,7 @@ public class ArtificialAnalysisModelMetricsProvider extends AbstractModelMetrics
     private Map<String, BigDecimal> parseActiveParams(String html) {
         Map<String, BigDecimal> result = Wraps.linkedMap();
         String esc = html.replace("\\\"", "\"");
-        // [P3C 修复] 正则提升为类级常量 ACTIVE_PARAMS_ENTRY，避免每次调用重复编译
+        // 正则提升为类级常量 ACTIVE_PARAMS_ENTRY，避免每次调用重复编译
         Matcher m = ACTIVE_PARAMS_ENTRY.matcher(esc);
         while (m.find()) {
             result.putIfAbsent(m.group(2), new BigDecimal(m.group(1)));
@@ -334,7 +333,7 @@ public class ArtificialAnalysisModelMetricsProvider extends AbstractModelMetrics
     private Map<String, String> parseReasoningEfforts(String html) {
         Map<String, String> result = Wraps.linkedMap();
         String esc = html.replace("\\\"", "\"");
-        // [P3C 修复] 正则提升为类级常量 REASONING_EFFORT_ENTRY，避免每次调用重复编译
+        // 正则提升为类级常量 REASONING_EFFORT_ENTRY，避免每次调用重复编译
         Matcher m = REASONING_EFFORT_ENTRY.matcher(esc);
         while (m.find()) {
             result.putIfAbsent(m.group(1), m.group(2));

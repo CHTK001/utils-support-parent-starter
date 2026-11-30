@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.seg;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -216,7 +215,7 @@ public class EfficientSamSegmentTranslator {
             inputs.put("batched_images", imageTensor);
             try (OrtSession.Result result = encoderSession.run(inputs)) {
                 return (float[][][][]) result.get(0)
-                        .getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                        .getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
             }
         } catch (Exception e) {
             throw new RuntimeException("[EfficientSAM] encoder failed: " + e.getMessage(), e);
@@ -248,7 +247,7 @@ public class EfficientSamSegmentTranslator {
             inputs.put("orig_im_size", origTensor);
             try (OrtSession.Result result = decoderSession.run(inputs)) {
                 float[][][][][] masks = (float[][][][][]) result.get(0)
-                        .getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                        .getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
                 float[][][] iou = (float[][][]) result.get(1).getValue();
                 for (int i = 0; i < Math.min(iou[0][0].length, iouOut.length); i++) {
                     iouOut[i] = iou[0][0][i];

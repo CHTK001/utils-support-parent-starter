@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.audio.whisper;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -280,7 +279,7 @@ public class WhisperTranslator {
         try (OnnxTensor ft = OnnxTensor.createTensor(ortEnv,
                 FloatBuffer.wrap(melFlat), new long[]{1, N_MELS, N_FRAMES});
              OrtSession.Result r = encoderSession.run(Map.of("input_features", ft))) {
-            OnnxValue encVal = r.get(0); // [P3C 3.7 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+            OnnxValue encVal = r.get(0); // OrtSession.Result 模型输出索引（非 List/Collection）
             OnnxTensor encOut = (OnnxTensor) encVal;
             encoderHidden = encOut.getFloatBuffer().array();
                         long[] shape = encOut.getInfo().getShape();
@@ -341,7 +340,7 @@ public class WhisperTranslator {
                         new long[]{1, ENC_SEQ_OUT, HIDDEN_SIZE}));
 
                 try (OrtSession.Result r = decoderSession.run(feed)) {
-                    OnnxValue logitsValue = r.get(0); // [P3C 3.7 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                    OnnxValue logitsValue = r.get(0); // OrtSession.Result 模型输出索引（非 List/Collection）
                     float[] logits;
                     long[] shape;
                     if (logitsValue instanceof OnnxTensor) {

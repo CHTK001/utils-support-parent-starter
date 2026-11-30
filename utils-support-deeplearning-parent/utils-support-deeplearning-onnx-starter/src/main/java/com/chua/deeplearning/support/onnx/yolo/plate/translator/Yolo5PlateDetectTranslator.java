@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.yolo.plate.translator;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -139,7 +138,7 @@ public class Yolo5PlateDetectTranslator implements Translator<Image, DetectedObj
         var manager = ctx.getNDManager();
         var array = input.toNDArray(manager, Image.Flag.COLOR);
         imageWidth = (int) array.getShape().get(1);
-        imageHeight = (int) array.getShape().get(0); // [P3C 3.7 豁免] 张量形状维度下标
+        imageHeight = (int) array.getShape().get(0); // 张量形状维度下标
 
         // Letter box resize 640x640 with padding (                        )
         var letterBoxResult = LetterBoxUtils.letterbox(manager, array, inputSize, inputSize, 114f,
@@ -162,7 +161,7 @@ public class Yolo5PlateDetectTranslator implements Translator<Image, DetectedObj
 
  // [x_center, y_center, w, h, obj_conf, 8 keypoints, 类1_conf, 类2_conf]
         var dets = list.singletonOrThrow();
-        var dets0 = dets.get(0); // [P3C 3.7 豁免] NDArray 张量下标访问
+        var dets0 = dets.get(0); // NDArray 张量下标访问
         // obj_conf [5:13] 类置信度 [13:15]
         var conf = dets0.get(":4");
         var mask = conf.gt(minConfThreshold);

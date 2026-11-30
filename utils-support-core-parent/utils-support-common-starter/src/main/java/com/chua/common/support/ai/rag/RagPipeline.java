@@ -1,8 +1,9 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.ai.rag;
 
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.embedding.EmbeddingClient;
+import com.chua.common.support.ai.rerank.RerankClient;
+import com.chua.common.support.ai.rerank.RerankResult;
 import com.chua.common.support.ai.splitter.TextChunk;
 import com.chua.common.support.ai.splitter.TextSplitter;
 import com.chua.common.support.collection.wrap.Wraps;
@@ -93,6 +94,10 @@ public class RagPipeline implements RagClient {
      * 节点：相似度过滤
      */
     private static final String NODE_FILTER = "filter";
+    /**
+     * 节点：重排（可选）
+     */
+    private static final String NODE_RERANK = "rerank";
     /**
      * 节点：模型生成回答
      */
@@ -238,6 +243,14 @@ public class RagPipeline implements RagClient {
      */
     private volatile double similarityThreshold;
     /**
+     * 可选重排客户端（可热更新）；null 表示不重排
+     */
+    private volatile RerankClient rerankClient;
+    /**
+     * 重排后保留条数；<=0 表示保留全部
+     */
+    private volatile int rerankTopN;
+    /**
      * 入库管线实例（保存→抽取→分块→嵌入→收集）
      */
     private final Pipeline ingestPipeline;
@@ -259,6 +272,8 @@ public class RagPipeline implements RagClient {
         this.vectorService = VectorService.from(setting.getEmbeddingClient());
         this.topK = setting.getTopK();
         this.similarityThreshold = setting.getSimilarityThreshold();
+        this.rerankClient = setting.getRerankClient();
+        this.rerankTopN = setting.getRerankTopN();
         this.uploadProvider = new LocalFileUploadProvider(setting.getUploadDir());
         this.uploadDir = Path.of(setting.getUploadDir());
         this.filesDir = this.uploadDir.resolve(UPLOAD_FILES_SUBDIR);
@@ -410,6 +425,11 @@ public class RagPipeline implements RagClient {
                     RagContext rc = current(ctx);
                     List<RagResponse.Source> sources = filterSources(rc);
                     rc.currentSources(sources);
+                    return null;
+                }).taskEnd()
+                .task(NODE_RERANK, ctx -> {
+                    RagContext rc = current(ctx);
+                    rc.currentSources(rerankSources(rc));
                     return null;
                 }).taskEnd()
                 .task(NODE_GENERATE, ctx -> {
@@ -711,12 +731,49 @@ public class RagPipeline implements RagClient {
     }
 
     /**
+     * 对过滤后的来源做可选重排。
+     *
+     * <p>未配置重排客户端、来源不足两条或重排异常时保持原顺序（fail-open，
+     * 不因重排故障让整个问答失败）；配置了 {@code rerankTopN > 0} 时只保留前 N 条。</p>
+     *
+     * @param rc RAG 上下文，须已设置 query/currentSources
+     * @return 重排后的来源列表
+     */
+    private List<RagResponse.Source> rerankSources(RagContext rc) {
+        List<RagResponse.Source> sources = rc.currentSources();
+        RerankClient client = this.rerankClient;
+        if (client == null || sources == null || sources.size() < 2) {
+            return sources == null ? List.of() : sources;
+        }
+        try {
+            List<String> documents = sources.stream().map(RagResponse.Source::content).toList();
+            List<RerankResult> results = client.rerank(rc.query(), documents);
+            if (results == null || results.isEmpty()) {
+                return sources;
+            }
+            List<RagResponse.Source> reranked = new ArrayList<>(results.size());
+            for (RerankResult result : results) {
+                if (result.index() < 0 || result.index() >= sources.size()) {
+                    continue;
+                }
+                RagResponse.Source source = sources.get(result.index());
+                reranked.add(new RagResponse.Source(source.documentId(), source.content(),
+                        result.score(), source.isImage(), source.metadata()));
+            }
+            int limit = rerankTopN > 0 ? Math.min(rerankTopN, reranked.size()) : reranked.size();
+            return new ArrayList<>(reranked.subList(0, limit));
+        } catch (Exception e) {
+            log.warn("[RagPipeline] 重排失败，保留向量召回顺序: {}", e.getMessage());
+            return sources;
+        }
+    }
+
+    /**
      * 执行查询管线。
      *
      * @param rc RAG 上下文，须已设置 query/topK/threshold
      */
-    private void runQuery(RagContext rc) {
-        PipelineContext<?> ctx = new PipelineContext<>(queryPipeline.getId(), (Object) null);
+    private void runQuery(RagContext rc) {        PipelineContext<?> ctx = new PipelineContext<>(queryPipeline.getId(), (Object) null);
         ctx.setAttribute(RAG_CTX_KEY, rc);
         ctx.setNextNodeId(NODE_EMBED_QUERY);
         queryPipeline.resume(ctx);
@@ -749,6 +806,30 @@ public class RagPipeline implements RagClient {
     @Override
     public RagClient similarityThreshold(double threshold) {
         this.similarityThreshold = threshold;
+        return this;
+    }
+
+    /**
+     * 设置可选重排客户端。
+     *
+     * @param rerankClient 重排客户端；null 表示关闭重排
+     * @return 当前客户端
+     */
+    @Override
+    public RagClient rerank(RerankClient rerankClient) {
+        this.rerankClient = rerankClient;
+        return this;
+    }
+
+    /**
+     * 设置重排后保留条数。
+     *
+     * @param topN 保留条数；<=0 表示保留全部
+     * @return 当前客户端
+     */
+    @Override
+    public RagClient rerankTopN(int topN) {
+        this.rerankTopN = topN;
         return this;
     }
 

@@ -1,4 +1,4 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。[P3C E1 豁免] E1: 含 System.out 的代码示例在 Javadoc <pre> 中，非实际执行。
+// A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。 E1: 含 System.out 的代码示例在 Javadoc <pre> 中，非实际执行。
 package com.chua.tailscale.support;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -413,7 +413,7 @@ public class TailscaleTunnelClient implements AutoCloseable {
      */
     private void startOutputConsumer() {
         Process p = process;
-        // [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+        // 守护/后台线程：有独立生命周期，不适合交给通用执行器
         Thread consumer = new Thread(() -> {
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
@@ -457,7 +457,7 @@ public class TailscaleTunnelClient implements AutoCloseable {
             }
         }
         if (line.contains(DAEMON_ERROR) || line.contains(LOGIN_ERROR)) {
-            // [P3C C2 豁免] daemon 没跑/没登录时，把原样输出一字不差的错误行，方便排查
+            // daemon 没跑/没登录时，把原样输出一字不差的错误行，方便排查
             lastErrorLine = line.trim();
             log.warn("[Tailscale] 设备异常: {}", lastErrorLine);
         } else {

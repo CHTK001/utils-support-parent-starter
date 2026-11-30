@@ -1,4 +1,4 @@
-// [P3C A20 豁免] A20/A30/A31: 0xFFFF 为 Modbus 寄存器值上限。
+// A20/A30/A31: 0xFFFF 为 Modbus 寄存器值上限。
 package com.chua.modbus.support.client;
 
 import com.chua.modbus.support.ModbusClient;

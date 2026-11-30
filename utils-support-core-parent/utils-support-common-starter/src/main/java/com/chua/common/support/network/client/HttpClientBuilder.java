@@ -128,19 +128,16 @@ public class HttpClientBuilder {
     /**
      * 连接超时时间（毫秒），默认 30 秒
      */
-    // [P3C A20 豁免]
     private long connectTimeout = 30000;
 
     /**
      * 读取超时时间（毫秒），默认 30 秒
      */
-    // [P3C A20 豁免]
     private long readTimeout = 30000;
 
     /**
      * 连接保活超时时间（毫秒），默认 60 秒
      */
-    // [P3C A20 豁免]
     private long keepAliveTimeout = 60000;
 
     /**
@@ -746,7 +743,6 @@ public class HttpClientBuilder {
      * HttpClientFactory.of("http://api.example.com")
      *     .onRedirect(resp -> {
      *         String location = resp.getHeader("Location");
-// [P3C E1 豁免] 场景化输出，非业务日志
      *         System.out.println("Redirect to: " + location);
      *     })
      *     .get();
@@ -805,10 +801,8 @@ public class HttpClientBuilder {
      * <pre>{@code
      * ClientResponse resp = HttpClientFactory.of("http://api.example.com")
      *     .interceptor(chain -> {
-// [P3C E1 豁免] 场景化输出，非业务日志
      *         System.out.println("请求开始");
      *         ClientResponse r = chain.proceed(chain.request());
-// [P3C E1 豁免] 场景化输出，非业务日志
      *         System.out.println("请求结束，状态码: " + r.getStatusCode());
      *         return r;
      *     })
@@ -918,7 +912,6 @@ public class HttpClientBuilder {
      *     .thenApply(ClientResponse::getBodyString)
      *     .thenAccept(System.out::println)
      *     .exceptionally(err -> {
-// [P3C E1 豁免] 场景化输出，非业务日志
      *         System.err.println("请求失败: " + err.getMessage());
      *         return null;
      *     });
@@ -960,26 +953,21 @@ public class HttpClientBuilder {
      * HttpClientFactory.of("http://api.example.com/users")
      *     .getAsync(new Callback<ClientResponse>() {
      *         public void onSuccess(ClientResponse resp) {
-// [P3C E1 豁免] 场景化输出，非业务日志
      *             System.out.println("响应: " + resp.getBodyString());
      *         }
      *         public void onError(Throwable err) {
-// [P3C E1 豁免] 场景化输出，非业务日志
      *             System.err.println("错误: " + err.getMessage());
      *         }
      *     });
      *
      * // Lambda 回调风格（仅关注成功）
      * HttpClientFactory.of("http://api.example.com/users")
-// [P3C E1 豁免] 场景化输出，非业务日志
      *     .getAsync(resp -> System.out.println(resp.getBodyString()));
      *
      * // Lambda 回调风格（同时关注成功和失败）
      * HttpClientFactory.of("http://api.example.com/users")
      *     .getAsync(
-// [P3C E1 豁免] 场景化输出，非业务日志
      *         resp -> System.out.println(resp.getBodyString()),
-// [P3C E1 豁免] 场景化输出，非业务日志
      *         err  -> System.err.println(err.getMessage())
      *     );
      * }</pre>
@@ -996,7 +984,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取 baseUrl（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     String _url() {
         return baseUrl;
     }
@@ -1004,7 +991,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取 path（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     String _path() {
         return path;
     }
@@ -1012,7 +998,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取请求方法（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     HttpMethod _method() {
         return method;
     }
@@ -1020,7 +1005,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取请求头（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     com.chua.common.support.network.http.HttpHeader _headers() {
         return headers;
     }
@@ -1028,7 +1012,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取请求体（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     Object _body() {
         return body;
     }
@@ -1036,7 +1019,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取 multipart 请求体（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     MultipartBody _multipartBody() {
         return multipartBody;
     }
@@ -1049,7 +1031,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取连接超时（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     long _connectTimeout() {
         return connectTimeout;
     }
@@ -1057,7 +1038,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取读取超时（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     long _readTimeout() {
         return readTimeout;
     }
@@ -1065,7 +1045,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取保活超时（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     long _keepAliveTimeout() {
         return keepAliveTimeout;
     }
@@ -1073,7 +1052,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取是否跟随重定向（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     boolean _followRedirects() {
         return followRedirects;
     }
@@ -1081,7 +1059,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取代理主机（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     String _proxyHost() {
         return proxyHost;
     }
@@ -1089,7 +1066,6 @@ public class HttpClientBuilder {
     /**
      * 内部访问：获取代理端口（供同包工具类使用）。
      */
-    // [P3C NM-命名 豁免]
     int _proxyPort() {
         return proxyPort;
     }

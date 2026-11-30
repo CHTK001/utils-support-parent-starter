@@ -371,7 +371,6 @@ public class DefaultRuntimeInstance implements RuntimeInstance {
             HttpRequest req = HttpRequest.newBuilder().uri(URI.create(url))
                     .timeout(Duration.ofSeconds(HEALTH_TIMEOUT)).GET().build();
             HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
-            // [P3C A20 豁免]
             boolean ok = resp.statusCode() >= 200 && resp.statusCode() < 400;
             return CmdResult.builder()
                     .exitCode(ok ? 0 : resp.statusCode())
@@ -387,7 +386,7 @@ public class DefaultRuntimeInstance implements RuntimeInstance {
      */
     private void startLogReader(Process process) {
         stopLogReader();
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         Thread t = new Thread(() -> {
             try (InputStream is = process.getInputStream()) {
                 java.io.BufferedReader reader = new java.io.BufferedReader(

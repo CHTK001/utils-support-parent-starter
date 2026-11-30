@@ -118,12 +118,12 @@ public class ModuleLoader {
         try {
             for (Module target : targets) {
                 if (target != null && target != source) {
-                    // [P3C 1.10 豁免] JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
+                    // JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
                     addExports.invoke(source, pkg, target);
                 }
             }
             if (unnamed != null) {
-                // [P3C 1.10 豁免] JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
+                // JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
                 addExports.invoke(source, pkg, unnamed);
             }
         } catch (Exception e) {
@@ -145,12 +145,12 @@ public class ModuleLoader {
         try {
             for (Module target : targets) {
                 if (target != null && target != source) {
-                    // [P3C 1.10 豁免] JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
+                    // JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
                     addOpens.invoke(source, pkg, target);
                 }
             }
             if (unnamed != null) {
-                // [P3C 1.10 豁免] JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
+                // JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
                 addOpens.invoke(source, pkg, unnamed);
             }
         } catch (Exception e) {
@@ -266,7 +266,7 @@ public class ModuleLoader {
     private static void exportPackageToUnnamed(Module source, String pkg,
                                                Module unnamed, Method addExports) {
         try {
-            // [P3C 1.10 豁免] JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
+            // JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
             addExports.invoke(source, pkg, unnamed);
         } catch (Exception e) {
             log.trace("导出包 {} 到未命名模块失败: {}", pkg, e.getMessage());
@@ -285,9 +285,9 @@ public class ModuleLoader {
     private static void invokeReflectively(Module source, String pkg, Module target,
                                            Method addExports, Method addOpens) {
         try {
-            // [P3C 1.10 豁免] JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
+            // JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
             addExports.invoke(source, pkg, target);
-            // [P3C 1.10 豁免] JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
+            // JDK Module 内部私有 API（implAddExports/implAddOpens），无法用 ReflectUtils 替代
             addOpens.invoke(source, pkg, target);
         } catch (Exception e) {
             log.trace("对模块 {} 导出/开放包 {} 失败: {}", target, pkg, e.getMessage());
@@ -381,7 +381,7 @@ public class ModuleLoader {
                 if (implAddExportsMethod == null) {
                     try {
                         implAddExportsMethod =
-                                // [P3C 1.10 豁免] JDK Module 内部私有 API（implAddExports），ReflectUtils 不覆盖 JDK 内部适配
+                                // JDK Module 内部私有 API（implAddExports），ReflectUtils 不覆盖 JDK 内部适配
                                 Module.class.getDeclaredMethod(
                                 "implAddExports", String.class, Module.class);
                         implAddExportsMethod.setAccessible(true); // [反射豁免] 模块系统本体：ReflectUtils 依赖本类，不可反向；仅对 JDK 模块开自身访问
@@ -410,7 +410,7 @@ public class ModuleLoader {
                 if (implAddOpensMethod == null) {
                     try {
                         implAddOpensMethod =
-                                // [P3C 1.10 豁免] JDK Module 内部私有 API（implAddOpens），ReflectUtils 不覆盖 JDK 内部适配
+                                // JDK Module 内部私有 API（implAddOpens），ReflectUtils 不覆盖 JDK 内部适配
                                 Module.class.getDeclaredMethod(
                                 "implAddOpens", String.class, Module.class);
                         implAddOpensMethod.setAccessible(true); // [反射豁免] 模块系统本体：ReflectUtils 依赖本类，不可反向；仅对 JDK 模块开自身访问

@@ -38,7 +38,6 @@ import com.chua.common.support.utils.StringUtils;
  *
  * // 订阅
  * client.subscribe().topic("order/#").qos(1).handler((topic, msg) -> {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     System.out.println(topic + ": " + msg);
  * }).start();
  *
@@ -48,15 +47,12 @@ import com.chua.common.support.utils.StringUtils;
  * // 注解方式
  * client.register(new Object() {
  *     &#64;OnOpen
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     public void onConnect() { System.out.println("已连接"); }
  *
  *     &#64;OnMessage("order/#")
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     public void onOrder(String payload) { System.out.println("收到: " + payload); }
  *
  *     &#64;OnClose
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     public void onDisconnect() { System.out.println("已断开"); }
  * });
  * }</pre>
@@ -451,7 +447,6 @@ public class MqttClientWrapper implements AutoCloseable {
         /**
          * Keepalive
         */
-        // [P3C A20 豁免]
         private int keepAlive = 60;
         /**
          * Clean会话
@@ -460,7 +455,6 @@ public class MqttClientWrapper implements AutoCloseable {
         /**
          * Connection超时
         */
-        // [P3C A20 豁免]
         private int connectionTimeout = 10;
         /**
          * Automaticreconnect

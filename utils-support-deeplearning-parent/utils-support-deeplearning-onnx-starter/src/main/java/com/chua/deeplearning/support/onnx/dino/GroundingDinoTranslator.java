@@ -124,7 +124,6 @@ public class GroundingDinoTranslator implements Translator<Image, DetectedObject
     /**
      * 重缩放系数
     */
-    // [P3C A20 豁免]
     private float rescaleFactor = 1f / 255f;
 
     /**
@@ -255,14 +254,14 @@ public class GroundingDinoTranslator implements Translator<Image, DetectedObject
         NDArray logitsArray = list.getFirst();
         NDArray boxesArray = list.get(1);
 
-        if (logitsArray.getShape().dimension() == 3 && logitsArray.getShape().get(0) == 1) { // [P3C 3.7 豁免] 张量形状维度下标
+        if (logitsArray.getShape().dimension() == 3 && logitsArray.getShape().get(0) == 1) { // 张量形状维度下标
             logitsArray = logitsArray.squeeze(0);
         }
-        if (boxesArray.getShape().dimension() == 3 && boxesArray.getShape().get(0) == 1) { // [P3C 3.7 豁免] 张量形状维度下标
+        if (boxesArray.getShape().dimension() == 3 && boxesArray.getShape().get(0) == 1) { // 张量形状维度下标
             boxesArray = boxesArray.squeeze(0);
         }
 
-        long numBoxes = logitsArray.getShape().get(0); // [P3C 3.7 豁免] 张量形状维度下标
+        long numBoxes = logitsArray.getShape().get(0); // 张量形状维度下标
         int numClasses = candidateOutputLabels.size();
         if (numBoxes <= 0 || numClasses <= 0) {
             return emptyDetections();
@@ -344,7 +343,6 @@ public class GroundingDinoTranslator implements Translator<Image, DetectedObject
         inputWidth = size.path("width").asInt(DEFAULT_INPUT_SIZE);
         imageMean = readFloatArray(root.path("image_mean"), imageMean);
         imageStd = readFloatArray(root.path("image_std"), imageStd);
-        // [P3C A20 豁免]
         rescaleFactor = (float) root.path("rescale_factor").asDouble(1d / 255d);
     }
 

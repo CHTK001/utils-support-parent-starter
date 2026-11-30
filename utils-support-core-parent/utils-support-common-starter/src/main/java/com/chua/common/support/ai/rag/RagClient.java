@@ -2,6 +2,7 @@ package com.chua.common.support.ai.rag;
 
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.embedding.EmbeddingClient;
+import com.chua.common.support.ai.rerank.RerankClient;
 import com.chua.common.support.ai.splitter.TextSplitter;
 import com.chua.common.support.pool.PooledObjectClient;
 import com.chua.common.support.spi.ServiceProvider;
@@ -27,11 +28,9 @@ import java.util.function.Consumer;
  *
  *   // 查询
  *   RagResponse response = client.query("如何配置数据源？");
-// [P3C E1 豁免] 场景化输出，非业务日志
  *   System.out.println(response.answer());
  *
  *   // 流式查询
-// [P3C E1 豁免] 场景化输出，非业务日志
  *   client.queryStream("如何配置数据源？", answer -> System.out.print(answer));
  *
  *   client.close();
@@ -104,6 +103,29 @@ public interface RagClient extends AutoCloseable, PooledObjectClient<RagClient> 
      * @return 当前客户端实例，支持链式调用
      */
     default RagClient maxTokens(int maxTokens) {
+        return this;
+    }
+
+    /**
+     * 设置可选的向量召回后重排客户端。
+     *
+     * <p>为 {@code null} 时跳过重排；传入客户端后，查询管线会在相似度过滤之后
+     * 对命中片段做一次交叉编码重排，再交给生成节点。</p>
+     *
+     * @param rerankClient 重排客户端，可为 null
+     * @return 当前客户端实例，支持链式调用
+     */
+    default RagClient rerank(RerankClient rerankClient) {
+        return this;
+    }
+
+    /**
+     * 设置重排后保留条数。
+     *
+     * @param topN 保留条数；{@code <=0} 表示保留全部重排结果
+     * @return 当前客户端实例，支持链式调用
+     */
+    default RagClient rerankTopN(int topN) {
         return this;
     }
 

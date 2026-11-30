@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.agentscope;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -229,7 +228,7 @@ public class ChatClientModelAdapter implements Model {
                         }
                         case ERROR -> sink.error(new RuntimeException(
                                 resp.getErrorMessage() != null ? resp.getErrorMessage() : "stream error"));
-                        // [P3C] 兜底：未预期的流式状态取值，显式失败避免静默丢失消息
+                        // 兜底：未预期的流式状态取值，显式失败避免静默丢失消息
                         default -> throw new IllegalStateException("未预期的取值: " + resp.getState());
                     }
                 });

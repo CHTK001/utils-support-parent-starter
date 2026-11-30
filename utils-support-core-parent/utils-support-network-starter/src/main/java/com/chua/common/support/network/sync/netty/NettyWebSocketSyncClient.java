@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.network.sync.netty;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -285,7 +284,7 @@ public class NettyWebSocketSyncClient implements com.chua.common.support.network
      * 开始接收Thread
     */
     private void startReceiveThread() {
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         receiveThread = new Thread(() -> {
             while (connected && socket != null && socket.isConnected()) {
                 try {

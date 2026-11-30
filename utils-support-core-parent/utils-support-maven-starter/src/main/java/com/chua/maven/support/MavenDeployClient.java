@@ -41,13 +41,11 @@ import java.util.List;
  * MavenDeployClient.from(result)
  *     .onDeploy(new MavenDeployCallback() {
  *         public void onDeploySuccess(List&lt;String&gt; paths) {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *             System.out.println("部署到: " + paths);
  *         }
  *     })
  *     .deployTo(new LocalDeployTarget("/opt/app"));
  * }</pre>
-// [P3C E1 豁免] 场景化输出，非业务日志
  *             System.out.println("部署到: " + paths);
  *         }
  *     })
@@ -159,7 +157,6 @@ public class MavenDeployClient {
                 target.upload(artifactPath, sourceFile.getName());
                 deployed.add(sourceFile.getName());
 
-                // [P3C A20 豁免]
                 int percent = (i + 1) * 100 / count;
                 notifyProgress("已部署: " + sourceFile.getName(), percent);
             }

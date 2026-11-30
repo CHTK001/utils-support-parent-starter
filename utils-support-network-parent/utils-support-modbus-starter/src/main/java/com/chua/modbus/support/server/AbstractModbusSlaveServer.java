@@ -1,4 +1,4 @@
-// [P3C A20 豁免] A20/A30/A31: 协议名与端口来自 Modbus 规范/部署约定。
+// A20/A30/A31: 协议名与端口来自 Modbus 规范/部署约定。
 package com.chua.modbus.support.server;
 
 import com.chua.common.support.network.ProtocolType;

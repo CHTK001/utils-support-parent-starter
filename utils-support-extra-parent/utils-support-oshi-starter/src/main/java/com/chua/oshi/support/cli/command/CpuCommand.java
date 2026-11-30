@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.oshi.support.cli.command;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -35,9 +34,9 @@ public final class CpuCommand extends AbstractCommand {
         HardwareAbstractionLayer hw = Oshi.getHardware();
         CentralProcessor processor = hw.getProcessor();
 
-        System.out.println(); // [P3C E1 豁免]
-        System.out.println("CPU: " + processor.getProcessorIdentifier().getName().trim()); // [P3C E1 豁免]
-        System.out.println( // [P3C E1 豁免]
+        System.out.println();
+        System.out.println("CPU: " + processor.getProcessorIdentifier().getName().trim());
+        System.out.println(
                 Formatter.panel("oshc cpu",
                         "Cores", processor.getPhysicalProcessorCount() + " physical / " +
                                 processor.getLogicalProcessorCount() + " logical",
@@ -59,8 +58,8 @@ public final class CpuCommand extends AbstractCommand {
         }
         double[] perCore = processor.getProcessorCpuLoadBetweenTicks(prev);
 
-        System.out.println(); // [P3C E1 豁免]
-        System.out.println("Per-Core Usage:"); // [P3C E1 豁免]
+        System.out.println();
+        System.out.println("Per-Core Usage:");
         int n = perCore.length;
         int cols = 4;
         List<String[]> rows = Wraps.list();
@@ -84,10 +83,10 @@ public final class CpuCommand extends AbstractCommand {
             headers[j * 2] = "Core";
             headers[j * 2 + 1] = "Usage";
         }
-        System.out.println(Formatter.table("", headers, rows)); // [P3C E1 豁免]
+        System.out.println(Formatter.table("", headers, rows));
 
  // ── 加载 & 上下文 switches ──
-        System.out.println( // [P3C E1 豁免]
+        System.out.println(
                 Formatter.panel("",
                         "Load (1/5/15m)", String.format("%.2f / %.2f / %.2f",
                                 processor.getSystemLoadAverage(3)[0],
@@ -105,8 +104,8 @@ public final class CpuCommand extends AbstractCommand {
             procs = procs.subList(0, 10);
         }
         if (CollectionUtils.isNotEmpty(procs)) {
-            System.out.println(); // [P3C E1 豁免]
-            System.out.println("Top 10 Processes by CPU:"); // [P3C E1 豁免]
+            System.out.println();
+            System.out.println("Top 10 Processes by CPU:");
             List<String[]> procs2 = Wraps.list();
             for (OSProcess p : procs) {
                 procs2.add(new String[]{
@@ -116,7 +115,7 @@ public final class CpuCommand extends AbstractCommand {
                         Formatter.formatBytes(p.getResidentSetSize())
                 });
             }
-            System.out.println(Formatter.table("", new String[]{"PID", "Name", "CPU", "RSS"}, procs2)); // [P3C E1 豁免]
+            System.out.println(Formatter.table("", new String[]{"PID", "Name", "CPU", "RSS"}, procs2));
         }
     }
 

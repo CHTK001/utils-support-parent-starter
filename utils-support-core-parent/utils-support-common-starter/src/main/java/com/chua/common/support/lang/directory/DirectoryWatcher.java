@@ -33,7 +33,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * new DirectoryWatcher("/path/to/watch")
  *     .addListener(new SimplePolledListener())
  *     .addListener((event, observer) ->
-// [P3C E1 豁免] 场景化输出，非业务日志
  *         System.out.println("收到事件: " + event + " -> " + observer.getFullPath()))
  *     .start();
  * }</pre>
@@ -177,7 +176,7 @@ public class DirectoryWatcher {
                     case CREATE -> l.onCreate(evt, observer);
                     case MODIFY -> l.onModify(evt, observer);
                     case DELETE -> l.onDelete(evt, observer);
-                    // [P3C] 补充 default 兜底：WatcherEvent 枚举扩展未覆盖时显式失败（由外层 catch 记录）
+                    // 补充 default 兜底：WatcherEvent 枚举扩展未覆盖时显式失败（由外层 catch 记录）
                     default -> throw new IllegalStateException("未预期的取值: " + evt);
                 }
             } catch (Exception e) {

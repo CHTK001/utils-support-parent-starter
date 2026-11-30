@@ -30,7 +30,7 @@ public class FaceSegTranslator implements Translator<Image, Image> {
     /**
      * mask 类别映射（0/255 二值）：0 表示排除（背景/颈部/眼镜/口罩/衣领）。
      */
-    private static final int[] MASK_COLORMAP = {           // [P3C A20 豁免] 类到二值掩码映射
+    private static final int[] MASK_COLORMAP = { // 类到二值掩码映射
             0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 255, 0, 0, 0
     };
 
@@ -85,12 +85,12 @@ public class FaceSegTranslator implements Translator<Image, Image> {
     public Image processOutput(TranslatorContext ctx, NDList list) {
         NDManager manager = ctx.getNDManager();
         NDArray out = list.getFirst();
-        if (out.getShape().dimension() == 4 && out.getShape().get(0) == 1) { // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        if (out.getShape().dimension() == 4 && out.getShape().get(0) == 1) { // 张量形状维度下标（Shape 维度数组，非集合首元素）
             out = out.squeeze(0);
         }
         // [19, H, W] -> [H, W] 类别索引
         NDArray cls = out.argMax(0);
-        long h = cls.getShape().get(0); // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        long h = cls.getShape().get(0); // 张量形状维度下标（Shape 维度数组，非集合首元素）
         long w = cls.getShape().get(1);
         long[] clsArr = cls.toLongArray();
         int hh = (int) h;

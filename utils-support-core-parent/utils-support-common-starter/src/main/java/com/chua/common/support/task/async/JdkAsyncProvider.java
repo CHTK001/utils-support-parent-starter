@@ -27,7 +27,6 @@ public class JdkAsyncProvider extends AbstractAsyncProvider {
     /**
      * 虚拟线程执行器：每任务一个虚拟线程，由 JVM 调度，无队列堆积
      */
-    // [P3C C1 豁免] 场景化创建线程，需文档化
     private static final ExecutorService VIRTUAL_EXECUTOR = Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("async-", 0).factory());
 

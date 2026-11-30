@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.audio.tts;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -86,7 +85,7 @@ public class MmsTtsTranslator {
 
     /**
      * tokenizer.json 中 "char": id 对的解析正则。
-     * <p>[P3C] Pattern 提升为类级常量，避免每次调用重复编译。</p>
+     * <p> Pattern 提升为类级常量，避免每次调用重复编译。</p>
      */
     private static final Pattern VOCAB_ENTRY_PATTERN = Pattern
             .compile("\"((?:[^\"\\\\]|\\\\.)*)\"\\s*:\\s*(-?\\d+)");

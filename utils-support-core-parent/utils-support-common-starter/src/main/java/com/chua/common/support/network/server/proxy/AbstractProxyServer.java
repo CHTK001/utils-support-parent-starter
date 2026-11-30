@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.network.server.proxy;
 
 import com.chua.common.support.network.server.AbstractServer;
@@ -266,11 +265,10 @@ public abstract class AbstractProxyServer extends AbstractServer {
             InetSocketAddress addr = new InetSocketAddress(setting.getHost(), setting.getPort());
             int backlog = setting.resolveBacklog(MIN_BACKLOG);
             running = true;
-// [P3C C1 豁免] 场景化创建线程，需文档化
             proxyPool = Executors.newVirtualThreadPerTaskExecutor();
-// [P3C C1 豁免] 转发泵用平台线程：绕开虚拟线程阻塞 I/O 的共享 poller；空闲 60s 回收
+// 转发泵用平台线程：绕开虚拟线程阻塞 I/O 的共享 poller；空闲 60s 回收
             pumpPool = Executors.newCachedThreadPool(r -> {
-                // [P3C C1 豁免] 线程工厂必须返回 Thread 实例
+                // 线程工厂必须返回 Thread 实例
                 Thread t = new Thread(r, "proxy-pump");
                 t.setDaemon(true);
                 return t;

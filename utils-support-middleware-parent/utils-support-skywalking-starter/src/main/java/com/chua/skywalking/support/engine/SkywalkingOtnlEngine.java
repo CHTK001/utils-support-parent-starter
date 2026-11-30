@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.skywalking.support.engine;
 
 import com.chua.common.support.apm.OtnlBackend;
@@ -395,7 +394,7 @@ public class SkywalkingOtnlEngine implements OtnlEngine {
                 error = error || spanError;
                 start = start == 0L ? spanStart : Math.min(start, spanStart);
                 end = Math.max(end, spanEnd);
-                String parent = node.hasNonNull("parentSpanId") && node.path("parentSpanId").asLong(-1) > 0
+                String parent = node.hasNonNull("parentSpanId") && node.path("parentSpanId").asLong(-1) >= 0
                         ? String.valueOf(node.path("parentSpanId").asLong()) : null;
                 String spanEndpoint = node.path("endpointName").asText("");
                 if (parent == null) {
@@ -414,12 +413,18 @@ public class SkywalkingOtnlEngine implements OtnlEngine {
                     }
                     logs.add(new OtnlSpan.OtnlSpanLog(logNode.path("time").asLong(0L), logTags));
                 }
+                List<OtnlSpan.OtnlSpanRef> refs = new ArrayList<>();
+                for (JsonNode ref : node.path("refs")) {
+                    refs.add(new OtnlSpan.OtnlSpanRef(ref.path("traceId").asText(traceId),
+                            ref.path("parentSegmentId").asText(""),
+                            ref.path("parentSpanId").asText(""), ref.path("type").asText("")));
+                }
                 spans.add(new OtnlSpan(traceId, node.path("segmentId").asText(""),
                         String.valueOf(node.path("spanId").asLong(0L)), parent,
                         spanService, node.path("serviceInstanceName").asText(""),
                         spanEndpoint, node.path("layer").asText(""), node.path("type").asText(""),
                         node.path("component").asText(""), node.path("peer").asText(""),
-                        spanStart, spanEnd, Math.max(0L, spanEnd - spanStart), spanError, tags, logs));
+                        spanStart, spanEnd, Math.max(0L, spanEnd - spanStart), spanError, tags, logs, refs));
             }
             if (spans.isEmpty()) {
                 return null;
@@ -531,7 +536,7 @@ public class SkywalkingOtnlEngine implements OtnlEngine {
             case SERVICE_INSTANCE -> query.instanceName();
             case SERVICE, SERVICE_RELATION, ENDPOINT_RELATION -> query.serviceName();
             case ALL -> null;
-            // [P3C 修复] 补充 default 兜底：未知作用域与 ALL 口径一致，返回 null
+            // 补充 default 兜底：未知作用域与 ALL 口径一致，返回 null
             default -> null;
         };
         try {
@@ -675,7 +680,7 @@ public class SkywalkingOtnlEngine implements OtnlEngine {
             case SERVICE_INSTANCE -> query.instanceName();
             case SERVICE, SERVICE_RELATION, ENDPOINT_RELATION -> query.serviceName();
             case ALL -> null;
-            // [P3C 修复] 补充 default 兜底：未知作用域与 ALL 口径一致，返回 null
+            // 补充 default 兜底：未知作用域与 ALL 口径一致，返回 null
             default -> null;
         };
     }
@@ -1556,12 +1561,10 @@ public class SkywalkingOtnlEngine implements OtnlEngine {
                 if (current == null) {
                     AtomicInteger index = new AtomicInteger();
                     ThreadFactory factory = runnable -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
                         Thread thread = new Thread(runnable, "apm-skywalking-" + index.incrementAndGet());
                         thread.setDaemon(true);
                         return thread;
                     };
-// [P3C C1 豁免] 场景化创建线程，需文档化
                     current = Executors.newFixedThreadPool(ENRICH_PARALLELISM, factory);
                     executor = current;
                 }

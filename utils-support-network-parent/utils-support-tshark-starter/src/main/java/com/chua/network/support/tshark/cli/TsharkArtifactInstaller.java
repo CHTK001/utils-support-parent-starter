@@ -163,9 +163,7 @@ public final class TsharkArtifactInstaller {
                     .url(artifact.url())
                     .target(downloadDir)
                     .filename(artifact.fileName())
-                    // [P3C A20 豁免]
                     .connectTimeout((int) Math.min(timeoutSeconds * 1000L, 60_000L))
-                    // [P3C A20 豁免]
                     .readTimeout((int) Math.min(timeoutSeconds * 1000L, 300_000L))
                     .forceDownload(force)
                     .skipMd5Check(true)

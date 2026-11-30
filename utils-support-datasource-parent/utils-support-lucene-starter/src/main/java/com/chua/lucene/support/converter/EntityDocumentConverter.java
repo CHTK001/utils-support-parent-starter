@@ -312,7 +312,7 @@ public final class EntityDocumentConverter {
      * @param fieldType 字段类型
      */
     private static void setFieldValue(Object entity, String fieldName, String valueStr, Class<?> fieldType) {
-        // 统一走 Converter 工具做类型转换，禁止手写逐类型分支（P3C 四十二）
+        // 统一走 Converter 工具做类型转换，禁止手写逐类型分支
         Object converted = Converter.convertIfNecessary(valueStr, fieldType);
         if (converted != null) {
             ReflectUtils.setField(entity, fieldName, converted);

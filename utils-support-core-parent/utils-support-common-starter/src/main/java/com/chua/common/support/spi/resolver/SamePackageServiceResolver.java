@@ -593,7 +593,7 @@ public class SamePackageServiceResolver implements ServiceResolver {
             if (log.isTraceEnabled()) {
                 log.trace("[SPI] 加载类：{}", className);
             }
-            return Class.forName(className, false, classLoader); // [P3C 1.10 豁免] SPI 扫描基础设施（仅加载不初始化）
+            return Class.forName(className, false, classLoader); // SPI 扫描基础设施（仅加载不初始化）
         } catch (Throwable e) {
             if (log.isTraceEnabled()) {
                 log.trace("[SPI] 类加载失败：{}", className, e);

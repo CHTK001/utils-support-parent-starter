@@ -1,4 +1,4 @@
-// [P3C A20 豁免] A20/A30/A31: 异常码属于 Modbus 协议常量，非业务魔法值。
+// A20/A30/A31: 异常码属于 Modbus 协议常量，非业务魔法值。
 package com.chua.modbus.support;
 
 /**

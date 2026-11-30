@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx;
 
 import com.chua.deeplearning.support.engine.ModelRegistrar;
@@ -1661,6 +1660,29 @@ public class OnnxModelRegistrar implements ModelRegistrar {
                 "https://huggingface.co/datalab-to/indra-ocr/resolve/main/det.onnx",
                 List.of("https://hf-mirror.com/datalab-to/indra-ocr/resolve/main/det.onnx"),
                 false, "det.onnx");
+        // ==================== 重排（BGE Reranker v2 M3）====================
+        // 交叉编码重排：输入 [查询, 文档]，输出相关性分数；fp32 ONNX + tokenizer.json，
+        // 优先 jar 内嵌 nlp/rerank/bge-reranker-v2-m3，缺失时走 downloadUrl 自动下载。
+        String rerankUrl = "https://hf-mirror.com/Xenova/bge-reranker-v2-m3/resolve/main/onnx/model.onnx";
+        String rerankTokenizer = "https://hf-mirror.com/Xenova/bge-reranker-v2-m3/resolve/main/tokenizer.json";
+        reg("bge-reranker-v2-m3", "com.chua.deeplearning.support.onnx.rerank.BgeRerankerTranslator",
+                String[].class, float[].class, Object.class,
+                "nlp/rerank/bge-reranker-v2-m3/model.onnx",
+                rerankUrl, List.of(rerankUrl,
+                        "https://huggingface.co/Xenova/bge-reranker-v2-m3/resolve/main/onnx/model.onnx"),
+                List.of(rerankTokenizer), false, "model.onnx");
+        // ==================== 内容审核（Toxic-BERT）====================
+        // 多标签文本审核：toxic / severe_toxic / obscene / threat / insult / identity_hate，
+        // 标签优先读模型目录 config.json 的 id2label；缺失时回退标准 6 类。
+        String toxicUrl = "https://hf-mirror.com/Xenova/toxic-bert/resolve/main/onnx/model.onnx";
+        String toxicTokenizer = "https://hf-mirror.com/Xenova/toxic-bert/resolve/main/tokenizer.json";
+        String toxicConfig = "https://hf-mirror.com/Xenova/toxic-bert/resolve/main/config.json";
+        reg("toxic-bert", "com.chua.deeplearning.support.onnx.moderation.ToxicBertTranslator",
+                String.class, float[].class, Object.class,
+                "nlp/moderation/toxic-bert/model.onnx",
+                toxicUrl, List.of(toxicUrl,
+                        "https://huggingface.co/Xenova/toxic-bert/resolve/main/onnx/model.onnx"),
+                List.of(toxicTokenizer, toxicConfig), false, "model.onnx");
     }
 
     /**

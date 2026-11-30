@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.audio;
 
 /**
@@ -22,17 +21,14 @@ package com.chua.deeplearning.support.audio;
  *   List<SpeakerSegment> segments = speakerDiarizer.diarize(audioBytes);
  *
  *   for (SpeakerSegment seg : segments) {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *       System.out.printf("%s  [%,.0f ms - %,.0f ms] (%,.2f s)%n",
  *               seg.speakerId(),
  *               seg.startTimeMs(), seg.endTimeMs(),
  *               seg.durationSec());
  *       if (seg.transcript() != null) {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *           System.out.println("  文本: " + seg.transcript());
  *       }
  *   }
-// [P3C E1 豁免] 场景化输出，非业务日志
  * }</pre>       System.out.println("  文本: " + seg.transcript());
  *       }
  *   }

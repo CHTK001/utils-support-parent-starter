@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 import com.chua.common.support.lang.datasource.engine.Engine;
 import com.chua.oracle.support.engine.OracleEngine;
 
@@ -55,7 +54,6 @@ public final class EngineOracle {
             EngineFunctional.emit("STAGE24_SKIP=1");
             EngineFunctional.emit("  结果: PASS=0  FAIL=0  SKIP=1");
             EngineFunctional.emit("=".repeat(78));
-            // [P3C SE-安全 豁免]
             System.exit(0);
         }
 
@@ -110,7 +108,6 @@ public final class EngineOracle {
 
     // ==================== Oracle 专有语义 ====================
 
-    // [P3C MJ-方法注释 豁免]
     private static void oracleSemantics(Engine e) {
         EngineFunctional.emit("--- oracle.semantics ---");
 
@@ -310,7 +307,6 @@ public final class EngineOracle {
 
     // ==================== 辅助 ====================
 
-    // [P3C MJ-方法注释 豁免]
     private static String env(String key, String fallback) {
         String value = System.getenv(key);
         if (StringUtils.isBlank(value)) {
@@ -354,7 +350,6 @@ public final class EngineOracle {
         }
     }
 
-    // [P3C MJ-方法注释 豁免]
     private static Object valueIgnoreCase(Map<String, Object> row, String column) {
         if (row == null) {
             return null;
@@ -367,7 +362,6 @@ public final class EngineOracle {
         return null;
     }
 
-    // [P3C MJ-方法注释 豁免]
     private static String sqlState(Throwable t) {
         Throwable cur = t;
         while (cur != null) {
@@ -379,7 +373,6 @@ public final class EngineOracle {
         return "n/a";
     }
 
-    // [P3C MJ-方法注释 豁免]
     private static boolean reachable() {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(HOST, PORT), 2000);

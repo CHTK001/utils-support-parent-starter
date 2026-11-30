@@ -240,7 +240,6 @@ public class UltraFaceTranslator implements Translator<Image, DetectedObjects> {
             // 通道顺序 BGR：b→ch0, g→ch1, r→ch2
             data[i] = (p & 0xff) - BGR_MEAN[0];
             data[i + total] = ((p >> 8) & 0xff) - BGR_MEAN[1];
-            // [P3C A20 豁免]
             data[i + 2 * total] = ((p >> 16) & 0xff) - BGR_MEAN[2];
         }
         NDArray array = ctx.getNDManager().create(data, new Shape(1, 3, inputHeight, inputWidth));
@@ -336,7 +335,7 @@ public class UltraFaceTranslator implements Translator<Image, DetectedObjects> {
      * @return squeezeBatch的结果
      */
     private NDArray squeezeBatch(NDArray array) {
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (array != null && array.getShape().dimension() == 3 && array.getShape().get(0) == 1) {
             return array.squeeze(0);
         }

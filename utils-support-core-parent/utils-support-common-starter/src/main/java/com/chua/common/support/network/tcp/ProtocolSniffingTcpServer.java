@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.network.tcp;
 
 import com.chua.common.support.network.ProtocolType;
@@ -195,7 +194,6 @@ public class ProtocolSniffingTcpServer extends AbstractServer implements TcpServ
             serverSocket.bind(new InetSocketAddress(setting.getHost(), setting.getPort()),
                     setting.resolveBacklog(128));
             setting.setPort(serverSocket.getLocalPort());
-// [P3C C1 豁免] 场景化创建线程，需文档化
             virtualPool = Executors.newVirtualThreadPerTaskExecutor();
             // 必须先置运行标志再启动接受线程：AbstractServer.start 要等 doStart 返回才置 running，
             // 否则 acceptLoop 首次判断就退出，端口在监听但永不 accept（连接直接超时）

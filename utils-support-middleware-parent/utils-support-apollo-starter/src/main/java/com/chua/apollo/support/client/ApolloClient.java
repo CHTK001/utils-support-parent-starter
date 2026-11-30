@@ -35,7 +35,6 @@ import com.chua.common.support.utils.StringUtils;
  * // 监听配置变更
  * client.config().namespace("database").onChange(event -> {
  *     event.changedKeys().forEach(key -> {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *         System.out.println(key + " = " + event.getChange(key).getNewValue());
  *     });
  * });
@@ -302,7 +301,7 @@ public class ApolloClient implements AutoCloseable {
             if (value == null) {
                 return defaultValue;
             }
-            // 统一走 Converter 工具做类型转换，禁止手写逐类型分支（P3C 四十二）
+            // 统一走 Converter 工具做类型转换，禁止手写逐类型分支
             Object converted = Converter.convertIfNecessary(value, type);
             if (converted != null) {
                 return (T) converted;

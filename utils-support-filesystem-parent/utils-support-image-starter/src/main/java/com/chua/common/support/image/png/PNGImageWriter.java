@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.image.png;
 
 import javax.imageio.*;
@@ -994,7 +993,7 @@ public final class PNGImageWriter extends ImageWriter {
     /**
      * 判断两个写入器是否为同一实例。
      *
-     * <p>[P3C] equals 与 hashCode 必须成对提供。本类为有状态的流式写入器（持有输出流、
+     * <p> equals 与 hashCode 必须成对提供。本类为有状态的流式写入器（持有输出流、
      * 缩放表等可变运行时状态），不具备值语义，故沿用 {@link Object} 的同一性判断，
      * 不基于字段做值比较。</p>
      *
@@ -1009,7 +1008,7 @@ public final class PNGImageWriter extends ImageWriter {
     /**
      * 返回对象哈希值。
      *
-     * <p>[P3C] 与 {@link #equals(Object)} 成对提供；沿用同一性哈希，确保契约一致。</p>
+     * <p> 与 {@link #equals(Object)} 成对提供；沿用同一性哈希，确保契约一致。</p>
      *
      * @return 哈希值
      */

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.network.sync.impl;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -182,7 +181,6 @@ public class TcpSyncServer extends AbstractSyncServer<TcpSyncServer.ClientConnec
             workerThreads = new Thread[workerCount];
             pendingRegistrations.clear();
             // 业务回调线程池：虚拟线程 executor，任务粒度是「一批行」而非「一行」
-// [P3C C1 豁免] 场景化创建线程，需文档化
             handlerPool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
             running.set(true);
             for (int i = 0; i < workerCount; i++) {

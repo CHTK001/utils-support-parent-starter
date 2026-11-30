@@ -252,7 +252,7 @@ public final class CdpLiveServer implements AutoCloseable {
         CdpLiveServer live = new CdpLiveServer();
         HttpServer httpServer = HttpServer.create(new InetSocketAddress(port), 0);
         httpServer.createContext("/live", live::handle);
-        // [P3C C1 修复] 显式线程池替代 Executors 缓存池（有界队列语义等价：SynchronousQueue + 60s 回收）
+        // 显式线程池替代 Executors 缓存池（有界队列语义等价：SynchronousQueue + 60s 回收）
         httpServer.setExecutor(new ThreadPoolExecutor(0, Integer.MAX_VALUE, 60L, TimeUnit.SECONDS,
                 new SynchronousQueue<>(), runnable -> {
             Thread thread = new Thread(runnable, "chua-cdp-live-" + THREAD_SEQUENCE.incrementAndGet());
@@ -263,7 +263,7 @@ public final class CdpLiveServer implements AutoCloseable {
         live.server = httpServer;
         live.port = httpServer.getAddress().getPort();
         live.baseUrlPrefix = "http://localhost:" + live.port;
-        // [P3C C1 修复] 显式线程池替代 Executors 包装
+        // 显式线程池替代 Executors 包装
         live.reaper = new ScheduledThreadPoolExecutor(1, runnable -> {
             Thread thread = new Thread(runnable, "chua-cdp-live-reaper");
             thread.setDaemon(true);

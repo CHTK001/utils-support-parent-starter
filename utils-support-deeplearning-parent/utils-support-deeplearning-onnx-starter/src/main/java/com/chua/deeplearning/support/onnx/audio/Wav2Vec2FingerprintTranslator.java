@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.audio;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -196,7 +195,7 @@ public class Wav2Vec2FingerprintTranslator implements ITranslator<byte[], float[
                     ortEnv, FloatBuffer.wrap(dummyInput), new long[]{1, probeSeq});
                  OrtSession.Result result = session.run(Map.of(inputName, inputTensor))) {
 
-                OnnxValue outVal = result.get(0); // [P3C 3.7 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                OnnxValue outVal = result.get(0); // OrtSession.Result 模型输出索引（非 List/Collection）
                 if (outVal instanceof OnnxTensor outTensor) {
                     long[] shape = outTensor.getInfo().getShape();
                     // shape 通常为 [1, seq_len, hidden_size] 或 [1, hidden_size]
@@ -309,7 +308,7 @@ public class Wav2Vec2FingerprintTranslator implements ITranslator<byte[], float[
             feed.put(inputName, inputTensor);
             try (OrtSession.Result result = session.run(feed)) {
                 // 步骤 5：从输出张量中提取 hidden state
-                OnnxValue outVal = result.get(0); // [P3C 3.7 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                OnnxValue outVal = result.get(0); // OrtSession.Result 模型输出索引（非 List/Collection）
                 if (!(outVal instanceof OnnxTensor outTensor)) {
                     throw new RuntimeException("模型输出类型不兼容: " + outVal.getClass().getSimpleName());
                 }

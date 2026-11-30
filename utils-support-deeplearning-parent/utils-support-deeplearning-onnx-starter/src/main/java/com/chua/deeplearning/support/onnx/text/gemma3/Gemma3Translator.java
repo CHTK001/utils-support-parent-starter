@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.text.gemma3;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -330,7 +329,7 @@ public class Gemma3Translator implements ITranslator<String, String>, AutoClosea
 
                 try (OrtSession.Result result = session.run(inputs)) {
                     float[][][] logits = (float[][][]) result.get(0)
-                            .getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                            .getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
                     int last = logits[0].length - 1;
                     int next = nextToken(logits[0][last], tokens, promptLen);
 

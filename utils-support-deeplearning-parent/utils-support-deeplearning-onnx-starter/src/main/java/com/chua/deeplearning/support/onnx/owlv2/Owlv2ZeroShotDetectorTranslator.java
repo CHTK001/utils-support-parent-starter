@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.owlv2;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -264,16 +263,16 @@ public class Owlv2ZeroShotDetectorTranslator implements Translator<Image, Detect
 
         NDArray logitsArray = list.getFirst();
         NDArray boxesArray = list.get(1);
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (logitsArray.getShape().dimension() == 3 && logitsArray.getShape().get(0) == 1) {
             logitsArray = logitsArray.squeeze(0);
         }
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (boxesArray.getShape().dimension() == 3 && boxesArray.getShape().get(0) == 1) {
             boxesArray = boxesArray.squeeze(0);
         }
 
-        long numBoxes = logitsArray.getShape().get(0); // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        long numBoxes = logitsArray.getShape().get(0); // 张量形状维度下标（Shape 维度数组，非集合首元素）
         int numQueries = (int) logitsArray.getShape().get(1);
         if (numBoxes <= 0 || numQueries <= 0) {
             return emptyDetections();

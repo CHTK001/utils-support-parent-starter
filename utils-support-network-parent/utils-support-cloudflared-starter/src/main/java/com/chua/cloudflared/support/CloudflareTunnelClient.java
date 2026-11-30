@@ -31,7 +31,6 @@ import com.chua.common.support.utils.StringUtils;
  *         .url("http://127.0.0.1:8080")
  *         .start()) {
  *     // 公网地址
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     System.out.println(client.getUrls());
  * }
  * }</pre>
@@ -42,7 +41,6 @@ import com.chua.common.support.utils.StringUtils;
  *         .token(System.getenv("CLOUDFLARE_TUNNEL_TOKEN"))
  *         .hostname("tunnel.example.com")
  *         .start()) {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     System.out.println(client.getUrls());
  * }
  * }</pre>
@@ -53,7 +51,6 @@ import com.chua.common.support.utils.StringUtils;
  *         .url("http://127.0.0.1:8080")
  *         .hostname("tunnel.example.com")
  *         .start()) {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     System.out.println(client.getUrls());
  * }
  * }</pre>
@@ -463,7 +460,7 @@ public class CloudflareTunnelClient implements AutoCloseable {
      */
     private void startOutputConsumer(CountDownLatch urlReady) {
         Process p = process;
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         Thread consumer = new Thread(() -> {
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {

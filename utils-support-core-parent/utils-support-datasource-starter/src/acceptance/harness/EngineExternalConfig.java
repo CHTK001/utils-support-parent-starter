@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 import com.chua.clickhouse.support.engine.ClickHouseEngine;
 import com.chua.datasource.support.engine.JdbcEngine;
 import com.chua.datasource.support.url.JdbcUrl;
@@ -118,7 +117,6 @@ public final class EngineExternalConfig {
 
     // ==================================================================
 
-    // [P3C MJ-方法注释 豁免]
     private static void caseSuite(String name, Factory factory, Register register, UrlExpect expect) {
         EngineFunctional.emit("--- external-config:" + name + " ---");
         String p = name + ".";
@@ -294,7 +292,6 @@ public final class EngineExternalConfig {
 
     // ==================================================================
 
-    // [P3C MJ-方法注释 豁免]
     private static void expectIae(Runnable action) {
         try {
             action.run();

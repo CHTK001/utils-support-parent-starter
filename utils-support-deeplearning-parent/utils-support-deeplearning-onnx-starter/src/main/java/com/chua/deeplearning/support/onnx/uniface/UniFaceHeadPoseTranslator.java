@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 欧拉角分解含魔法值（奇异阈值），豁免。
 package com.chua.deeplearning.support.onnx.uniface;
 
 import ai.djl.modality.cv.Image;

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.baidu.support.sms;
 
 import com.baidubce.auth.DefaultBceCredentials;
@@ -194,7 +193,7 @@ public class BaiduSmsMessagePush implements MessagePush {
             SmsClient client = new SmsClient(configuration);
 
             int pageNo = 1;
-            // [P3C A20 豁免] 单页大小：百度云 SMS v3 模板分页最大 100 条，按 50 拉取
+            // 单页大小：百度云 SMS v3 模板分页最大 100 条，按 50 拉取
             int pageSize = 50;
             while (true) {
                 ListTemplateRequest req = new ListTemplateRequest();

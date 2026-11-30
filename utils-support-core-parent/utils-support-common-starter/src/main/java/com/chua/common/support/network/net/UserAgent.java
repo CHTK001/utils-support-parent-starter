@@ -55,7 +55,7 @@ public class UserAgent implements Serializable {
     /**
      * 正则编译缓存：键为正则串，值为编译结果。
      *
-     * <p>[P3C C1 修复] {@link #match} 的调用点正则均为固定字面量，缓存键有限；
+     * <p> {@link #match} 的调用点正则均为固定字面量，缓存键有限；
      * 原先每次调用都在方法体内重新编译同一正则，现按正则串缓存编译结果，同一正则只编译一次。</p>
      */
     private static final Map<String, Pattern> REGEX_CACHE = new ConcurrentHashMap<>();
@@ -803,7 +803,7 @@ public class UserAgent implements Serializable {
      * @return 首个匹配的捕获组内容；无匹配时返回 {@code null}
      */
     private static String match(String ua, String regex) {
-        // [P3C C1 修复] 改用缓存的编译结果，避免同一正则串每次调用重复编译
+        // 改用缓存的编译结果，避免同一正则串每次调用重复编译
         Matcher matcher = REGEX_CACHE.computeIfAbsent(regex, r -> Pattern.compile(r)).matcher(ua);
         return matcher.find() ? matcher.group(1) : null;
     }
@@ -896,7 +896,7 @@ public class UserAgent implements Serializable {
             case ANDROID -> "Android";
             case IOS -> "iOS";
             case UNKNOWN -> "Unknown";
-            // [P3C] 补充 default 兜底：枚举扩展未覆盖时显式失败，不静默返回错误名称
+            // 补充 default 兜底：枚举扩展未覆盖时显式失败，不静默返回错误名称
             default -> throw new IllegalStateException("未预期的取值: " + this);
         };
     }

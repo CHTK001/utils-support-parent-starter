@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.audio.paraformer;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -222,7 +221,7 @@ public class ParaformerTranslator {
              OrtSession.Result result = session.run(Map.of(
                      INPUT_SPEECH, speech, INPUT_SPEECH_LENGTHS, lengths))) {
             OnnxTensor logitsTensor =
-                    (OnnxTensor) result.get(0); // [P3C 3.7 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                    (OnnxTensor) result.get(0); // OrtSession.Result 模型输出索引（非 List/Collection）
             logits = logitsTensor.getFloatBuffer().array();
             long[] shape = logitsTensor.getInfo().getShape();
             seqLen = (int) shape[1];

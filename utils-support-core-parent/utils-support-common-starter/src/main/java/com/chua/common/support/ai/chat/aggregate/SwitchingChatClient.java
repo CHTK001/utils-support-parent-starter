@@ -1,8 +1,9 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.ai.chat.aggregate;
 
 import com.chua.common.support.ai.AiUsage;
 import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.chat.ChatCall;
+import com.chua.common.support.ai.chat.LocalCapacityException;
 import com.chua.common.support.ai.chat.ChatClientSetting;
 import com.chua.common.support.ai.chat.ChatMessage;
 import com.chua.common.support.ai.chat.ChatResponse;
@@ -18,6 +19,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.common.support.utils.CollectionUtils;
@@ -61,6 +65,9 @@ public abstract class SwitchingChatClient implements ChatClient {
      * 客户端是否已关闭
      */
     private volatile boolean closed = false;
+
+    /** Calls owned by this aggregate, including externally executed SDK calls. */
+    private final Set<ChatCall> activeCalls = ConcurrentHashMap.newKeySet();
 
     /**
      * 成员：标签 + 权重 + 真实客户端 + 累计使用次数
@@ -205,6 +212,7 @@ public abstract class SwitchingChatClient implements ChatClient {
      * @return true 表示该成员应暂时避开
      */
     protected boolean isMemberUnavailable(Throwable error) {
+        if (LocalCapacityException.isLocal(error)) return false;
         String msg = error == null || error.getMessage() == null ? "" : error.getMessage().toLowerCase();
         return !(msg.contains("400") || msg.contains("invalid_request") || msg.contains("invalid parameter"));
     }
@@ -235,6 +243,12 @@ public abstract class SwitchingChatClient implements ChatClient {
      */
     @Override
     public String chatSync(String prompt) {
+        ChatSyncResponse response = chatSyncWithResponse(prompt);
+        return response == null ? null : response.getText();
+    }
+
+    @Override
+    public ChatSyncResponse chatSyncWithResponse(String prompt) {
         checkClosed();
         List<SwitchingMember> pending = new ArrayList<>(available(members()));
         if (pending.isEmpty()) {
@@ -251,11 +265,12 @@ public abstract class SwitchingChatClient implements ChatClient {
             picked.used().incrementAndGet();
             long start = System.currentTimeMillis();
             try {
-                String text = picked.client().chatSync(prompt);
+                ChatSyncResponse response = picked.client().chatSyncWithResponse(prompt);
                 onSuccess(picked, prompt, System.currentTimeMillis() - start);
-                return text;
+                return response;
             } catch (Exception e) {
                 last = e;
+                if (Thread.currentThread().isInterrupted() || e instanceof java.util.concurrent.CancellationException) throw e;
                 if (isMemberUnavailable(e)) {
                     onFailure(picked, prompt, e);
                 }
@@ -291,83 +306,149 @@ public abstract class SwitchingChatClient implements ChatClient {
     @Override
     public void chat(String prompt, Consumer<ChatResponse> consumer,
                      Runnable onComplete, Consumer<Throwable> onError) {
+        chat(prompt, consumer, onComplete, onError, null);
+    }
+
+    @Override
+    public void chat(String prompt, Consumer<ChatResponse> consumer,
+                     Runnable onComplete, Consumer<Throwable> onError, ChatCall external) {
         checkClosed();
-        List<SwitchingMember> pending = new ArrayList<>(available(members()));
-        if (pending.isEmpty()) {
-            IllegalStateException empty = new IllegalStateException("[" + kind() + "] 没有任何可用成员");
-            consumer.accept(ChatResponse.builder().state(ChatResponse.State.ERROR)
-                    .errorMessage(empty.getMessage()).build());
-            onError.accept(empty);
-            return;
+        new StreamInvocation(prompt, consumer, onComplete, onError, external).next(null);
+    }
+
+    /** One asynchronous state machine per invocation; method return is never a terminal signal. */
+    private final class StreamInvocation {
+        private final String prompt;
+        private final Consumer<ChatResponse> consumer;
+        private final Runnable done;
+        private final Consumer<Throwable> failed;
+        private final List<SwitchingMember> pending = new ArrayList<>(available(members()));
+        private final int attempts = maxAttempts > 0 ? Math.min(maxAttempts, pending.size()) : pending.size();
+        private final ChatCall root;
+        private int attempted;
+
+        private StreamInvocation(String prompt, Consumer<ChatResponse> consumer, Runnable done,
+                                 Consumer<Throwable> failed, ChatCall external) {
+            this.prompt = prompt;
+            this.consumer = consumer;
+            this.done = done;
+            this.failed = failed;
+            root = trackedCall(SwitchingChatClient.this, error -> { });
+            if (external != null) external.onCancel(root::cancel);
         }
-        consumer.accept(ChatResponse.builder().state(ChatResponse.State.START).build());
-        int limit = maxAttempts > 0 ? Math.min(maxAttempts, pending.size()) : pending.size();
-        // 底层客户端会自己发带 usage 的 STOP；本层只在它没发时补一个，避免冲突计量
-        boolean[] stopDelivered = new boolean[1];
-        AiUsage[] streamedUsage = new AiUsage[1];
-        Throwable last = null;
-        for (int attempt = 0; attempt < limit; attempt++) {
-            SwitchingMember picked = select(pending, prompt, attempt);
+
+        private void next(Throwable last) {
+            if (root.isFinished()) return;
+            SwitchingMember picked = attempted < attempts ? select(pending, prompt, attempted++) : null;
             if (picked == null) {
-                break;
+                Throwable failure = last != null ? last : new IllegalStateException("[" + kind() + "] 全部成员调用失败");
+                root.fail(failure);
+                failed.accept(failure);
+                return;
             }
             pending.remove(picked);
             picked.used().incrementAndGet();
-            boolean[] started = new boolean[1];
-            Consumer<ChatResponse> tracked = response -> {
-                if (response == null) {
-                    return;
-                }
-                if (response.getState() == ChatResponse.State.STREAMING) {
-                    started[0] = true;
-                }
-                if (response.getState() == ChatResponse.State.STOP) {
-                    stopDelivered[0] = true;
-                    if (response.getUsage() != null) {
-                        streamedUsage[0] = response.getUsage();
-                    }
-                }
-                consumer.accept(response);
-            };
             long start = System.currentTimeMillis();
-            try {
-                picked.client().chat(prompt, tracked);
-                if (!stopDelivered[0]) {
-                    consumer.accept(ChatResponse.builder()
-                            .state(ChatResponse.State.STOP)
-                            .usage(streamedUsage[0])
-                            .build());
+            AtomicBoolean terminal = new AtomicBoolean();
+            AtomicBoolean output = new AtomicBoolean();
+            ChatCall attempt = new ChatCall(picked.client(), error -> { });
+            root.onCancel(attempt::cancel);
+            Consumer<Throwable> error = failure -> {
+                if (!terminal.compareAndSet(false, true) || root.isFinished()) return;
+                attempt.fail(failure);
+                if (isMemberUnavailable(failure)) onFailure(picked, prompt, failure);
+                if (!output.get() && !LocalCapacityException.isCancellation(failure)) {
+                    next(failure);
+                } else {
+                    root.fail(failure);
+                    failed.accept(failure);
                 }
+            };
+            Runnable complete = () -> {
+                if (!terminal.compareAndSet(false, true) || root.isFinished()) return;
+                attempt.close();
+                root.close();
                 onSuccess(picked, prompt, System.currentTimeMillis() - start);
-                onComplete.run();
-                return;
-            } catch (Exception e) {
-                last = e;
-                if (isMemberUnavailable(e)) {
-                    onFailure(picked, prompt, e);
-                }
-                log.warn("[{}] 成员 {} 流式失败（第 {} 次）: {}", kind(), picked.label(), attempt + 1, e.getMessage());
-                // 已经推给调用方的片段收不回来：不再切换，直接按失败收尾
-                if (started[0] || stopDelivered[0]) {
-                    break;
-                }
-            }
+                done.run();
+            };
+            try {
+                picked.client().chat(prompt, response -> {
+                    if (response == null || terminal.get() || root.isFinished()) return;
+                    if (response.getState() == ChatResponse.State.ERROR) {
+                        error.accept(new IllegalStateException(response.getErrorMessage()));
+                    } else if (response.getState() == ChatResponse.State.STOP) {
+                        if (!terminal.compareAndSet(false, true)) return;
+                        attempt.close();
+                        root.close();
+                        onSuccess(picked, prompt, System.currentTimeMillis() - start);
+                        try { consumer.accept(response); } finally { done.run(); }
+                    } else {
+                        if (StringUtils.isNotEmpty(response.getContent())
+                                || StringUtils.isNotEmpty(response.getReasoningContent())
+                                || StringUtils.isNotEmpty(response.getFullContent())
+                                || CollectionUtils.isNotEmpty(response.getToolCalls())
+                                || response.getConfirmationRequest() != null || response.getTrace() != null) output.set(true);
+                        consumer.accept(response);
+                    }
+                }, complete, error, attempt);
+            } catch (Throwable failure) { error.accept(failure); }
         }
-        Throwable error = last != null ? last : new IllegalStateException("[" + kind() + "] 全部成员调用失败");
-        consumer.accept(ChatResponse.builder().state(ChatResponse.State.ERROR)
-                .errorMessage(error.getMessage()).build());
-        onError.accept(error);
     }
 
-    /**
-     * 同步对话并返回完整响应（文本 + 本次用量）。
-     *
-     * @param prompt 用户输入
-     * @return 响应
-     */
+    /** Native SDK consumers receive the selected concrete member and retain ownership until termination. */
     @Override
-    public ChatSyncResponse chatSyncWithResponse(String prompt) {
-        return ChatSyncResponse.builder().text(chatSync(prompt)).build();
+    public ChatCall openCall() {
+        checkClosed();
+        List<SwitchingMember> pending = new ArrayList<>(available(members()));
+        int attempts = maxAttempts > 0 ? Math.min(maxAttempts, pending.size()) : pending.size();
+        Throwable last = null;
+        for (int index = 0; index < attempts; index++) {
+            SwitchingMember picked = select(pending, "", index);
+            if (picked == null) break;
+            pending.remove(picked);
+            long start = System.currentTimeMillis();
+            try {
+                ChatCall nested = picked.client().openCall();
+                picked.used().incrementAndGet();
+                ChatCall call = trackedCall(nested.client(), failure -> {
+                    try { nested.fail(failure); }
+                    finally {
+                        if (failure == null) onSuccess(picked, "", System.currentTimeMillis() - start);
+                        else if (isMemberUnavailable(failure)) onFailure(picked, "", failure);
+                    }
+                });
+                call.onCancel(nested::cancel);
+                return call;
+            } catch (RuntimeException failure) {
+                last = failure;
+                if (LocalCapacityException.isCancellation(failure)) throw failure;
+                if (isMemberUnavailable(failure)) onFailure(picked, "", failure);
+            }
+        }
+        throw new IllegalStateException("[" + kind() + "] 全部成员调用失败", last);
+    }
+
+    private ChatCall trackedCall(ChatClient client, Consumer<Throwable> outcome) {
+        ChatCall[] holder = new ChatCall[1];
+        ChatCall call = new ChatCall(client, failure -> {
+            activeCalls.remove(holder[0]);
+            outcome.accept(failure);
+        });
+        holder[0] = call;
+        activeCalls.add(call);
+        if (closed) call.cancel();
+        return call;
+    }
+
+    @Override
+    public void cancel() {
+        activeCalls.forEach(ChatCall::cancel);
+        members.forEach(member -> member.client().cancel());
+    }
+
+    @Override
+    public ChatClient concurrencyWaitMillis(long waitMillis) {
+        return broadcast(client -> client.concurrencyWaitMillis(waitMillis));
     }
 
     /**
@@ -572,6 +653,7 @@ public abstract class SwitchingChatClient implements ChatClient {
     @Override
     public void close() {
         closed = true;
+        cancel();
         for (SwitchingMember m : members) {
             try {
                 m.client().close();

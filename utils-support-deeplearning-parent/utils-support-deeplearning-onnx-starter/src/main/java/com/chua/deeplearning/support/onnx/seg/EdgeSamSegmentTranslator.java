@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.seg;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -258,7 +257,7 @@ public class EdgeSamSegmentTranslator {
             inputs.put("image", imageTensor);
             try (OrtSession.Result result = encoderSession.run(inputs)) {
                 return (float[][][][]) result.get(0)
-                        .getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                        .getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
             }
         } catch (Exception e) {
             throw new RuntimeException("[EdgeSAM] encoder failed: " + e.getMessage(), e);
@@ -286,7 +285,7 @@ public class EdgeSamSegmentTranslator {
             inputs.put("point_labels", labelTensor);
             try (OrtSession.Result result = decoderSession.run(inputs)) {
                 float[][] scores = (float[][]) result.get(0)
-                        .getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                        .getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
                 float[][][][] masks = (float[][][][]) result.get(1).getValue();
                 for (int i = 0; i < Math.min(scores[0].length, scoresOut.length); i++) {
                     scoresOut[i] = scores[0][i];

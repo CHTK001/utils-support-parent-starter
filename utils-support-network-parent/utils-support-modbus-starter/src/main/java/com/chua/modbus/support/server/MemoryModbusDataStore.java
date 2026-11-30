@@ -1,4 +1,4 @@
-// [P3C A20 豁免] A20/A30/A31: 0x10000 为 Modbus 单字节寻址空间的天然上限。
+// A20/A30/A31: 0x10000 为 Modbus 单字节寻址空间的天然上限。
 package com.chua.modbus.support.server;
 
 import com.chua.modbus.support.ModbusException;

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 人口学标签与概率拼接含大量字符串字面量，豁免。
 package com.chua.deeplearning.support.onnx.uniface;
 
 import ai.djl.modality.cv.Image;

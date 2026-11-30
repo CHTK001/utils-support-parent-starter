@@ -1,10 +1,10 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.agent.opencode;
 
 import com.chua.common.support.ai.AiUsage;
 import com.chua.common.support.ai.agent.Agent;
 import com.chua.common.support.ai.agent.AgentCompressionConfig;
 import com.chua.common.support.ai.agent.AgentDebugHook;
+import com.chua.common.support.ai.agent.AgentDecisionConfig;
 import com.chua.common.support.ai.agent.AgentDefinition;
 import com.chua.common.support.ai.agent.AgentLoopGuard;
 import com.chua.common.support.ai.agent.AgentMode;
@@ -455,6 +455,9 @@ public class OpencodeServerAgent implements Agent {
      */
     private volatile DecisionsClient decisionsClient;
 
+    /** 显式决策配置；null 保留仅设置决策客户端时的兼容行为。 */
+    private volatile AgentDecisionConfig decisionConfig;
+
     /**
      * 上层审批规则；决策模型只能在这些规则允许后进一步裁决。
      */
@@ -838,6 +841,33 @@ public class OpencodeServerAgent implements Agent {
         return this;
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public OpencodeServerAgent decisionConfig(AgentDecisionConfig config) {
+        AgentDecisionConfig effective = config != null ? config : AgentDecisionConfig.disabled();
+        if (effective.enabled() && effective.decisionTool()) {
+            throw new UnsupportedOperationException("opencode 进程外运行时不支持 Java 决策工具；请通过 MCP 提供决策工具");
+        }
+        this.decisionConfig = effective;
+        return this;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public AgentDecisionConfig decisionConfig() {
+        AgentDecisionConfig config = this.decisionConfig;
+        return config != null ? config : decisionsClient != null
+                ? AgentDecisionConfig.defaults() : AgentDecisionConfig.disabled();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public java.util.Set<String> supportedFeatures() {
+        return java.util.Set.of("mode:SINGLE", "mode:AUTO", "mode:ROUTER", "mode:PLAN_AND_EXECUTE",
+                "mcp", "skills", "planning", "shell-control", "decision-risk", "compression",
+                "budget", "stream", "resume");
+    }
+
     /**
      * 取决策客户端；未配置决策模型时为 {@code null}
      */
@@ -856,8 +886,12 @@ public class OpencodeServerAgent implements Agent {
     @Override
     public AgentRiskAdjudicator riskAdjudicator() {
         AgentRiskAdjudicator explicit = this.riskAdjudicator;
-        return explicit != null ? explicit : decisionsClient == null
-                ? null : new DecisionsAgentRiskAdjudicator(decisionsClient);
+        AgentDecisionConfig config = decisionConfig();
+        if (!config.enabled() || !config.riskAssessment()) {
+            return explicit;
+        }
+        return new DecisionsAgentRiskAdjudicator(decisionsClient, config.autoApproveHighRisk(),
+                config.minimumConfidence()).after(explicit);
     }
 
     /**
@@ -3900,17 +3934,19 @@ public class OpencodeServerAgent implements Agent {
             }
             String resources = rawResources(data.path("resources"));
             String riskLevel = ToolRiskPolicy.classify(action, resources);
-            if (decisionsClient != null) {
+            AgentRiskAdjudicator adjudicator = riskAdjudicator();
+            if (adjudicator != null) {
                 try {
-                    AgentRiskAdjudicator adjudicator = riskAdjudicator();
-                    AgentRiskDecision decision = adjudicator == null ? null : adjudicator.adjudicate(
+                    AgentRiskDecision decision = adjudicator.adjudicate(
                             new AgentRiskRequest(agentId(), sessionId, action, resources, riskLevel, null));
                     if (decision != null && decision.verdict() == AgentRiskDecision.Verdict.DENY) {
                         rejectPermission(requestId, decision.reason());
                         return;
                     }
                     if (decision != null && decision.verdict() == AgentRiskDecision.Verdict.ALLOW
-                            && !ToolRiskPolicy.RISK_HIGH.equals(riskLevel)
+                            && (!ToolRiskPolicy.RISK_HIGH.equals(riskLevel)
+                                || decisionConfig().enabled() && decisionConfig().riskAssessment()
+                                    && decisionConfig().autoApproveHighRisk())
                             && !ToolRiskPolicy.isDangerous(riskLevel)) {
                         Map<String, Object> body = permissionReplyBody(context.profile(), PERMISSION_ONCE,
                                 decision.reason());

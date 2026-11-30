@@ -61,7 +61,7 @@ public class ZvecVectorStorage extends AbstractVectorStorage {
     /**
      * 未显式配置查询 ef 时使用的下限。
      */
-    // [P3C A20 豁免] 与 zvec HNSW 查询默认 ef 对齐
+    // 与 zvec HNSW 查询默认 ef 对齐
     private static final int MIN_QUERY_EF = 64;
 
     /**

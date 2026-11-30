@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.yolo.plate.translator;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -173,7 +172,7 @@ public class Yolo5PlateRecTranslator implements ITranslator<byte[], PlateResult>
                 inputs.put(session.getInputInfo().keySet().iterator().next(), tensor);
                 try (OrtSession.Result result = session.run(inputs)) {
                     float[][] ctcLogits =
-                            // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                            // OrtSession.Result 模型输出索引（非 List/Collection）
                             toMat2D(result.get(0).getValue());
                     float[] colorLogits = toVector(result.get(1).getValue());
                     return new PlateResult(decodeCtc(ctcLogits), decodeColor(colorLogits));

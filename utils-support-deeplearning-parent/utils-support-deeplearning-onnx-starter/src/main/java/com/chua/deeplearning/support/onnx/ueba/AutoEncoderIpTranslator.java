@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.ueba;
 
 import ai.onnxruntime.OnnxTensor;
@@ -242,7 +241,7 @@ public class AutoEncoderIpTranslator {
      * @throws Exception 当输出读取失败、类型不支持或维度不匹配时
      */
     private float[] readOutput(OrtSession.Result result, int dim) throws Exception {
-        Object value = result.get(0).getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+        Object value = result.get(0).getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
         if (value instanceof float[][] matrix) {
             float[] vector = matrix[0];
             if (vector.length != dim) {

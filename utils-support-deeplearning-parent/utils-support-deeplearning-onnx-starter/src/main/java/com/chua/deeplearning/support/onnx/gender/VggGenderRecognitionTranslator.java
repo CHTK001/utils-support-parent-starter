@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.gender;
 
 import ai.djl.modality.cv.Image;
@@ -147,7 +146,7 @@ public class VggGenderRecognitionTranslator implements Translator<Image, Predict
 
             //           2D        [1, 2]
             if (output.getShape().dimension() == 2) {
-                NDArray firstRow = output.get(0); // [P3C 四十一 豁免] NDArray 张量下标访问（非 List/Collection）
+                NDArray firstRow = output.get(0); // NDArray 张量下标访问（非 List/Collection）
                 probs = firstRow.toFloatArray();
             }
             //           1D        [2]

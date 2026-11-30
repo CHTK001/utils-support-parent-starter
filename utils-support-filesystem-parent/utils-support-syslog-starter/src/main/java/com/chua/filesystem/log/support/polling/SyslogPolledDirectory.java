@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.filesystem.log.support.polling;
 
 import com.chua.common.support.lang.directory.PolledDirectory;
@@ -41,7 +40,6 @@ import com.chua.common.support.utils.CollectionUtils;
  * watcher.addListener(new PolledListener() {
  *     @Override
  *     public void onModify(WatcherEvent event, EventObserver observer) {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *         System.out.println("新日志: " + observer.getSource());
  *     }
  * });
@@ -302,7 +300,7 @@ public class SyslogPolledDirectory implements PolledDirectory {
             intervalMs = unit.toMillis(intervalSec);
         }
 
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         Thread thread = new Thread(() -> {
             while (running) {
                 try {

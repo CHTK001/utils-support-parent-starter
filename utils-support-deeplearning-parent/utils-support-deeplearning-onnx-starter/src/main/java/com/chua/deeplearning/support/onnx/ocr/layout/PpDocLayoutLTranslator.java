@@ -256,7 +256,7 @@ public class PpDocLayoutLTranslator implements Translator<Image, DetectedObjects
         if (rows == null || rows.isEmpty()) {
             return new DetectedObjects(Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
         }
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (rows.getShape().dimension() == 3 && rows.getShape().get(0) == 1) {
             rows = rows.squeeze(0);
         }
@@ -341,7 +341,7 @@ public class PpDocLayoutLTranslator implements Translator<Image, DetectedObjects
      * @return 检测数量
      */
     private int determineCount(NDList list, NDArray rows) {
-        int maxCount = (int) rows.getShape().get(0); // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        int maxCount = (int) rows.getShape().get(0); // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (list.size() < 2 || list.get(1) == null || list.get(1).isEmpty()) {
             return maxCount;
         }
@@ -459,11 +459,8 @@ public class PpDocLayoutLTranslator implements Translator<Image, DetectedObjects
                 for (int y = 0; y < size; y++) {
                     for (int x = 0; x < size; x++) {
                         double[] bgr = resized.get(y, x);
-                        // [P3C A20 豁免]
                         chw[idx] = (float) bgr[2] / 255f;
-                        // [P3C A20 豁免]
                         chw[idx + size * size] = (float) bgr[1] / 255f;
-                        // [P3C A20 豁免]
                         chw[idx + 2 * size * size] = (float) bgr[0] / 255f;
                         idx++;
                     }
@@ -493,11 +490,8 @@ public class PpDocLayoutLTranslator implements Translator<Image, DetectedObjects
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 int pixel = pixels[y * w + x];
-                // [P3C A20 豁免]
                 chw[idx] = ((pixel >> 16) & 0xFF) / 255f;
-                // [P3C A20 豁免]
                 chw[idx + w * h] = ((pixel >> 8) & 0xFF) / 255f;
-                // [P3C A20 豁免]
                 chw[idx + 2 * w * h] = (pixel & 0xFF) / 255f;
                 idx++;
             }

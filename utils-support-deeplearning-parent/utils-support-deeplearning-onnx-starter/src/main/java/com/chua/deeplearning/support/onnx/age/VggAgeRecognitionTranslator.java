@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.age;
 
 import ai.djl.modality.cv.Image;
@@ -151,7 +150,7 @@ public class VggAgeRecognitionTranslator implements Translator<Image, PredictRes
 
             //           2D        [1, 101]
             if (output.getShape().dimension() == 2) {
-                NDArray firstRow = output.get(0); // [P3C 3.7 豁免] NDArray 张量下标访问
+                NDArray firstRow = output.get(0); // NDArray 张量下标访问
                 probs = firstRow.toFloatArray();
             }
             //           1D        [101]

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 人脸关键点先验坐标含大量魔法值，豁免。
 package com.chua.deeplearning.support.onnx.uniface;
 
 import java.util.ArrayList;

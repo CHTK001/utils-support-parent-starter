@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.weka.rf;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -205,16 +204,16 @@ public class WekaRandomForestClassifier implements ClassifierTask, Serializable 
     }
 
     /**
-     * 通过 {@link ClassifierTask} SPI 训练（自动推断特征列类型）。
-     *
-     * <p>特征类型推断规则：某列全部非空值均为 {@link Number}（或可解析为数值的字符串）时为数值列，
-     * 否则为类别列；行数据中的动态列结构属运行时 模式，故以 映射 承载（P3C 动态场景豁免）。</p>
-     *
-     * @param labelColumn 标签列名，不能为 空 / 空白
-     * @param samples    样本行（列名 -> 值），至少 2 行，不能为 空
-     * @return SPI 模型（可对预测行做预测 / 评估 / 保存）
-     * @throws WekaException 参数非法或训练失败
-     */
+ * 通过 {@link ClassifierTask} SPI 训练（自动推断特征列类型）。
+ *
+ * <p>特征类型推断规则：某列全部非空值均为 {@link Number}（或可解析为数值的字符串）时为数值列，
+ * 否则为类别列；行数据中的动态列结构属运行时 模式，故以 映射 承载。</p>
+ *
+ * @param labelColumn 标签列名，不能为 空 / 空白
+ * @param samples 样本行（列名 -> 值），至少 2 行，不能为 空
+ * @return SPI 模型（可对预测行做预测 / 评估 / 保存）
+ * @throws WekaException 参数非法或训练失败
+ */
     @Override
     public Model train(String labelColumn, List<Map<String, Object>> samples) {
         Objects.requireNonNull(labelColumn, "labelColumn must not be null");

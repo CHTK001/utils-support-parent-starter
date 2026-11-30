@@ -87,7 +87,7 @@ public class NMSUtils {
         List<NDArray> keepList = Wraps.list();
 
  // 获取唯一的 批量 标识 列表
-        NDArray uniqueIdxs = idxs.unique().get(0); // [P3C 四十一 豁免] NDArray 张量下标访问（非 List/Collection）
+        NDArray uniqueIdxs = idxs.unique().get(0); // NDArray 张量下标访问（非 List/Collection）
 
         for (long batchId : uniqueIdxs.toLongArray()) {
  // 筛选出属于当前 批量 的框
@@ -100,7 +100,7 @@ public class NMSUtils {
 
             if (keepIndices.length > 0) {
                 // 将 批量 内索引映射为全局索引
-                // [P3C 四十一 豁免] boxes.getShape().get(0) 为张量形状维度的下标访问（Shape 维度数组，非集合首元素）
+                // boxes.getShape().get(0) 为张量形状维度的下标访问（Shape 维度数组，非集合首元素）
                 NDArray globalIndices = manager.arange(boxes.getShape().get(0))
                         .get(mask)
                         .toType(DataType.INT64, false)

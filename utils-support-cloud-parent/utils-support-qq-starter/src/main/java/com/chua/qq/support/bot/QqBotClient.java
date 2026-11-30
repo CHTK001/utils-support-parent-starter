@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.qq.support.bot;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -650,7 +649,7 @@ public class QqBotClient implements BotClient {
      * 启动长连接线程
      */
     private void startWebSocketLoop() {
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         var thread = new Thread(this::runWebSocketLoop, "qq-bot-ws");
         thread.setDaemon(true);
         wsThread = thread;
@@ -1002,9 +1001,7 @@ public class QqBotClient implements BotClient {
     private void startHeartbeat(long intervalMs) {
         stopHeartbeat();
         long period = Math.max(HEARTBEAT_MIN_MS, intervalMs);
-// [P3C C1 豁免] 场景化创建线程，需文档化
         heartbeatExecutor = new ScheduledThreadPoolExecutor(1, runnable -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
             Thread thread = new Thread(runnable, "qq-bot-heartbeat");
             thread.setDaemon(true);
             return thread;

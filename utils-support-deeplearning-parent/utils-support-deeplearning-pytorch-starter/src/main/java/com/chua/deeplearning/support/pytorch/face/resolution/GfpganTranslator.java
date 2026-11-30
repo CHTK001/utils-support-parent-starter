@@ -67,7 +67,7 @@ public class GfpganTranslator implements Translator<Image, Image> {
     @Override
     public Image processOutput(TranslatorContext ctx, NDList list) {
         NDArray array = list.getFirst();
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (array.getShape().dimension() == 4 && array.getShape().get(0) == 1) {
             array = array.squeeze(0);
         }

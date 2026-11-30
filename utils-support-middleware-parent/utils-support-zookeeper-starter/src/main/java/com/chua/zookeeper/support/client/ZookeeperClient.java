@@ -35,7 +35,6 @@ import com.chua.common.support.utils.StringUtils;
  *
  * // Watch
  * client.getData().path("/app/config").watch((type, event) -> {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     System.out.println("节点变更: " + type);
  * }).forPath();
  *
@@ -213,17 +212,14 @@ public class ZookeeperClient implements AutoCloseable {
         /**
          * 会话超时时间（毫秒），默认 30000
          */
-        // [P3C A20 豁免]
         private int sessionTimeoutMs = 30000;
         /**
          * 连接超时时间（毫秒），默认 15000
          */
-        // [P3C A20 豁免]
         private int connectionTimeoutMs = 15000;
         /**
          * 重试基础休眠时间（毫秒），默认 1000
          */
-        // [P3C A20 豁免]
         private int retryBaseSleepMs = 1000;
         /**
          * 最大重试次数，默认 3

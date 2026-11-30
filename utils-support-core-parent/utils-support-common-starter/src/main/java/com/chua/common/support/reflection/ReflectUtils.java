@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.reflection;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -154,7 +153,7 @@ public final class ReflectUtils {
         }
         return CLASS_NAME_CACHE.computeIfAbsent(className, it -> {
             try {
-                return Class.forName(it); // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（Class 加载封装）
+                return Class.forName(it); // ReflectUtils 为反射基础设施本体（Class 加载封装）
             } catch (ClassNotFoundException e) {
                 log.debug("[ReflectUtils] 类加载失败: {}", className);
                 return null;
@@ -185,7 +184,7 @@ public final class ReflectUtils {
                 // initialize=true：触发静态块（SPI 注册器依赖类初始化执行 registerAll 等逻辑）
                 return cl != null
                         ? Class.forName(clsName, true, cl)
-                        : Class.forName(clsName); // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（Class 加载封装）
+                        : Class.forName(clsName); // ReflectUtils 为反射基础设施本体（Class 加载封装）
             } catch (ClassNotFoundException e) {
                 log.debug("[ReflectUtils] 类加载失败: {}", className);
                 return null;
@@ -288,7 +287,7 @@ public final class ReflectUtils {
             return cached;
         }
         Constructor<?>[] constructors =
-                type.getDeclaredConstructors(); // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（构造器元数据封装）
+                type.getDeclaredConstructors(); // ReflectUtils 为反射基础设施本体（构造器元数据封装）
         if (DECLARED_CONSTRUCTOR_CACHE.size() < DECLARED_CONSTRUCTOR_CACHE_MAX) {
             DECLARED_CONSTRUCTOR_CACHE.put(type, constructors);
         }
@@ -311,7 +310,7 @@ public final class ReflectUtils {
             return cached;
         }
         Field[] fields =
-                type.getDeclaredFields(); // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（字段元数据封装）
+                type.getDeclaredFields(); // ReflectUtils 为反射基础设施本体（字段元数据封装）
         if (DECLARED_FIELDS_CACHE.size() < REFLECT_METADATA_CACHE_MAX) {
             DECLARED_FIELDS_CACHE.put(type, fields);
         }
@@ -330,7 +329,7 @@ public final class ReflectUtils {
             return cached;
         }
         Method[] methods =
-                type.getDeclaredMethods(); // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（方法元数据封装）
+                type.getDeclaredMethods(); // ReflectUtils 为反射基础设施本体（方法元数据封装）
         if (DECLARED_METHODS_CACHE.size() < REFLECT_METADATA_CACHE_MAX) {
             DECLARED_METHODS_CACHE.put(type, methods);
         }
@@ -349,7 +348,7 @@ public final class ReflectUtils {
             return cached;
         }
         Method[] methods =
-                type.getMethods(); // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（方法元数据封装）
+                type.getMethods(); // ReflectUtils 为反射基础设施本体（方法元数据封装）
         if (PUBLIC_METHODS_CACHE.size() < REFLECT_METADATA_CACHE_MAX) {
             PUBLIC_METHODS_CACHE.put(type, methods);
         }
@@ -841,7 +840,7 @@ public final class ReflectUtils {
                 while (c != null) {
                     try {
                         java.lang.reflect.Field f =
-                                c.getDeclaredField(fieldName); // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（unreflectGetter）
+                                c.getDeclaredField(fieldName); // ReflectUtils 为反射基础设施本体（unreflectGetter）
                         // Java 9+ 使用 privateLookupIn：解决内部类/嵌套类私有字段的方法处理权限问题
                         MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(c, LOOKUP);
                         return lookup.unreflectGetter(f);
@@ -873,7 +872,7 @@ public final class ReflectUtils {
                 while (c != null) {
                     try {
                         java.lang.reflect.Field f =
-                                c.getDeclaredField(fieldName); // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（unreflectSetter）
+                                c.getDeclaredField(fieldName); // ReflectUtils 为反射基础设施本体（unreflectSetter）
                         // Java 9+ 使用 privateLookupIn：解决内部类/嵌套类私有字段的方法处理权限问题
                         MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(c, LOOKUP);
                         return lookup.unreflectSetter(f);
@@ -899,7 +898,7 @@ public final class ReflectUtils {
         Class<?> c = clazz;
         while (c != null) {
             try {
-                return c.getDeclaredField(name); // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（findField 对外封装）
+                return c.getDeclaredField(name); // ReflectUtils 为反射基础设施本体（findField 对外封装）
             } catch (NoSuchFieldException e) {
                 c = c.getSuperclass();
             }
@@ -935,7 +934,7 @@ public final class ReflectUtils {
         }
         java.util.List<java.lang.reflect.Field> fields = Wraps.list();
         for (Class<?> c : hierarchy) {
-            // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（getPersistentFields 对外封装）
+            // ReflectUtils 为反射基础设施本体（getPersistentFields 对外封装）
             for (java.lang.reflect.Field f : declaredFields(c)) {
                 int mods = f.getModifiers();
                 if (Modifier.isStatic(mods) || Modifier.isTransient(mods) || f.isSynthetic()) {
@@ -1065,7 +1064,7 @@ public final class ReflectUtils {
             return null;
         }
         try {
-            return clazz.getMethod(methodName, paramTypes); // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（findMethod 对外封装）
+            return clazz.getMethod(methodName, paramTypes); // ReflectUtils 为反射基础设施本体（findMethod 对外封装）
         } catch (NoSuchMethodException e) {
             log.debug("[ReflectUtils] 未找到公共方法: {}.{}({} 个参数)", clazz.getSimpleName(), methodName,
                     paramTypes.length);
@@ -1090,7 +1089,7 @@ public final class ReflectUtils {
             return null;
         }
         try {
-            // [P3C 1.10 豁免] ReflectUtils 为反射基础设施本体（findDeclaredMethod 对外封装）
+            // ReflectUtils 为反射基础设施本体（findDeclaredMethod 对外封装）
             return clazz.getDeclaredMethod(methodName, paramTypes);
         } catch (NoSuchMethodException e) {
             log.debug("[ReflectUtils] 未找到声明方法: {}.{}({} 个参数)", clazz.getSimpleName(), methodName,

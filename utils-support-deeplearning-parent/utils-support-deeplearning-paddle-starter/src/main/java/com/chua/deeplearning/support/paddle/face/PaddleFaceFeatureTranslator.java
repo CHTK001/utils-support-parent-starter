@@ -33,7 +33,6 @@ public class PaddleFaceFeatureTranslator implements Translator<Image, float[]> {
         if (!array.getDataType().equals(DataType.FLOAT32)) {
             array = array.toType(DataType.FLOAT32, false);
         }
-        // [P3C A20 豁免]
         array = array.transpose(2, 0, 1).div(255f);
         NDArray mean = ctx.getNDManager().create(new float[]{0.5f, 0.5f, 0.5f}, new Shape(3, 1, 1));
         NDArray std = ctx.getNDManager().create(new float[]{0.5f, 0.5f, 0.5f}, new Shape(3, 1, 1));
@@ -47,7 +46,7 @@ public class PaddleFaceFeatureTranslator implements Translator<Image, float[]> {
     @Override
     public float[] processOutput(TranslatorContext ctx, NDList list) {
         NDArray emb = list.singletonOrThrow();
-        if (emb.getShape().dimension() > 1 && emb.getShape().get(0) == 1) { // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        if (emb.getShape().dimension() > 1 && emb.getShape().get(0) == 1) { // 张量形状维度下标（Shape 维度数组，非集合首元素）
             emb = emb.squeeze(0);
         }
         return emb.toFloatArray();

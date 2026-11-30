@@ -55,7 +55,6 @@ public class DefaultScatter implements Scatter {
             warmupMillis = Math.min(setting.getAutoDiscoveryIntervalMillis(), 500L);
         }
         if (warmupMillis > 0) {
-            // [P3C A20 豁免]
             Thread.sleep(warmupMillis);
         }
 

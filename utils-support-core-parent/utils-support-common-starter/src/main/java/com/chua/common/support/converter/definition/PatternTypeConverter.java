@@ -19,7 +19,7 @@ public class PatternTypeConverter implements TypeConverter<Pattern> {
 
     /**
      * 已编译正则缓存：Pattern 不可变且线程安全，可全局复用
-     * [P3C C1 修复] 动态正则无法提升为类级常量，改为缓存复用，避免方法内重复编译
+     * 动态正则无法提升为类级常量，改为缓存复用，避免方法内重复编译
      */
     private static final Map<String, Pattern> PATTERN_CACHE = new ConcurrentHashMap<>();
 
@@ -42,7 +42,7 @@ public class PatternTypeConverter implements TypeConverter<Pattern> {
     @Override
     public Pattern convert(Object value) {
         if (value instanceof String) {
-            // [P3C C1 修复] 编译结果进缓存复用，同一正则只编译一次
+            // 编译结果进缓存复用，同一正则只编译一次
             return PATTERN_CACHE.computeIfAbsent((String) value, Pattern::compile);
         }
         return null;

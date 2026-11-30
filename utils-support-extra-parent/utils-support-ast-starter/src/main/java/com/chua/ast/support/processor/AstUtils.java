@@ -42,7 +42,7 @@ public final class AstUtils {
         // 方式 1：从 JavacProcessingEnvironment 获取 Context（JDK 25+ 支持 getContext() 方法）
         try {
             Class<?> javacEnvClass =
-                    // [P3C 1.10 豁免] javac 编译器内部实现类，本模块未依赖 utils-support-common-starter，无 ReflectUtils 可用
+                    // javac 编译器内部实现类，本模块未依赖 utils-support-common-starter，无 ReflectUtils 可用
                     Class.forName("com.sun.tools.javac.processing.JavacProcessingEnvironment");
             if (javacEnvClass.isInstance(processingEnv)) {
                 try {
@@ -52,7 +52,7 @@ public final class AstUtils {
                     // JDK 25 以下版本没有 getContext() 方法，尝试直接反射 context 字段
                     try {
                         Field contextField =
-                                // [P3C 1.10 豁免] javac 内部类私有字段（JDK 版本差异适配），官方未提供公开访问 API
+                                // javac 内部类私有字段（JDK 版本差异适配），官方未提供公开访问 API
                                 javacEnvClass.getDeclaredField("context");
                         ReflectUtils.setAccessibleAccessible(contextField);
                         return (com.sun.tools.javac.util.Context) contextField.get(processingEnv);
@@ -72,7 +72,7 @@ public final class AstUtils {
             for (String fieldName : new String[]{"context", "treeContext"}) {
                 try {
                     Field contextField =
-                            // [P3C 1.10 豁免] javac 内部类 JavacTrees 私有字段，官方未提供公开访问 API
+                            // javac 内部类 JavacTrees 私有字段，官方未提供公开访问 API
                             com.sun.tools.javac.api.JavacTrees.class.getDeclaredField(fieldName);
                     ReflectUtils.setAccessibleAccessible(contextField);
                     return (com.sun.tools.javac.util.Context) contextField.get(javacTrees);
@@ -373,7 +373,7 @@ public final class AstUtils {
  // 通过 父 字段向上遍历 AST 树
             try {
                 Field parentField =
-                        // [P3C 1.10 豁免] javac 内部 JCTree.parent 私有字段，官方未提供向上访问 API
+                        // javac 内部 JCTree.parent 私有字段，官方未提供向上访问 API
                         JCTree.class.getDeclaredField("parent");
                 ReflectUtils.setAccessibleAccessible(parentField);
                 parent = (JCTree) parentField.get(parent);

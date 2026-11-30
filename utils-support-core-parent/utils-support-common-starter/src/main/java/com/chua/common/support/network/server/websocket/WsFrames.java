@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 协议常量与魔法值场景，豁免。
 package com.chua.common.support.network.server.websocket;
 
 import java.io.EOFException;

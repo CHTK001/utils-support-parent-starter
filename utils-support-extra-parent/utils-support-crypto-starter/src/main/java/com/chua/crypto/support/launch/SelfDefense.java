@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.crypto.support.launch;
 
 import java.lang.management.ManagementFactory;
@@ -116,7 +115,7 @@ public final class SelfDefense {
      * @param mode 防护模式
      */
     private static void startToolkitScanner(String mode) {
-// [P3C C1 豁免] 守护/后台线程：有独立生命周期，不适合交给通用执行器
+// 守护/后台线程：有独立生命周期，不适合交给通用执行器
         Thread scanner = new Thread(() -> {
             while (true) {
                 try {

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 角度分箱含魔法值（binwidth/offset），豁免。
 package com.chua.deeplearning.support.onnx.uniface;
 
 import ai.djl.modality.cv.Image;

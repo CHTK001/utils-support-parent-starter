@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.network.server;
 
 import lombok.AllArgsConstructor;
@@ -449,7 +448,7 @@ public class ServerSetting {
 
         sb.append("事件循环数: ").append(eventLoops).append("\n");
         if (eventLoops < cpus && windows) {
-            // [P3C W1 豁免] 参数已足够说明问题，不需要写成常量
+            // 参数已足够说明问题，不需要写成常量
             sb.append("  -> 太多: Windows 下单进程的事件循环数被硬限定为 4，再多会丢读事件，只能接受\n");
         }
         sb.append("最大连接数: ").append(maxConnections).append("\n");
@@ -471,7 +470,6 @@ public class ServerSetting {
         printDiagnosis(sb.toString());
     }
 
-    // [P3C MJ-方法注释 豁免]
     private void printDiagnosis(String diag) {
         log.warn(diag);
     }
@@ -534,7 +532,7 @@ public class ServerSetting {
      */
     private static long readFdLimit() {
         try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile("/proc/self/limits", "r")) {
-            // [P3C W2 豁免] Linux 专用路径
+            // Linux 专用路径
             String line;
             while ((line = raf.readLine()) != null) {
                 if (line.stripLeading().startsWith("Max open files")) {

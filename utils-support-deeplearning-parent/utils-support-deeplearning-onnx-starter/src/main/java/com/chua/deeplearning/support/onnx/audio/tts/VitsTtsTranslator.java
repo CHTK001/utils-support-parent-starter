@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.audio.tts;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -345,7 +344,7 @@ public class VitsTtsTranslator {
             inputs.put("speaker", speaker);
             try (OrtSession.Result result = session.run(inputs)) {
                 OnnxTensor audioTensor =
-                        (OnnxTensor) result.get(0); // [P3C 3.7 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                        (OnnxTensor) result.get(0); // OrtSession.Result 模型输出索引（非 List/Collection）
                 FloatBuffer fb = audioTensor.getFloatBuffer();
                 float[] out = new float[fb.remaining()];
                 fb.get(out);

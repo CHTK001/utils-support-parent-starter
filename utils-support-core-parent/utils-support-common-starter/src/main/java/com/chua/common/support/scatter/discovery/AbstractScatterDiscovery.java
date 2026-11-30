@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.scatter.discovery;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -266,9 +265,7 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
         }
         loadPersistedNodes();
         registerSelf();
-// [P3C C1 豁免] 场景化创建线程，需文档化
         discoveryExecutor = new ScheduledThreadPoolExecutor(1, r -> {
-// [P3C C1 豁免] 场景化创建线程，需文档化
                     Thread t = new Thread(r, "scatter-discovery");
                     t.setDaemon(true);
                     return t;

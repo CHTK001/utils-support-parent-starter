@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.ai.chat.indicator;
 
 import com.chua.common.support.ai.chat.ChatClientIndicator;
@@ -94,7 +93,7 @@ public final class ChatClientIndicators {
             case MODELS_DEV -> new ModelsDevChatClientIndicator(spec.modelsDevKey);
             case AIHOT -> new AiHotChatClientIndicator(effective);
             case NONE -> null;
-            // [P3C] 兜底：未知类型按「无可用来源」处理，返回 null
+            // 兜底：未知类型按「无可用来源」处理，返回 null
             default -> null;
         };
     }

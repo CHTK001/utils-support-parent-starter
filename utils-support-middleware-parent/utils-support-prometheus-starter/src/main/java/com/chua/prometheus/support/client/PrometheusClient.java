@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.prometheus.support.client;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -694,7 +693,7 @@ public class PrometheusClient implements AutoCloseable {
                 throw new RemoteExecutionException("[Prometheus] " + path + " 的 scalar 结果不是值对: " + brief(str(raw)));
             }
             PrometheusMetric metric = new PrometheusMetric();
-            // [P3C 四十一 豁免] <原因: JsonArray 元素下标访问，非 java.util.List>
+            // <原因: JsonArray 元素下标访问，非 java.util.List>
             metric.setTimestamp(epochSeconds(pair.get(0), "result 时间位", path));
             metric.setValue(parseSampleValue(pair));
             result.getResult().add(metric);
@@ -716,7 +715,7 @@ public class PrometheusClient implements AutoCloseable {
             m.setMetric(toStringMap(asObject(item.get("metric"))));
             if (TYPE_VECTOR.equals(resultType)) {
                 JsonArray pair = requireArray(item, "value", path + ".result[" + i + "]");
-                // [P3C 四十一 豁免] <原因: JsonArray 元素下标访问，非 java.util.List>
+                // <原因: JsonArray 元素下标访问，非 java.util.List>
                 m.setTimestamp(epochSeconds(pair.get(0), "value 时间位", path));
                 m.setValue(parseSampleValue(pair));
             } else {
@@ -761,7 +760,7 @@ public class PrometheusClient implements AutoCloseable {
         if (pair.size() < 2) {
             throw new RemoteExecutionException("[Prometheus] 值对元素不足, 期望 [时间戳, 值], 实际: " + brief(pair.toJSONString()));
         }
-        Object valueObj = pair.get(1); // [P3C 四十一 豁免] <原因: JsonArray 元素下标访问，非 java.util.List>
+        Object valueObj = pair.get(1); // <原因: JsonArray 元素下标访问，非 java.util.List>
         if (valueObj == null) {
             throw new RemoteExecutionException("[Prometheus] 值对的数值位为 null: " + brief(pair.toJSONString()));
         }

@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.ast.support.trace;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -622,7 +621,7 @@ public final class TraceContext {
                 }
             } catch (Throwable ignored) { slf4jAvailable = false; }
         }
-        // [P3C E1 豁免] SLF4J 不可用时，trace 树形输出通过日志回退通道的最佳可尝试输出，
+        // SLF4J 不可用时，trace 树形输出通过日志回退通道的最佳可尝试输出，
         // 不直写 System.out（Debug 输出，非错误路径）
         logSlf4j(sb.toString());
     }
@@ -674,7 +673,7 @@ public final class TraceContext {
      */
     private static void initMdcHandles() {
         try {
-            // [P3C 1.10 豁免] 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用（未依赖 utils-support-common-starter）
+            // 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用（未依赖 utils-support-common-starter）
             Class<?> c = Class.forName("org.slf4j.MDC");
             MethodHandles.Lookup l = MethodHandles.lookup();
             mdcPutHandle = l.unreflect(c.getMethod("put", String.class, String.class));
@@ -689,14 +688,14 @@ public final class TraceContext {
     */
     private static Object getLogger() throws Throwable {
         if (logger == null && slf4jAvailable) {
-            // [P3C 1.10 豁免] 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用
+            // 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用
             Class<?> fc = Class.forName("org.slf4j.LoggerFactory");
             MethodHandle fh = MethodHandles.lookup().findStatic(fc, "getLogger",
-                    // [P3C 1.10 豁免] 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用
+                    // 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用
                     MethodType.methodType(Class.forName("org.slf4j.Logger"), Class.class));
             logger = fh.invoke(TraceContext.class);
             loggerInfoHandle = MethodHandles.lookup().unreflect(
-                    // [P3C 1.10 豁免] 可选依赖 Logger 实例为运行时类型，需按名取 info 方法句柄
+                    // 可选依赖 Logger 实例为运行时类型，需按名取 info 方法句柄
                     logger.getClass().getMethod("info", String.class));
         }
         return logger;
@@ -706,11 +705,11 @@ public final class TraceContext {
      * 初始化slf4j处理。
      */
     private static void initSlf4jHandle() {
-        // [P3C 1.10] 仅探测 SLF4J 是否在 classpath 上（可选依赖），本模块无 ReflectUtils 可用
+        // 仅探测 SLF4J 是否在 classpath 上（可选依赖），本模块无 ReflectUtils 可用
         try { Class.forName("org.slf4j.LoggerFactory"); }
         catch (Exception e) {
             slf4jAvailable = false;
-            // [P3C F1] 软探测失败时必须记录日志，禁止空 catch
+            // 软探测失败时必须记录日志，禁止空 catch
             logSlf4j("SLF4J 不可用，链路追踪降级输出");
         }
     }

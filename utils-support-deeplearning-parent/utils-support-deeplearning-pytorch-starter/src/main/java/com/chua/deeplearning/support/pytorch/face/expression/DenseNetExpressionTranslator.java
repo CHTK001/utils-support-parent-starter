@@ -66,7 +66,7 @@ public class DenseNetExpressionTranslator implements Translator<Image, Classific
     public NDList processInput(TranslatorContext ctx, Image input) {
         NDArray array = input.toNDArray(ctx.getNDManager(), Image.Flag.COLOR);
         Shape shape = array.getShape();
-        long height = shape.get(0); // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        long height = shape.get(0); // 张量形状维度下标（Shape 维度数组，非集合首元素）
         long width = shape.get(1);
         if (height != imageSize || width != imageSize) {
             array = NDImageUtils.resize(array, imageSize, imageSize);
@@ -85,7 +85,7 @@ public class DenseNetExpressionTranslator implements Translator<Image, Classific
     @Override
     public Classifications processOutput(TranslatorContext ctx, NDList list) {
         NDArray output = list.singletonOrThrow();
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (output.getShape().dimension() > 1 && output.getShape().get(0) == 1) {
             output = output.squeeze(0);
         }

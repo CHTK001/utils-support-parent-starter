@@ -12,7 +12,7 @@ import com.chua.common.support.utils.StringUtils;
  *
  * <p>设计约定：全部方法接受 {@code null} 并返回 {@code false}，不抛异常；
  * 入参在匹配前统一 {@code trim()}，避免脏数据里的首尾空白导致误判。
- * 所有正则在类加载时预编译（P3C 1.9.1），不在方法内重复编译。</p>
+ * 所有正则在类加载时预编译，不在方法内重复编译。</p>
  *
  * @author CH
  * @since 4.0.0.42

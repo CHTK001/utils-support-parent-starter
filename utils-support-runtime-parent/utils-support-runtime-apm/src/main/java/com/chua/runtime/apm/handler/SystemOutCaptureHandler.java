@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.runtime.apm.handler;
 
 import com.chua.runtime.plugin.Plugin;
@@ -21,7 +20,6 @@ import com.chua.common.support.utils.StringUtils;
 /**
  * 系统输出捕获处理器 — 重定向 {@link System#out} / {@link System#err} 到 APM 日志流。
  *
-// [P3C E1 豁免] 场景化输出，非业务日志
  * <p>应用直接使用 {@code System.out.println()} / {@code printStackTrace()} 时，
  * 普通 LogHandler 无法感知。该处理器通过 {@link System#setOut} 包装流，
  * 按行拆分并记录到有界环形缓冲，供「实时日志」页面查看。</p>
@@ -110,9 +108,7 @@ public class SystemOutCaptureHandler implements Plugin {
         if (!started.compareAndSet(false, true)) {
             return;
         }
-        // [P3C E1 豁免]
         originalOut = System.out;
-        // [P3C E1 豁免]
         originalErr = System.err;
         try {
             System.setOut(new CaptureStream(originalOut, "STDOUT"));

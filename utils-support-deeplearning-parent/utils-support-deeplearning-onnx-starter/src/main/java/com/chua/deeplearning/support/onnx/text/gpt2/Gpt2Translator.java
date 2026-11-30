@@ -96,7 +96,7 @@ public class Gpt2Translator implements Translator<String, Classifications> {
     @Override
     public Classifications processOutput(TranslatorContext ctx, NDList list) {
         NDArray logits = list.singletonOrThrow();
-        // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        // 张量形状维度下标（Shape 维度数组，非集合首元素）
         if (logits.getShape().dimension() == 2 && logits.getShape().get(0) == 1) {
             logits = logits.squeeze(0);
         }
@@ -108,7 +108,6 @@ public class Gpt2Translator implements Translator<String, Classifications> {
 
         List<String> tokens = Wraps.list();
         List<Double> probabilities = Wraps.list();
-        // [P3C A20 豁免]
         int topK = Math.min(10, vocabSize);
         int[] indices = topKIndices(scores, topK);
         double sum = 0;

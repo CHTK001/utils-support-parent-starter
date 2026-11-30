@@ -213,7 +213,7 @@ public class TencentSmsMessagePush implements MessagePush {
                     new com.tencentcloudapi.sms.v20210111.SmsClient(credential, "ap-guangzhou", clientProfile);
 
             long offset = 0;
-            // [P3C A20 豁免] 单页大小：腾讯云 SMS 模板查询接口一次最多返回 50 条
+            // 单页大小：腾讯云 SMS 模板查询接口一次最多返回 50 条
             long limit = 50;
             while (true) {
                 DescribeSmsTemplateListRequest req = new DescribeSmsTemplateListRequest();

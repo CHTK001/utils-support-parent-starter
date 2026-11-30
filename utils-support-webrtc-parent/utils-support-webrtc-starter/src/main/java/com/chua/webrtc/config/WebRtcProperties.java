@@ -38,7 +38,6 @@ public class WebRtcProperties {
         /**
          * 端口号，默认 10000
          */
-        // [P3C A20 豁免]
         private int port = 10000;
 
         /**
@@ -75,11 +74,11 @@ public class WebRtcProperties {
             this.autoStart = autoStart;
         }
 
-        public boolean isAutoClose() { // [P3C MJ-方法注释 豁免]
+        public boolean isAutoClose() {
             return autoClose;
         }
 
-        public void setAutoClose(boolean autoClose) { // [P3C MJ-方法注释 豁免]
+        public void setAutoClose(boolean autoClose) {
             this.autoClose = autoClose;
         }
     }

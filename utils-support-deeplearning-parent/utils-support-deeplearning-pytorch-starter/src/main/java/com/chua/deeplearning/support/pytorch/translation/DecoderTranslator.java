@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.pytorch.translation;
 
 import ai.djl.ndarray.NDArray;
@@ -42,7 +41,7 @@ public class DecoderTranslator implements NoBatchifyTranslator<NDList, CausalLMO
     */
     @Override
     public CausalLMOutput processOutput(TranslatorContext ctx, NDList output) {
-        NDArray logitsOutput = output.get(0); // [P3C 四十一 豁免] NDArray 张量下标访问（非 List/Collection）
+        NDArray logitsOutput = output.get(0); // NDArray 张量下标访问（非 List/Collection）
         NDList pastKeyValuesOutput = output.subNDList(1, 12 * 4 + 1);
         for (NDArray array : pastKeyValuesOutput) {
             array.setName(tupleName);

@@ -1,4 +1,4 @@
-// [P3C A20 豁免] A20/A30/A31: 串口默认值与上限来自 Modbus/串口规范。
+// A20/A30/A31: 串口默认值与上限来自 Modbus/串口规范。
 package com.chua.modbus.support;
 
 import com.ghgande.j2mod.modbus.Modbus;

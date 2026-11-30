@@ -34,7 +34,6 @@ import com.chua.common.support.utils.CollectionUtils;
  * // --- Core Pub/Sub ---
  * client.publish().subject("orders.create").body("{\"id\":1}").send();
  * client.subscribe().subject("orders.>").handler(msg -> {
-// [P3C E1 豁免] 场景化输出，非业务日志
  *     System.out.println("收到: " + new String(msg.getData()));
  * }).start();
  *
@@ -186,7 +185,7 @@ public class NatsClient implements AutoCloseable {
                             case DISCONNECTED -> log.warn("NATS 连接断开: {}", url);
                             case CLOSED -> log.info("NATS 连接关闭");
                             case DISCOVERED_SERVERS -> log.debug("NATS 发现新服务器");
-                            // [P3C 修复] 补充 default 兜底：未预期的连接状态直接暴露，避免静默忽略
+                            // 补充 default 兜底：未预期的连接状态直接暴露，避免静默忽略
                             default -> throw new IllegalStateException("未预期的取值: " + type);
                         }
                     })
@@ -429,7 +428,6 @@ public class NatsClient implements AutoCloseable {
         /**
          * 最大值reconnects
         */
-        // [P3C A20 豁免]
         private int maxReconnects = 60;
         /**
          * Pedantic

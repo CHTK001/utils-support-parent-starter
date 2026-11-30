@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.common.support.utils;
 import java.util.concurrent.ThreadLocalRandom;
 import com.chua.common.support.collection.wrap.Wraps;
@@ -91,8 +90,8 @@ public class NumberUtils {
     private static final Pattern DECIMAL_NUMBER_PATTERN =
             Pattern.compile("^" + DECIMAL_NUMBER + "$");
     /**
-     * 数值字面量中的空白与千分位逗号预编译正则（P3C 1.9.1 强制：正则必须预编译并使用）。
-     */
+ * 数值字面量中的空白与千分位逗号预编译正则。
+ */
     private static final Pattern NUMBER_NOISE_PATTERN = Pattern.compile("(\\s+|,)");
     /**
      * 空字符串常量，用于数值字面量规范化后的判空，避免魔法值。

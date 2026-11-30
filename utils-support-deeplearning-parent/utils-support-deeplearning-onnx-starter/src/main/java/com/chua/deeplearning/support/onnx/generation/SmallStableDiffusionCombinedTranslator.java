@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.deeplearning.support.onnx.generation;
 
 import ai.onnxruntime.OnnxTensor;
@@ -730,7 +729,7 @@ public class SmallStableDiffusionCombinedTranslator implements ITranslator<Objec
                      Map.of("input_ids", t),
                      Set.of(textEncoderOutput))) {
             float[][][] out = (float[][][]) result.get(0)
-                    .getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                    .getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
             float[] flat = new float[out[0].length * out[0][0].length];
             int k = 0;
             for (float[] row : out[0]) {
@@ -765,7 +764,7 @@ public class SmallStableDiffusionCombinedTranslator implements ITranslator<Objec
              OrtSession.Result r = unetSession.run(Map.of(
                      "sample", x, "timestep", tT, "encoder_hidden_states", e))) {
             float[][][][] out = (float[][][][]) r.get(0)
-                    .getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+                    .getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
             float[] flat = new float[LATENT_CHANNELS * latentH * latentW];
             int k = 0;
             for (int c = 0; c < LATENT_CHANNELS; c++) {
@@ -813,7 +812,7 @@ public class SmallStableDiffusionCombinedTranslator implements ITranslator<Objec
         try (OnnxTensor t = OnnxTensor.createTensor(env, FloatBuffer.wrap(scaled),
                      new long[]{1, LATENT_CHANNELS, latentH, latentW});
              OrtSession.Result r = vaeSession.run(Map.of("latent_sample", t))) {
-            Object raw = r.get(0).getValue(); // [P3C 四十一 豁免] OrtSession.Result 模型输出索引（非 List/Collection）
+            Object raw = r.get(0).getValue(); // OrtSession.Result 模型输出索引（非 List/Collection）
             int imgH = height;
             int imgW = width;
             float[] rr = null, gg = null, bb = null;

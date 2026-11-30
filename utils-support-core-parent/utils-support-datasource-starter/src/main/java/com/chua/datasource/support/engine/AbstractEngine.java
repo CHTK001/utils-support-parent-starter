@@ -1,4 +1,3 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。
 package com.chua.datasource.support.engine;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -6,6 +5,7 @@ import com.chua.common.support.lang.datasource.dialect.Dialect;
 import com.chua.common.support.lang.datasource.dialect.SqlName;
 import com.chua.common.support.lang.datasource.engine.Engine;
 import com.chua.common.support.lang.datasource.engine.EngineDataSource;
+import com.chua.common.support.lang.datasource.engine.SqlInvocation;
 import com.chua.common.support.lang.datasource.engine.ddl.DialectAware;
 import com.chua.common.support.lang.datasource.engine.ddl.DslManager;
 import com.chua.common.support.lang.datasource.engine.ddl.EngineAware;
@@ -18,6 +18,7 @@ import com.chua.common.support.lang.datasource.engine.wrapper.LambdaUpdateWrappe
 import com.chua.common.support.lang.datasource.engine.wrapper.QuerySql;
 import com.chua.common.support.lang.datasource.engine.wrapper.UpdateSql;
 import com.chua.common.support.lang.datasource.meta.MetaData;
+import com.chua.common.support.network.invoker.InvocationRequest;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.spi.autowire.AutoServiceAutowire;
@@ -1224,7 +1225,7 @@ public abstract class AbstractEngine implements Engine {
             }
             values.append(')');
         }
-        // [P3C 1.4 豁免] table 已由 SqlName.check 白名单校验；列名来自入参 rows 的 key，此处补白名单校验；值均为 ? 占位参数绑定
+        // table 已由 SqlName.check 白名单校验；列名来自入参 rows 的 key，此处补白名单校验；值均为 ? 占位参数绑定
         for (String column : columns) {
             if (!column.matches("^[A-Za-z0-9_]+$")) {
                 throw new IllegalArgumentException("非法标识符: " + column);
@@ -1371,5 +1372,68 @@ public abstract class AbstractEngine implements Engine {
      */
     public UserManager user() {
         throw new UnsupportedOperationException("当前引擎不支持用户管理");
+    }
+
+    /**
+     * 判断是否接受该直接式调用请求。
+     *
+     * <p>只接受 {@link SqlInvocation}，并且要求引擎具备原生语句能力
+     * （{@link #supportsSql()}）——内存/文件引擎没有 {@code SqlExecutor} 但支持 SQL 语法，
+     * 因此不能用「有没有执行器」代替这个判断。</p>
+     *
+     * @param request 请求对象
+     * @return true 表示可以交给 {@link #invoke(InvocationRequest)}
+     */
+    @Override
+    public boolean supports(InvocationRequest request) {
+        return request instanceof SqlInvocation && supportsSql();
+    }
+
+    /**
+     * 直接式调用：把 {@link SqlInvocation} 交给引擎的语句原语执行。
+     *
+     * <p>五种类型对应引擎已有的公开能力，本方法只做分派，不另造 SQL 处理：</p>
+     * <ul>
+     *   <li>{@code EXECUTE} → {@link #executeSql(String, Object...)}，结果 {@code Integer}</li>
+     *   <li>{@code QUERY} → {@link #querySql(String, Object...)}，结果 {@code List<Map<String, Object>>}</li>
+     *   <li>{@code QUERY_ONE} → 取查询首行，结果 {@code Map<String, Object>} 或 null</li>
+     *   <li>{@code COUNT} → {@link #count(String, Object...)}，结果 {@code Long}</li>
+     *   <li>{@code EXISTS} → {@link #exists(String, Object...)}，结果 {@code Boolean}</li>
+     * </ul>
+     *
+     * @param request 请求对象，必须是 {@link SqlInvocation}
+     * @return 调用结果，类型见上方说明
+     * @throws IllegalArgumentException  请求类型不对
+     * @throws UnsupportedOperationException 当前引擎不支持原生语句
+     */
+    @Override
+    public Object invoke(InvocationRequest request) {
+        if (!(request instanceof SqlInvocation invocation)) {
+            throw new IllegalArgumentException("Engine 只接受 SqlInvocation，实际: "
+                    + (request == null ? "null" : request.getClass().getName()));
+        }
+        if (!supportsSql()) {
+            throw new UnsupportedOperationException("当前引擎不支持 SQL 调用: " + getClass().getName());
+        }
+        Object[] parameters = invocation.parameterArray();
+        return switch (invocation.type()) {
+            case EXECUTE -> executeSql(invocation.sql(), parameters);
+            case QUERY -> querySql(invocation.sql(), parameters);
+            case QUERY_ONE -> queryOneRow(invocation.sql(), parameters);
+            case COUNT -> count(invocation.sql(), parameters);
+            case EXISTS -> exists(invocation.sql(), parameters);
+        };
+    }
+
+    /**
+     * 取查询结果首行（单行查询的语义与 {@link Engine#queryOne} 一致：无命中返回 null）。
+     *
+     * @param sql        语句
+     * @param parameters 绑定参数
+     * @return 首行，无结果返回 null
+     */
+    private Map<String, Object> queryOneRow(String sql, Object[] parameters) {
+        List<Map<String, Object>> rows = querySql(sql, parameters);
+        return CollectionUtils.isEmpty(rows) ? null : rows.getFirst();
     }
 }

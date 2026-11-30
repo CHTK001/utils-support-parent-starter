@@ -44,11 +44,8 @@ public class R50FaceFeatureTranslator implements Translator<Image, float[]> {
         float[] data = new float[size * size * 3];
         for (int i = 0; i < rgb.length; i++) {
             int pixel = rgb[i];
-            // [P3C A20 豁免]
             data[i * 3] = ((pixel >> 16) & 0xff) / 255f;
-            // [P3C A20 豁免]
             data[i * 3 + 1] = ((pixel >> 8) & 0xff) / 255f;
-            // [P3C A20 豁免]
             data[i * 3 + 2] = (pixel & 0xff) / 255f;
         }
 
@@ -64,7 +61,7 @@ public class R50FaceFeatureTranslator implements Translator<Image, float[]> {
     public float[] processOutput(TranslatorContext ctx, NDList list) {
         // 输出形状 [1, N]，取第一行作为特征向量
         NDArray output = list.singletonOrThrow();
-        long rows = output.getShape().get(0); // [P3C 四十一 豁免] 张量形状维度下标（Shape 维度数组，非集合首元素）
+        long rows = output.getShape().get(0); // 张量形状维度下标（Shape 维度数组，非集合首元素）
         long cols = output.getShape().get(1);
         Object arr = output.toArray();
         float[] feature;

@@ -1,4 +1,4 @@
-// [P3C A20 豁免] A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。 // [P3C FM-字段注释 豁免]
+// A20/A30/A31: 含日志/界面/SQL 字符串字面量等非业务魔法值场景，豁免。 //
 package com.chua.deeplearning.support.onnx.yolo;
 
 import com.chua.common.support.collection.wrap.Wraps;
@@ -200,7 +200,7 @@ class YoloTranslator implements Translator<Image, DetectedObjects> {
             throw new IllegalArgumentException("YOLO 输入张量必须是 3 维 HWC，实际 shape=" + shape);
         }
 
-        int height = Math.toIntExact(shape.get(0)); // [P3C 3.7 豁免] 张量形状维度下标
+        int height = Math.toIntExact(shape.get(0)); // 张量形状维度下标
         int width = Math.toIntExact(shape.get(1));
         int channels = Math.toIntExact(shape.get(2));
         float[] source = array.toFloatArray();
@@ -255,11 +255,11 @@ class YoloTranslator implements Translator<Image, DetectedObjects> {
 
         int rows;
         int cols;
-        if (outputShape.dimension() == 3 && outputShape.get(0) == 1) { // [P3C 3.7 豁免] 张量形状维度下标
+        if (outputShape.dimension() == 3 && outputShape.get(0) == 1) { // 张量形状维度下标
             rows = Math.toIntExact(outputShape.get(1));
             cols = Math.toIntExact(outputShape.get(2));
         } else if (outputShape.dimension() == 2) {
-            rows = Math.toIntExact(outputShape.get(0)); // [P3C 3.7 豁免] 张量形状维度下标
+            rows = Math.toIntExact(outputShape.get(0)); // 张量形状维度下标
             cols = Math.toIntExact(outputShape.get(1));
         } else {
             throw new IllegalArgumentException("YOLO 输出张量形状应为 [1, F, N] 或 [N, F]，实际 shape=" + outputShape);
@@ -545,7 +545,7 @@ class YoloTranslator implements Translator<Image, DetectedObjects> {
             throw new IllegalArgumentException("YOLO 输出张量必须是 2 维 [N, F]，实际 shape=" + shape);
         }
 
-        int rows = Math.toIntExact(shape.get(0)); // [P3C 3.7 豁免] 张量形状维度下标
+        int rows = Math.toIntExact(shape.get(0)); // 张量形状维度下标
         int cols = Math.toIntExact(shape.get(1));
         float[] source = array.toFloatArray();
         float[] transposed = new float[source.length];
