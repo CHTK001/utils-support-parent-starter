@@ -33,7 +33,6 @@
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>r2dbc-postgresql</artifactId>
-            <version>0.9.2.RELEASE</version>
             <scope>runtime</scope>
         </dependency>
         <!-- PostgreSQL JDBC 驱动：部署侧决定数据库产品，故 runtime 且由本模块自带 -->

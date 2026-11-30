@@ -33,7 +33,6 @@
         <dependency>
             <groupId>net.openhft</groupId>
             <artifactId>chronicle-queue</artifactId>
-            <version>5.27ea5</version>
         </dependency>
         <dependency>
             <groupId>com.chua</groupId>

@@ -38,13 +38,11 @@
         <dependency>
             <groupId>io.opentelemetry</groupId>
             <artifactId>opentelemetry-sdk-trace</artifactId>
-            <version>1.62.0</version>
         </dependency>
         <!-- 内存导出器：默认无 OTLP 传输时缓存 Span 到内存，供本地查询 -->
         <dependency>
             <groupId>io.opentelemetry</groupId>
             <artifactId>opentelemetry-sdk-testing</artifactId>
-            <version>1.62.0</version>
             <scope>compile</scope>
         </dependency>
         <!-- Spring Boot 自动配置（运行时反射 @AutoConfiguration/@ConfigurationProperties） -->

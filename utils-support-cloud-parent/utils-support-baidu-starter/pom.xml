@@ -20,7 +20,6 @@
         <dependency>
             <groupId>com.baidubce</groupId>
             <artifactId>bce-java-sdk</artifactId>
-            <version>0.10.304</version>
             <exclusions>
                 <exclusion>
                     <groupId>jdk.tools</groupId>
@@ -31,7 +30,6 @@
         <dependency>
             <groupId>com.baidubce</groupId>
             <artifactId>qianfan</artifactId>
-            <version>0.1.6</version>
         </dependency>
     </dependencies>
 </project>

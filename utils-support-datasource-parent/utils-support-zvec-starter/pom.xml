@@ -26,7 +26,6 @@
         <dependency>
             <groupId>org.zvec</groupId>
             <artifactId>zvec-java</artifactId>
-            <version>0.8.0</version>
         </dependency>
     </dependencies>
 </project>

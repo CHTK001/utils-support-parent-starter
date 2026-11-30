@@ -13,6 +13,7 @@
     <description>Apache SkyWalking 可观测性集成模块，提供 OAP GraphQL 客户端与 OtnlEngine 引擎实现（不引入 SkyWalking 官方依赖）</description>
 
     <dependencies>
+        <!-- Shared SPI and reflection utilities for OAP engine and optional trace-context integration -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
@@ -28,6 +29,7 @@
             <artifactId>spring-boot-autoconfigure</artifactId>
             <scope>compile</scope>
         </dependency>
+        <!-- 配置元数据处理器仅用于编译期生成 Spring Boot 配置提示，不进入运行时 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-configuration-processor</artifactId>

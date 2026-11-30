@@ -20,12 +20,13 @@
         <dependency>
             <groupId>com.aliyun</groupId>
             <artifactId>dingtalk</artifactId>
-            <version>2.2.65</version>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>
+        <!-- 变体例外：根 dependencyManagement 管理的是 android 变体（2.0.66.android8），
+             本模块需要标准制品（android 变体缺 util.Wrapper），故保留 2.0.65 标准版的 inline 版本。 -->
         <dependency>
             <groupId>com.alibaba.fastjson2</groupId>
             <artifactId>fastjson2</artifactId>

@@ -33,9 +33,11 @@
     <properties>
         <maven.jar.plugin.version>3.5.1</maven.jar.plugin.version>
         <maven.source.plugin.version>3.4.0</maven.source.plugin.version>
-        <!-- 传递给子模块：utils-support-common-starter 直接依赖 org.ow2.asm:asm 并引用该属性，
-             若此处不定义则属性无法解析，依赖会以字面量 ${asm.version} 出现在仓库路径中并导致离线构建失败 -->
-        <asm.version>9.9.1</asm.version>
+        <!-- asm.version 只在 utils-support-parent-starter/pom.xml 单源定义（9.11.1）。
+             此处原私设 9.9.1，会覆盖根值：core-parent 子树（common/datasource/spring…）拿到 9.9.1，
+             而 extra-parent 子树（asm/crypto-starter 走根托管）拿到 9.11.1，同族 asm 与 asm-commons
+             在跨子树依赖里版本不一致，正是根 POM 注释警告的 NoSuchMethodError 场景。
+             2026-11-30 删除该覆盖，统一随根属性；不要在子模块重设同名属性。 -->
     </properties>
     <dependencyManagement>
         <dependencies>

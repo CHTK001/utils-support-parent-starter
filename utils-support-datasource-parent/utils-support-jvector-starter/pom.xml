@@ -19,7 +19,6 @@
         <dependency>
             <groupId>io.github.jbellis</groupId>
             <artifactId>jvector</artifactId>
-            <version>4.0.1</version>
         </dependency>
 
 

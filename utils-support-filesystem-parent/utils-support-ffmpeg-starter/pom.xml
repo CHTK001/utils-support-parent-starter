@@ -23,7 +23,6 @@
         <dependency>
             <groupId>com.github.kokorin.jaffree</groupId>
             <artifactId>jaffree</artifactId>
-            <version>2024.08.29</version>
         </dependency>
         <!-- 屏幕采集公开的 Frame 类型与 Java2DFrameConverter；原生编解码由 javacv 实现模块提供 -->
         <dependency>

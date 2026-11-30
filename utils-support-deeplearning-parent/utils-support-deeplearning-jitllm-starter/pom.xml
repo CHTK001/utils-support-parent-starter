@@ -38,7 +38,6 @@
         <dependency>
             <groupId>de.kherud</groupId>
             <artifactId>llama</artifactId>
-            <version>4.2.0</version>
         </dependency>
     </dependencies>
 </project>

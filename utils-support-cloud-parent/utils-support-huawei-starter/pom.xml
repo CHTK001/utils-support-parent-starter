@@ -20,7 +20,6 @@
         <dependency>
             <groupId>com.huaweicloud</groupId>
             <artifactId>esdk-obs-java</artifactId>
-            <version>3.26.6</version>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>

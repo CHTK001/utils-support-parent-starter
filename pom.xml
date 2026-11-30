@@ -29,7 +29,6 @@
         <utils.version>4.0.0.51</utils.version>
         <djl.version>0.36.0</djl.version>
 
-        <skipTests>true</skipTests>
         <calcite.version>1.42.0</calcite.version>
         <okhttp.version>5.5.1</okhttp.version>
         
@@ -170,7 +169,8 @@
         <jedis.version>8.0.2</jedis.version>
         <redisson.version>4.8.0</redisson.version>
         <netty.all.version>4.2.21.Final</netty.all.version>
-        <commons.net.version>3.12.0</commons.net.version>
+        <!-- 单源管理：commons-net 只用本属性，子模块（network-parent/ftp-starter）不得再声明同名属性 -->
+        <commons.net.version>3.13.0</commons.net.version>
         <commons.cli.version>1.11.0</commons.cli.version>
         <dubbo.version>3.3.6</dubbo.version>
         <!--
@@ -1473,8 +1473,10 @@
             <dependency>
                 <groupId>commons-net</groupId>
                 <artifactId>commons-net</artifactId>
-                <!-- 2026-11-22 修复假版本：20030805.205232（2003 年垃圾时间戳坐标）→ ${commons.net.version}(3.12.0)。
-                     此前版本号数值上大于真实版，versions 插件误判「已最新」，故未出现在过期报告里。 -->
+                <!-- 2026-11-22 修复假版本：20030805.205232（2003 年垃圾时间戳坐标）→ ${commons.net.version}(3.13.0)。
+                      此前版本号数值上大于真实版，versions 插件误判「已最新」，故未出现在过期报告里。
+                      2026-11-30 收敛单源：原 network-parent 私设 3.13.0 覆盖本值（致 3.12.0 实际未被使用），
+                      现统一提到这里，network-parent 的重复属性与重复托管条目已删除。 -->
                 <version>${commons.net.version}</version>
             </dependency>
             <dependency>
@@ -1863,10 +1865,13 @@
               原先父 POM 只托管了 asm 本体，漏了同族的 asm-commons，
               而 spring-boot-dependencies BOM 也不含 org.ow2.asm 任何坐标
               （已实测：BOM 全文不含 "ow2.asm"），导致该坐标属三仓托管链之外的孤儿：
-                - utils-support-crypto-starter   硬编码 9.9.1（与 asm.version 巧合相同）
-                - utils-support-runtime-spy      硬编码 9.7.1（真实落后）
+                - utils-support-crypto-starter   曾硬编码 9.9.1
+                - utils-support-runtime-spy      曾硬编码 9.7.1（真实落后）
               同族 asm / asm-commons 必须同版本，否则运行期会抛 NoSuchMethodError，
               与本仓 bytedeco 全家桶同号是同一类约束，故一并挂在 ${asm.version} 上。
+              2026-11-30 收敛：crypto-starter / runtime-spy / asm-starter / common-starter
+              均已改为不写版本、随本属性解析；core-parent 曾私设 asm.version=9.9.1 覆盖本值，
+              已删除。新增消费方一律不得再写版本或同名属性。
             -->
             <dependency>
                 <groupId>org.ow2.asm</groupId>
@@ -2124,6 +2129,446 @@
                 <groupId>com.aliyun</groupId>
                 <artifactId>openapiutil</artifactId>
                 <version>${aliyun.openapiutil.version}</version>
+            </dependency>
+            <!-- 版本单源收口：以下 74 个三方制品原先只在各业务模块 inline 声明版本，
+                 现统一上提到根 dependencyManagement；子模块不再写 <version>，值与原子模块内联值逐一相同。 -->
+            <dependency>
+                <groupId>ai.djl</groupId>
+                <artifactId>api</artifactId>
+                <!-- 版本单源：原 utils-support-deeplearning-onnx-starter 内联声明 -->
+                <version>0.36.0</version>
+            </dependency>
+            <dependency>
+                <groupId>ai.djl.huggingface</groupId>
+                <artifactId>tokenizers</artifactId>
+                <!-- 版本单源：原 utils-support-deeplearning-onnx-starter 内联声明 -->
+                <version>0.36.0</version>
+            </dependency>
+            <dependency>
+                <groupId>ai.djl.onnxruntime</groupId>
+                <artifactId>onnxruntime-engine</artifactId>
+                <!-- 版本单源：原 utils-support-deeplearning-onnx-starter 内联声明 -->
+                <version>0.36.0</version>
+            </dependency>
+            <dependency>
+                <groupId>ai.djl.paddlepaddle</groupId>
+                <artifactId>paddlepaddle-engine</artifactId>
+                <!-- 版本单源：原 utils-support-deeplearning-paddle-starter 内联声明 -->
+                <version>0.27.0</version>
+            </dependency>
+            <dependency>
+                <groupId>ai.djl.paddlepaddle</groupId>
+                <artifactId>paddlepaddle-model-zoo</artifactId>
+                <!-- 版本单源：原 utils-support-deeplearning-paddle-starter 内联声明 -->
+                <version>0.27.0</version>
+            </dependency>
+            <dependency>
+                <groupId>ai.djl.pytorch</groupId>
+                <artifactId>pytorch-engine</artifactId>
+                <!-- 版本单源：原 utils-support-deeplearning-pytorch-starter 内联声明 -->
+                <version>0.36.0</version>
+            </dependency>
+            <dependency>
+                <groupId>ai.djl.pytorch</groupId>
+                <artifactId>pytorch-model-zoo</artifactId>
+                <!-- 版本单源：原 utils-support-deeplearning-pytorch-starter 内联声明 -->
+                <version>0.36.0</version>
+            </dependency>
+            <dependency>
+                <groupId>ai.z.openapi</groupId>
+                <artifactId>zai-sdk</artifactId>
+                <!-- 版本单源：原 utils-support-zai-starter 内联声明 -->
+                <version>0.3.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.alipay.sdk</groupId>
+                <artifactId>alipay-sdk-java</artifactId>
+                <!-- 版本单源：原 utils-support-alibaba-starter 内联声明 -->
+                <version>4.40.1026.ALL</version>
+            </dependency>
+            <dependency>
+                <groupId>com.aliyun</groupId>
+                <artifactId>dingtalk</artifactId>
+                <!-- 版本单源：原 utils-support-dingding-starter 内联声明 -->
+                <version>2.2.65</version>
+            </dependency>
+            <dependency>
+                <groupId>com.amazonaws</groupId>
+                <artifactId>aws-java-sdk-s3</artifactId>
+                <!-- 版本单源：原 utils-support-amazon-starter 内联声明 -->
+                <version>1.12.797</version>
+            </dependency>
+            <dependency>
+                <groupId>com.baidubce</groupId>
+                <artifactId>bce-java-sdk</artifactId>
+                <!-- 版本单源：原 utils-support-baidu-starter 内联声明 -->
+                <version>0.10.304</version>
+            </dependency>
+            <dependency>
+                <groupId>com.baidubce</groupId>
+                <artifactId>qianfan</artifactId>
+                <!-- 版本单源：原 utils-support-baidu-starter 内联声明 -->
+                <version>0.1.6</version>
+            </dependency>
+            <dependency>
+                <groupId>com.clickhouse</groupId>
+                <artifactId>clickhouse-jdbc</artifactId>
+                <!-- 版本单源：原 utils-support-clickhouse-starter 内联声明 -->
+                <version>0.6.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.clickhouse</groupId>
+                <artifactId>clickhouse-r2dbc</artifactId>
+                <!-- 版本单源：原 utils-support-clickhouse-starter 内联声明 -->
+                <version>0.6.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.dampcake</groupId>
+                <artifactId>bencode</artifactId>
+                <!-- 版本单源：原 utils-support-dht-starter 内联声明 -->
+                <version>1.4.2</version>
+            </dependency>
+            <dependency>
+                <groupId>com.drewnoakes</groupId>
+                <artifactId>metadata-extractor</artifactId>
+                <!-- 版本单源：原 utils-support-filestorage-starter 内联声明 -->
+                <version>2.19.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.ghgande</groupId>
+                <artifactId>j2mod</artifactId>
+                <!-- 版本单源：原 utils-support-modbus-starter 内联声明 -->
+                <version>3.2.1</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.kokorin.jaffree</groupId>
+                <artifactId>jaffree</artifactId>
+                <!-- 版本单源：原 utils-support-ffmpeg-starter 内联声明 -->
+                <version>2024.08.29</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.victools</groupId>
+                <artifactId>jsonschema-generator</artifactId>
+                <!-- 版本单源：原 utils-support-alibaba-starter 内联声明 -->
+                <version>4.38.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.google.genai</groupId>
+                <artifactId>google-genai</artifactId>
+                <!-- 版本单源：原 utils-support-google-starter 内联声明 -->
+                <version>1.73.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.huaweicloud</groupId>
+                <artifactId>esdk-obs-java</artifactId>
+                <!-- 版本单源：原 utils-support-huawei-starter 内联声明 -->
+                <version>3.26.6</version>
+            </dependency>
+            <dependency>
+                <groupId>com.microsoft.onnxruntime</groupId>
+                <artifactId>onnxruntime</artifactId>
+                <!-- 版本单源：原 utils-support-deeplearning-laya-starter 内联声明 -->
+                <version>1.30.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.oracle.database.r2dbc</groupId>
+                <artifactId>oracle-r2dbc</artifactId>
+                <!-- 版本单源：原 utils-support-oracle-starter 内联声明 -->
+                <version>1.3.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.qcloud</groupId>
+                <artifactId>cos_api</artifactId>
+                <!-- 版本单源：原 utils-support-hunyuan-starter 内联声明 -->
+                <version>5.6.279</version>
+            </dependency>
+            <dependency>
+                <groupId>com.squareup.retrofit2</groupId>
+                <artifactId>converter-moshi</artifactId>
+                <!-- 版本单源：原 utils-support-influxdb-starter 内联声明 -->
+                <version>2.9.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.tencentcloudapi</groupId>
+                <artifactId>tencentcloud-sdk-java-hunyuan</artifactId>
+                <!-- 版本单源：原 utils-support-hunyuan-starter 内联声明 -->
+                <version>3.2.32</version>
+            </dependency>
+            <dependency>
+                <groupId>com.twelvemonkeys.imageio</groupId>
+                <artifactId>imageio-psd</artifactId>
+                <!-- 版本单源：原 utils-support-filestorage-starter 内联声明 -->
+                <version>3.15.2</version>
+            </dependency>
+            <dependency>
+                <groupId>com.zendesk</groupId>
+                <artifactId>mysql-binlog-connector-java</artifactId>
+                <!-- 版本单源：原 utils-support-datalake-cdc-starter 内联声明 -->
+                <version>0.25.6</version>
+            </dependency>
+            <dependency>
+                <groupId>de.kherud</groupId>
+                <artifactId>llama</artifactId>
+                <!-- 版本单源：原 utils-support-deeplearning-jitllm-starter 内联声明 -->
+                <version>4.2.0</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.langchain4j</groupId>
+                <artifactId>langchain4j-embeddings-bge-small-zh-v15-q</artifactId>
+                <!-- 版本单源：原 utils-support-deeplearning-langchain4j-starter 内联声明 -->
+                <version>1.12.2-beta22</version>
+            </dependency>
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-harness</artifactId>
+                <!-- 版本单源：原 utils-support-deeplearning-agentscope-starter 内联声明 -->
+                <version>2.0.4</version>
+            </dependency>
+            <dependency>
+                <groupId>io.asyncer</groupId>
+                <artifactId>r2dbc-mysql</artifactId>
+                <!-- 版本单源：原 utils-support-mysql-starter 内联声明 -->
+                <version>1.4.3</version>
+            </dependency>
+            <dependency>
+                <groupId>io.cloudsoft.windows</groupId>
+                <artifactId>winrm4j</artifactId>
+                <!-- 版本单源：原 utils-support-winrm-starter 内联声明 -->
+                <version>0.12.3</version>
+            </dependency>
+            <dependency>
+                <groupId>io.cloudsoft.windows</groupId>
+                <artifactId>winrm4j-client</artifactId>
+                <!-- 版本单源：原 utils-support-winrm-starter 内联声明 -->
+                <version>0.12.3</version>
+            </dependency>
+            <dependency>
+                <groupId>io.debezium</groupId>
+                <artifactId>debezium-api</artifactId>
+                <!-- 版本单源：原 utils-support-debezium-starter 内联声明 -->
+                <version>3.6.3.Final</version>
+            </dependency>
+            <dependency>
+                <groupId>io.debezium</groupId>
+                <artifactId>debezium-embedded</artifactId>
+                <!-- 版本单源：原 utils-support-debezium-starter 内联声明 -->
+                <version>3.6.3.Final</version>
+            </dependency>
+            <dependency>
+                <groupId>io.greptime</groupId>
+                <artifactId>ingester-all</artifactId>
+                <!-- 版本单源：原 utils-support-greptimedb-starter 内联声明 -->
+                <version>0.15.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-transport-classes-kqueue</artifactId>
+                <!-- 版本单源：原 utils-support-kcp-starter 内联声明 -->
+                <version>4.2.21.Final</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-sdk-testing</artifactId>
+                <!-- 版本单源：原 utils-support-opentelemetry-starter 内联声明 -->
+                <version>1.62.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-sdk-trace</artifactId>
+                <!-- 版本单源：原 utils-support-opentelemetry-starter 内联声明 -->
+                <version>1.62.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.perfmark</groupId>
+                <artifactId>perfmark-api</artifactId>
+                <!-- 版本单源：原 utils-support-milvus-starter 内联声明 -->
+                <version>0.27.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.r2dbc</groupId>
+                <artifactId>r2dbc-mssql</artifactId>
+                <!-- 版本单源：原 utils-support-sqlserver-starter 内联声明 -->
+                <version>1.0.7.RELEASE</version>
+            </dependency>
+            <dependency>
+                <groupId>io.r2dbc</groupId>
+                <artifactId>r2dbc-spi</artifactId>
+                <!-- 版本单源：原 utils-support-datasource-starter 内联声明 -->
+                <version>0.9.1.RELEASE</version>
+            </dependency>
+            <dependency>
+                <groupId>javax.activation</groupId>
+                <artifactId>activation</artifactId>
+                <!-- 版本单源：原 utils-support-winrm-starter 内联声明 -->
+                <version>1.1.1</version>
+            </dependency>
+            <dependency>
+                <groupId>net.openhft</groupId>
+                <artifactId>chronicle-map</artifactId>
+                <!-- 版本单源：原 utils-support-chronicle-starter 内联声明 -->
+                <version>3.27ea2</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.arrow</groupId>
+                <artifactId>arrow-memory-unsafe</artifactId>
+                <!-- 版本单源：原 utils-support-greptimedb-starter 内联声明 -->
+                <version>14.0.2</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.hadoop</groupId>
+                <artifactId>hadoop-client-api</artifactId>
+                <!-- 版本单源：原 utils-support-parquet-starter 内联声明 -->
+                <version>3.5.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.hadoop</groupId>
+                <artifactId>hadoop-client-runtime</artifactId>
+                <!-- 版本单源：原 utils-support-parquet-starter 内联声明 -->
+                <version>3.5.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.parquet</groupId>
+                <artifactId>parquet-column</artifactId>
+                <!-- 版本单源：原 utils-support-parquet-starter 内联声明 -->
+                <version>1.18.1</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.parquet</groupId>
+                <artifactId>parquet-common</artifactId>
+                <!-- 版本单源：原 utils-support-parquet-starter 内联声明 -->
+                <version>1.18.1</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pdfbox</groupId>
+                <artifactId>fontbox</artifactId>
+                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
+                <version>2.0.33</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pdfbox</groupId>
+                <artifactId>jbig2-imageio</artifactId>
+                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
+                <version>3.0.5</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pdfbox</groupId>
+                <artifactId>jempbox</artifactId>
+                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
+                <version>1.8.17</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pdfbox</groupId>
+                <artifactId>pdfbox-io</artifactId>
+                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
+                <version>3.0.8</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pdfbox</groupId>
+                <artifactId>pdfbox-tools</artifactId>
+                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
+                <version>2.0.33</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.pdfbox</groupId>
+                <artifactId>xmpbox</artifactId>
+                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
+                <version>2.0.33</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.solr</groupId>
+                <artifactId>solr-solrj</artifactId>
+                <!-- 版本单源：原 utils-support-solr-starter 内联声明 -->
+                <version>9.5.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.tika</groupId>
+                <artifactId>tika-core</artifactId>
+                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
+                <version>2.9.3</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.tika</groupId>
+                <artifactId>tika-parsers-standard-package</artifactId>
+                <!-- 版本单源：原 utils-support-tika-starter 内联声明 -->
+                <version>2.9.3</version>
+            </dependency>
+            <dependency>
+                <groupId>org.brotli</groupId>
+                <artifactId>dec</artifactId>
+                <!-- 版本单源：原 utils-support-filestorage-starter 内联声明 -->
+                <version>0.1.2</version>
+            </dependency>
+            <dependency>
+                <groupId>org.duckdb</groupId>
+                <artifactId>duckdb_jdbc</artifactId>
+                <!-- 版本单源：原 utils-support-duckdb-starter 内联声明 -->
+                <version>1.5.6.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.paho</groupId>
+                <artifactId>org.eclipse.paho.mqttv5.client</artifactId>
+                <!-- 版本单源：原 utils-support-datalake-mqtt-starter 内联声明 -->
+                <version>1.2.5</version>
+            </dependency>
+            <dependency>
+                <groupId>org.elasticsearch.client</groupId>
+                <artifactId>elasticsearch-rest-client</artifactId>
+                <!-- 版本单源：原 utils-support-elasticsearch-starter 内联声明 -->
+                <version>8.17.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.gridkit.jvmtool</groupId>
+                <artifactId>hprof-heap</artifactId>
+                <!-- 版本单源：原 utils-support-hprof-starter 内联声明 -->
+                <version>0.16</version>
+            </dependency>
+            <dependency>
+                <groupId>org.hibernate.orm</groupId>
+                <artifactId>hibernate-core</artifactId>
+                <!-- 版本单源：原 utils-support-hibernate-starter 内联声明 -->
+                <version>7.4.17.Final</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jctools</groupId>
+                <artifactId>jctools-core</artifactId>
+                <!-- 版本单源：原 utils-support-kcp-starter 内联声明 -->
+                <version>3.3.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jumpmind.symmetric</groupId>
+                <artifactId>symmetric-client</artifactId>
+                <!-- 版本单源：原 utils-support-symmetric-starter 内联声明 -->
+                <version>3.17.9</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jumpmind.symmetric</groupId>
+                <artifactId>symmetric-core</artifactId>
+                <!-- 版本单源：原 utils-support-symmetric-starter 内联声明 -->
+                <version>3.17.9</version>
+            </dependency>
+            <dependency>
+                <groupId>org.msgpack</groupId>
+                <artifactId>msgpack</artifactId>
+                <!-- 版本单源：原 utils-support-rpc-sofa-starter 内联声明 -->
+                <version>0.6.12</version>
+            </dependency>
+            <dependency>
+                <groupId>org.postgresql</groupId>
+                <artifactId>r2dbc-postgresql</artifactId>
+                <!-- 版本单源：原 utils-support-postgresql-starter 内联声明 -->
+                <version>0.9.2.RELEASE</version>
+            </dependency>
+            <dependency>
+                <groupId>org.zvec</groupId>
+                <artifactId>zvec-java</artifactId>
+                <!-- 版本单源：原 utils-support-zvec-starter 内联声明 -->
+                <version>0.8.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.microsoft.onnxruntime</groupId>
+                <artifactId>onnxruntime_gpu</artifactId>
+                <!-- 版本单源：onnx-starter 的 gpu profile 使用（与 cpu 版 onnxruntime 同版本线） -->
+                <version>1.30.0</version>
             </dependency>
             </dependencies>
     </dependencyManagement>

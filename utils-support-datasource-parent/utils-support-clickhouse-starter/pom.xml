@@ -33,14 +33,12 @@
         <dependency>
             <groupId>com.clickhouse</groupId>
             <artifactId>clickhouse-r2dbc</artifactId>
-            <version>0.6.0</version>
             <scope>runtime</scope>
         </dependency>
         <!-- ClickHouse JDBC 驱动：部署侧决定数据库产品，故 runtime 且由本模块自带 -->
         <dependency>
             <groupId>com.clickhouse</groupId>
             <artifactId>clickhouse-jdbc</artifactId>
-            <version>0.6.0</version>
             <scope>runtime</scope>
         </dependency>
     </dependencies>

@@ -22,11 +22,10 @@
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
         <!-- 官方同步驱动：管理面要浏览逻辑库/集合、跑只读 shell 查询。
-             版本随本地仓已有制品（根 dependencyManagement 的 5.15.0 尚未落地，离线构建取不到）。 -->
+             版本由根 dependencyManagement 托管（5.15.0），此处不重复声明。 -->
         <dependency>
             <groupId>org.mongodb</groupId>
             <artifactId>mongodb-driver-sync</artifactId>
-            <version>5.13.0</version>
         </dependency>
     </dependencies>
 </project>

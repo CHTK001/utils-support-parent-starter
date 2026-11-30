@@ -38,7 +38,6 @@
         <dependency>
             <groupId>com.microsoft.onnxruntime</groupId>
             <artifactId>onnxruntime</artifactId>
-            <version>1.30.0</version>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>

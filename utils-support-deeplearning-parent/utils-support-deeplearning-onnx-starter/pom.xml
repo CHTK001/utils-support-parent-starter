@@ -69,8 +69,8 @@
       </build>
     </profile>
     <!-- ONNX Runtime 执行引擎切换（cpu/gpu 互斥，配置 -P!cpu,gpu 或 -P!gpu,cpu）：
-         - 默认 cpu：onnxruntime 1.21.1（CPU 版）
-         - gpu：onnxruntime_gpu 1.27.0（内置 CPU+CUDA+TensorRT EP；启用 CUDA 需本机 CUDA 12
+         - 默认 cpu：onnxruntime 1.30.0（CPU 版）
+         - gpu：onnxruntime_gpu 1.30.0（内置 CPU+CUDA+TensorRT EP；启用 CUDA 需本机 CUDA 12
            运行时 cudart/cublas/cudnn9，见 utils-support-models-parent/libs/cuda）
            运行期由 DetectionConfiguration.useGpu(true) 触发 addCUDA()）。-->
     <profile>
@@ -82,7 +82,6 @@
         <dependency>
           <groupId>com.microsoft.onnxruntime</groupId>
        <artifactId>onnxruntime</artifactId>
-       <version>1.30.0</version>
         </dependency>
     </dependencies>
     </profile>
@@ -93,7 +92,6 @@
         <dependency>
           <groupId>com.microsoft.onnxruntime</groupId>
           <artifactId>onnxruntime_gpu</artifactId>
-          <version>1.30.0</version>
         </dependency>
     </dependencies>
     </profile>
@@ -111,12 +109,10 @@
         <dependency>
             <groupId>ai.djl</groupId>
             <artifactId>api</artifactId>
-            <version>0.36.0</version>
         </dependency>
         <dependency>
             <groupId>ai.djl.onnxruntime</groupId>
             <artifactId>onnxruntime-engine</artifactId>
-            <version>0.36.0</version>
             <exclusions>
                 <exclusion>
                     <groupId>com.microsoft.onnxruntime</groupId>
@@ -127,7 +123,6 @@
         <dependency>
             <groupId>ai.djl.huggingface</groupId>
             <artifactId>tokenizers</artifactId>
-            <version>0.36.0</version>
         </dependency>
         <!-- OpenCV 图像预处理（resize/cvtColor/normalize 等，替代 DJL NDArray）-->
         <dependency>
@@ -170,7 +165,6 @@
         <dependency>
             <groupId>javax.annotation</groupId>
             <artifactId>javax.annotation-api</artifactId>
-            <version>1.3.2</version>
         </dependency>
         <!-- 图像滤镜接口（provided：运行时由 image-starter 提供）-->
         <dependency>

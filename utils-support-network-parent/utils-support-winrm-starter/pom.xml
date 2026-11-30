@@ -49,33 +49,27 @@
         <dependency>
             <groupId>io.cloudsoft.windows</groupId>
             <artifactId>winrm4j</artifactId>
-            <version>0.12.3</version>
         </dependency>
         <dependency>
             <groupId>io.cloudsoft.windows</groupId>
             <artifactId>winrm4j-client</artifactId>
-            <version>0.12.3</version>
         </dependency>
         <dependency>
             <groupId>javax.xml.bind</groupId>
             <artifactId>jaxb-api</artifactId>
-            <version>2.4.0-b180830.0359</version>
         </dependency>
         <dependency>
             <groupId>com.sun.xml.bind</groupId>
             <artifactId>jaxb-impl</artifactId>
-            <version>2.3.1</version>
         </dependency>
         <dependency>
             <groupId>com.sun.xml.bind</groupId>
             <artifactId>jaxb-core</artifactId>
-            <version>2.3.0.1</version>
         </dependency>
         <!-- JAXB Activation：JDK 11+ 起已移出 JDK，winrm4j 的 SOAP 序列化运行期需要 -->
         <dependency>
             <groupId>javax.activation</groupId>
             <artifactId>activation</artifactId>
-            <version>1.1.1</version>
         </dependency>
     </dependencies>
     <build>

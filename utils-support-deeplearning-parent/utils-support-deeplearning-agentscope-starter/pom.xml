@@ -22,7 +22,6 @@
               以及 ShellExecuteTool(AbstractSandboxFilesystem) 这套注入点。
               2.0.4 的 jar 已在本地仓库（D:\maven-repo\io\agentscope），离线可构建。
             -->
-            <version>2.0.4</version>
         </dependency>
         <!-- OpenAI Java SDK：ChatClientModelAdapter 使用 com.openai.* API（版本对齐根 pom dependencyManagement 4.63.1） -->
         <dependency>

@@ -21,22 +21,18 @@
         <dependency>
             <groupId>com.luhuiguo</groupId>
             <artifactId>aspose-words</artifactId>
-            <version>23.1</version>
         </dependency>
         <dependency>
             <groupId>com.luhuiguo</groupId>
             <artifactId>aspose-cells</artifactId>
-            <version>23.1</version>
         </dependency>
         <dependency>
             <groupId>com.luhuiguo</groupId>
             <artifactId>aspose-pdf</artifactId>
-            <version>23.1</version>
         </dependency>
         <dependency>
             <groupId>com.luhuiguo</groupId>
             <artifactId>aspose-slides</artifactId>
-            <version>23.1</version>
         </dependency>
     </dependencies>
 </project>
