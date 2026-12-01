@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -265,7 +266,12 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
         Snapshot snapshot = snapshot(normalizedPath);
         List<Discovery> services = snapshot.list;
         if (services.isEmpty()) {
-            return null;
+            // 保持原语义：空路径向上回溯父级/根路径（仅未命中时付出该成本）
+            Set<Discovery> fallback = getPath(normalizedPath);
+            if (fallback.isEmpty()) {
+                return null;
+            }
+            services = new ArrayList<>(fallback);
         }
 
         if (StringUtils.isNullOrEmpty(balance)) {
