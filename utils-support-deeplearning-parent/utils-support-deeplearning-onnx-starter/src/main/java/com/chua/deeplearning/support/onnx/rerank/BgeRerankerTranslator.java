@@ -9,6 +9,7 @@ import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
 import com.chua.deeplearning.support.engine.ModelRegistry;
 import com.chua.deeplearning.support.translator.ITranslator;
+import com.chua.common.support.utils.NativeLoader;
 import lombok.extern.slf4j.Slf4j;
 
 import java.nio.LongBuffer;
@@ -135,6 +136,10 @@ public class BgeRerankerTranslator implements ITranslator<String[], float[]> {
             Path path = Path.of(explicit.trim());
             return Files.isDirectory(path) ? path : path.getParent();
         }
+        Path embedded = extractEmbedded(modelId);
+        if (embedded != null) {
+            return embedded;
+        }
         Path external = ModelRegistry.findExternalDirectory(modelId);
         if (external != null) {
             return Files.isDirectory(external) ? external : external.getParent();
@@ -145,6 +150,35 @@ public class BgeRerankerTranslator implements ITranslator<String[], float[]> {
         }
         throw new IllegalStateException("重排模型未就绪: " + modelId
                 + "（可设置 -Drerank.model.dir 指向包含 model.onnx + tokenizer.json 的目录）");
+    }
+
+    /**
+     * 从 classpath 提取嵌入式模型（models-parent 的 models-onnx-* jar）。
+     *
+     * @param modelId 模型标识
+     * @return 提取后的目录；资源不存在时返回 null
+     */
+    private static synchronized Path extractEmbedded(String modelId) {
+        try {
+            String safe = modelId.replaceAll("[^A-Za-z0-9._-]", "_");
+            Path cache = Path.of(System.getProperty("java.io.tmpdir"), "chua-embedded-models", "rerank", safe);
+            if (Files.isRegularFile(cache.resolve("model.onnx"))) {
+                return cache;
+            }
+            Files.createDirectories(cache);
+            NativeLoader.of("rerank-" + modelId)
+                    .from(BgeRerankerTranslator.class.getClassLoader())
+                    .basePath("nlp/rerank/" + modelId + "/")
+                    .toTarget(cache)
+                    .glob("*")
+                    .withMd5(false)
+                    .extractOnly(true)
+                    .load();
+            return Files.isRegularFile(cache.resolve("model.onnx")) ? cache : null;
+        } catch (Throwable ignore) {
+            // 嵌入式模型不是必装项：资源缺失时回落系统属性 / 注册表
+            return null;
+        }
     }
 
     /**
