@@ -101,9 +101,12 @@ import com.chua.common.support.utils.StringUtils;
  * 限定其工作目录；未设置时继承当前进程工作目录，调用方须自行确保可控与授权。重试会重复拉起进程，
  * 每次都是对运行目录的真实改动，请谨慎设置 {@code maxRetries}。</p>
  *
+ * @deprecated 由 {@link com.chua.deeplearning.support.agent.opencode.OpencodeServerAgent} 取代；
+ *             本类不在 Agent SPI 索引中，仅为二进制兼容保留，不得再作为可选 Agent 注册。
  * @author CH
  * @since 4.0.0.42
  */
+@Deprecated(forRemoval = true)
 @Slf4j
 public class OpencodeAgent implements Agent {
 
