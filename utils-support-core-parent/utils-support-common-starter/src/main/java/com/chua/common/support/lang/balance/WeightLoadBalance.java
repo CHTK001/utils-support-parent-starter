@@ -35,6 +35,16 @@ public class WeightLoadBalance implements LoadBalance {
  private final java.util.concurrent.atomic.AtomicLong totalWeightBits = new java.util.concurrent.atomic.AtomicLong();
 
  /**
+  * 各节点初始权重（用于衰减到阈值后归一化恢复比例，避免长期运行退化为「总选第一个节点」）
+  */
+ private final java.util.List<Double> initialWeights = new java.util.ArrayList<>();
+
+ /**
+  * 初始权重总和（bits 编码）
+  */
+ private final java.util.concurrent.atomic.AtomicLong initialTotalBits = new java.util.concurrent.atomic.AtomicLong();
+
+ /**
   * 默认构造，初始化空节点列表。
   */
  public WeightLoadBalance() {
@@ -51,8 +61,10 @@ public class WeightLoadBalance implements LoadBalance {
  double total = 0;
  for (Node node : this.nodes) {
  total += node.getWeight();
+ initialWeights.add(node.getWeight());
  }
  totalWeightBits.set(Double.doubleToRawLongBits(total));
+ initialTotalBits.set(Double.doubleToRawLongBits(total));
  }
 
  /**
@@ -64,6 +76,12 @@ public class WeightLoadBalance implements LoadBalance {
  return null;
  }
  double total = Double.longBitsToDouble(totalWeightBits.get());
+ double initialTotal = Double.longBitsToDouble(initialTotalBits.get());
+ if (initialTotal > 0 && total < initialTotal / 1024.0D) {
+ // 权重衰减到初始总量的 1/1024：按初始权重归一化，避免长期运行退化为总选首节点
+ resetWeights(initialTotal);
+ total = initialTotal;
+ }
  if (total <= 0) {
  return nodes.get(0);
  }
@@ -98,6 +116,21 @@ public class WeightLoadBalance implements LoadBalance {
  }
 
  /**
+  * 按初始权重归一化全部节点（衰减到阈值后的恢复，保持相对比例）。
+  *
+  * @param initialTotal 初始权重总和
+  */
+ private void resetWeights(double initialTotal) {
+ synchronized (this) {
+ int size = Math.min(nodes.size(), initialWeights.size());
+ for (int i = 0; i < size; i++) {
+ nodes.get(i).setWeight(initialWeights.get(i));
+ }
+ totalWeightBits.set(Double.doubleToRawLongBits(initialTotal));
+ }
+ }
+
+ /**
   * 创建
   */
  @Override
@@ -111,7 +144,9 @@ public class WeightLoadBalance implements LoadBalance {
  @Override
  public LoadBalance clear() {
  nodes.clear();
+ initialWeights.clear();
  totalWeightBits.set(0L);
+ initialTotalBits.set(0L);
  return this;
  }
 
@@ -122,7 +157,10 @@ public class WeightLoadBalance implements LoadBalance {
  public LoadBalance addNode(Node node) {
  if (node != null) {
  nodes.add(node);
+ initialWeights.add(node.getWeight());
  updateTotal(node.getWeight());
+ initialTotalBits.updateAndGet(bits ->
+ Double.doubleToRawLongBits(Double.longBitsToDouble(bits) + node.getWeight()));
  }
  return this;
  }
