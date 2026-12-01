@@ -30,6 +30,11 @@ public class WeightLoadBalance implements LoadBalance {
  private final List<Node> nodes;
 
  /**
+  * 当前权重总和（bits 编码，选择时 O(1) 读取并按衰减 CAS 更新，省去每次求和遍历）
+  */
+ private final java.util.concurrent.atomic.AtomicLong totalWeightBits = new java.util.concurrent.atomic.AtomicLong();
+
+ /**
   * 默认构造，初始化空节点列表。
   */
  public WeightLoadBalance() {
@@ -43,6 +48,11 @@ public class WeightLoadBalance implements LoadBalance {
   */
  public WeightLoadBalance(List<Node> nodes) {
  this.nodes = nodes == null ? Wraps.list() : nodes;
+ double total = 0;
+ for (Node node : this.nodes) {
+ total += node.getWeight();
+ }
+ totalWeightBits.set(Double.doubleToRawLongBits(total));
  }
 
  /**
@@ -53,25 +63,38 @@ public class WeightLoadBalance implements LoadBalance {
  if (CollectionUtils.isEmpty(nodes)) {
  return null;
  }
- double total = 0;
- for (Node node : nodes) {
- total += node.getWeight();
- }
+ double total = Double.longBitsToDouble(totalWeightBits.get());
  if (total <= 0) {
  return nodes.get(0);
  }
- // 单次遍历按权重区间命中，零数组分配（原实现每次分配 double[] 并二分查找）
+ // 单次遍历按权重区间命中（总量 O(1) 读取；命中后按衰减量 CAS 更新总量）
  double cursor = ThreadLocalRandom.current().nextDouble(total);
  for (Node node : nodes) {
  cursor -= node.getWeight();
  if (cursor < 0) {
- node.setWeight(node.getWeight() / WEIGHT_DECAY_FACTOR);
+ double decayed = node.getWeight() / WEIGHT_DECAY_FACTOR;
+ node.setWeight(decayed);
+ updateTotal(-decayed);
  return node;
  }
  }
  Node last = nodes.get(nodes.size() - 1);
- last.setWeight(last.getWeight() / WEIGHT_DECAY_FACTOR);
+ double decayed = last.getWeight() / WEIGHT_DECAY_FACTOR;
+ last.setWeight(decayed);
+ updateTotal(-decayed);
  return last;
+ }
+
+ /**
+  * 按增量更新权重总和（CAS 重试）。
+  *
+  * @param delta 增量（负值为衰减）
+  */
+ private void updateTotal(double delta) {
+ totalWeightBits.updateAndGet(bits -> {
+ double next = Double.longBitsToDouble(bits) + delta;
+ return Double.doubleToRawLongBits(Math.max(0D, next));
+ });
  }
 
  /**
@@ -88,6 +111,7 @@ public class WeightLoadBalance implements LoadBalance {
  @Override
  public LoadBalance clear() {
  nodes.clear();
+ totalWeightBits.set(0L);
  return this;
  }
 
@@ -98,6 +122,7 @@ public class WeightLoadBalance implements LoadBalance {
  public LoadBalance addNode(Node node) {
  if (node != null) {
  nodes.add(node);
+ updateTotal(node.getWeight());
  }
  return this;
  }

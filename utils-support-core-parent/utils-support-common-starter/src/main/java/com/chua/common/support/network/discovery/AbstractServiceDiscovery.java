@@ -263,6 +263,17 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
     public Discovery getService(String path, String scatterId, String balance, String protocol) {
         String prefixedPath = addClusterPrefix(path);
         String normalizedPath = StringUtils.startWithAppend(prefixedPath, "/");
+        if (StringUtils.isNullOrEmpty(balance)) {
+            balance = "weight";
+        }
+        // 热路径：版本未变且查询条件一致时直接复用最近 LB，跳过快照查找与拼 cacheKey
+        long versionNow = serviceVersion.get();
+        CachedLoadBalance last = lastCached;
+        if (last != null && last.isValid(versionNow)
+                && last.matches(normalizedPath, scatterId, balance, protocol)) {
+            Node selectNode = last.loadBalance.selectNode();
+            return selectNode == null ? null : selectNode.getValue(Discovery.class);
+        }
         Snapshot snapshot = snapshot(normalizedPath);
         List<Discovery> services = snapshot.list;
         if (services.isEmpty()) {
@@ -274,18 +285,7 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
             services = new ArrayList<>(fallback);
         }
 
-        if (StringUtils.isNullOrEmpty(balance)) {
-            balance = "weight";
-        }
-
         long currentVersion = snapshot.version;
-        // 热路径零分配：先比对最近一次命中的 LB 缓存，命中直接选择，避免拼 cacheKey
-        CachedLoadBalance last = lastCached;
-        if (last != null && last.isValid(currentVersion)
-                && last.matches(normalizedPath, scatterId, balance, protocol)) {
-            Node selectNode = last.loadBalance.selectNode();
-            return selectNode == null ? null : selectNode.getValue(Discovery.class);
-        }
         String cacheKey = buildCacheKey(normalizedPath, scatterId, balance, protocol);
         CachedLoadBalance cached = loadBalanceCache.get(cacheKey);
         if (cached != null && cached.isValid(currentVersion)) {

@@ -143,6 +143,12 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
      */
     private final Object mergeLock = new Object();
     /**
+     * REQ 响应载荷缓存（多 peer 每轮拉取时复用同一份 JSON，避免对每个 peer 重复序列化整表）
+     */
+    private volatile long respCacheVersion = -1L;
+    private volatile String respCachePath;
+    private volatile byte[] respCachePayload;
+    /**
      * 成员新增次数（含自身注册与远端合并入表）
      */
     protected final AtomicLong nodesAdded = new AtomicLong();
@@ -484,9 +490,8 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
                 reqFramesReceived.incrementAndGet();
                 // REQ 携带拉取方本地服务表：入网加速（双向 gossip）
                 mergeAnnounced(frame.getPayload());
-                Set<Discovery> services = getServiceAll(frame.getPath());
-                // 返回完整服务表（JSON 数组），对端逐条按 serverId 合并
-                byte[] payload = Json.toJson(Wraps.list(services)).getBytes(StandardCharsets.UTF_8);
+                // 返回完整服务表（JSON 数组）：按 path+版本缓存字节，多 peer 同轮只序列化一次
+                byte[] payload = responsePayload(frame.getPath());
                 return new ScatterFrame(ScatterProtocol.TYPE_RESP, frame.getRequestId(),
                         frame.getPath(), payload).encode();
             } else if (frame.getType() == ScatterProtocol.TYPE_PUSH) {
@@ -852,6 +857,25 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
         byte[] bytes = Json.toJson(announceTable()).getBytes(StandardCharsets.UTF_8);
         announceCacheVersion = version;
         announceCacheBytes = bytes;
+        return bytes;
+    }
+
+    /**
+     * REQ 响应载荷：按 path + 服务版本缓存 JSON 字节（多 peer 同轮拉取复用）。
+     *
+     * @param path 服务路径
+     * @return 响应载荷字节
+     */
+    private byte[] responsePayload(String path) {
+        long version = serviceVersionValue();
+        byte[] cached = respCachePayload;
+        if (cached != null && respCacheVersion == version && java.util.Objects.equals(path, respCachePath)) {
+            return cached;
+        }
+        byte[] bytes = Json.toJson(Wraps.list(getServiceAll(path))).getBytes(StandardCharsets.UTF_8);
+        respCacheVersion = version;
+        respCachePath = path;
+        respCachePayload = bytes;
         return bytes;
     }
 
