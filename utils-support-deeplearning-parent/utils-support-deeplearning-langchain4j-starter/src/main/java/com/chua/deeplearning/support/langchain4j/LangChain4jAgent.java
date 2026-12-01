@@ -60,6 +60,8 @@ import com.chua.common.support.ai.mcp.McpToolResult;
 import com.chua.common.support.ai.memory.MemoryConfig;
 import com.chua.common.support.ai.memory.MemoryEntry;
 import com.chua.common.support.ai.memory.MemoryManager;
+import com.chua.common.support.ai.memory.MemoryStore;
+import com.chua.common.support.ai.memory.InMemoryMemoryStore;
 import com.chua.common.support.ai.skill.SkillDefinition;
 import com.chua.common.support.ai.skill.SkillHandler;
 import com.chua.common.support.ai.skill.SkillManager;
@@ -329,6 +331,10 @@ public class LangChain4jAgent implements Agent {
      * 懒创建的记忆管理器
      */
     private volatile MemoryManager memoryManager;
+
+    /** 没有宿主存储时，压缩基线在当前 Agent 实例中跨轮复用。 */
+    private final MemoryStore compressionMemoryStore = new InMemoryMemoryStore(
+            MemoryConfig.builder().maxContentLength(Integer.MAX_VALUE).build());
 
     /**
      * 上下文压缩配置
@@ -678,6 +684,7 @@ public class LangChain4jAgent implements Agent {
     public Agent memoryConfig(MemoryConfig memoryConfig) {
         this.memoryConfig = memoryConfig;
         closeMemoryManager();
+        this.compressionService = null;
         return this;
     }
 
@@ -883,7 +890,7 @@ public class LangChain4jAgent implements Agent {
     }
 
     /**
-     * 工作目录（记忆体与压缩基线落盘根目录）
+     * 文件工具工作目录；持久记忆必须另由宿主显式注入
      *
      * @param workspace 工作目录绝对路径
      * @return 当前 Agent 实例
@@ -2689,7 +2696,7 @@ public class LangChain4jAgent implements Agent {
     }
 
     /**
-     * 解析记忆配置，并把工作目录落到自定义 workspace 下
+     * 解析记忆配置；默认只使用当前 Agent 的进程内存储
      *
      * @return 记忆配置；未启用记忆时返回 null
      */
@@ -2704,11 +2711,15 @@ public class LangChain4jAgent implements Agent {
             }
             config = MemoryConfig.builder().build();
         }
+        if (!config.isEnabled()) return null;
         String workspace = config.getWorkspace();
         if (workspacePath != null && workspacePath.isBlank() == false
                 && (StringUtils.isBlank(workspace) || ".agent/memory".equals(workspace))) {
             String resolved = workspacePath + "/.agent/memory";
             return MemoryConfig.builder()
+                    .enabled(config.isEnabled())
+                    .store(config.getStore())
+                    .compressionStore(config.getCompressionStore())
                     .storeType(config.getStoreType())
                     .engine(config.getEngine())
                     .workspace(resolved)
@@ -2797,7 +2808,14 @@ public class LangChain4jAgent implements Agent {
             synchronized (this) {
                 current = this.compressionService;
                 if (current == null) {
-                    current = new AgentContextCompressionService(config,
+                    MemoryConfig memory = memoryConfig != null ? memoryConfig
+                            : definition != null ? definition.getMemoryConfig() : null;
+                    MemoryStore store = memory != null && memory.getCompressionStore() != null
+                            ? memory.getCompressionStore() : memory != null && memory.getStore() != null
+                            ? memory.getStore() : compressionMemoryStore;
+                    AgentCompressionConfig effective = config.getMemoryStore() != null ? config
+                            : config.toBuilder().memoryStore(store).build();
+                    current = new AgentContextCompressionService(effective,
                             chatClients.get(null), resolveWorkspace());
                     this.compressionService = current;
                 }

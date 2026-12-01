@@ -8,23 +8,33 @@ import lombok.Data;
 /**
  * 记忆体配置
  *
- * <p>控制记忆体的核心行为参数，包括存储路径、文本限制、总结用的 ChatClient 和备份策略。
+ * <p>控制记忆体的核心行为参数。默认仅在进程内保存；持久适配由调用方显式选择或注入。
  *
  * @author CH
  * @since 2026/07/16
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
 public class MemoryConfig {
 
+    /** 是否启用长期记忆；false 时仍可为上下文压缩提供宿主存储。 */
+    @Builder.Default
+    private boolean enabled = true;
+
     /**
-     * 存储类型：{@code file}（默认）| {@code engine}。
-     * <p>为 {@code engine} 时必须提供 {@link #engine}。</p>
-     *
-     * Store类型
+     * 宿主注入的存储，优先于类型选择。管理器借用该对象，不在关闭时释放它。
+     */
+    private MemoryStore store;
+
+    /** 会话独立的压缩基线存储；未提供时复用显式 store 或当前 Agent 的内存。 */
+    private MemoryStore compressionStore;
+
+    /**
+     * 显式存储类型：{@code memory}（默认）、{@code file}、{@code engine} 或 SPI 名称。
+     * 为 {@code engine} 时必须提供 {@link #engine}；不会自动回退到文件。
      */
     @Builder.Default
-    private String storeType = "file";
+    private String storeType = "memory";
 
     /**
      * Engine 实例（{@link #storeType}={@code engine} 时使用，亦可直接注入 {@link EngineMemoryStore}）。
@@ -34,8 +44,7 @@ public class MemoryConfig {
     /**
      * 工作间目录路径
      *
-     * <p>记忆体文件存储的根目录，默认为当前目录下的 .agent/memory/。
-     * 该目录下按 session 分子目录存储记忆条目。
+     * <p>仅在显式使用文件适配器时读取。设置目录本身不会启用持久化。
      *
      * Workspace
      */

@@ -289,42 +289,42 @@ public abstract class AbstractCliAgent implements Agent {
                 }
                 Path lockPath = owned(state, "turn.lock");
                 try (FileChannel lockChannel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                 FileLock lock = lockChannel.tryLock()) {
-                if (lock == null) {
+                     FileLock lock = lockChannel.tryLock()) {
+                    if (lock == null) {
+                        throw new IllegalStateException("This native CLI session already has an active turn");
+                    }
+                    String previous = businessId == null ? null
+                            : AgentRuntimeStateProvider.requireSessionId(stateLease.loadSessionId());
+                    CliAgentProtocol protocol = new CliAgentProtocol(displayId, receiver, channel.key());
+                    int exit = execution.execute(command(binary, channel, previous), environment(channel, state), root,
+                            input, channel.timeoutMillis(), () -> cancellation.isCancelled() || guard.isInterrupted(), line -> {
+                                JsonNode event;
+                                try {
+                                    event = Json.parse(line);
+                                } catch (RuntimeException e) {
+                                    throw new IllegalStateException("Native CLI produced invalid JSON");
+                                }
+                                if (!event.isObject()) {
+                                    throw new IllegalStateException("Native CLI produced a non-object JSON event");
+                                }
+                                parse(protocol, event);
+                            });
+                    if (protocol.failure() != null) {
+                        throw new IllegalStateException(protocol.failure());
+                    }
+                    if (exit != 0 || !protocol.complete()) {
+                        String diagnosis = execution.diagnostic();
+                        throw new IllegalStateException(diagnosis != null ? diagnosis
+                                : "Native CLI ended without a successful terminal event (exit=" + exit + ")");
+                    }
+                    if (businessId != null && protocol.sessionId() != null) {
+                        stateLease.saveSessionId(AgentRuntimeStateProvider.requireSessionId(protocol.sessionId()));
+                    }
+                    receiver.accept(AgentStreamEvent.builder().type(AgentStreamEvent.Type.COMPLETE)
+                            .agentId(displayId).usage(protocol.usage()).timestamp(System.currentTimeMillis()).build());
+                } catch (OverlappingFileLockException e) {
                     throw new IllegalStateException("This native CLI session already has an active turn");
                 }
-                String previous = businessId == null ? null
-                        : AgentRuntimeStateProvider.requireSessionId(stateLease.loadSessionId());
-                CliAgentProtocol protocol = new CliAgentProtocol(displayId, receiver, channel.key());
-                int exit = execution.execute(command(binary, channel, previous), environment(channel, state), root,
-                        input, channel.timeoutMillis(), () -> cancellation.isCancelled() || guard.isInterrupted(), line -> {
-                            JsonNode event;
-                            try {
-                                event = Json.parse(line);
-                            } catch (RuntimeException e) {
-                                throw new IllegalStateException("Native CLI produced invalid JSON");
-                            }
-                            if (!event.isObject()) {
-                                throw new IllegalStateException("Native CLI produced a non-object JSON event");
-                            }
-                            parse(protocol, event);
-                        });
-                if (protocol.failure() != null) {
-                    throw new IllegalStateException(protocol.failure());
-                }
-                if (exit != 0 || !protocol.complete()) {
-                    String diagnosis = execution.diagnostic();
-                    throw new IllegalStateException(diagnosis != null ? diagnosis
-                            : "Native CLI ended without a successful terminal event (exit=" + exit + ")");
-                }
-                if (businessId != null && protocol.sessionId() != null) {
-                    stateLease.saveSessionId(AgentRuntimeStateProvider.requireSessionId(protocol.sessionId()));
-                }
-                receiver.accept(AgentStreamEvent.builder().type(AgentStreamEvent.Type.COMPLETE)
-                        .agentId(displayId).usage(protocol.usage()).timestamp(System.currentTimeMillis()).build());
-            } catch (OverlappingFileLockException e) {
-                throw new IllegalStateException("This native CLI session already has an active turn");
-            }
             }
         } catch (CancellationException e) {
             throw e;

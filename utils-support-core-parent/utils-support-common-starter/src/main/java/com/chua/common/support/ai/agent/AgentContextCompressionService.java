@@ -5,7 +5,8 @@ import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ChatMessage;
 import com.chua.common.support.ai.memory.MemoryConfig;
 import com.chua.common.support.ai.memory.MemoryEntry;
-import com.chua.common.support.ai.memory.MemoryManager;
+import com.chua.common.support.ai.memory.MemoryStore;
+import com.chua.common.support.ai.memory.InMemoryMemoryStore;
 import com.chua.common.support.lang.json.Json;
 import lombok.extern.slf4j.Slf4j;
 import java.util.Collections;
@@ -63,7 +64,7 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
     /**
      * 工作空间路径
      */
-    private final String workspace;
+    private final MemoryStore memoryStore;
 
     /**
      * 是否已保存基线
@@ -94,7 +95,13 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
         this.config = config != null ? config : AgentCompressionConfig.builder().build();
         this.compressionChatClient = compressionChatClient != null ? compressionChatClient : fallbackChatClient;
         this.fallbackChatClient = fallbackChatClient;
-        this.workspace = workspace;
+        this.memoryStore = this.config.getMemoryStore() != null ? this.config.getMemoryStore()
+                : new InMemoryMemoryStore(MemoryConfig.builder().maxContentLength(Integer.MAX_VALUE).build());
+        if (this.config.isEnabled()) {
+            this.baselineSaved = !loadBaseline().isEmpty();
+            this.roundsAfterBaseline = loadRoundsAfterBaseline();
+            this.cachedBaselineSummary = loadBaselineSummary();
+        }
     }
 
     /**
@@ -110,7 +117,6 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
                 config != null ? config.getCompressionChatClient() : null,
                 fallbackChatClient,
                 workspace);
-        this.roundsAfterBaseline = loadRoundsAfterBaseline();
     }
 
     /**
@@ -123,7 +129,7 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
         }
         log.info("[Compression] First compression trigger, saving baseline snapshot, messageCount={}",
                  fullContext.size());
-        saveBaseline(fullContext);
+        if (!saveBaseline(fullContext)) return;
         ChatClient client = resolveCompressionClient();
         if (client != null) {
             String summary = summarizeBaseline(client, fullContext);
@@ -132,6 +138,7 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
         }
         baselineSaved = true;
         roundsAfterBaseline = 0;
+        saveRoundsAfterBaseline();
     }
 
     /**
@@ -248,25 +255,23 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
      * 保存Baseline
      * @param fullContext full上下文，不允许为 null
      */
-    private void saveBaseline(List<ChatMessage> fullContext) {
+    private boolean saveBaseline(List<ChatMessage> fullContext) {
         try {
             String json = Json.toJson(fullContext);
             MemoryEntry entry = MemoryEntry.builder()
-                    .id(generateBaselineId())
+                    .id("context-baseline")
                     .content(json)
                     .type(BASELINE_TYPE)
                     .importance(1.0)
                     .build();
 
-            MemoryManager memoryManager = createMemoryManager();
-            if (memoryManager != null) {
-                memoryManager.getStore().save(entry);
-                memoryManager.close();
-            }
+            memoryStore.save(entry);
             baselineSaved = true;
+            return true;
         } catch (Exception e) {
             log.error("[Compression] Save baseline snapshot failed", e);
             baselineSaved = false;
+            return false;
         }
     }
 
@@ -276,12 +281,7 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
      */
     public List<ChatMessage> loadBaseline() {
         try {
-            MemoryManager memoryManager = createMemoryManager();
-            if (memoryManager == null) {
-                return Collections.emptyList();
-            }
-            List<MemoryEntry> entries = memoryManager.getStore().listByType(BASELINE_TYPE, 1);
-            memoryManager.close();
+            List<MemoryEntry> entries = memoryStore.listByType(BASELINE_TYPE, 1);
             if (CollectionUtils.isNotEmpty(entries)) {
                 String json = entries.getFirst().getContent();
                 List<ChatMessage> result = Json.fromJsonToList(json, ChatMessage.class);
@@ -302,17 +302,13 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
     private void saveBaselineSummary(String summary) {
         try {
             MemoryEntry entry = MemoryEntry.builder()
-                    .id("baseline-summary-" + System.currentTimeMillis())
+                    .id("baseline-summary")
                     .content(summary)
                     .type(BASELINE_SUMMARY_TYPE)
                     .importance(1.0)
                     .build();
 
-            MemoryManager memoryManager = createMemoryManager();
-            if (memoryManager != null) {
-                memoryManager.getStore().save(entry);
-                memoryManager.close();
-            }
+            memoryStore.save(entry);
         } catch (Exception e) {
             log.error("[Compression] Save baseline summary failed", e);
         }
@@ -324,12 +320,7 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
      */
     private String loadBaselineSummary() {
         try {
-            MemoryManager memoryManager = createMemoryManager();
-            if (memoryManager == null) {
-                return null;
-            }
-            List<MemoryEntry> entries = memoryManager.getStore().listByType(BASELINE_SUMMARY_TYPE, 1);
-            memoryManager.close();
+            List<MemoryEntry> entries = memoryStore.listByType(BASELINE_SUMMARY_TYPE, 1);
             if (CollectionUtils.isNotEmpty(entries)) {
                 return entries.getFirst().getContent();
             }
@@ -351,11 +342,7 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
                     .importance(1.0)
                     .build();
 
-            MemoryManager memoryManager = createMemoryManager();
-            if (memoryManager != null) {
-                memoryManager.getStore().save(entry);
-                memoryManager.close();
-            }
+            memoryStore.save(entry);
         } catch (Exception e) {
             log.error("[Compression] Save rounds counter failed", e);
         }
@@ -367,12 +354,7 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
      */
     private int loadRoundsAfterBaseline() {
         try {
-            MemoryManager memoryManager = createMemoryManager();
-            if (memoryManager == null) {
-                return 0;
-            }
-            List<MemoryEntry> entries = memoryManager.getStore().listByType(ROUNDS_COUNTER_TYPE, 1);
-            memoryManager.close();
+            List<MemoryEntry> entries = memoryStore.listByType(ROUNDS_COUNTER_TYPE, 1);
             if (CollectionUtils.isNotEmpty(entries)) {
                 String value = entries.getFirst().getContent();
                 try {
@@ -517,27 +499,4 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
         return compressionChatClient != null ? compressionChatClient : fallbackChatClient;
     }
 
-    /**
-     * 创建MemoryManager
-     * @return MemoryManager 对象
-     */
-    private MemoryManager createMemoryManager() {
-        try {
-            MemoryConfig memConfig = MemoryConfig.builder()
-                    .workspace(workspace)
-                    .build();
-            return new MemoryManager(memConfig);
-        } catch (Exception e) {
-            log.warn("[Compression] Create MemoryManager failed: {}", e.getMessage(), e);
-            return null;
-        }
-    }
-
-    /**
-     * GenerateBaselineId
-     * @return 结果字符串
-     */
-    private static String generateBaselineId() {
-        return "baseline-" + System.currentTimeMillis();
-    }
 }

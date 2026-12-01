@@ -709,7 +709,7 @@ public class AgentDefinition {
          * 设置记忆体配置
          *
          * <p>可自定义存储路径、文本长度限制、总结用 ChatClient 等。
-         * 未设置时使用默认配置（工作间文件存储，最大 2000 字符，500 条上限）。
+         * 未设置时使用当前 Agent 独立的进程内记忆，默认最大 2000 字符、500 条上限。
          *
          * @param memoryConfig 记忆体配置
          * @return 当前 Builder

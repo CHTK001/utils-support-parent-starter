@@ -75,7 +75,7 @@ import com.chua.common.support.utils.StringUtils;
  *   Agent.run(input)
  *     → initMemoryIfNeeded()           首次创建 MemoryManager + 注册 MCP 插件
  *     → execute(input)                 正常执行
- *     → autoSaveMemory(input, output)  对话结束后 AI 总结 → 持久化存储
+ *     → autoSaveMemory(input, output)  对话结束后 AI 总结 → 已配置的记忆存储
  *     → 下次对话 search(keyword)       检索相关记忆 → 注入上下文
  * }</pre>
  *
@@ -741,8 +741,8 @@ public interface Agent extends AutoCloseable {
     /**
      * 设置记忆体配置
      *
-     * <p>配置记忆体的存储路径、文本长度限制、总结用 ChatClient 等。
-     * 未设置时使用默认配置（工作间文件存储）。
+     * <p>配置文本限制、总结客户端及宿主存储。启用记忆但未提供存储时，
+     * 实现只使用当前 Agent 的进程内记忆；持久化由宿主显式配置。
      *
      * @param memoryConfig 记忆体配置
      * @return 当前 Agent 实例，支持链式调用
@@ -888,6 +888,20 @@ public interface Agent extends AutoCloseable {
      * @return 当前 Agent 实例，支持链式调用
      */
     default Agent sessionId(String sessionId) {
+        return this;
+    }
+
+    /**
+     * 注入宿主持有的运行状态存储；底层不默认创建持久状态。
+     *
+     * @param provider 宿主提供者，null 表示不配置
+     * @return 当前实例
+     * @throws UnsupportedOperationException 当前实现不支持状态提供者且参数非 null
+     */
+    default Agent runtimeStateProvider(AgentRuntimeStateProvider provider) {
+        if (provider != null) {
+            throw new UnsupportedOperationException("当前 Agent 不支持宿主运行状态存储");
+        }
         return this;
     }
 

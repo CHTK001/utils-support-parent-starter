@@ -45,6 +45,10 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
      * 服务版本计数器，用于使缓存失效
      */
     private final AtomicLong serviceVersion = new AtomicLong(0);
+    /**
+     * 服务表快照缓存：按路径缓存去重后的不可变快照（version 与全局版本一致时直接返回，读路径零分配）
+     */
+    private final ConcurrentMap<String, Snapshot> snapshotCache = new ConcurrentHashMap<>();
 
     /**
      * Discoveryoption
@@ -84,6 +88,7 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
         path = StringUtils.startWithAppend(path, "/");
         // CopyOnWriteArrayList：写时拷贝，读时无锁快照，避免 gossip/心跳/查询并发写坏链表结构
         localCache.computeIfAbsent(path, k -> new CopyOnWriteArrayList<>()).add(discovery);
+        snapshotCache.remove(path);
     }
 
     /**
@@ -97,6 +102,7 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
             list.removeIf(d -> serverId.equals(d.getServerId()));
             return list.isEmpty() ? null : list;
         });
+        snapshotCache.remove(path);
     }
 
     /**
@@ -107,6 +113,7 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
     protected void replaceCache(String path, Collection<Discovery> discoveries) {
         path = StringUtils.startWithAppend(path, "/");
         localCache.put(path, new CopyOnWriteArrayList<>(discoveries));
+        snapshotCache.remove(path);
     }
 
     /**
@@ -114,6 +121,8 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
      */
     public void clearCache() {
         localCache.clear();
+        snapshotCache.clear();
+        loadBalanceCache.clear();
     }
 
     /**
@@ -121,6 +130,46 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
      */
     protected void incrementServiceVersion() {
         serviceVersion.incrementAndGet();
+    }
+
+    /**
+     * 当前服务版本号（供子类做自有快照缓存失效判断）。
+     *
+     * @return 版本号
+     */
+    protected long serviceVersionValue() {
+        return serviceVersion.get();
+    }
+
+    /**
+     * 生成指定路径的服务表不可变快照（按 serverId 去重；版本未变时直接复用，读路径零分配）。
+     *
+     * @param path 服务路径
+     * @return 快照
+     */
+    private Snapshot snapshot(String path) {
+        long version = serviceVersion.get();
+        Snapshot cached = snapshotCache.get(path);
+        if (cached != null && cached.version == version) {
+            return cached;
+        }
+        List<Discovery> source = localCache.get(path);
+        if (CollectionUtils.size(source) == 0) {
+            Snapshot empty = new Snapshot(version, List.of(), Collections.emptySet());
+            snapshotCache.put(path, empty);
+            return empty;
+        }
+        java.util.Map<String, Discovery> dedup = new java.util.LinkedHashMap<>(Math.max(16, source.size() * 2));
+        for (Discovery d : source) {
+            if (d != null && d.getServerId() != null) {
+                dedup.put(d.getServerId(), d);
+            }
+        }
+        List<Discovery> list = Collections.unmodifiableList(new java.util.ArrayList<>(dedup.values()));
+        Set<Discovery> set = Collections.unmodifiableSet(new java.util.LinkedHashSet<>(dedup.values()));
+        Snapshot snapshot = new Snapshot(version, list, set);
+        snapshotCache.put(path, snapshot);
+        return snapshot;
     }
 
     /**
@@ -161,20 +210,7 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
      * @return 服务发现集合
      */
     protected Set<Discovery> get(String path) {
-        List<Discovery> list = localCache.get(path);
-        if (CollectionUtils.size(list) == 0) {
-            return Collections.emptySet();
-        }
-        // 按 serverId 幂等去重：Discovery 为 @Data 全字段 equals（含动态 weight），
-        // 同 serverId 每次 weight 变化会导致 HashSet 视为不同对象、条目无限累积
-        // （跨机 gossip 实测 5→12+ 膨胀）。用 LinkedHashMap 以 serverId 为键保留最新一条。
-        java.util.Map<String, Discovery> dedup = Wraps.linkedMap();
-        for (Discovery d : list) {
-            if (d.getServerId() != null) {
-                dedup.put(d.getServerId(), d);
-            }
-        }
-        return Wraps.linkedSet(dedup.values());
+        return snapshot(path).set;
     }
 
     // ======================== 子类后端钩子 ========================
@@ -222,8 +258,9 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
     public Discovery getService(String path, String scatterId, String balance, String protocol) {
         String prefixedPath = addClusterPrefix(path);
         String normalizedPath = StringUtils.startWithAppend(prefixedPath, "/");
-        Set<Discovery> services = getPath(normalizedPath);
-        if (CollectionUtils.size(services) == 0) {
+        Snapshot snapshot = snapshot(normalizedPath);
+        List<Discovery> services = snapshot.list;
+        if (services.isEmpty()) {
             return null;
         }
 
@@ -232,17 +269,9 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
         }
 
         String cacheKey = buildCacheKey(normalizedPath, scatterId, balance, protocol);
-        long currentVersion = serviceVersion.get();
-        // 收集当前服务表中的 serverId，用于检测服务是否实际变化（紧凑循环，免 Stream 链分配）
-        Set<String> currentServices = Wraps.set();
-        for (Discovery d : services) {
-            String serverId = d.getServerId();
-            if (serverId != null) {
-                currentServices.add(serverId);
-            }
-        }
+        long currentVersion = snapshot.version;
         CachedLoadBalance cached = loadBalanceCache.get(cacheKey);
-        if (cached != null && cached.isValid(currentVersion, currentServices)) {
+        if (cached != null && cached.isValid(currentVersion)) {
             // 服务表未变，复用已有 LoadBalance 实例，保持 weight 衰减等状态
             Node selectNode = cached.loadBalance.selectNode();
             return selectNode == null ? null : selectNode.getValue(Discovery.class);
@@ -251,8 +280,7 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
         LoadBalance lb = ServiceProvider.of(LoadBalance.class).getNewExtension(balance);
         if (lb == null) {
             // 如果找不到指定的负载均衡策略，直接返回列表中的第一个
-            List<Discovery> list = Wraps.list(services);
-            return list.isEmpty() ? null : list.getFirst();
+            return services.getFirst();
         }
         LoadBalance balancer = lb.create();
         for (Discovery d : services) {
@@ -273,7 +301,7 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
             balancer.addNode(node);
         }
         // 以当前服务快照存入缓存，下次调用时若无变化则复用该 SPI 实例
-        loadBalanceCache.put(cacheKey, new CachedLoadBalance(balancer, currentVersion, currentServices));
+        loadBalanceCache.put(cacheKey, new CachedLoadBalance(balancer, currentVersion));
         Node selectNode = balancer.selectNode();
         return selectNode == null ? null : selectNode.getValue(Discovery.class);
     }
@@ -335,6 +363,7 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
             list.add(discovery);
             return list;
         });
+        snapshotCache.remove(normalizedKey);
         incrementServiceVersion();
         return this;
     }
@@ -400,6 +429,21 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
     }
 
     /**
+     * 服务表快照：版本一致时读路径直接复用，避免每次查询重建去重 Map/Set。
+     */
+    private static final class Snapshot {
+        final long version;
+        final List<Discovery> list;
+        final Set<Discovery> set;
+
+        Snapshot(long version, List<Discovery> list, Set<Discovery> set) {
+            this.version = version;
+            this.list = list;
+            this.set = set;
+        }
+    }
+
+    /**
      * 内部类：用于缓存负载均衡器及其关联的版本号和服务快照。
      * 当服务列表发生变更时重建 LoadBalance SPI 实例；
      * 服务表不变时复用已有实例，保持 weight 衰减等内部状态持久。
@@ -407,34 +451,25 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
     private static class CachedLoadBalance {
         final LoadBalance loadBalance;
         final long version;
-        /**
-         * 注册时绑定的服务 serverId 集合（用于检测服务表是否实际变化）
-         */
-        final Set<String> serviceKeys;
 
         /**
          * Cached Load Balance
          * @param loadBalance 参数
-         * @param serviceKeys 参数
          * @param version 长整数
          * @return 返回值
         */
-        CachedLoadBalance(LoadBalance loadBalance, long version, Set<String> serviceKeys) {
+        CachedLoadBalance(LoadBalance loadBalance, long version) {
             this.loadBalance = loadBalance;
             this.version = version;
-            this.serviceKeys = serviceKeys;
         }
 
         /**
-         * 检查缓存是否有效。
-         * 满足以下任一条件即认为有效：版本号匹配，或服务快照相同（服务未增删）。
-         * @param currentVersion 当前全局服务版本号
-         * @param currentServices 当前服务 serverId 集合
+         * 检查缓存是否有效（服务版本未变即有效）。
+         * @param currentVersion 当前服务版本号
          * @return true 表示缓存有效，false 表示需要重建负载均衡器
          */
-        boolean isValid(long currentVersion, Set<String> currentServices) {
-            return this.version == currentVersion
-                    || java.util.Objects.equals(this.serviceKeys, currentServices);
+        boolean isValid(long currentVersion) {
+            return this.version == currentVersion;
         }
     }
 }

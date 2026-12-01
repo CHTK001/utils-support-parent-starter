@@ -1,6 +1,7 @@
 package com.chua.common.support.ai.agent;
 
 import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.memory.MemoryStore;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -34,10 +35,25 @@ import lombok.NoArgsConstructor;
  * @since 4.0.0.42
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
 public class AgentCompressionConfig {
+
+    /** 基线与计数存储，null 时每个压缩服务使用独立内存；注入对象由宿主负责关闭。 */
+    private MemoryStore memoryStore;
+
+    /**
+     * 保留历史五参数构造入口；该入口不选择持久存储。
+     * @param enabled 是否启用
+     * @param threshold 压缩阈值
+     * @param deviation 偏差轮数
+     * @param client 压缩客户端
+     * @param retain 保留消息数
+     */
+    public AgentCompressionConfig(boolean enabled, int threshold, int deviation, ChatClient client, int retain) {
+        this(null, enabled, threshold, deviation, client, retain);
+    }
 
     /**
      * 是否启用上下文压缩。

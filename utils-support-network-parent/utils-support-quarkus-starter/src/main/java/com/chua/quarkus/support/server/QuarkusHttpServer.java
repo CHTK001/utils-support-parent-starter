@@ -73,6 +73,11 @@ public class QuarkusHttpServer extends AbstractServer {
     private boolean reactive;
 
     /**
+     * 非响应式模式的虚拟线程执行器（`plugin.quarkus.http.vthreads=true` 时启用）。
+     */
+    private java.util.concurrent.ExecutorService virtualThreadExecutor;
+
+    /**
      * 创建 quarkushttp服务端 实例
      * @param setting setting
      */
@@ -111,6 +116,9 @@ public class QuarkusHttpServer extends AbstractServer {
                 .setWorkerPoolSize(workerPoolSize)
                 .setPreferNativeTransport(true);
         vertx = Vertx.vertx(opts);
+        if (Boolean.getBoolean("plugin.quarkus.http.vthreads")) {
+            virtualThreadExecutor = com.chua.common.support.utils.ThreadUtils.newVirtualThreadPerTaskExecutor();
+        }
 
         HttpServerOptions httpOpts = new HttpServerOptions()
                 .setHost(setting.getHost())
@@ -216,6 +224,17 @@ public class QuarkusHttpServer extends AbstractServer {
                 if (!response.isCommitted()) {
                     response.endVertx();
                 }
+            } else if (virtualThreadExecutor != null) {
+                io.vertx.core.Context loopContext = io.vertx.core.Vertx.currentContext();
+                virtualThreadExecutor.execute(() -> {
+                    try {
+                        doHandle(request, response);
+                    } catch (Throwable t) {
+                        log.warn("[quarkus-http] handler execution failed: {}", t.getMessage(), t);
+                    } finally {
+                        endOnLoop(loopContext, ctx.vertx(), response);
+                    }
+                });
             } else {
                 ctx.vertx().executeBlocking(() -> {
                     doHandle(request, response);
@@ -228,6 +247,27 @@ public class QuarkusHttpServer extends AbstractServer {
             }
         });
         return router;
+    }
+
+    /**
+     * 在请求所属的 event-loop 上完成响应写回。
+     *
+     * @param loopContext 请求进入时的 Context，可为 null
+     * @param vertx       Vert.x 实例
+     * @param response    响应
+     */
+    private static void endOnLoop(io.vertx.core.Context loopContext, io.vertx.core.Vertx vertx,
+                                  QuarkusServerResponse response) {
+        Runnable task = () -> {
+            if (!response.isCommitted()) {
+                response.endVertx();
+            }
+        };
+        if (loopContext != null) {
+            loopContext.runOnContext(ignored -> task.run());
+        } else {
+            vertx.runOnContext(ignored -> task.run());
+        }
     }
 
     /**
@@ -267,6 +307,9 @@ public class QuarkusHttpServer extends AbstractServer {
     @Override
     protected void doStop() {
         closeServers();
+        if (virtualThreadExecutor != null) {
+            virtualThreadExecutor.shutdownNow();
+        }
         if (vertx != null) {
             try {
                 vertx.close().toCompletionStage().toCompletableFuture().join();

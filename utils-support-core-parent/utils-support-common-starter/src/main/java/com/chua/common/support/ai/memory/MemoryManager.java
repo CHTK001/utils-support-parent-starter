@@ -8,6 +8,8 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.Locale;
+import java.util.Objects;
 import com.chua.common.support.utils.StringUtils;
 
 /**
@@ -31,8 +33,8 @@ import com.chua.common.support.utils.StringUtils;
  *
  * <p><b>存储实现</b></p>
  * <pre>
- *   默认：FileMemoryStore（基于工作间 JSON 文件）
- *   可替换：通过 SPI MemoryStoreProvider 注册自定义实现
+ *   默认：InMemoryMemoryStore（仅当前管理器存活期间）
+ *   显式适配：MemoryConfig.store / storeType 或 MemoryStoreProvider
  *     → 数据库实现（MySQL/PostgreSQL）
  *     → 向量数据库实现（Milvus/Chroma/Pinecone）→ 支持语义搜索
  *     → Redis 实现（高速缓存）
@@ -54,6 +56,9 @@ public class MemoryManager implements AutoCloseable {
      * 记忆配置
      */
     private final MemoryConfig config;
+
+    /** 管理器是否持有存储的关闭责任；配置注入的存储由宿主负责。 */
+    private final boolean ownsStore;
 
     /**
      * 默认总结 prompt
@@ -77,18 +82,21 @@ public class MemoryManager implements AutoCloseable {
      * @param config 记忆体配置
      */
     public MemoryManager(MemoryConfig config) {
-        this.config = config;
-        this.store = createStore(config);
+        this.config = config != null ? config : MemoryConfig.builder().build();
+        this.store = createStore(this.config);
+        this.ownsStore = this.config.getStore() == null;
     }
 
     /**
-     * 使用指定存储实现创建管理器。
+     * 使用指定存储实现创建管理器，并将显式参数存储的关闭责任转交给管理器。
+     * 需要借用宿主存储时请通过 {@link MemoryConfig#getStore()} 注入。
      * @param config 配置，不允许为 null
      * @param store 方法入参 store
      */
     public MemoryManager(MemoryConfig config, MemoryStore store) {
         this.config = config != null ? config : MemoryConfig.builder().build();
         this.store = store != null ? store : createStore(this.config);
+        this.ownsStore = store != null || this.config.getStore() == null;
     }
 
     /**
@@ -119,20 +127,20 @@ public class MemoryManager implements AutoCloseable {
      * @return MemoryStore 对象
      */
     private static MemoryStore createStore(MemoryConfig config) {
-        if (config != null && "engine".equalsIgnoreCase(config.getStoreType())
-                && config.getEngine() != null) {
-            return new EngineMemoryStore(config.getEngine(), config);
-        }
-        try {
-            MemoryStoreProvider provider = ServiceProvider.of(MemoryStoreProvider.class)
-                    .getExtension("default");
-            if (provider != null) {
-                return provider.create(config);
+        if (config.getStore() != null) return config.getStore();
+        String type = config.getStoreType();
+        type = type == null || type.isBlank() ? "memory" : type.trim().toLowerCase(Locale.ROOT);
+        return switch (type) {
+            case "memory", "in-memory", "inmemory" -> new InMemoryMemoryStore(config);
+            case "file" -> new FileMemoryStore(config);
+            case "engine" -> new EngineMemoryStore(Objects.requireNonNull(config.getEngine(),
+                    "engine 存储必须显式提供 Engine"), config);
+            default -> {
+                MemoryStoreProvider provider = ServiceProvider.of(MemoryStoreProvider.class).getExtension(type);
+                if (provider == null) throw new IllegalArgumentException("未知记忆存储类型: " + type);
+                yield Objects.requireNonNull(provider.create(config), "记忆存储提供者返回 null");
             }
-        } catch (Exception e) {
-            log.warn("SPI MemoryStoreProvider 加载失败，使用默认 FileMemoryStore: {}", e.getMessage(), e);
-        }
-        return new FileMemoryStore(config);
+        };
     }
 
     /**
@@ -162,7 +170,10 @@ public class MemoryManager implements AutoCloseable {
      * @param entry 记忆条目
      */
     public void save(MemoryEntry entry) {
-        store.save(entry);
+        Objects.requireNonNull(entry, "记忆条目不能为 null");
+        String content = entry.getContent();
+        store.save(content != null && content.length() > config.getMaxContentLength()
+                ? entry.toBuilder().content(content.substring(0, config.getMaxContentLength())).build() : entry);
     }
 
     /**
@@ -248,7 +259,7 @@ public class MemoryManager implements AutoCloseable {
      */
     @Override
     public void close() {
-        store.close();
+        if (ownsStore) store.close();
     }
 
     /**

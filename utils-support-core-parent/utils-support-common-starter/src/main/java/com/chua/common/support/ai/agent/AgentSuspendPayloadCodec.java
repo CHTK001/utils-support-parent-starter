@@ -4,8 +4,8 @@ package com.chua.common.support.ai.agent;
  * Agent 挂起载荷编解码契约。
  *
  * <p>{@link AgentSuspendState#payload()} 对 {@link AgentSuspendStore} 是不透明的；
- * 内存实现直接持有对象引用，而持久化实现（如 {@link JdbcAgentSuspendStore}）
- * 必须把载荷转成字节才能落库。本契约把「载荷 ⇄ 字节」的转换收敛为可插拔实现：
+ * 内存实现直接持有对象引用，调用方注入的外部存储可以将载荷编码为字节。
+ * 本契约只定义「载荷 ⇄ 字节」的可插拔转换，不负责存储或数据库装配：
  * 不同 Agent 引擎的载荷类型不同（如 langchain4j 的 ChatMessage、
  * agentscope 的 ToolUseBlock），由各引擎侧提供对应编解码器。</p>
  *

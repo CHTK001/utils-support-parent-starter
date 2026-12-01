@@ -53,6 +53,8 @@ import com.chua.common.support.ai.AiUsage;
 import com.chua.common.support.ai.memory.MemoryConfig;
 import com.chua.common.support.ai.memory.MemoryEntry;
 import com.chua.common.support.ai.memory.MemoryManager;
+import com.chua.common.support.ai.memory.MemoryStore;
+import com.chua.common.support.ai.memory.InMemoryMemoryStore;
 import com.chua.common.support.ai.agent.goal.GoalLoop;
 import com.chua.common.support.ai.agent.goal.GoalStatus;
 import com.chua.common.support.ai.agent.goal.GoalTracker;
@@ -174,6 +176,10 @@ public class AgentScopeAgent implements Agent {
      * 记忆管理器（懒创建，memoryConfig 为空时返回 null）
      */
     private volatile MemoryManager memoryManager;
+
+    /** 压缩专用的实例内存；没有宿主存储时跨轮复用，不创建文件。 */
+    private final MemoryStore compressionMemoryStore = new InMemoryMemoryStore(
+            MemoryConfig.builder().maxContentLength(Integer.MAX_VALUE).build());
     /**
      * 记忆检索条数上限：注入系统提示词的长期记忆条目数
      */
@@ -880,6 +886,7 @@ public class AgentScopeAgent implements Agent {
     */
     @Override
     public Agent memoryConfig(MemoryConfig memoryConfig) {
+        closeMemoryManager();
         this.memoryConfig = memoryConfig;
         return this;
     }
@@ -922,7 +929,7 @@ public class AgentScopeAgent implements Agent {
     }
 
     /**
-     * 解析记忆配置，并把存储目录落到 workspace 下
+     * 解析显式记忆配置；未注入存储时只使用当前 Agent 的进程内默认值
      *
      * @return 记忆配置；未启用记忆时返回 null
      */
@@ -937,10 +944,14 @@ public class AgentScopeAgent implements Agent {
             }
             config = MemoryConfig.builder().build();
         }
+        if (!config.isEnabled()) return null;
         String workspace = config.getWorkspace();
         if (StringUtils.isNotBlank(workspacePath)
                 && (StringUtils.isBlank(workspace) || ".agent/memory".equals(workspace))) {
             return MemoryConfig.builder()
+                    .enabled(config.isEnabled())
+                    .store(config.getStore())
+                    .compressionStore(config.getCompressionStore())
                     .storeType(config.getStoreType())
                     .engine(config.getEngine())
                     .workspace(workspacePath + "/.agent/memory")
@@ -1053,6 +1064,20 @@ public class AgentScopeAgent implements Agent {
     @Override
     public AgentCompressionConfig compressionConfig() {
         return compressionConfig;
+    }
+
+    /**
+     * 给压缩器绑定宿主存储或当前 Agent 独立内存，不根据工作目录隐式创建文件。
+     * @param config 当前压缩配置
+     * @return 保留全部压缩字段的配置副本
+     */
+    private AgentCompressionConfig compressionStorage(AgentCompressionConfig config) {
+        if (config.getMemoryStore() != null) return config;
+        MemoryConfig memory = memoryConfig != null ? memoryConfig
+                : definition != null ? definition.getMemoryConfig() : null;
+        MemoryStore store = memory != null && memory.getCompressionStore() != null ? memory.getCompressionStore()
+                : memory != null && memory.getStore() != null ? memory.getStore() : compressionMemoryStore;
+        return config.toBuilder().memoryStore(store).build();
     }
 
     /**
@@ -2632,7 +2657,7 @@ public class AgentScopeAgent implements Agent {
         if (compressionConfig != null && compressionConfig.isEnabled()) {
             String workspace = resolveWorkspace();
             primaryModel = new CompressionAwareModel(
-                    primaryModel, primaryClient, compressionConfig,
+                    primaryModel, primaryClient, compressionStorage(compressionConfig),
                     definition != null ? definition.getId() : "agent", workspace,
                     compressionModelId);
         }

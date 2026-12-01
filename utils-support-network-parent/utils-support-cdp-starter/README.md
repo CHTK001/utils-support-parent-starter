@@ -17,7 +17,7 @@
 > 依赖环。适配器也没放进 `crawler-starter`，因为 `AutoParser` 会收集所有已注册的
 > parser，直接注册会让所有爬虫默认拉起浏览器。独立模块 = 用则加、不用则零影响。
 
-## 依赖
+## 安装与依赖
 
 ```xml
 <dependency>
