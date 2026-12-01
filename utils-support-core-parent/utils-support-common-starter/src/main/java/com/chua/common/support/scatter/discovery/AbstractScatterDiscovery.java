@@ -371,7 +371,12 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
         // 使用 scatter 通信端口注册，确保对端可通过该端口连接到本节点的 scatter 服务
         Discovery self = buildSelfDiscovery(weight);
         Discovery old = findByServerId(setting.getServicePath(), setting.getNodeId());
-        if (old != null && !memberChanged(old, self)) {
+        // memberChanged 只比较 host/port/protocol；权重与元数据变化同样需要落表
+        boolean material = old == null
+                || memberChanged(old, self)
+                || !Objects.equals(old.getMetadata(), self.getMetadata())
+                || Double.compare(old.getWeight(), self.getWeight()) != 0;
+        if (!material) {
             // 条目无实质变化：只刷新活跃时间，不写缓存/不失效快照/不触发事件
             lastSeenAtMillis.put(setting.getNodeId(), System.currentTimeMillis());
             return;
@@ -751,6 +756,7 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
             }
             int localSize = maxMembers > 0 ? current.size() : 0;
             boolean changed = false;
+            boolean weightChanged = false;
             for (Discovery r : remote) {
                 if (r == null || r.getServerId() == null || !getGroupId().equals(r.getScatterId())) {
                     continue;
@@ -787,19 +793,30 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
                     nodesAdded.incrementAndGet();
                     added.add(r);
                     fireEvent(r, Event.ADD);
+                    changed = true;
                 } else {
-                    current.set(positions.get(r.getServerId()), r);
-                    byId.put(r.getServerId(), r);
-                    if (memberChanged(old, r)) {
+                    boolean material = memberChanged(old, r)
+                            || !Objects.equals(old.getMetadata(), r.getMetadata());
+                    if (Double.compare(old.getWeight(), r.getWeight()) != 0) {
+                        // 仅动态权重变化：原地更新（快照引用同一对象，读侧立即可见），
+                        // 不替换整表；版本仍需自增以失效 announce/响应缓存，保证其它 peer 可见新权重
+                        old.setWeight(r.getWeight());
+                        weightChanged = true;
+                    }
+                    if (material) {
+                        current.set(positions.get(r.getServerId()), r);
+                        byId.put(r.getServerId(), r);
                         nodesUpdated.incrementAndGet();
                         fireEvent(r, Event.UPDATE);
+                        changed = true;
                     }
                 }
-                changed = true;
                 lastSeenAtMillis.put(r.getServerId(), System.currentTimeMillis());
             }
             if (changed) {
                 replaceCache(setting.getServicePath(), current);
+            }
+            if (changed || weightChanged) {
                 incrementServiceVersion();
             }
         }
