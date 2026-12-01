@@ -121,7 +121,7 @@ public class SeedModeDiscovery extends AbstractScatterDiscovery {
     private boolean syncWithSeed(ScatterNode seed) {
         ScatterContext ctx = new ScatterContext(genRequestId() + "",
                 setting.getServicePath(), setting.getTimeoutMillis());
-        ScatterResult<List<Discovery>> result = ScatterSyncHelper.fetch(ctx, seed, setting.getTimeoutMillis(), announceTable());
+        ScatterResult<List<Discovery>> result = ScatterSyncHelper.fetch(ctx, seed, setting.getTimeoutMillis(), announcePayloadBytes());
         if (result != null && result.isSuccess() && result.getData() != null) {
             syncSuccesses.incrementAndGet();
             mergeRemote(result.getData());
@@ -266,7 +266,7 @@ public class SeedModeDiscovery extends AbstractScatterDiscovery {
     private void syncWith(ScatterNode node) {
         ScatterContext ctx = new ScatterContext(genRequestId() + "",
                 setting.getServicePath(), setting.getTimeoutMillis());
-        ScatterResult<List<Discovery>> result = ScatterSyncHelper.fetch(ctx, node, setting.getTimeoutMillis(), announceTable());
+        ScatterResult<List<Discovery>> result = ScatterSyncHelper.fetch(ctx, node, setting.getTimeoutMillis(), announcePayloadBytes());
         if (result != null && result.isSuccess() && result.getData() != null) {
             syncSuccesses.incrementAndGet();
             mergeRemote(result.getData());

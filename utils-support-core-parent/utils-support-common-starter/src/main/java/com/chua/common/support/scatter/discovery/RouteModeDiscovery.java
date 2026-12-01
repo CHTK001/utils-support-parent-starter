@@ -122,7 +122,7 @@ public class RouteModeDiscovery extends AbstractScatterDiscovery {
     protected void syncWith(ScatterNode node) {
         ScatterContext ctx = new ScatterContext(String.valueOf(roundRequestIdSeq.incrementAndGet()),
                 setting.getServicePath(), setting.getTimeoutMillis());
-        var result = ScatterSyncHelper.fetch(ctx, node, setting.getTimeoutMillis(), announceTable());
+        var result = ScatterSyncHelper.fetch(ctx, node, setting.getTimeoutMillis(), announcePayloadBytes());
         if (result != null && result.isSuccess() && result.getData() != null) {
             syncSuccesses.incrementAndGet();
             mergeRemote(result.getData());

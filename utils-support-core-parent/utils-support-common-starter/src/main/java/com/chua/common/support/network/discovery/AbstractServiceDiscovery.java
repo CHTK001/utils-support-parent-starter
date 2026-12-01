@@ -272,7 +272,6 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
             balance = "weight";
         }
 
-        String cacheKey = buildCacheKey(normalizedPath, scatterId, balance, protocol);
         long currentVersion = snapshot.version;
         // 热路径零分配：先比对最近一次命中的 LB 缓存，命中直接选择，避免拼 cacheKey
         CachedLoadBalance last = lastCached;

@@ -33,8 +33,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -118,6 +122,26 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
      * 上次心跳探活时间戳（毫秒；用于按 {@code heartbeatIntervalMillis} 控制探活频率）
      */
     private final AtomicLong lastHeartbeatAtMillis = new AtomicLong();
+    /**
+     * 心跳探活线程池（控制面条目可能较多，串行探活会把发现轮拖成 N×超时）
+     */
+    private static final ExecutorService HEARTBEAT_POOL = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "scatter-heartbeat");
+        t.setDaemon(true);
+        return t;
+    });
+    /**
+     * announce 载荷缓存版本（与服务表版本一致时复用序列化结果，避免每轮重复 JSON）
+     */
+    private volatile long announceCacheVersion = -1L;
+    /**
+     * 缓存的 announce 载荷
+     */
+    private volatile byte[] announceCacheBytes;
+    /**
+     * 合并锁：REQ/PUSH/心跳并发调用 mergeRemote 时串行化批量写
+     */
+    private final Object mergeLock = new Object();
     /**
      * 成员新增次数（含自身注册与远端合并入表）
      */
@@ -617,8 +641,8 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
             return;
         }
         lastHeartbeatAtMillis.set(now);
-        Set<Discovery> services = getServiceAll(setting.getServicePath());
-        for (Discovery d : services) {
+        List<Discovery> targets = new ArrayList<>();
+        for (Discovery d : getServiceAll(setting.getServicePath())) {
             if (d == null || d.getServerId() == null
                     || setting.getNodeId().equals(d.getServerId())) {
                 continue;
@@ -629,7 +653,34 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
             if (isUnroutable(d.getHost())) {
                 continue;
             }
-            probeHeartbeat(d);
+            // 只探活组网控制面条目（tcp/udp）：业务端点（http 等）不承载 scatter 帧，
+            // 用帧探活必然失败，会误剔业务实例。业务条目随所属控制面条目一起剔除。
+            String protocol = d.getProtocol();
+            if (!"tcp".equalsIgnoreCase(protocol) && !"udp".equalsIgnoreCase(protocol)) {
+                continue;
+            }
+            targets.add(d);
+        }
+        if (targets.isEmpty()) {
+            return;
+        }
+        CountDownLatch latch = new CountDownLatch(targets.size());
+        for (Discovery target : targets) {
+            HEARTBEAT_POOL.execute(() -> {
+                try {
+                    probeHeartbeat(target);
+                } catch (Throwable e) {
+                    log.debug("心跳探活异常: {}", e.getMessage());
+                } finally {
+                    latch.countDown();
+                }
+            });
+        }
+        try {
+            // 等待上限取心跳周期与 5s 的较小值，避免慢探活阻塞下一轮发现
+            latch.await(Math.min(interval, 5000L), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -645,7 +696,7 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
                 ? setting.getHeartbeatTimeoutMillis() : setting.getTimeoutMillis();
         ScatterContext ctx = new ScatterContext(String.valueOf(genRequestId()),
                 setting.getServicePath(), hbTimeout);
-        ScatterResult<List<Discovery>> result = ScatterSyncHelper.fetch(ctx, node, hbTimeout, announceTable());
+        ScatterResult<List<Discovery>> result = ScatterSyncHelper.fetch(ctx, node, hbTimeout, announcePayloadBytes());
         if (result != null && result.isSuccess() && result.getData() != null) {
             heartbeatFailCounts.remove(node.getNodeId());
             mergeRemote(result.getData());
@@ -664,12 +715,29 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
      */
     protected List<Discovery> mergeRemote(java.util.List<Discovery> remote) {
         List<Discovery> added = Wraps.list();
-        int maxMembers = setting.getMaxMembers();
-        // 本地成员数快照：批内新增同步递增，避免逐条全表扫描
-        int localSize = maxMembers > 0 ? getServiceAll(setting.getServicePath()).size() : 0;
-        String localPath = StringUtils.startWithAppend(setting.getServicePath(), "/");
-        for (Discovery r : remote) {
-            if (r != null && r.getServerId() != null && getGroupId().equals(r.getScatterId())) {
+        if (remote == null || remote.isEmpty()) {
+            return added;
+        }
+        synchronized (mergeLock) {
+            int maxMembers = setting.getMaxMembers();
+            String localPath = StringUtils.startWithAppend(setting.getServicePath(), "/");
+            // 一次拷贝 + 索引：避免逐条 findByServerId/updateService 的 O(n) 扫描与多次 COW 写
+            List<Discovery> current = new ArrayList<>(getServiceAll(setting.getServicePath()));
+            Map<String, Discovery> byId = new HashMap<>(Math.max(16, current.size() * 2));
+            Map<String, Integer> positions = new HashMap<>(Math.max(16, current.size() * 2));
+            for (int i = 0; i < current.size(); i++) {
+                Discovery d = current.get(i);
+                if (d != null && d.getServerId() != null) {
+                    byId.put(d.getServerId(), d);
+                    positions.put(d.getServerId(), i);
+                }
+            }
+            int localSize = maxMembers > 0 ? current.size() : 0;
+            boolean changed = false;
+            for (Discovery r : remote) {
+                if (r == null || r.getServerId() == null || !getGroupId().equals(r.getScatterId())) {
+                    continue;
+                }
                 // 本节点自署条目（组网 self 或带 owner-node-id 的业务条目）不接受远端副本覆盖，
                 // 否则对端公告的旧副本会把本地刚做的权重/元数据更新打回。
                 if (setting.getNodeId().equals(r.getServerId())) {
@@ -688,23 +756,34 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
                         && !localPath.equals(StringUtils.startWithAppend(r.getUriSpec(), "/"))) {
                     continue;
                 }
-                Discovery old = findByServerId(setting.getServicePath(), r.getServerId());
+                Discovery old = byId.get(r.getServerId());
                 if (old == null && maxMembers > 0 && localSize >= maxMembers) {
                     rejectedMembers.incrementAndGet();
                     log.debug("成员数达上限 {}，拒绝新成员: {}", maxMembers, r.getServerId());
                     continue;
                 }
-                updateService(setting.getServicePath(), r);
-                lastSeenAtMillis.put(r.getServerId(), System.currentTimeMillis());
                 if (old == null) {
-                    nodesAdded.incrementAndGet();
+                    current.add(r);
+                    byId.put(r.getServerId(), r);
+                    positions.put(r.getServerId(), current.size() - 1);
                     localSize++;
+                    nodesAdded.incrementAndGet();
                     added.add(r);
                     fireEvent(r, Event.ADD);
-                } else if (memberChanged(old, r)) {
-                    nodesUpdated.incrementAndGet();
-                    fireEvent(r, Event.UPDATE);
+                } else {
+                    current.set(positions.get(r.getServerId()), r);
+                    byId.put(r.getServerId(), r);
+                    if (memberChanged(old, r)) {
+                        nodesUpdated.incrementAndGet();
+                        fireEvent(r, Event.UPDATE);
+                    }
                 }
+                changed = true;
+                lastSeenAtMillis.put(r.getServerId(), System.currentTimeMillis());
+            }
+            if (changed) {
+                replaceCache(setting.getServicePath(), current);
+                incrementServiceVersion();
             }
         }
         return added;
@@ -765,7 +844,15 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
      * @return JSON 字节
      */
     protected byte[] announcePayloadBytes() {
-        return Json.toJson(announceTable()).getBytes(StandardCharsets.UTF_8);
+        long version = serviceVersionValue();
+        byte[] cached = announceCacheBytes;
+        if (cached != null && announceCacheVersion == version) {
+            return cached;
+        }
+        byte[] bytes = Json.toJson(announceTable()).getBytes(StandardCharsets.UTF_8);
+        announceCacheVersion = version;
+        announceCacheBytes = bytes;
+        return bytes;
     }
 
     /**
@@ -778,6 +865,19 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
         if (count >= setting.getFailRemoveCount()) {
             Discovery removed = findByServerId(setting.getServicePath(), node.getNodeId());
             removeFromCache(setting.getServicePath(), node.getNodeId());
+            // 控制面条目剔除后，同节点业务条目（nodeId:xxx）一并剔除，避免业务池残留幽灵实例
+            List<Discovery> businessEntries = Wraps.list();
+            for (Discovery d : getServiceAll(setting.getServicePath())) {
+                if (d != null && d.getServerId() != null
+                        && d.getServerId().startsWith(node.getNodeId() + ":")) {
+                    businessEntries.add(d);
+                }
+            }
+            for (Discovery d : businessEntries) {
+                removeFromCache(setting.getServicePath(), d.getServerId());
+                heartbeatFailCounts.remove(d.getServerId());
+                lastSeenAtMillis.remove(d.getServerId());
+            }
             heartbeatFailCounts.remove(node.getNodeId());
             lastSeenAtMillis.remove(node.getNodeId());
             nodesRemoved.incrementAndGet();

@@ -56,6 +56,28 @@ System.out.println(music.search("民乐", 1, 10));
 
 `ResourceProvider` 当前注册 21 个源：`bilibili`、`douban`、`douban2`、`duanjuw`、`ikantv`、`maccms`、`muou`、`quark`、`quarktv`、`wanou`、`wuji`、`btmulu`、`dmhy`、`nyaa`、`torrentkitty`、`apibay`、`mikan`、`limetorrents`、`zhongziso`、`rutor`、`html-magnet`（最后一个为可配置的通用磁力站模板）。字幕查询注册 `subhd`（`SubtitleSearchProvider`）；`VipParser` 注册 `direct` 与 `json` 两个解析器，由 `VipParseService` 编排。解析依赖源实际返回的地址，不保证解除平台权限限制。音乐注册源为 `tx` 与 `netease`，接口包括歌曲/歌单搜索、分类、歌单详情与曲目详情；数据和播放地址受上游登录、地域、版权与接口变化影响。
 
+### 可配置磁力站（`html-magnet`）
+
+`html-magnet` 不绑定具体站点，搜索地址模板与 CSS 选择器全部来自配置，新增一个磁力站通常只需改配置。配置来源优先级：`VideoSource` 字段（编程注入）> 系统属性 > 环境变量（点号转下划线大写，如 `VIDEO_SEARCH_HTML_ITEM`）。
+
+| `VideoSource` 字段 | 系统属性 | 说明 |
+| --- | --- | --- |
+| `videoSourceUrl` | `video.search.html.url` | 搜索地址模板，支持 `{kw}`、`{page}`、`{pageIndex}` |
+| `videoSourceItemSelector` | `video.search.html.item` | 结果条目选择器（配置了地址时必填） |
+| `videoSourceTitleSelector` | `video.search.html.title` | 条目内标题选择器 |
+| `videoSourceMagnetSelector` | `video.search.html.magnet` | 磁力元素选择器，默认 `a[href^=magnet:]` |
+| `videoSourceDetailSelector` | `video.search.html.detail` | 详情页链接选择器，列表页无磁力时二次抓取 |
+| `videoSourceSizeSelector` | `video.search.html.size` | 条目内大小选择器 |
+| `videoSourceDateSelector` | `video.search.html.date` | 条目内发布日期选择器 |
+
+行为边界：未配置搜索地址时返回空页而不报错（避免污染聚合结果）；配置了地址但缺少条目选择器时返回错误提示；两级抓取时每次检索最多请求 5 个详情页，单页结果最多 100 条。
+
+多站点用 `video.search.html.sites` 配 JSON 数组，结果合并后按 infohash 去重，单站点失败不影响其它站点：
+
+```bash
+-Dvideo.search.html.sites=[{"name":"nyaa","url":"https://nyaa.si/?f=0&c=0_0&q={kw}&p={page}","item":"table.torrent-list tbody tr","title":"td:nth-child(2) a:not(.comments)","size":"td:nth-child(4)","date":"td:nth-child(5)"}]
+```
+
 ## 天气、定位与逆地理编码
 
 ```java
@@ -124,6 +146,8 @@ if (geocode != null) {
 
 `limit` 缺省或非法时为 `0`，具体含义由各 Provider 决定（通常表示不限制或使用默认值）。`region` 的 `level` 缺省为 2，非数字也回落到 2。过滤器排序为 `Integer.MAX_VALUE - 50`，只处理 HTTP 协议；挂载前应确认没有其它过滤器占用 `/datasearch` 前缀。
 
+`/datasearch/express` 走 `loadFirst(ExpressProvider.class)`：当前没有注册实现，因此固定返回 404 `express provider not found`；宿主自行实现并注册 `ExpressProvider` 后该路由才可用。
+
 ```java
 import com.chua.common.support.datasearch.server.filter.DataSearchServerFilter;
 
@@ -165,7 +189,7 @@ System.out.println(sample);
 - `SkillOnlineProvider` 查询技能市场，包含 SkillsMP、ClawHub、SkillHub、GitHub 等实现；`SkillOfflineProvider` 扫描编辑器本地技能。市场搜索结果与本地安装结果分别读取。
 - `PluginOnlineProvider` / `PluginOfflineProvider` 处理在线插件目录与本地扩展，包括 VS Code Marketplace、Open VSX、GitHub 和各编辑器目录。
 - `AgentEditorProvider` 读取 MCP 配置、列出已安装编辑器、生成连接配置，并可显式安装/卸载配置；`autoBind()` 绑定音乐和视频 SPI，不会自动启动外部 MCP 服务。
-- `ModelsDevIndicator` 与 `ModelMetricsProvider` 的 models.dev、OpenRouter、Vercel、Artificial Analysis 适配提供模型目录/价格信息。目录快照不证明某模型在用户渠道中可用，也不代替真实推理或账单。
+- `ModelsDevIndicator`（`ChatClientIndicator`，委托 common 的 `ModelsDevChatClientIndicator`）与 `ModelMetricsProvider` 的四个适配 `modelsdev`、`openrouter`、`vercel`、`artificialanalysis` 提供模型目录/价格信息；价格字段已是 USD / 百万 Token。目录快照不证明某模型在用户渠道中可用，也不代替真实推理或账单。
 
 技能和插件的市场源、本地扫描器都是 SPI，先用名称枚举再取实现：
 
