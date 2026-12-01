@@ -1651,6 +1651,21 @@ public class NioHttpServer extends AbstractServer {
             }
             InputStream in = Channels.newInputStream(channel);
             out = Channels.newOutputStream(channel);
+            WebSocketUpgradeHandler upgradeHandler = findWebSocketUpgradeHandler(request);
+            if (upgradeHandler != null) {
+                WsConnection upgradeConn = new WsConnection(out);
+                wsConnections.add(upgradeConn);
+                NioWebSocketSession session = new NioWebSocketSession(request, in, out);
+                try {
+                    upgradeHandler.handleWebSocket(request, session);
+                } catch (Exception e) {
+                    log.debug("WebSocket handler failed: {}", e.getMessage());
+                } finally {
+                    session.close("done");
+                    wsConnections.remove(upgradeConn);
+                }
+                return;
+            }
             WsConnection conn = new WsConnection(out);
             wsConnections.add(conn);
             try {
@@ -1666,7 +1681,7 @@ public class NioHttpServer extends AbstractServer {
                             return;
                         }
                         case 0x9 -> { // ping -> pong
-                            out.write(WebSocketProtocol.textFrame("pong"));
+                            out.write(WebSocketProtocol.pongFrame());
                             out.flush();
                         }
                         case 0x1, 0x2 -> dispatchWsMessage(frame, conn); // 文本/二进制
@@ -1688,6 +1703,28 @@ public class NioHttpServer extends AbstractServer {
                 }
             }
         }
+    }
+
+    /**
+     * 查找接管本次升级的 WebSocket 处理器（过滤器形式注册，按启用状态与路径匹配）。
+     *
+     * @param request 升级请求
+     * @return 命中的处理器；没有时返回 null，走兼容的主题分发
+     */
+    private WebSocketUpgradeHandler findWebSocketUpgradeHandler(ServerRequest request) {
+        for (ServerFilter filter : getFilters()) {
+            if (!(filter instanceof WebSocketUpgradeHandler handler) || !filter.isEnabled()) {
+                continue;
+            }
+            try {
+                if (handler.supportsWebSocket(request)) {
+                    return handler;
+                }
+            } catch (Exception e) {
+                log.debug("WebSocket handler support check failed: {}", e.getMessage());
+            }
+        }
+        return null;
     }
 
     /**
@@ -1818,6 +1855,95 @@ public class NioHttpServer extends AbstractServer {
     }
 
     // ==================== WebSocket 内部类 ====================
+
+    /**
+     * 协议处理器接管后的 WebSocket 会话：阻塞读帧、线程安全写帧，自动处理 ping/close。
+     */
+    private static final class NioWebSocketSession implements WebSocketSession {
+        private final ServerRequest request;
+        private final InputStream in;
+        private final OutputStream out;
+        private volatile boolean open = true;
+
+        NioWebSocketSession(ServerRequest request, InputStream in, OutputStream out) {
+            this.request = request;
+            this.in = in;
+            this.out = out;
+        }
+
+        @Override
+        public String getUri() {
+            return request.getUri();
+        }
+
+        @Override
+        public String getHeader(String name) {
+            return request.getHeader(name);
+        }
+
+        @Override
+        public void sendText(String text) throws IOException {
+            if (!open) {
+                throw new IOException("WebSocket 会话已关闭");
+            }
+            byte[] frame = WebSocketProtocol.textFrame(text);
+            synchronized (out) {
+                out.write(frame);
+                out.flush();
+            }
+        }
+
+        @Override
+        public String readText() throws IOException {
+            while (open) {
+                WebSocketProtocol.Frame frame = WebSocketProtocol.readFrame(in);
+                if (frame == null) {
+                    open = false;
+                    return null;
+                }
+                switch (frame.opcode()) {
+                    case 0x8 -> {
+                        sendControl(WebSocketProtocol.closeFrame("bye"));
+                        open = false;
+                        return null;
+                    }
+                    case 0x9 -> sendControl(WebSocketProtocol.pongFrame());
+                    case 0x1, 0x2 -> {
+                        return new String(frame.payload(), StandardCharsets.UTF_8);
+                    }
+                    default -> {
+                        // 其他控制帧忽略
+                    }
+                }
+            }
+            return null;
+        }
+
+        private void sendControl(byte[] frame) {
+            try {
+                synchronized (out) {
+                    out.write(frame);
+                    out.flush();
+                }
+            } catch (IOException e) {
+                log.debug("[nio] WebSocket 控制帧写出失败: {}", e.getMessage());
+            }
+        }
+
+        @Override
+        public boolean isOpen() {
+            return open;
+        }
+
+        @Override
+        public void close(String reason) {
+            if (!open) {
+                return;
+            }
+            open = false;
+            sendControl(WebSocketProtocol.closeFrame(reason));
+        }
+    }
 
     /**
      * WebSocket 连接封装，负责向对端发送帧。
