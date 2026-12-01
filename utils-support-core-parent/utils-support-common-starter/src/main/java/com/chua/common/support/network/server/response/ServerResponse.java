@@ -243,6 +243,27 @@ public interface ServerResponse {
     }
 
     /**
+     * 以只读视图作为响应体并终止响应，供零拷贝回显场景使用。
+     *
+     * <p>默认实现复制视图内容后走 {@link #end(byte[])}，语义与普通字节数组一致；
+     * 支持零拷贝的传输实现（如 NIO 的合并写路径）可覆写本方法，避免先物化 byte[]。
+     * 视图内容在方法返回后仍需保持有效，调用方不得在响应写出前修改底层数据。</p>
+     *
+     * @param body 响应体只读视图
+     * @return 当前响应实例
+     * @since 4.0.0.51
+     */
+    default ServerResponse end(java.nio.ByteBuffer body) {
+        if (body == null) {
+            return end((byte[]) null);
+        }
+        java.nio.ByteBuffer view = body.duplicate();
+        byte[] data = new byte[view.remaining()];
+        view.get(data);
+        return end(data);
+    }
+
+    /**
      * 以 zero-copy(sendfile) 方式发送文件作为响应体,支持 Path/File 类型响应结果。
      *
      * <p>默认实现回退为读取文件字节后调用 {@link #setBody(byte[])} + {@link #end()};

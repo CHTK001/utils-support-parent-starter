@@ -77,6 +77,19 @@ public interface ServerRequest {
      */
     byte[] getBody();
     /**
+     * 获取 Body 的只读视图，用于需要零拷贝处理请求体的场景。
+     *
+     * <p>默认实现返回 {@code null}，表示当前传输实现不提供视图；调用方必须回退到
+     * {@link #getBody()}。视图只在本次请求处理期间有效：Keep-Alive 复用同一连接的
+     * 请求实例后，视图指向的底层缓冲会被覆盖。需要长期持有或跨线程使用时必须复制。</p>
+     *
+     * @return 只读视图；不支持时返回 null
+     * @since 4.0.0.51
+     */
+    default java.nio.ByteBuffer getBodyView() {
+        return null;
+    }
+    /**
      * 获取 BodyString。
      *
      * @return 请求体字符串（UTF-8 编码）

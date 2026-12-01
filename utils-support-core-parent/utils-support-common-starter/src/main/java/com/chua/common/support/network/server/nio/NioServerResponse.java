@@ -116,6 +116,10 @@ public class NioServerResponse implements ServerResponse {
      */
     private byte[] body;
     /**
+     * 响应体的只读视图（零拷贝回显路径，优先于 {@link #body}）。
+     */
+    private ByteBuffer bodyBuffer;
+    /**
      * Ended
      */
     private boolean ended;
@@ -368,6 +372,7 @@ public class NioServerResponse implements ServerResponse {
             headers.clear();
         }
         body = null;
+        bodyBuffer = null;
         result = null;
         if (rawOutput != null) {
             rawOutput.reset();
@@ -381,6 +386,29 @@ public class NioServerResponse implements ServerResponse {
     @Override
     public void end() {
         ended = true;
+    }
+
+    /**
+     * 零拷贝结束：响应体直接持有只读视图，{@link #complete()} 时与响应头合并写出。
+     *
+     * <p>本路径不经过 {@link #getBody()}，因此依赖响应体字节的过滤器（如 gzip 压缩）
+     * 不会生效；需要压缩等后处理时请使用 {@code end(byte[])}。</p>
+     *
+     * @param body 响应体只读视图，可为 null
+     * @return 当前响应实例
+     */
+    @Override
+    public ServerResponse end(ByteBuffer body) {
+        if (sent) {
+            return this;
+        }
+        if (body == null) {
+            return end((byte[]) null);
+        }
+        this.bodyBuffer = body.duplicate();
+        this.body = null;
+        this.ended = true;
+        return this;
     }
 
     /**
@@ -414,6 +442,7 @@ public class NioServerResponse implements ServerResponse {
             headers.clear();
         }
         body = null;
+        bodyBuffer = null;
         ended = false;
         committed = false;
         sent = false;
@@ -565,20 +594,24 @@ public class NioServerResponse implements ServerResponse {
         }
         committed = true;
         try {
-            byte[] data = resolveBody();
-            byte[] headerBytes = buildHttpHeaders(data.length);
+            byte[] data = bodyBuffer == null ? resolveBody() : null;
+            int contentLength = bodyBuffer != null ? bodyBuffer.remaining() : (data == null ? 0 : data.length);
+            byte[] headerBytes = buildHttpHeaders(contentLength);
             if (asyncWriter != null) {
-                WriteProbe.completed(headerBytes.length + (data == null ? 0 : data.length));
+                WriteProbe.completed(headerBytes.length + contentLength);
                 // 真响应式:字节交给事件循环 OP_WRITE 异步写出
-                if (asyncWriter instanceof ByteArrayAsyncWriter raw) {
+                if (bodyBuffer != null) {
+                    asyncWriter.accept(ByteBuffer.wrap(headerBytes), bodyBuffer);
+                } else if (asyncWriter instanceof ByteArrayAsyncWriter raw) {
                     raw.write(headerBytes, data);
                 } else {
                     asyncWriter.accept(ByteBuffer.wrap(headerBytes), ByteBuffer.wrap(data));
                 }
             } else {
                 // gather write：将 header 和 body 一次性写出
-                WriteProbe.completed(headerBytes.length + (data == null ? 0 : data.length));
-                writeToChannel(ByteBuffer.wrap(headerBytes), ByteBuffer.wrap(data));
+                WriteProbe.completed(headerBytes.length + contentLength);
+                writeToChannel(ByteBuffer.wrap(headerBytes),
+                        bodyBuffer != null ? bodyBuffer : ByteBuffer.wrap(data));
             }
         } catch (Exception e) {
             // 静默处理写入失败（连接可能已被客户端关闭）

@@ -53,7 +53,19 @@ public class QuarkusHttpServer extends AbstractServer {
     /**
      * Vert.x HTTP 服务器
      */
-    private io.vertx.core.http.HttpServer server;
+    /**
+     * 共享监听的 server 实例列表。
+     *
+     * <p>Vert.x 的 HTTP server 单实例只用一个 event loop；多核吞吐必须在同一端口
+     * 创建多个共享监听实例，由 Vert.x 轮询分发连接。</p>
+     */
+    private final java.util.List<io.vertx.core.http.HttpServer> servers =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * 单机最多创建的 server 实例数
+     */
+    private static final int MAX_SERVER_INSTANCES = 8;
 
     /**
      * 是否使用 事件循环 线程（响应式模式）。
@@ -120,7 +132,77 @@ public class QuarkusHttpServer extends AbstractServer {
             }
         }
 
-        server = vertx.createHttpServer(httpOpts);
+        // Vert.x HTTP server 单实例只用一个 event loop；多核要同端口多实例共享监听。
+        // 每个实例在独立线程中进入 runOnContext，避免 sticky 绑定把实例压回同一 loop。
+        startSharedServers(httpOpts);
+        log.info("Quarkus HttpServer started on {}:{} (instances={})",
+                setting.getHost(), setting.getPort(), servers.size());
+    }
+
+    /**
+     * 启动多个共享监听的 server 实例（Vert.x 官方多核用法）。
+     *
+     * @param httpOpts 监听参数
+     */
+    private void startSharedServers(HttpServerOptions httpOpts) {
+        int defaultInstances = Math.max(1, Math.min(Runtime.getRuntime().availableProcessors(), MAX_SERVER_INSTANCES));
+        int configuredInstances = Integer.getInteger("plugin.quarkus.http.instances", 0);
+        int instances = configuredInstances > 0 ? configuredInstances : defaultInstances;
+        if (setting.getPort() == 0) {
+            instances = 1;
+        }
+        final int listenPort = setting.getPort();
+        final int serverInstances = instances;
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(serverInstances);
+        java.util.concurrent.atomic.AtomicReference<Throwable> startFailure =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        for (int i = 0; i < serverInstances; i++) {
+            Thread starter = new Thread(() -> vertx.runOnContext(ignored -> {
+                try {
+                    Router router = createRouter();
+                    io.vertx.core.http.HttpServer httpServer = vertx.createHttpServer(httpOpts);
+                    httpServer.requestHandler(router).listen(listenPort, setting.getHost()).onComplete(ar -> {
+                        if (ar.succeeded()) {
+                            servers.add(httpServer);
+                        } else {
+                            startFailure.compareAndSet(null, ar.cause());
+                        }
+                        latch.countDown();
+                    });
+                } catch (Throwable t) {
+                    startFailure.compareAndSet(null, t);
+                    latch.countDown();
+                }
+            }), "quarkus-http-starter-" + i);
+            starter.setDaemon(true);
+            starter.start();
+        }
+        try {
+            if (!latch.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                startFailure.compareAndSet(null, new IllegalStateException("Quarkus 共享 server 启动超时"));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            startFailure.compareAndSet(null, e);
+        }
+        if (startFailure.get() != null) {
+            closeServers();
+            throw new IllegalStateException("Quarkus HTTP Server 启动失败", startFailure.get());
+        }
+        if (servers.isEmpty()) {
+            throw new IllegalStateException("Quarkus HTTP Server 没有成功监听");
+        }
+        if (setting.getPort() == 0) {
+            setting.setPort(servers.get(0).actualPort());
+        }
+    }
+
+    /**
+     * 创建一份路由表（每个 server 实例在自己的 event loop 上调用一次）。
+     *
+     * @return 路由表
+     */
+    private Router createRouter() {
         Router router = Router.router(vertx);
         router.route().handler(BodyHandler.create()
                 .setBodyLimit(setting.getMaxRequestSize())
@@ -145,17 +227,21 @@ public class QuarkusHttpServer extends AbstractServer {
                 });
             }
         });
+        return router;
+    }
 
-        server.requestHandler(router);
-        server.listen(setting.getPort(), setting.getHost())
-                .toCompletionStage()
-                .toCompletableFuture()
-                .join();
-        // port=0 时 Vert.x 自动分配随机端口，需同步回 setting 供 getPort() 返回正确值
-        if (setting.getPort() == 0) {
-            setting.setPort(server.actualPort());
+    /**
+     * 关闭全部共享 server 实例。
+     */
+    private void closeServers() {
+        for (io.vertx.core.http.HttpServer httpServer : servers) {
+            try {
+                httpServer.close().toCompletionStage().toCompletableFuture().join();
+            } catch (Exception e) {
+                log.debug("[quarkus] 关闭 server 失败，已忽略: {}", e.getMessage());
+            }
         }
-        log.info("Quarkus HttpServer started on {}:{}", setting.getHost(), setting.getPort());
+        servers.clear();
     }
 
     /**
@@ -180,13 +266,7 @@ public class QuarkusHttpServer extends AbstractServer {
     */
     @Override
     protected void doStop() {
-        if (server != null) {
-            try {
-                server.close().toCompletionStage().toCompletableFuture().join();
-            } catch (Exception e) {
-                log.debug("[quarkus] 关闭 HTTP 服务端失败，已忽略: {}", e.getMessage());
-            }
-        }
+        closeServers();
         if (vertx != null) {
             try {
                 vertx.close().toCompletionStage().toCompletableFuture().join();

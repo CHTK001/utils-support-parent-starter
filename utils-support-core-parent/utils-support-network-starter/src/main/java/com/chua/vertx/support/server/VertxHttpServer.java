@@ -56,9 +56,22 @@ public class VertxHttpServer extends AbstractServer {
     */
     private Vertx vertx;
     /**
-     * 服务器
-    */
-    private io.vertx.core.http.HttpServer server;
+     * 服务器实例列表。
+     *
+     * <p>Vert.x 的 HTTP server 单实例只用一个 event loop；多核吞吐必须在同一端口上
+     * 创建多个共享监听的实例，由 Vert.x 在连接层轮询分发。</p>
+     */
+    private final java.util.List<io.vertx.core.http.HttpServer> servers =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    /**
+     * 单机最多创建的 server 实例数（与 event loop 数对齐，避免线程过多）
+     */
+    private static final int MAX_SERVER_INSTANCES = 8;
+    /**
+     * 当前连接数（多实例共享）
+     */
+    private final java.util.concurrent.atomic.AtomicInteger activeConnections =
+            new java.util.concurrent.atomic.AtomicInteger();
     /**
      * 虚拟线程池:处理器 执行
     */
@@ -191,23 +204,103 @@ public class VertxHttpServer extends AbstractServer {
             }
         }
 
-        server = vertx.createHttpServer(httpOpts);
+        // Vert.x 的 TCP/HTTP server 是单线程的：单个实例的所有连接都在同一个 event loop 上。
+        // 要利用多核，必须在同一端口上创建多个共享监听的实例，由 Vert.x 轮询分发连接；
+        // 每个实例在独立 Context 中创建，handler 才会绑定到不同的 event loop。
+        virtualThreadExecutor = ThreadUtils.newVirtualThreadPerTaskExecutor();
+        startSharedServers(httpOpts);
+        log.info("Vertx HTTP Server started on {}:{} (instances={}, eventLoopSize={}, workerPoolSize={}, reactive={})",
+                setting.getHost(), setting.getPort(), servers.size(), eventLoopPoolSize, workerPoolSize, reactive);
+    }
 
- // 最大connections：通过 connection处理器 计数限制最大并发连接
-        if (setting.getMaxConnections() > 0) {
-            AtomicInteger activeConnections = new AtomicInteger();
-            server.connectionHandler(conn -> {
-                int current = activeConnections.incrementAndGet();
-                if (current > setting.getMaxConnections()) {
-                    conn.close();
-                    activeConnections.decrementAndGet();
-                    log.warn("[vertx-http] 超过最大连接数限制, 拒绝新连接: maxConnections={}", setting.getMaxConnections());
-                } else {
-                    conn.closeHandler(v -> activeConnections.decrementAndGet());
-                }
-            });
+    /**
+     * 在同一端口上启动多个共享监听的 HTTP server 实例。
+     *
+     * <p>Vert.x 只对每个实例使用一个 event loop；多实例时由 Vert.x 在连接层做轮询分发，
+     * 这才是 Vert.x 官方的多核用法。实例必须在各自的事件循环 Context 中创建，
+     * 否则所有 handler 都会粘在调用线程的 sticky event loop 上（实测 64 连接全落在
+     * thread-0，吞吐停在 4~5K）。</p>
+     *
+     * @param httpOpts 监听参数
+     */
+    private void startSharedServers(io.vertx.core.http.HttpServerOptions httpOpts) {
+        int defaultInstances = Math.max(1, Math.min(Runtime.getRuntime().availableProcessors(), MAX_SERVER_INSTANCES));
+        int configuredInstances = Integer.getInteger("plugin.vertx.http.instances", 0);
+        int instances = configuredInstances > 0 ? configuredInstances : defaultInstances;
+        if (setting.getPort() == 0) {
+            // 共享随机端口需要先确定端口再启动其余实例；0 端口场景保持单实例
+            instances = 1;
         }
+        final int listenPort = setting.getPort();
+        final int serverInstances = instances;
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(serverInstances);
+        java.util.concurrent.atomic.AtomicReference<Throwable> startFailure =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        for (int i = 0; i < serverInstances; i++) {
+            // 每个实例用一个独立线程进入 runOnContext：Vert.x 对非 Vert.x 线程按 threadId
+            // 做 sticky event-loop 绑定，同一线程多次调用会全部落到同一个 loop。
+            Thread starter = new Thread(() -> vertx.runOnContext(ignored -> {
+                try {
+                    Router router = createRouter();
+                    io.vertx.core.http.HttpServer httpServer = vertx.createHttpServer(httpOpts);
+                    if (setting.getMaxConnections() > 0) {
+                        httpServer.connectionHandler(conn -> {
+                            int current = activeConnections.incrementAndGet();
+                            if (current > setting.getMaxConnections()) {
+                                conn.close();
+                                activeConnections.decrementAndGet();
+                                log.warn("[vertx-http] 超过最大连接数限制, 拒绝新连接: maxConnections={}",
+                                        setting.getMaxConnections());
+                            } else {
+                                conn.closeHandler(v -> activeConnections.decrementAndGet());
+                            }
+                        });
+                    }
+                    httpServer.requestHandler(router).listen(listenPort, setting.getHost()).onComplete(ar -> {
+                        if (ar.succeeded()) {
+                            servers.add(httpServer);
+                        } else {
+                            startFailure.compareAndSet(null, ar.cause());
+                        }
+                        latch.countDown();
+                    });
+                } catch (Throwable t) {
+                    startFailure.compareAndSet(null, t);
+                    latch.countDown();
+                }
+            }), "vertx-http-starter-" + i);
+            starter.setDaemon(true);
+            starter.start();
+        }
+        try {
+            if (!latch.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                startFailure.compareAndSet(null, new IllegalStateException("Vert.x 共享 server 启动超时"));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            startFailure.compareAndSet(null, e);
+        }
+        if (startFailure.get() != null) {
+            closeServers();
+            throw new IllegalStateException("Vertx HTTP Server 启动失败", startFailure.get());
+        }
+        if (servers.isEmpty()) {
+            throw new IllegalStateException("Vertx HTTP Server 没有成功监听");
+        }
+        if (setting.getPort() == 0) {
+            setting.setPort(servers.get(0).actualPort());
+        }
+    }
 
+    /**
+     * 创建一份路由表。
+     *
+     * <p>每个 server 实例调用一次，注册动作发生在该实例自己的 event loop 上，
+     * 这样 handler 才会与该实例的 Context 绑定，连接才能分散到多个 event loop。</p>
+     *
+     * @return 路由表
+     */
+    private Router createRouter() {
         Router router = Router.router(vertx);
 
  // 跨域资源共享 配置
@@ -254,10 +347,10 @@ public class VertxHttpServer extends AbstractServer {
                 // 普通请求(GET/JSON 等)零额外开销;禁用将导致 getFiles() 恒为空
                 .setHandleFileUploads(true));
 
- // 虚拟线程池:处理器 提交到虚拟线程并行执行,事件循环专注 I/O 多路复用
-        virtualThreadExecutor = ThreadUtils.newVirtualThreadPerTaskExecutor();
-
         rootRoute.handler(ctx -> {
+            // 捕获当前连接的 event-loop Context：响应写回必须回到同一条 event loop，
+            // 用 vertx.runOnContext 会挑任意 loop，跨 loop 桥接在高并发下排队。
+            io.vertx.core.Context loopContext = io.vertx.core.Vertx.currentContext();
             // WebSocket 升级检测：切到 Vert.x 原生 WebSocket，按 topic\nbody 路由
             String upg = ctx.request().getHeader("Upgrade");
             if (upg != null && "websocket".equalsIgnoreCase(upg)) {
@@ -265,7 +358,7 @@ public class VertxHttpServer extends AbstractServer {
                     ws.textMessageHandler(msg -> dispatchWsMessage(ws, msg.toString()));
                 }).onFailure(err -> {
                     log.warn("WebSocket 升级失败: {}", err.getMessage(), err);
-                    ctx.vertx().runOnContext(v -> ctx.response().setStatusCode(500).end());
+                    runOnLoop(loopContext, ctx.vertx(), () -> ctx.response().setStatusCode(500).end());
                 });
                 return;
             }
@@ -297,7 +390,7 @@ public class VertxHttpServer extends AbstractServer {
                          * @return 返回值
                         */
                         handleRequestAsync(request, response).whenComplete((v, ex) -> {
-                            ctx.vertx().runOnContext(v2 -> {
+                            runOnLoop(loopContext, ctx.vertx(), () -> {
                                 if (!response.isCommitted()) {
                                     response.endVertx();
                                 }
@@ -305,7 +398,7 @@ public class VertxHttpServer extends AbstractServer {
                         });
                     } catch (Exception e) {
                         log.warn("[vertx-http] handler execution failed: {}", e.getMessage(), e);
-                        ctx.vertx().runOnContext(v2 -> {
+                        runOnLoop(loopContext, ctx.vertx(), () -> {
                             if (!response.isCommitted()) {
                                 VertxServerResponse vsr = (VertxServerResponse) response;
                                 vsr.setStatus(500);
@@ -316,16 +409,21 @@ public class VertxHttpServer extends AbstractServer {
                 });
             }
         });
+        return router;
+    }
 
-        server.requestHandler(router);
-        server.listen(setting.getPort(), setting.getHost())
-                .toCompletionStage()
-                .toCompletableFuture()
-                .join();
-        // 回写实际监听端口(port=0 随机端口场景),供 getPort() 返回真实端口
-        setting.setPort(server.actualPort());
-        log.info("Vertx HTTP Server started on {}:{} (eventLoopSize={}, workerPoolSize={}, reactive={})",
-                setting.getHost(), setting.getPort(), eventLoopPoolSize, workerPoolSize, reactive);
+    /**
+     * 关闭全部共享 server 实例。
+     */
+    private void closeServers() {
+        for (io.vertx.core.http.HttpServer httpServer : servers) {
+            try {
+                httpServer.close().toCompletionStage().toCompletableFuture().join();
+            } catch (Exception e) {
+                log.debug("[vertx] 关闭 server 失败，已忽略: {}", e.getMessage());
+            }
+        }
+        servers.clear();
     }
 
     /**
@@ -334,6 +432,26 @@ public class VertxHttpServer extends AbstractServer {
      * @param ws ws
      * @param text 文本
      */
+    /**
+     * 在请求所属的 event-loop Context 上执行写回任务。
+     *
+     * <p>Vert.x 的 HttpServerResponse 只能在 event-loop 线程操作；从虚拟线程写回时，
+     * 必须回到<b>该连接所在</b>的 loop。{@code vertx.runOnContext} 会任选一个 loop，
+     * 跨 loop 写回要经过 Vert.x 的内部桥接，高并发下形成排队（实测 p50 可达 12 ms）。
+     * 优先使用请求进入时捕获的 Context；捕获不到时退回全局调度，语义不变。</p>
+     *
+     * @param loopContext 请求进入时的 event-loop Context，可为 null
+     * @param vertx       Vert.x 实例，兜底调度用
+     * @param task        写回任务
+     */
+    private static void runOnLoop(io.vertx.core.Context loopContext, io.vertx.core.Vertx vertx, Runnable task) {
+        if (loopContext != null) {
+            loopContext.runOnContext(ignored -> task.run());
+        } else {
+            vertx.runOnContext(ignored -> task.run());
+        }
+    }
+
     private void dispatchWsMessage(io.vertx.core.http.ServerWebSocket ws, String text) {
         String topic = "default";
         String body = text;
@@ -515,13 +633,7 @@ public class VertxHttpServer extends AbstractServer {
      */
     @Override
     protected void doStop() {
-        if (server != null) {
-            try {
-                server.close().toCompletionStage().toCompletableFuture().join();
-            } catch (Exception e) {
-                log.debug("[vertx] 操作失败，已忽略: {}", e.getMessage());
-            }
-        }
+        closeServers();
         if (virtualThreadExecutor != null) {
             virtualThreadExecutor.shutdownNow();
         }

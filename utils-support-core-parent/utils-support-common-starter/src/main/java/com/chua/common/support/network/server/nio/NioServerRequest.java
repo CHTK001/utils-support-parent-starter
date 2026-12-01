@@ -134,6 +134,13 @@ public class NioServerRequest implements ServerRequest {
      */
     private byte[] body;
     /**
+     * 请求体的只读视图（小请求体直接切片读缓冲，避免每请求分配 byte[]）。
+     *
+     * <p>只在本次请求处理期间有效：Keep-Alive 复用后读缓冲会被 compaction 覆盖。
+     * {@link #getBody()} 被调用时仍会物化成独立 byte[]，保持既有语义。</p>
+     */
+    private ByteBuffer bodyView;
+    /**
      * BUF
      */
     private ByteBuffer buf;
@@ -433,7 +440,13 @@ public class NioServerRequest implements ServerRequest {
      * @return 刚完成请求的 body 字节数;非 COMPLETE 态返回 -1
      */
     public int completedRequestBodySize() {
-        return parseState == ParseState.COMPLETE ? (body != null ? body.length : 0) : -1;
+        if (parseState != ParseState.COMPLETE) {
+            return -1;
+        }
+        if (body != null) {
+            return body.length;
+        }
+        return bodyView != null ? bodyView.remaining() : 0;
     }
 
     /**
@@ -448,6 +461,18 @@ public class NioServerRequest implements ServerRequest {
         int avail = buf.remaining();
         if (avail == 0) {
             return 0;
+        }
+        if (avail == bodyRemaining && body == null) {
+            // 请求体恰好是解析缓冲的全部剩余内容（无 pipeline 后续字节）时，
+            // 切片成只读视图，省掉一次 byte[] 分配与拷贝。若有后续字节，
+            // compact() 会把它们搬到缓冲头部覆盖 body 区域，必须走复制路径。
+            ByteBuffer view = buf.slice();
+            view.limit(bodyRemaining);
+            buf.position(buf.position() + bodyRemaining);
+            bodyView = view.asReadOnlyBuffer();
+            bodyRemaining = 0;
+            parseState = ParseState.COMPLETE;
+            return 1;
         }
         int toCopy = Math.min(avail, bodyRemaining);
         if (body == null) {
@@ -997,7 +1022,21 @@ public class NioServerRequest implements ServerRequest {
     }
     /** 共享空请求体(避免每次返回新分配的空数组) */
     private static final byte[] EMPTY_BODY = new byte[0];
-    @Override public byte[] getBody() { return body != null ? body : EMPTY_BODY; }
+    @Override public byte[] getBody() {
+        if (body != null) {
+            return body;
+        }
+        ByteBuffer view = bodyView;
+        if (view != null) {
+            ByteBuffer copy = view.duplicate();
+            byte[] data = new byte[copy.remaining()];
+            copy.get(data);
+            body = data;
+            return data;
+        }
+        return EMPTY_BODY;
+    }
+    @Override public ByteBuffer getBodyView() { return bodyView; }
     @Override public String getBodyString() { return new String(getBody(), resolveCharset()); }
     @Override public InputStream getInputStream() { return new ByteArrayInputStream(getBody()); }
     /** 远端地址缓存：地址与连接一一绑定且连接生命周期内不变，首次解析后复用 */
@@ -1162,6 +1201,7 @@ public class NioServerRequest implements ServerRequest {
         httpVersion = "HTTP/1.1";
         headers.clear();
         body = null;
+        bodyView = null;
         bodyLength = 0;
         attributes = null;
         paramsCache = null;
