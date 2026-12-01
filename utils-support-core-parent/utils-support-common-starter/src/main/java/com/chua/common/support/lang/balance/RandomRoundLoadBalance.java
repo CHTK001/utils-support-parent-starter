@@ -31,7 +31,7 @@ public class RandomRoundLoadBalance implements LoadBalance {
  if (nodes.isEmpty()) {
  return null;
  }
- Collections.shuffle(nodes);
+ // 均匀随机等价于「洗牌取首」，但省去每次 O(n) 洗牌与列表写
  return nodes.get(ThreadLocalRandom.current().nextInt(nodes.size()));
  }
 

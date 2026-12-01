@@ -972,8 +972,9 @@ public interface ChatClient extends AutoCloseable, PooledObjectClient<ChatClient
     /**
      * 获取客户端协议类型。
      *
-     * <p>默认均为 OpenAI 兼容 Chat Completions 协议；服务商标识（如 Claude、Gemini）的
-     * 原生协议客户端需重写为 {@link ChatClientType#PROVIDER_NATIVE}，
+     * <p>默认均为 OpenAI 兼容 Chat Completions 协议；Responses 客户端重写为
+     * {@link ChatClientType#OPENAI_RESPONSES}，服务商标识（如 Claude、Gemini）的
+     * 原生协议客户端重写为 {@link ChatClientType#PROVIDER_NATIVE}，
      * 以便调用方在 IQ/路由/网关层按协议族做区分。</p>
      *
      * <p>注意：这是一个语义标记，不改变 {@link #chatSync(String)} 的统一参数约定：

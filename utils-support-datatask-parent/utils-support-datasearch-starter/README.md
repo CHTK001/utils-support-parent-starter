@@ -54,7 +54,7 @@ System.out.println(music.search("民乐", 1, 10));
 
 `VideoSearchService` 不是另一套实现，而是对 `ResourceProvider` SPI 的聚合门面：依次查询已登记且未被 `VideoProviderRegistry` 封禁的源，单源异常跳过。结果合并各源当前页，total 为各源 total 之和；没有全局去重或再次分页，返回行数可能超过 pageSize。需要限定某个源时按 SPI 名取对应 `ResourceProvider`；新增视频源只需注册 SPI，聚合门面无需改动。
 
-视频扩展还包含字幕查询、下载链接和 `VipParseService`；解析依赖源实际返回的地址，不保证解除平台权限限制。音乐注册源为 `tx` 与 `netease`，接口包括歌曲/歌单搜索、分类、歌单详情与曲目详情；数据和播放地址受上游登录、地域、版权与接口变化影响。
+`ResourceProvider` 当前注册 21 个源：`bilibili`、`douban`、`douban2`、`duanjuw`、`ikantv`、`maccms`、`muou`、`quark`、`quarktv`、`wanou`、`wuji`、`btmulu`、`dmhy`、`nyaa`、`torrentkitty`、`apibay`、`mikan`、`limetorrents`、`zhongziso`、`rutor`、`html-magnet`（最后一个为可配置的通用磁力站模板）。字幕查询注册 `subhd`（`SubtitleSearchProvider`）；`VipParser` 注册 `direct` 与 `json` 两个解析器，由 `VipParseService` 编排。解析依赖源实际返回的地址，不保证解除平台权限限制。音乐注册源为 `tx` 与 `netease`，接口包括歌曲/歌单搜索、分类、歌单详情与曲目详情；数据和播放地址受上游登录、地域、版权与接口变化影响。
 
 ## 天气、定位与逆地理编码
 
@@ -85,13 +85,21 @@ if (geocode != null) {
 
 ## 其它查询族
 
-| 领域 | 主要 SPI/入口 | 注册名或实现 | 配置与边界 |
+| 领域 | SPI | 已注册名称 | 配置与边界 |
 | --- | --- | --- | --- |
-| 天气、定位与地理 | `WeatherProvider`、`LocationProvider`、`GeocodeProvider`、`RegionProvider` | `open-meteo`、`wttr-in`、`bigdatacloud`、`alibaba` | 按接口传城市、IP 或坐标；地区数据来自在线源 |
-| 生活与语言数据 | `HolidayProvider`、`HanziProvider`、`IdiomProvider`、`PoetryProvider`、`PhoneLocationProvider`、`HoroscopeProvider` | 各 `Online*Provider` | 数据来自实际在线源，格式/可用性可能变化 |
-| 汇率、台风、快递 | `ExchangeRateProvider`、`TyphoonProvider`、`ExpressProvider` | `open-exchange`、浙江台风、快递查询实现 | 接口存在与具体实现可用性分别确认；快递不能仅凭契约声称已有可用平台 |
-| 临时邮箱与短信 | `EmailProvider`、`SmsCodeProvider` | Mail.tm、MailNest、LuckMail、FCE、接码号、免费号码 | 邮箱/号码与消息来自第三方服务；接码短信读取使用 Playwright 且受站点挑战限制 |
-| 表情、代理与软件 | `EmojiProvider`、`ProxyFetcher`、`SoftwareProvider` | Doutula、Bing、多个代理列表源、npm/pip/cargo 等包管理器 | 在线检索、代理列表、包管理器软件信息；列表存在不证明代理可达或软件已安装 |
+| 天气 | `WeatherProvider` | `open-meteo`、`wttr-in` | 城市名或坐标；只有 `open-meteo` 提供 WMO 码与预报 |
+| 定位 / 逆地理 / 区划 | `LocationProvider`、`GeocodeProvider`、`RegionProvider` | `ip-api`、`bigdatacloud`、`alibaba` | 在线查询，失败返回空值；无离线兜底 |
+| 节假日 / 汉字 / 成语 / 诗词 | `HolidayProvider`、`HanziProvider`、`IdiomProvider`、`PoetryProvider` | `online`、`chinese-xinhua`、`chinese-xinhua`、`chinese-poetry` | 数据来自公开在线源；字段口径由各 Provider 定义 |
+| 手机归属地 / 星座 | `PhoneLocationProvider`、`HoroscopeProvider` | `tenapi`、`vvhan` | 在线查询；号段与星座文案随上游变化 |
+| 汇率 / 台风 | `ExchangeRateProvider`、`TyphoonProvider` | `open-exchange-rate`、`zhejiang-typhoon` | 汇率与台风数据实时性由上游决定 |
+| 快递 | `ExpressProvider` | **无注册实现** | 接口与模型已定义，但 `META-INF/services/...ExpressProvider` 为空且源码无实现类；`/datasearch/express` 返回 404 `express provider not found`，不能当作已有可用查询平台 |
+| 临时邮箱 | `EmailProvider` | `mail-tm`、`mailnest`、`luckmail`、`fce` | 邮箱地址与邮件来自第三方；`fce` 之外三个按 `@Spi` 登记 |
+| 短信接码 | `SmsCodeProvider` | `jiemahao`、`freephonenum` | 号码与短信来自第三方；接码读取使用 Playwright，受站点挑战限制 |
+| 表情 | `EmojiProvider` | `doutula`、`bing` | 在线图片检索，返回的是外链而非本地素材 |
+| 代理列表 | `ProxyFetcher` | `databay`、`free-proxy-list`、`getfreeproxy`、`netvortex`、`proxy-scrape` | 只抓取公开列表；条目存在不证明代理可达 |
+| 软件包信息 | `SoftwareProvider` | `npm`、`pip`、`cargo`、`gem`、`composer`、`nuget`、`go`、`conda`、`helm`、`vcpkg`、`pacman`、`package-manager` | 查询包元数据；不负责安装或版本解析 |
+
+> 上表名称来自源码 `@Spi` 声明与 `META-INF/services`；`ServiceProvider.of(...).getExtensions()` 返回大写名称，按名称取实现时大小写不敏感。
 
 各 SPI 注册名及实现见本模块 `src/main/resources/META-INF/services` 和 `META-INF/extensions`。在线接口需要真实网络与可能的 API Key/Cookie；本地解析需要相应文件及读取权限。Playwright 路径还需要浏览器和可用会话。当前模块没有统一的“零配置即可全部使用”保证。
 

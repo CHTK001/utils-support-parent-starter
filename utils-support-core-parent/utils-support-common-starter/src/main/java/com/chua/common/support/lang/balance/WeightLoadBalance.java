@@ -53,28 +53,25 @@ public class WeightLoadBalance implements LoadBalance {
  if (CollectionUtils.isEmpty(nodes)) {
  return null;
  }
-
- double weight = 0;
+ double total = 0;
  for (Node node : nodes) {
- weight += node.getWeight();
+ total += node.getWeight();
  }
-
- double[] avgWeight = new double[nodes.size()];
- for (int i = 0; i < nodes.size(); i++) {
- avgWeight[i] = nodes.get(i).getWeight() / weight;
+ if (total <= 0) {
+ return nodes.get(0);
  }
- for (int i = 1; i < avgWeight.length; i++) {
- avgWeight[i] = avgWeight[i] + avgWeight[i - 1];
- }
-
- var nextDouble = ThreadLocalRandom.current().nextDouble(1);
- var index = -Arrays.binarySearch(avgWeight, nextDouble) - 1;
- if (index < 0 || index >= nodes.size()) {
- index = 0;
- }
- var node = nodes.get(index);
+ // 单次遍历按权重区间命中，零数组分配（原实现每次分配 double[] 并二分查找）
+ double cursor = ThreadLocalRandom.current().nextDouble(total);
+ for (Node node : nodes) {
+ cursor -= node.getWeight();
+ if (cursor < 0) {
  node.setWeight(node.getWeight() / WEIGHT_DECAY_FACTOR);
  return node;
+ }
+ }
+ Node last = nodes.get(nodes.size() - 1);
+ last.setWeight(last.getWeight() / WEIGHT_DECAY_FACTOR);
+ return last;
  }
 
  /**

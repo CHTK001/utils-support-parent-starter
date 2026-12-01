@@ -49,6 +49,10 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
      * 服务表快照缓存：按路径缓存去重后的不可变快照（version 与全局版本一致时直接返回，读路径零分配）
      */
     private final ConcurrentMap<String, Snapshot> snapshotCache = new ConcurrentHashMap<>();
+    /**
+     * 最近一次命中的负载均衡缓存（免去每次查询拼接 cacheKey 的字符串开销）
+     */
+    private volatile CachedLoadBalance lastCached;
 
     /**
      * Discoveryoption
@@ -270,9 +274,17 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
 
         String cacheKey = buildCacheKey(normalizedPath, scatterId, balance, protocol);
         long currentVersion = snapshot.version;
+        // 热路径零分配：先比对最近一次命中的 LB 缓存，命中直接选择，避免拼 cacheKey
+        CachedLoadBalance last = lastCached;
+        if (last != null && last.isValid(currentVersion)
+                && last.matches(normalizedPath, scatterId, balance, protocol)) {
+            Node selectNode = last.loadBalance.selectNode();
+            return selectNode == null ? null : selectNode.getValue(Discovery.class);
+        }
+        String cacheKey = buildCacheKey(normalizedPath, scatterId, balance, protocol);
         CachedLoadBalance cached = loadBalanceCache.get(cacheKey);
         if (cached != null && cached.isValid(currentVersion)) {
-            // 服务表未变，复用已有 LoadBalance 实例，保持 weight 衰减等状态
+            lastCached = cached;
             Node selectNode = cached.loadBalance.selectNode();
             return selectNode == null ? null : selectNode.getValue(Discovery.class);
         }
@@ -301,7 +313,10 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
             balancer.addNode(node);
         }
         // 以当前服务快照存入缓存，下次调用时若无变化则复用该 SPI 实例
-        loadBalanceCache.put(cacheKey, new CachedLoadBalance(balancer, currentVersion));
+        CachedLoadBalance created = new CachedLoadBalance(balancer, currentVersion,
+                normalizedPath, scatterId, balance, protocol);
+        loadBalanceCache.put(cacheKey, created);
+        lastCached = created;
         Node selectNode = balancer.selectNode();
         return selectNode == null ? null : selectNode.getValue(Discovery.class);
     }
@@ -451,16 +466,29 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
     private static class CachedLoadBalance {
         final LoadBalance loadBalance;
         final long version;
+        final String path;
+        final String scatterId;
+        final String balance;
+        final String protocol;
 
         /**
          * Cached Load Balance
          * @param loadBalance 参数
          * @param version 长整数
+         * @param path 路径
+         * @param scatterId 业务分组
+         * @param balance 策略
+         * @param protocol 协议
          * @return 返回值
         */
-        CachedLoadBalance(LoadBalance loadBalance, long version) {
+        CachedLoadBalance(LoadBalance loadBalance, long version, String path, String scatterId,
+                          String balance, String protocol) {
             this.loadBalance = loadBalance;
             this.version = version;
+            this.path = path;
+            this.scatterId = scatterId;
+            this.balance = balance;
+            this.protocol = protocol;
         }
 
         /**
@@ -470,6 +498,21 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
          */
         boolean isValid(long currentVersion) {
             return this.version == currentVersion;
+        }
+
+        /**
+         * 判断查询条件是否与缓存一致（免拼 cacheKey）。
+         * @param path 路径
+         * @param scatterId 业务分组
+         * @param balance 策略
+         * @param protocol 协议
+         * @return true 表示命中同一查询条件
+         */
+        boolean matches(String path, String scatterId, String balance, String protocol) {
+            return java.util.Objects.equals(this.path, path)
+                    && java.util.Objects.equals(this.scatterId, scatterId)
+                    && java.util.Objects.equals(this.balance, balance)
+                    && java.util.Objects.equals(this.protocol, protocol);
         }
     }
 }

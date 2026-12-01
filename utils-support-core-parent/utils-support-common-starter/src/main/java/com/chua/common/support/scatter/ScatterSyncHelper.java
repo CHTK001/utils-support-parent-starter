@@ -114,8 +114,21 @@ public final class ScatterSyncHelper {
     }
 
     /**
-     * 拉取目标节点的服务表（带超时 + 重试），REQ 携带本端服务表（入网加速：被拉方在
-     * {@code handle(REQ)} 中先合并拉取方自表再回表，双向 gossip）。
+     * 拉取目标节点的服务表（带超时 + 重试），REQ 携带本端服务表（入参为已编码载荷，调用方可按版本缓存复用）。
+     *
+     * @param context         请求上下文
+     * @param node            目标节点
+     * @param timeoutMillis   单次超时毫秒
+     * @param announcePayload 已编码的本端服务表载荷（null/空表示不携带，兼容旧帧格式）
+     * @return 同步结果（失败时返回 null）
+     */
+    public static ScatterResult<List<Discovery>> fetch(ScatterContext context, ScatterNode node,
+                                                       long timeoutMillis, byte[] announcePayload) {
+        return fetchWithRetry(context, node, timeoutMillis, MAX_RETRIES, announcePayload);
+    }
+
+    /**
+     * 拉取目标节点的服务表（带超时 + 重试），REQ 携带本端服务表（按列表传入，内部编码）。
      *
      * @param context       请求上下文
      * @param node          目标节点
@@ -125,15 +138,15 @@ public final class ScatterSyncHelper {
      */
     public static ScatterResult<List<Discovery>> fetch(ScatterContext context, ScatterNode node,
                                                        long timeoutMillis, List<Discovery> announceSelf) {
-        return fetchWithRetry(context, node, timeoutMillis, MAX_RETRIES, announceSelf);
+        return fetchWithRetry(context, node, timeoutMillis, MAX_RETRIES, encodeAnnounce(announceSelf));
     }
 
     private static ScatterResult<List<Discovery>> fetchWithRetry(ScatterContext context, ScatterNode node,
                                                                  long timeoutMillis, int remaining,
-                                                                 List<Discovery> announceSelf) {
+                                                                 byte[] announcePayload) {
         try {
             ScatterFrame req = new ScatterFrame(ScatterProtocol.TYPE_REQ, nextRequestId(node),
-                    context.getPath(), encodeAnnounce(announceSelf));
+                    context.getPath(), announcePayload == null ? new byte[0] : announcePayload);
             byte[] signed = sign(req.encode());
             byte[] response;
             if (node.getProtocol() != null && "udp".equalsIgnoreCase(node.getProtocol())) {
@@ -142,7 +155,7 @@ public final class ScatterSyncHelper {
                 response = sendTcp(node.getHost(), node.getPort(), signed, timeoutMillis);
             }
             if (response == null || response.length == 0) {
-                return remaining > 1 ? fetchWithRetry(context, node, timeoutMillis, remaining - 1, announceSelf)
+                return remaining > 1 ? fetchWithRetry(context, node, timeoutMillis, remaining - 1, announcePayload)
                         : ScatterResult.timeout(node.getNodeId(), "空响应: " + node.getEndpoint());
             }
             byte[] verified = verify(response);
@@ -155,12 +168,12 @@ public final class ScatterSyncHelper {
                 List<Discovery> data = com.chua.common.support.lang.json.Json.fromJsonToList(json, Discovery.class);
                 return ScatterResult.success(node.getNodeId(), data);
             }
-            return remaining > 1 ? fetchWithRetry(context, node, timeoutMillis, remaining - 1, announceSelf)
+            return remaining > 1 ? fetchWithRetry(context, node, timeoutMillis, remaining - 1, announcePayload)
                     : ScatterResult.failure(node.getNodeId(), "响应类型异常: " + resp.getType());
         } catch (Exception e) {
             if (remaining > 1) {
                 log.debug("scatter 拉取重试 ({}/{}): {}", MAX_RETRIES - remaining + 1, MAX_RETRIES, e.getMessage());
-                return fetchWithRetry(context, node, timeoutMillis, remaining - 1, announceSelf);
+                return fetchWithRetry(context, node, timeoutMillis, remaining - 1, announcePayload);
             }
             return ScatterResult.timeout(node.getNodeId(), "请求失败: " + e.getMessage());
         }
