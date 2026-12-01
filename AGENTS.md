@@ -21,6 +21,14 @@
 
 渠道管理业务属于 `spring-support-account-starter`；本层只提供**契约与工具**，不持有渠道表、不实现渠道规则。
 
+## README 文档口径
+
+- **示例先走 SPI / 公共门面**：用 `ServiceProvider.of(...).getExtensions()`、`getExtension(name)`、`getNewExtension(name, args...)` 或 `XxxClient.create(...)` 作为主示例，并写出真实 SPI 名；不要用实现类的 `new` 当主入口，否则读者会绕过 SPI 直接依赖实现。
+- **实现类只在契约缺口出现**：SPI 无法携带配置（如 `PaymentChannel` 无参实例不能下单）、或需要实现扩展方法（如 `TablesawEngine.load/save`）时，先由 SPI 取实例，再 `instanceof` 窄化，并写明为什么必须这样做。
+- **内容以源码为准**：安装坐标、artifact、SPI 名、配置默认值、方法签名、模型 ID、支持/不支持边界都要与源码核对；禁止保留已删除的类名、旧 artifact、旧模型 ID 或“零配置即可用”这类超出实际前置条件的表述。未实测的在线服务、模型和外部程序必须标“未验证”。
+- **父目录索引同步**：新增/删除模块后，根 README 的模块总数、分组标题数量和父 README 的表格行数必须同步；未登记到父 POM 的叶子模块要明确标注，不能用“根 reactor 已包含”混淆。
+- **文档自查**：交付前至少跑本仓库 README 链接/编码检查，并确认代码块里的 `com.chua` import 能解析到源码或已发布制品；链接通过、编译通过不等于内容完整。
+
 ## 重排 / 内容审核 / 艺术二维码（2026-11-30 定版）
 
 - **重排与内容审核走门户**：契约与门户在 `com.chua.common.support.ai.rerank` / `ai.moderation`，本地 ONNX 实现在 `utils-support-deeplearning-onnx-starter`（SPI 名 `bge`/`onnx`、`toxic-bert`），模型按「嵌入式 + downloadUrl」注册；业务侧只依赖门户，不直接 new 实现。
@@ -60,7 +68,8 @@
 - 子进程环境用 `CmdOptions.withEnvironmentInheritance(false)` + 本模块白名单快照，只注入渠道凭据；`null` stdin 必须关闭管道，让读取标准输入的子进程得到 EOF。
 - 超时由会话看门狗主动关闭并置 `TIMED_OUT`；取消与关闭必须整树终止（`supportsTreeTermination()=true`），不能只杀直接子进程。
 - 离线验证：`temp/cmd-session-probe/{CmdSessionProbe,CliAgentProcessProbe}.java`，真实 `pwsh` 子进程 32/32 + 10/10；不等同真实 codex/claude 二进制或线上验收。
-- **Codex 0.172 实测口径（2026-11-30）**：`codex exec` 已不接受尾部 `-`（报 `unexpected argument '-'`），省略 prompt 即读 stdin；`--config` 的多词值（如 `developer_instructions="You are ..."`）会被拆成多个参数（报 `unexpected argument 'are'`）。**编码口径 = JSON 基本字符串 + 把字面空格写成 TOML `\u0020`**（TOML 解码回空格），可承载撇号、引号、换行、`'''` 和 20K 长文本；只把空格包进双引号、或只用 `'''` 字面量，都会在某个输入上被拆词。`AgentDefinition.mcp` 的布尔默认 `true` 只是元数据，不得据此拒绝只读 CLI；要拒绝的是显式 `mcpManager(...)` / `mcp(true)`。`AgentExecutionSettings` 默认 `shell_tool=true` 对 `native-read-only` 运行时必须跳过开启，否则平台默认配置会中断 Codex 会话；但 **Codex 自己的 `features.shell_tool` 不能关**——文件读取通过 `command_execution`（`Get-Content`）完成，实测 `shell_tool=true` + `sandbox_mode=read-only` 可读、写入被沙箱拒绝（`Access to the path ... is denied`），关掉 `shell_tool` 等于连读取通道一起关掉。Codex 的临时 `{"type":"error","message":"Reconnecting... 429..."}` 不是终态失败，只有 `turn.failed` 才是；解析器必须在 `turn.completed` 后忽略临时 error，否则成功回合会被误判。协议探针已覆盖会话 ID、文本增量去重、工具开始/结果、usage/cache、非法会话与快照替换（32/32）；生命周期探针覆盖缺工作区、空/超大 prompt、并发回合、同会话锁、运行中关闭（3+2+2+3 全过）。**主机技能仍未隔离**：`--ignore-user-config` + 隔离 `CODEX_HOME` + `features.skip_host_skill_discovery=true` 仍会加载 `~/.agents/skills`，把 `HOME`/`USERPROFILE` 指到隔离目录也无效且引入 PATH 别名警告（已回退）；不要把“声明无平台技能”当成主机技能不可见。默认状态目录在 `%TEMP%` 会触发 Codex 的 PATH 别名警告，生产应设 `deeplearning.agent.cli.state-dir` 到稳定目录。**隔离配置会丢失自定义模型目录**（`magpie-models.json`）：目录外模型回落到无工具元数据，只能文本对话；模型工具能力不能靠模型名猜。magpie 的 `group/gpt-6.1-sol` 可能 401 `USER_INACTIVE`、SiliconFlow 402、OpenRouter 401、WorkBuddy 403；`opencode-go/hungerg-free` 实测可用（偶发 429 后仍完成），但会触发用量限制（本轮 21:35 UTC+8 前不可再用）。任何依赖模型的结论都不能用静态/进程测试替代。
+- **Codex 0.172 实测口径（2026-11-30）**：`codex exec` 已不接受尾部 `-`（报 `unexpected argument '-'`），省略 prompt 即读 stdin；`--config` 的多词值（如 `developer_instructions="You are ..."`）会被拆成多个参数（报 `unexpected argument 'are'`）。**编码口径 = JSON 基本字符串 + 把字面空格写成 TOML `\u0020`**（TOML 解码回空格），可承载撇号、引号、换行、`'''` 和 20K 长文本；只把空格包进双引号、或只用 `'''` 字面量，都会在某个输入上被拆词。`AgentDefinition.mcp` 的布尔默认 `true` 只是元数据，不得据此拒绝只读 CLI；要拒绝的是显式 `mcpManager(...)` / `mcp(true)`。`AgentExecutionSettings` 默认 `shell_tool=true` 对 `native-read-only` 运行时必须跳过开启，否则平台默认配置会中断 Codex 会话；但 **Codex 自己的 `features.shell_tool` 不能关**——文件读取通过 `command_execution`（`Get-Content`）完成，实测 `shell_tool=true` + `sandbox_mode=read-only` 可读、写入被沙箱拒绝（`Access to the path ... is denied`），关掉 `shell_tool` 等于连读取通道一起关掉。Codex 的临时 `{"type":"error","message":"Reconnecting... 429..."}` 不是终态失败，只有 `turn.failed` 才是；解析器必须在 `turn.completed` 后忽略临时 error，否则成功回合会被误判。协议探针已覆盖会话 ID、文本增量去重、工具开始/结果、usage/cache、非法会话与快照替换（34/34）；生命周期探针覆盖缺工作区、空/超大 prompt、并发回合、同会话锁、运行中关闭（3+2+2+3 全过）。**主机技能仍未隔离**：`--ignore-user-config` + 隔离 `CODEX_HOME` + `features.skip_host_skill_discovery=true` 仍会加载 `~/.agents/skills`，把 `HOME`/`USERPROFILE` 指到隔离目录也无效且引入 PATH 别名警告（已回退）；不要把“声明无平台技能”当成主机技能不可见。默认状态目录已改为用户主目录的 `~/.chua/agent-cli`（可用 `deeplearning.agent.cli.state-dir` 覆盖），PATH 别名警告消失；`-Ddeeplearning.cli.codex-cli.model-catalog=<path>` 已支持并进入 argv。**Codex 0.172 已移除 `wire_api="chat"`，只支持 `responses`**；chat-only 网关不能直接接入，需要网关提供 Responses 端点，不要再加 `wire-api=chat` 覆盖项。**隔离配置会丢失自定义模型目录**：目录外模型可能回落到无工具元数据，模型工具能力不能靠模型名猜。magpie 的 `group/gpt-6.1-sol` 可能 401 `USER_INACTIVE`、SiliconFlow 402、OpenRouter 401、WorkBuddy 403；`opencode-go/hungerg-free` 曾可用后 410 下线，`opencode-zen-free/mimo-v2.6-flash-free` 完成 system/生命周期/Unicode/命令行/部分超时后触发 429（至 12-02 07:59），`cline/nvidia/nemotron-3.5-lightning-free` 用于最终适配器读写验证。任何依赖模型的结论都不能用静态/进程测试替代。
+- **Codex Windows 沙箱与安全边界（2026-12-01 补）**：隔离 `CODEX_HOME` 下 `windows.sandbox="elevated"` 因缺少 provisioning 报 `timed out connecting runner pipe-out`；不显式设置时 `exec_command` 被 policy 拒绝；`windows.sandbox="unelevated"` 可执行，适配器已在 Windows 上显式设置。**只读沙箱只拒绝写**：实测可读工作区外 `C:\Windows\win.ini`；外网 `example.com` 被阻断（curl 7/000），仅本机回环 `127.0.0.1` 可达（200）；`shell_environment_policy.inherit="none"` 只清环境变量。不要把 `native-read-only` 当成工作区隔离或无本机访问。`workspace-write` 可正常写工作区（测试文件已清理）。用 `cline/nvidia/nemotron-3.5-lightning-free` 实测适配器 `read` 读到 token、`readonly` 文件未创建、越界读成功、外网阻断；`turn.failed` 必须透出脱敏、压平、≤600 字符的 `error.message`（410/401/402/403 可诊断），不能只回通用“unsuccessful turn”。扩展场景：损坏 `native-session` 被拒、含空格/中文工作区可用、状态目录覆盖生效、system 正文 `SYSTEM_MARKER_42` 到达、Unicode prompt 原样返回、命令行无密钥/prompt、超时前已有输出，均通过。**主机技能仍无法关闭**：`skills={}`、`skills.enabled=false`、`skip_host_skill_discovery=true` 都无法阻止 `~/.agents/skills` 加载；需要独立 Windows 用户/OS 级隔离或上游开关。`cline` 模型的 resume 命令确实使用保存 UUID，但未回忆出前文 token（hungerg/mimo 曾通过），属模型行为。
 
 ## Invoker 统一调用契约（2026-11-30 定版）
 
@@ -85,6 +94,23 @@
 - `ConcurrentChatClient` 必须同时覆盖 `chatSync`、`chatSyncWithResponse`、三 / 四 / 五参数 `chat`、`chatAsync` 与 `openCall`；返回流方法不等于完成，释放只能由 STOP / onComplete / error / 取消触发。
 - `SwitchingChatClient` 只有在成员真正 STOP 或 onComplete 后才算成功；正文、思考或工具输出之后不得切换成员；同步路径必须原样返回成员的 `ChatSyncResponse`（保留 usage），`openCall()` 返回选中成员的凭据。
 - 本地容量失败（`LocalCapacityException`）与取消不是上游健康信号：`ClientCooldownRegistry` 与 `SwitchingChatClient#isMemberUnavailable` 必须排除它们。
+
+## 网络 QPS 压测口径（2026-12-01 定版）
+
+- **QPS 必须两进程测**：服务端与客户端各一个 JVM。同 JVM 时客户端与服务端争抢 CPU，且逐字节读响应头会严重低估——实测 NIO 64 连接从两进程 102,570 QPS 掉到同 JVM 13,854~25,022（5~7 倍），只能用于功能冒烟，不能出容量结论。
+- 现成测量台在 `temp/impl-bench/`：`probe/perf/{FastEchoClient,EchoServerMain}.java` + `run-two-process.ps1`；默认 8096、严格校验 HTTP 200/定界/逐字节回显、2 秒预热 + 5 秒计量、首错即停、每实现单独 JVM，结束后优雅停止并核对端口释放。
+- **`inlineDispatch` 不得为跑分开启**：NIO 16 连接交替三轮中位 88,002.80 → 66,957.00（−23.9%），写操作串行到事件循环线程的损失大于省下的线程提交；默认 false 是正确口径。
+- **共享宿主单轮数字不能做 A/B**：至少 3 轮交替顺序取中位，并在报告中写明空闲物理内存与窗口长度；本机 free 从 17 GiB 掉到 2.7 GiB 时同实现可差 2 倍以上。
+- 当前 NIO 剩余分配热点（JFR）：请求体数组 44%、请求头值字符串 ~15%、虚拟线程提交 ~7%、每请求链对象 ~2%。去掉它们分别需要改 `getBody()` 所有权、`headers` 契约与线程模型，属 API 变更，未获批准不得为实现跑分擅改语义。
+- **Armeria 不在 HTTP 性能验收范围**（2026-12-01 用户决定）：不再安排 Armeria 的 QPS 测量与优化，历史数据保留在报告中。
+- **Vert.x 5 的 HTTP server 单实例只用一个 event loop**：默认单实例会把所有连接压在 `vert.x-eventloop-thread-0`，64 连接实测只有 4~8K QPS（p50 7~12ms）。正确做法是同一端口创建多个共享监听的实例，且每个实例必须在**独立线程**里 `runOnContext` 后创建——Vert.x 对非 Vert.x 线程按 threadId 做 sticky event-loop 绑定，同一线程多次调用仍落同一个 loop。`VertxHttpServer` 已按 `min(cores,8)` 启多实例（`-Dplugin.vertx.http.instances` 可覆盖），A/B 交替三轮中位 8,096→13,467，隔离窗口单轮达 25~28K；新增实例数不再线性提升，默认按核数即可。**QuarkusHttpServer 用的是同一套 Vert.x HTTP server，同病同治**（`-Dplugin.quarkus.http.instances`），64 连接中位 10,102→40,048（+296.4%）；两处共享监听均已在 Windows 验证 4/8 实例同端口启动，CORS/上传/WebSocket/SSE 回归 4/4。
+
+## OpenAI Responses 客户端（2026-12-01 定版）
+
+- `OpenAiResponsesChatClient` 与 `OpenAiChatClient` 并列：前者请求 `/v1/responses`，后者请求 `/v1/chat/completions`；SPI 索引必须同时登记 `openai-response` 与 `openai-responses`，只加 `@Spi` 不加索引等于运行期不可用。
+- Responses 请求使用 `instructions` + `input`（message/function_call/function_call_output）、`max_output_tokens`、`functions` 工具；流式按 `response.output_text.delta`、`response.reasoning_*_delta`、`response.function_call_arguments.delta`、`response.completed` 解析，非流式按 `output`/`usage` 解析。
+- 认证、代理、额外头、超时沿用 `ChatClientSetting`；`ChatCall` 取消只中断当前请求线程，客户端级 `cancel()` 中断全部在途线程。并发准入仍由账号模块的客户端装饰器负责，不在本客户端内新增。
+- 本地协议解析探针 `temp/provider-concurrency/{ResponsesClientChecks,ProtocolRoutingChecks,ProviderProtocolsChecks}`；只做离线 JSON/SSE 与选择策略断言，不代表真实上游验收。
 
 ## 交付闸门
 不反向依赖 `spring-*`；无重复实现；`mvn -o -q compile -DskipTests` EXIT=0；编码 `BOM=0 / U+FFFD=0`。任一项不满足不得声称完成。
