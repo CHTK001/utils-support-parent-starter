@@ -103,6 +103,15 @@ public final class WebSocketProtocol {
     }
 
     /**
+     * 构建 pong 控制帧（服务端回复 ping，不掩码）。
+     *
+     * @return 完整帧字节
+     */
+    public static byte[] pongFrame() {
+        return buildFrame((byte) 0x8A, new byte[0]);
+    }
+
+    /**
      * 构建关闭帧（服务端发送，不掩码）。
      *
      * @param reason 关闭原因，可为 null

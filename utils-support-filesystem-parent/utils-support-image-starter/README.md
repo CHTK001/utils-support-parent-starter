@@ -131,6 +131,34 @@ try (FileOutputStream out = new FileOutputStream("output.jpg")) {
 
 ---
 
+## 滤镜 SPI 名称
+
+`ImageFilter` 由 `META-INF/extensions/com.chua.common.support.image.filter.ImageFilter` 注册，按名称取实现：
+
+```java
+import com.chua.common.support.image.filter.ImageFilter;
+import com.chua.common.support.spi.ServiceProvider;
+import java.awt.image.BufferedImage;
+
+System.out.println(ServiceProvider.of(ImageFilter.class).getExtensions());
+ImageFilter filter = ServiceProvider.of(ImageFilter.class).getNewExtension("oilpainting");
+BufferedImage output = filter.converter(inputImage);
+```
+
+名称区分大小写，以下为当前全部注册项：
+
+| 类别 | 名称 |
+| --- | --- |
+| 风格化 | `anime`、`clay`、`comic`、`cyberpunk`、`ghibli`、`ghibli-studio`、`minecraft`、`oilpainting`、`pencilsketch`、`pixel-style`、`popart`、`retrotv`、`vangogh`、`watercolor`、`lineart`、`mosaic-art`、`mosaic-art-circular` |
+| 色调/色彩 | `gray`、`grayscale`、`SepiaTone`、`thermal`、`nightVision`、`xray`、`underwater`、`inferno`、`ice`、`whitebalance`、`histeq`、`OldFashion`、`bsc` |
+| 模糊/锐化/边缘 | `gaussianBlur`、`sharpen`、`usm`、`sobel`、`FindEdge`、`laplace`、`AntiAliasing`、`denoise`、`detailenhance`、`hdenhance`、`faceenhance` |
+| 像素/几何/叠加 | `mosaic`、`pixel`、`vignette`、`glitch`、`filmgrain`、`waterdroplet`、`logowater`、`Sudoku`、`transparent`、`Bin`、`Bright`、`negative` |
+| 模型/外部 | `lama`（LaMa 修复，需模型资源）、`imageclient`（委托 `ImageClient`） |
+
+`ImageFilter.converter(BufferedImage)` 返回处理后的图像；`converter(InputStream)` 返回编码后的 `OutputStream`。需要批量组合时按顺序调用多个 filter，不要假设它们线程安全。
+
+---
+
 ## 图片压缩
 
 `ImageCompressor` SPI 提供两套压缩引擎，通过引擎名而非格式名查找。
@@ -200,8 +228,10 @@ result.toMap();        // 统计信息
 
 | 接口 | 纯 Java 兜底（`order = -100`） | native 实现（`order = 100`，已内置） |
 |------|------------------------------|-----------------------------------|
-| `DeflateEngine` | `JdkDeflateEngine`（zlib 绑定 + 级别×策略矩阵试压） | `LibDeflateEngine`（libdeflate） |
-| `PaletteQuantizer` | `MedianCutQuantizer`（Lab 空间中位切分 + Floyd-Steinberg） | `ImageQuantQuantizer`（libimagequant，即 pngquant 内核） |
+| `DeflateEngine` | `JdkDeflateEngine`（SPI `jdk`，zlib 绑定 + 级别×策略矩阵试压） | `LibDeflateEngine`（SPI `libdeflate`） |
+| `PaletteQuantizer` | `MedianCutQuantizer`（SPI `median-cut`，Lab 空间中位切分 + Floyd-Steinberg） | `ImageQuantQuantizer`（SPI `libimagequant`，即 pngquant 内核） |
+
+`ImageEncoder` 另注册 `turbojpeg`（`TurboJpegImageEncoder`），用于 JPEG 编码加速；没有 native turbojpeg 时不要假设该名称可用，按 `ServiceProvider` 实际发现结果选择。
 
 native 实现在 `utils-support-native-imageopt` 模块（Rust cdylib，静态链接 libdeflate
 与 libimagequant，Panama FFM 调用，目标机无需安装任何 C 库）。

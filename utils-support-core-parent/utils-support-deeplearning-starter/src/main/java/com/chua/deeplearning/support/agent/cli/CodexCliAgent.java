@@ -72,10 +72,23 @@ public final class CodexCliAgent extends AbstractCliAgent {
                 "--model", channel.model()));
         config(argv, "approval_policy", "never");
         config(argv, "sandbox_mode", "read-only");
+        if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
+            // The isolated CODEX_HOME has no elevated sandbox runner provisioned;
+            // the unelevated restricted-token backend works without it and keeps
+            // sandbox_mode=read-only as the write boundary.
+            config(argv, "windows.sandbox", "unelevated");
+        }
         config(argv, "model_provider", "chua-channel");
         config(argv, "model_providers.chua-channel.name", "Agent channel");
         config(argv, "model_providers.chua-channel.env_key", "CHUA_AGENT_API_KEY");
+        // Codex 0.172 removed the chat wire API; responses is the only supported value.
         config(argv, "model_providers.chua-channel.wire_api", "responses");
+        String catalog = System.getProperty("deeplearning.cli.codex-cli.model-catalog");
+        if (catalog != null && !catalog.isBlank()) {
+            // Optional model catalog for custom gateways; without it Codex may
+            // fall back to metadata that has no tool support.
+            config(argv, "model_catalog_json", catalog);
+        }
         config(argv, "model_providers.chua-channel.base_url",
                 channel.endpoint() == null || channel.endpoint().isBlank()
                         ? "https://api.openai.com/v1" : channel.endpoint());

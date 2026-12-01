@@ -1,6 +1,6 @@
 # utils-support-playwright-starter
 
-> 基于 Microsoft Playwright 的浏览器自动化模块：URL 截图 / 长截图 / 页面加载等待；爬虫浏览器渲染抓取与解析；通用浏览器引擎 SPI；通义千问 / 豆包 Cookie 逆向对话客户端；真实浏览器业务流程压测。
+> 基于 Microsoft Playwright 的浏览器自动化模块：URL 截图 / 长截图 / 页面加载等待；爬虫浏览器渲染抓取与解析；通用浏览器引擎 SPI；通义千问 / 豆包 / Vidu Cookie 逆向客户端；真实浏览器业务流程压测。
 >
 > 版本：`4.0.0.51`（继承父模块 `utils-support-network-parent`）｜JDK：`25`（仓库默认 `java.version=25` / `maven.compiler.release=25`）｜包名：`com.chua.playwright.support`
 
@@ -36,7 +36,7 @@
 | --- | --- | --- |
 | 截图 | 基于 Playwright Chromium 的 URL 转图片、整页长截图、页面加载等待 | 不是通用图像处理库 |
 | 爬虫 | 支持 JavaScript 渲染的抓取器（`SpiderFetcher`）与解析器（`SpiderParser`） | 不是 HTTP 静态抓取器（请用 common 的 `HttpClientFactory`） |
-| AI | 通过浏览器页面内原生 `fetch` 复用站点签名的 Cookie 逆向对话客户端（通义千问 / 豆包） | 不是官方 OpenAI 兼容 API 客户端，不管理 API Key 计费 |
+| AI | 通过浏览器页面内原生 `fetch` 复用站点签名的 Cookie 逆向客户端（通义千问 / 豆包对话与生图/视频，Vidu 文生视频） | 不是官方 OpenAI 兼容 API 客户端，不管理 API Key 计费 |
 | 压测 | 用真实浏览器执行业务流程（打开/填写/点击/等待/断言/截图）并产出 HTML 报告 | 不是协议级接口压测工具 |
 | 配置 | 零配置模块，全部参数通过 API 传入 | 无 Spring Boot 自动配置、无 properties/yml 配置项 |
 
@@ -52,6 +52,7 @@
 | `browser` | `PlaywrightBrowserEngine`（含 `PlaywrightPageAdapter`） | 通用 `BrowserEngine` SPI 的 Playwright 实现 |
 | `qwen` | `QwenBrowserSession` / `QwenProxyChatClient` | 通义千问浏览器会话与逆向对话客户端（SPI `qwen-proxy`） |
 | `doubao` | `DoubaoBrowserSession` / `DoubaoProxyChatClient` | 豆包浏览器会话与逆向对话客户端（SPI `doubao-proxy`） |
+| `vidu` | `ViduBrowserSession` / `ViduProxyChatClient` | Vidu 浏览器会话与文生视频客户端（SPI `vidu-proxy`，仅 `generateVideo`） |
 | `benchmark` | `PlaywrightBusinessBenchmark`（含 `BusinessStep` / `StepResult` / `BusinessRun` / `BenchmarkSummary` / `Builder`） | 真实浏览器业务压测框架 |
 
 ---
@@ -67,10 +68,11 @@
 | 通用浏览器引擎 | `BrowserEngine.of("playwright")`（SPI）→ `PlaywrightBrowserEngine` | `openPage(BrowserOptions)` 懒启动 Chromium，返回 `BrowserPage` |
 | 通义千问对话 | `ChatClient.create("qwen-proxy", cookieString)` | appKey 传 Cookie 串 `token=xxx; ssxmod_itna=xxx` |
 | 豆包对话 | `ChatClient.create("doubao-proxy", cookieString)` | appKey 传 Cookie 串 `sessionid=xxx; ttwid=xxx; passport_csrf_token=xxx` |
+| Vidu 文生视频 | `ChatClient.create("vidu-proxy", cookieString).generateVideo(prompt, ratio)` | appKey 传 Cookie 串；仅视频生成，`chatSync` 会抛不支持 |
 | 业务流程压测 | `PlaywrightBusinessBenchmark.builder()...build().run()` | 输出含截图、测试点、吞吐量与延迟分位的 HTML 报告 |
 | 浏览器安装失败排查 | `PlaywrightScreenshot.printManualInstallGuide()` | 打印 Playwright 1.49.0 Chromium 的三种手动安装方式 |
 
-> ChatClient 的三个静态工厂 `create(ChatClientSetting)` / `create(String provider, String apiKey)` / `create(String provider, String apiKey, String baseUrl)` 定义在 `utils-support-common-starter` 的 `com.chua.common.support.ai.chat.ChatClient` 中，本模块通过 SPI 注册 `qwen-proxy` 与 `doubao-proxy` 两个实现。
+> ChatClient 的三个静态工厂 `create(ChatClientSetting)` / `create(String provider, String apiKey)` / `create(String provider, String apiKey, String baseUrl)` 定义在 `utils-support-common-starter` 的 `com.chua.common.support.ai.chat.ChatClient` 中，本模块通过 SPI 注册 `qwen-proxy`、`doubao-proxy`、`vidu-proxy` 三个实现。
 
 ---
 
@@ -179,7 +181,22 @@ try (ChatClient doubao = ChatClient.create("doubao-proxy",
 
 两个客户端均实现 common 的 `ChatClient`：支持链式参数（`model` / `temperature` / `maxTokens` / `system` / `thinking` / `smartSearch` / `topP` / `stop` / `seed` / `responseFormat` / `extraBody` / `skill` 等）、流式回调 `chat(prompt, consumer)`、图片 / 附件 / 工具注入、`generateImage` / `generateVideo`、`session(...)` 会话保持与 `newChat()` 重置。豆包客户端 `close()` 时会顺带删除豆包侧会话。
 
-### 3.5 真实浏览器业务压测
+### 3.5 Vidu Cookie 文生视频
+
+```java
+import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.generation.VideoGenerationResult;
+
+try (ChatClient vidu = ChatClient.create("vidu-proxy", "sessionid=xxx; uid=xxx")) {
+    VideoGenerationResult result = vidu.model("3.2")
+            .generateVideo("一只柯基在海边奔跑", "16:9");
+    System.out.println(result.videos().getFirst().videoUrl());
+}
+```
+
+`vidu-proxy` 只用 `ChatClient` 承载视频生成：`chatSync` / `chat` 会抛 `UnsupportedOperationException`；`generateVideo(prompt, ratio)` 默认模型 `3.2`、时长 4 秒、分辨率 720p，轮询间隔 5 秒、默认超时 300 秒。带镜头运动/超时的重载为 `generateVideo(prompt, ratio, cameraMovement, refImageKey, timeoutSeconds)`，其中 `refImageKey` 当前未参与请求体。`baseUrl` 默认 `https://service.vidu.cn`，可由 `ChatClientSetting.baseUrl` 覆盖。
+
+### 3.6 真实浏览器业务压测
 
 ```java
 import com.chua.playwright.support.benchmark.PlaywrightBusinessBenchmark;
@@ -261,8 +278,10 @@ benchmark.run();   // 返回 BenchmarkSummary，并写出 HTML 报告
 | `com.chua.crawler.support.SpiderParser`（crawler-starter） | `playwright` | `PlaywrightParser` |
 | `com.chua.common.support.ai.chat.ChatClient`（common-starter） | `doubao-proxy` | `DoubaoProxyChatClient` |
 | `com.chua.common.support.ai.chat.ChatClient`（common-starter） | `qwen-proxy` | `QwenProxyChatClient` |
+| `com.chua.common.support.ai.chat.ChatClient`（common-starter） | `vidu-proxy` | `ViduProxyChatClient` |
+| `com.chua.common.support.browser.BrowserEngine`（common-starter） | `playwright` | `PlaywrightBrowserEngine` |
 
-`PlaywrightBrowserEngine` 标注 `@Spi("playwright")` 实现了 common 的 `BrowserEngine` 契约，但本模块的 `META-INF/extensions` 下**没有** `BrowserEngine` 的注册文件（common 中目前只注册了 `cdp` 实现），因此按名称装配前请先确认运行环境中的注册情况。
+`META-INF/extensions/com.chua.common.support.browser.BrowserEngine` 已登记 `playwright=...PlaywrightBrowserEngine`，`BrowserEngine.of("playwright")` 可直接取到实现；`@ConditionalOnClass` 保证 classpath 缺少 Playwright 时自动跳过。
 
 GraalVM native-image 配置（`META-INF/native-image/com.chua/utils-support-playwright-starter/`）：
 

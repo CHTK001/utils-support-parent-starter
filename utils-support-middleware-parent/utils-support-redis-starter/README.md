@@ -107,6 +107,13 @@ subscribe() 未实现（isSupportSubscribe()=true 但仅打印告警），详见
 | 配置中心 | `config.RedisConfigCenter` | `redis`（`ConfigCenter`） | `start()` / `get(dataId)` |
 | 嵌入式 Redis | `server.RedisServer`、`server.EmbeddedRedisServer` | 非 SPI | `create()` / `create(port)` / `builder()...build()` / `start()` / `stop()` |
 
+`RedissonDispatcherProvider` 的客户端所有权按构造器区分：仅传 `DispatcherConfig` 时创建并持有客户端，
+`close()` 会移除本实例监听器并关闭客户端；传入已有 `RedissonClient` 时只借用，
+`close()` 只移除当前分发器注册的监听器，不关闭调用方客户端、不移除其它监听器。
+关闭操作幂等，关闭后发布或新增订阅会明确失败。
+Spring 应用可由 `spring-support-redis-starter` 的 `redis-bean` SPI 复用容器客户端，
+本工具模块不依赖 Spring，也不另建 Bean 查找机制。
+
 ### SQL 化查询（RediSearch）
 
 - `engine.RediSearchEngine`：`@Spi("redis")`，实现 `Engine`，继承 `RedisEngine`。基于 RediSearch 的 `FT.SEARCH` 实现实体查询、更新、删除，并支持全量扫描回退机制；`store(name, list)` 按 getter 反射把实体写成 Hash（键为 `name:id`）；支持 `addDataSource(name, EngineDataSource)`、`setDefaultDataSourceName(name)`。

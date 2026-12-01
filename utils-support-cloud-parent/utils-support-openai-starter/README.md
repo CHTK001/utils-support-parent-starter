@@ -153,7 +153,20 @@ try (var video = VideoClient.create("openai", key)) {
 
 ## SPI 与其它通道
 
-不同接口有各自的注册名：对话包含 `openai/siliconflow/sensetime/github/gitee/dots/kilo/opencode/pollinations/custom/qianfan`；翻译、决策、图像与音频的别名集合并不相同，应以各接口的 `META-INF/extensions` 为准。对兼容服务直接选择 `openai` 并显式设置 baseUrl 可避免把未注册别名用在错误的接口上。
+不同接口有各自的注册名，不能把某个对话别名套到图像/音频/决策上：
+
+| 接口 | 注册名 |
+| --- | --- |
+| `ChatClient` | `openai`、`openai-response` / `openai-responses`（Responses API）、`siliconflow`、`sensetime`、`sensenova`、`github`、`gitee`、`dots`、`kilo`、`opencode`、`pollinations`、`custom`、`groq`、`inceptionlabs`、`mercury`、`ptero`、`eac` |
+| `EmbeddingClient` | `openai`、`siliconflow`、`sensetime`、`github`、`gitee` |
+| `TranslateClient` | `openai`、`siliconflow`、`sensetime`、`github`、`gitee`、`dots`、`custom` |
+| `DecisionsClient` | `openai`、`siliconflow`、`sensetime`、`github`、`gitee`、`dots`、`kilo`、`custom`、`decisions`、`system-one`、`systemone`、`typesafe`、`jev` |
+| `ImageClient` | `openai` |
+| `VirtualClient`（ASR） | `openai`、`openai-asr`、`siliconflow`、`sensetime`、`github`、`gitee` |
+| `TextToAudioClient`（TTS） | `openai`、`openai-tts`、`siliconflow`、`sensetime`、`github`、`gitee` |
+| `VideoClient` | `openai`、`agnes` |
+
+对兼容服务直接选择 `openai` 并显式设置 baseUrl 可避免把未注册别名用在错误的接口上。`openai-response` / `openai-responses` 走 Responses API，不是 Chat Completions；其请求/响应结构与 `openai` 不同。
 
 本模块还提供 `InceptionChatClient`（`inceptionlabs/mercury`）、`PteroChatClient`（`ptero`）与 `EacChatClient`（`eac`）。它们使用各自的网页/公开 API 通道，不是官方 OpenAI 地址的别名。
 

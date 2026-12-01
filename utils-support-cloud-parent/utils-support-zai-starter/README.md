@@ -62,8 +62,8 @@
 | 深度思考 | `.thinking(true)` | 请求携带 `thinking.type = "enabled"` |
 | 技能注入 | `.skill(SkillManager)` | 经 `SkillPrompt.inject` 拼入 system 提示词 |
 | 多轮历史 | `.addUserHistory(...)` / `.addAssistantHistory(...)` / `.history(List<ChatMessage>)` / `.newChat()` | 内置历史与外部历史二选一（`externalHistory` 优先） |
-| 模型指标 | `client.indicator()` | 价格 / 上下文窗口 / 能力标志，见 [4.1](#41-chatchlientsettingzaichatclient-实际读取的字段) |
-| 网络代理 | `ChatClientSetting.proxy` | 支持 http / https / socks5 代理，见 [4.1](#41-chatchlientsettingzaichatclient-实际读取的字段) |
+| 模型指标 | `client.indicator()` | 价格 / 上下文窗口 / 能力标志，见 [4.1](#41-chatclientsetting-实际读取的字段) |
+| 网络代理 | `ChatClientSetting.proxy` | 支持 http / https / socks5 代理，见 [4.1](#41-chatclientsetting-实际读取的字段) |
 | Z.AI 图片生成 | `ImageClient.create("zai", appKey).generate(prompt)` | 同步生成，返回 `BufferedImage`（`n=1`） |
 
 ### 2.1 ZaiChatClient
@@ -161,7 +161,7 @@ ImageIO.write(image, "png", new File("out.png"));
 
 本模块**没有** `application.yml` / `properties` 配置文件，也没有 Spring 自动配置类；所有配置通过 `ChatClientSetting` / `ImageClientSetting`（Builder）以代码方式传入，由 SPI 工厂 `ChatClient.create(setting)` / `ImageClient.create(setting)` 消费。以下仅列出本模块实现**实际读取**的字段。
 
-### 4.1 ChatClientSetting（ZaiChatClient 实际读取的字段）
+### 4.1 ChatClientSetting 实际读取的字段
 
 | 字段 | 类型 | 说明 | 缺省行为 |
 | --- | --- | --- | --- |

@@ -382,15 +382,68 @@ public final class AgentTaskOrchestrator {
         private void invokeAgent(Task task, String input, FluxSink<AgentStreamEvent> sink, StringBuilder text,
                                  AtomicReference<AiUsage> reportedUsage, ChatCall call, Runnable complete,
                                  java.util.function.Consumer<Throwable> fail) {
-            AtomicReference<Disposable> subscription = new AtomicReference<>();
+            Disposable.Swap subscription = reactor.core.Disposables.swap();
             AtomicBoolean completed = new AtomicBoolean();
             call.onCancel(() -> task.context().apply(() -> {
-                Disposable current = subscription.getAndSet(null);
-                if (current != null) {
-                    current.dispose();
-                }
+                subscription.dispose();
                 task.agent().interrupt();
             }).run());
+            if (call.isFinished() || stopped.get() || sink.isCancelled()) {
+                return;
+            }
+            reactor.core.publisher.BaseSubscriber<AgentStreamEvent> subscriber =
+                    new reactor.core.publisher.BaseSubscriber<>() {
+                        @Override
+                        protected void hookOnNext(AgentStreamEvent event) {
+                            task.context().apply(() -> {
+                                if (call.isFinished() || sink.isCancelled()) {
+                                    return;
+                                }
+                                if (event == null || event.getType() == null) {
+                                    fail.accept(new IllegalStateException("子 Agent 产生了无效事件"));
+                                    return;
+                                }
+                                switch (event.getType()) {
+                                    case ERROR -> fail.accept(new IllegalStateException(
+                                            StringUtils.defaultString(event.getToolOutput(), "子调用失败")));
+                                    case CONFIRMATION_REQUEST, QUESTION_REQUEST -> fail.accept(new IllegalStateException(
+                                            "子 Agent 等待人工审批或回答，编排已停止；请通过业务入口恢复该子 Agent"));
+                                    case REASONING_DELTA -> {
+                                        if (event.getDelta() != null) {
+                                            text.append(event.getDelta());
+                                        }
+                                    }
+                                    case COMPLETE -> {
+                                        if (!completed.compareAndSet(false, true)) {
+                                            fail.accept(new IllegalStateException("子 Agent 重复完成"));
+                                            return;
+                                        }
+                                        if (event.getToolOutput() != null) {
+                                            text.setLength(0);
+                                            text.append(event.getToolOutput());
+                                        }
+                                        reportedUsage.set(event.getUsage());
+                                    }
+                                    default -> sink.next(event);
+                                }
+                            }).run();
+                        }
+
+                        @Override
+                        protected void hookOnError(Throwable error) {
+                            fail.accept(error);
+                        }
+
+                        @Override
+                        protected void hookOnComplete() {
+                            if (!completed.get()) {
+                                fail.accept(new IllegalStateException("子 Agent 事件流结束时缺少完成事件"));
+                            } else {
+                                complete.run();
+                            }
+                        }
+                    };
+            subscription.update(subscriber);
             if (call.isFinished() || stopped.get() || sink.isCancelled()) {
                 return;
             }
@@ -399,47 +452,8 @@ public final class AgentTaskOrchestrator {
                 fail.accept(new IllegalStateException("子 Agent 没有返回事件流"));
                 return;
             }
-            Disposable current = events.subscribe(event -> task.context().apply(() -> {
-                if (call.isFinished() || sink.isCancelled()) {
-                    return;
-                }
-                if (event == null || event.getType() == null) {
-                    fail.accept(new IllegalStateException("子 Agent 产生了无效事件"));
-                    return;
-                }
-                switch (event.getType()) {
-                    case ERROR -> fail.accept(new IllegalStateException(
-                            StringUtils.defaultString(event.getToolOutput(), "子调用失败")));
-                    case CONFIRMATION_REQUEST, QUESTION_REQUEST -> fail.accept(new IllegalStateException(
-                            "子 Agent 等待人工审批或回答，编排已停止；请通过业务入口恢复该子 Agent"));
-                    case REASONING_DELTA -> {
-                        if (event.getDelta() != null) {
-                            text.append(event.getDelta());
-                        }
-                    }
-                    case COMPLETE -> {
-                        if (!completed.compareAndSet(false, true)) {
-                            fail.accept(new IllegalStateException("子 Agent 重复完成"));
-                            return;
-                        }
-                        if (event.getToolOutput() != null) {
-                            text.setLength(0);
-                            text.append(event.getToolOutput());
-                        }
-                        reportedUsage.set(event.getUsage());
-                    }
-                    default -> sink.next(event);
-                }
-            }).run(), fail, () -> {
-                if (!completed.get()) {
-                    fail.accept(new IllegalStateException("子 Agent 事件流结束时缺少完成事件"));
-                } else {
-                    complete.run();
-                }
-            });
-            subscription.set(current);
-            if (call.isFinished() || sink.isCancelled()) {
-                current.dispose();
+            if (!call.isFinished() && !stopped.get() && !sink.isCancelled()) {
+                events.subscribe(subscriber);
             }
         }
 

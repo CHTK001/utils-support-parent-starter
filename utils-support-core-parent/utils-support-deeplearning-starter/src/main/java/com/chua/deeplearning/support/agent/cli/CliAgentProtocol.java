@@ -3,6 +3,7 @@ package com.chua.deeplearning.support.agent.cli;
 import com.chua.common.support.ai.AiUsage;
 import com.chua.common.support.ai.agent.AgentStreamEvent;
 import com.chua.common.support.lang.json.JsonNode;
+import com.chua.common.support.utils.PrivacyUtils;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -27,11 +28,20 @@ final class CliAgentProtocol {
     /** Maximum tool preview length. */
     private static final int MAX_TOOL_CHARS = 8192;
 
+    /** Maximum native failure detail length. */
+    private static final int MAX_FAILURE_CHARS = 600;
+
+    /** Prefix included in the native failure detail bound. */
+    private static final String FAILURE_PREFIX = "Codex CLI: ";
+
     /** Receiver owned by the current invocation. */
     private final Consumer<AgentStreamEvent> receiver;
 
     /** Agent identifier displayed with events. */
     private final String agentId;
+
+    /** Explicit invocation credential removed before native errors are published. */
+    private final String credential;
 
     /** Previously published native item snapshots. */
     private final Map<String, String> snapshots = new HashMap<>();
@@ -76,8 +86,20 @@ final class CliAgentProtocol {
      * @param receiver event receiver
      */
     CliAgentProtocol(String agentId, Consumer<AgentStreamEvent> receiver) {
+        this(agentId, receiver, null);
+    }
+
+    /**
+     * Creates state with the credential of the selected invocation channel.
+     *
+     * @param agentId display identifier
+     * @param receiver event receiver
+     * @param credential explicit channel credential, or null for a protocol-only caller
+     */
+    CliAgentProtocol(String agentId, Consumer<AgentStreamEvent> receiver, String credential) {
         this.agentId = agentId;
         this.receiver = receiver;
+        this.credential = credential;
     }
 
     /**
@@ -182,12 +204,14 @@ final class CliAgentProtocol {
             }
             complete = true;
         } else if ("turn.failed".equals(type)) {
-            failure = "Codex CLI reported an unsuccessful turn; check the channel and native permissions";
+            failure = detail(text(node.get("error"), "message"),
+                    "Codex CLI reported an unsuccessful turn; check the channel and native permissions");
         } else if ("error".equals(type)) {
             // Reconnect / rate-limit errors are retried by Codex; a later
             // turn.completed decides success. Keep the message only for a
             // stream that ends without a terminal event.
-            transientError = "Codex CLI reported a stream error; check the channel and native permissions";
+            transientError = detail(text(node, "message"),
+                    "Codex CLI reported a stream error; check the channel and native permissions");
         } else if (type.startsWith("item.")) {
             JsonNode item = node.get("item");
             String itemType = text(item, "type");
@@ -345,6 +369,28 @@ final class CliAgentProtocol {
             result += value;
         }
         return (int) Math.min(Integer.MAX_VALUE, result);
+    }
+
+    /**
+     * Bounds and flattens a native failure message.
+     *
+     * @param message native message, possibly multi-line
+     * @param fallback generic message when the native message is absent
+     * @return credential-free single-line failure
+     */
+    private String detail(String message, String fallback) {
+        if (message == null || message.isBlank()) {
+            return fallback;
+        }
+        String sanitized = credential == null || credential.isEmpty() ? message
+                : message.replace(credential, PrivacyUtils.hidePassword(credential));
+        String oneLine = sanitized.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
+                .replace('\u2028', ' ').replace('\u2029', ' ').trim();
+        int detailLimit = MAX_FAILURE_CHARS - FAILURE_PREFIX.length();
+        if (oneLine.length() > detailLimit) {
+            oneLine = oneLine.substring(0, detailLimit - 1) + "…";
+        }
+        return FAILURE_PREFIX + oneLine;
     }
 
     /**

@@ -24,6 +24,14 @@ public enum ChatClientType {
     OPENAI_COMPATIBLE,
 
     /**
+     * OpenAI Responses 协议（{@code POST /v1/responses}）。
+     *
+     * <p>与 Chat Completions 同属 OpenAI 协议族，但请求/响应与流式事件结构不同；
+     * 仅用于需要原样使用 Responses 语义的模型或 Agent 原生工具链路。</p>
+     */
+    OPENAI_RESPONSES,
+
+    /**
      * 服务商原生协议（Anthropic Messages、Gemini generateContent 等）。
      */
     PROVIDER_NATIVE

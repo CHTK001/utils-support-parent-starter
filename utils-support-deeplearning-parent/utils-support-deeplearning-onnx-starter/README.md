@@ -155,6 +155,38 @@ try (var embedding = EmbeddingClient.create("onnx", "")) {
 
 `OnnxEmbeddingClient` 注册为 `onnx`，使用实际模型 ID。目录含 `minilm-embedding`、`bge-small-zh-embedding`、`bge-large-zh-embedding`、`embeddinggemma-2-embedding` 等；维度、分词、归一化和伴随资源由各模型翻译器决定，不要混用不同模型的向量。
 
+## 语音识别与合成
+
+语音走 common 的 `VirtualClient`（ASR）与 `TextToAudioClient`（TTS），本模块注册的别名如下：
+
+| 接口 | 注册名 | 说明 |
+| --- | --- | --- |
+| `VirtualClient` | `whisper` / `whisper-tiny` / `whisper-onnx` | Whisper 本地转写 |
+| `VirtualClient` | `paraformer` / `paraformer-zh-small` / `paraformer-onnx` / `sherpa-onnx-paraformer` | Paraformer 中文 ASR |
+| `VirtualClient` | `sensevoice` / `sensevoice-small` / `sense-voice` | SenseVoice ASR |
+| `VirtualClient` | `zipformer` / `zipformer-zh-en` / `zipformer-streaming`、`zipformer-en` / `zipformer-en-offline`、`zipformer-zh` / `zipformer-zh-streaming` | Zipformer 流式/离线中英 ASR |
+| `VirtualClient` | `onnx` | 通用 ONNX ASR 分派客户端 |
+| `TextToAudioClient` | `onnx` | 通用 ONNX TTS 分派客户端 |
+| `TextToAudioClient` | `moss-tts-nano` / `moss-tts` | 本地 MOSS-TTS-Nano（ONNX 权重，首次使用自动下载 TTS/Codec 模型） |
+| `TextToAudioClient` | `vits` / `vits-icefall-zh`、`pocket-tts` | VITS / PocketTTS 本地合成 |
+
+```java
+import com.chua.common.support.ai.audio.VirtualClient;
+import com.chua.common.support.ai.audio.TextToAudioClient;
+import java.nio.file.Path;
+
+String text = VirtualClient.create("whisper", "")
+        .model("whisper-tiny")
+        .language("zh")
+        .transcribe(Path.of("speech.wav"));
+
+byte[] wav = TextToAudioClient.create("moss-tts-nano", "")
+        .voice("Junhao")
+        .synthesize("你好，世界");
+```
+
+`moss-tts` 在本模块指**本地 ONNX MOSS-TTS-Nano**；云端 MOSS 模块刻意只注册 `moss` / `mosi`，不占用 `moss-tts`，避免 SPI 同名累加后取到错误实现。Whisper/Paraformer/SenseVoice/Zipformer 仍需要对应模型、词表与原生库；`moss-tts` 首次使用会按镜像下载模型，缓存目录与 `deeplearning.model.cache-dir` 一致。
+
 ## 其它实现入口
 
 | 任务 | 门面/源码入口 | 登记示例 |
@@ -163,8 +195,13 @@ try (var embedding = EmbeddingClient.create("onnx", "")) {
 | 视觉特征、人脸与重识别 | `FeatureExtractor` 与对应翻译器 | `clip-image-feature`、`cn-clip-image`、`osnet-reid` |
 | 文档版面 | `LayoutDetector` | `pp-doc-layout`、`doc-layout-yolo` |
 | 抠图与分割 | 分割/抠图翻译器 | `modnet`、`matting-u2netp`、`matting-isnet` |
-| 图像增强与人脸修复 | `ImageEnhancer` 与专用翻译器 | `real-esrgan`、`naf-net`、`onnx-gfpgan` |
-| 语音、图像描述与文本任务 | 对应音频/文本翻译器 | `mms-tts-eng`、`vit-gpt2-captioning`、BERT/GPT 系列 |
+| 图像增强与人脸修复 | `ImageEnhancer` 与专用翻译器 | `real-esrgan`、`naf-net`、`onnx-gfpgan`、`anime-gan-v2-hayao` |
+| 图像理解/描述 | `VlmClient` / 专用翻译器 | `florence2`、`vit-gpt2-captioning` |
+| 文本审核 | 内容审核契约 / 专用翻译器 | `toxic-bert`（Toxic-BERT 多标签审核） |
+| 分词/语言工具 | `Tokenizer` SPI | `lac`（LAC 分词） |
+| 语音、文本任务 | 对应音频/文本翻译器 | `mms-tts-eng`、BERT/GPT 系列 |
+
+`florence2`、`toxic-bert`、`anime-gan-v2-hayao` 是模型 ID，不是 SPI 门面名；`lac` 是 `Tokenizer` 的 SPI 名称。能力清单按注册时声明的能力接口过滤，模型 ID 可直接用于对应 `create(...)`，但不要把模型 ID 当作另一个门面的 SPI 名。
 
 完整名称及模型路径见 [OnnxModelRegistrar](src/main/java/com/chua/deeplearning/support/onnx/OnnxModelRegistrar.java)。部分条目因实现或资源缺失被注释停用，不能从注释推断为可调用能力。不同翻译器的输入输出类型也不完全相同，调用应经对应门面或确认注册项类型后进行。
 

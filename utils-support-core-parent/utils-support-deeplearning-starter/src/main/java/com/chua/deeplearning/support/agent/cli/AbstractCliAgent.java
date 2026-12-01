@@ -17,6 +17,7 @@ import com.chua.common.support.ai.agent.AgentPlanHook;
 import com.chua.common.support.ai.agent.AgentResponse;
 import com.chua.common.support.ai.agent.AgentRetryConfig;
 import com.chua.common.support.ai.agent.AgentRiskAdjudicator;
+import com.chua.common.support.ai.agent.AgentRuntimeStateProvider;
 import com.chua.common.support.ai.agent.AgentStreamEvent;
 import com.chua.common.support.ai.agent.AgentToolSafetyPolicy;
 import com.chua.common.support.ai.chat.ChatClient;
@@ -39,11 +40,9 @@ import java.net.URI;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -101,6 +100,12 @@ public abstract class AbstractCliAgent implements Agent {
 
     /** Business session identity, distinct from the native CLI session UUID. */
     private volatile String businessSession;
+
+    /** Default state is private to this Agent and never persists platform mappings. */
+    private final EphemeralCliRuntimeStateProvider ownedRuntimeState = new EphemeralCliRuntimeStateProvider();
+
+    /** Host-injected providers are borrowed and retain their own lifecycle. */
+    private volatile AgentRuntimeStateProvider runtimeState = ownedRuntimeState;
 
     /**
      * Creates an optional executor without starting or installing anything.
@@ -277,16 +282,20 @@ public abstract class AbstractCliAgent implements Agent {
             if (binary == null) {
                 throw new IllegalStateException(unavailableReason());
             }
-            Path state = stateDirectory(root, channel, displayId, businessId);
-            Path lockPath = owned(state, "turn.lock");
-            try (FileChannel lockChannel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+            try (AgentRuntimeStateProvider.State stateLease = runtimeState.open(runtimeNamespace(root, channel, displayId, businessId))) {
+                Path state = stateLease.directory().toAbsolutePath().normalize();
+                if (!Files.isDirectory(state)) {
+                    throw new IllegalStateException("Native runtime state requires an existing private directory");
+                }
+                Path lockPath = owned(state, "turn.lock");
+                try (FileChannel lockChannel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                  FileLock lock = lockChannel.tryLock()) {
                 if (lock == null) {
                     throw new IllegalStateException("This native CLI session already has an active turn");
                 }
-                Path sessionPath = owned(state, "native-session");
-                String previous = readSession(sessionPath, businessId);
-                CliAgentProtocol protocol = new CliAgentProtocol(displayId, receiver);
+                String previous = businessId == null ? null
+                        : AgentRuntimeStateProvider.requireSessionId(stateLease.loadSessionId());
+                CliAgentProtocol protocol = new CliAgentProtocol(displayId, receiver, channel.key());
                 int exit = execution.execute(command(binary, channel, previous), environment(channel, state), root,
                         input, channel.timeoutMillis(), () -> cancellation.isCancelled() || guard.isInterrupted(), line -> {
                             JsonNode event;
@@ -309,12 +318,13 @@ public abstract class AbstractCliAgent implements Agent {
                             : "Native CLI ended without a successful terminal event (exit=" + exit + ")");
                 }
                 if (businessId != null && protocol.sessionId() != null) {
-                    Files.writeString(sessionPath, protocol.sessionId(), StandardCharsets.UTF_8);
+                    stateLease.saveSessionId(AgentRuntimeStateProvider.requireSessionId(protocol.sessionId()));
                 }
                 receiver.accept(AgentStreamEvent.builder().type(AgentStreamEvent.Type.COMPLETE)
                         .agentId(displayId).usage(protocol.usage()).timestamp(System.currentTimeMillis()).build());
             } catch (OverlappingFileLockException e) {
                 throw new IllegalStateException("This native CLI session already has an active turn");
+            }
             }
         } catch (CancellationException e) {
             throw e;
@@ -328,6 +338,7 @@ public abstract class AbstractCliAgent implements Agent {
         } finally {
             execution.close();
             active.compareAndSet(execution, null);
+            if (closed.get()) closeOwnedRuntimeState();
         }
     }
 
@@ -380,8 +391,7 @@ public abstract class AbstractCliAgent implements Agent {
     }
 
     /**
-     * Creates a private state namespace distinct for workspace, user channel,
-     * Agent, business session and model. No user credentials are persisted.
+     * Opens the selected provider's directory without persisting platform data.
      *
      * @param root authorized workspace
      * @param channel immutable channel snapshot
@@ -391,18 +401,26 @@ public abstract class AbstractCliAgent implements Agent {
      * @throws IOException directory creation failure
      */
     final Path stateDirectory(Path root, Channel channel, String displayId, String businessId) throws IOException {
-        Path base = Path.of(System.getProperty("deeplearning.agent.cli.state-dir",
-                Path.of(System.getProperty("java.io.tmpdir"), "chua-agent-cli").toString())).toAbsolutePath().normalize();
-        Files.createDirectories(base);
+        try (var state = runtimeState.open(runtimeNamespace(root, channel, displayId, businessId))) {
+            return state.directory();
+        }
+    }
+
+    /**
+     * Derives an opaque namespace without selecting a storage or retention policy.
+     *
+     * @param root authorized workspace
+     * @param channel invocation channel
+     * @param displayId Agent identity
+     * @param businessId business session identity, or null
+     * @return non-secret namespace
+     * @throws IOException workspace identity could not be resolved
+     */
+    private String runtimeNamespace(Path root, Channel channel, String displayId, String businessId) throws IOException {
         String identity = Json.toJson(List.of(provider, root.toRealPath().toString(), displayId,
                 businessId == null ? java.util.UUID.randomUUID().toString() : businessId,
                 channel.model(), channel.endpoint() == null ? "" : channel.endpoint(), DigestUtils.sha256(channel.key())));
-        Path state = PathContainment.requireUnaliased(base, base.resolve(DigestUtils.sha256(identity)));
-        Files.createDirectories(state);
-        if (Files.getFileStore(state).supportsFileAttributeView("posix")) {
-            Files.setPosixFilePermissions(state, PosixFilePermissions.fromString("rwx------"));
-        }
-        return state;
+        return DigestUtils.sha256(identity);
     }
 
     /**
@@ -414,29 +432,6 @@ public abstract class AbstractCliAgent implements Agent {
      */
     protected static Path owned(Path state, String name) {
         return PathContainment.requireUnaliased(state, state.resolve(name));
-    }
-
-    /**
-     * Loads only a bounded native UUID; corrupt state requires explicit recovery.
-     *
-     * @param path native session mapping
-     * @param businessId snapshot of the configured business session identity
-     * @return UUID or null
-     * @throws IOException state read failure
-     */
-    private String readSession(Path path, String businessId) throws IOException {
-        if (businessId == null || !Files.exists(path)) {
-            return null;
-        }
-        if (Files.size(path) > 128) {
-            throw new IllegalStateException("Native CLI session mapping is invalid");
-        }
-        String value = Files.readString(path, StandardCharsets.UTF_8).trim();
-        try {
-            return java.util.UUID.fromString(value).toString();
-        } catch (IllegalArgumentException e) {
-            throw new IllegalStateException("Native CLI session mapping is invalid");
-        }
     }
 
     /** @return stable display identifier */
@@ -520,6 +515,15 @@ public abstract class AbstractCliAgent implements Agent {
     @Override
     public Agent sessionId(String value) {
         businessSession = value == null || value.isBlank() ? null : value;
+        return this;
+    }
+
+    /** @param provider borrowed host state provider, or null for ephemeral state @return this Agent */
+    @Override
+    public Agent runtimeStateProvider(AgentRuntimeStateProvider provider) {
+        if (active.get() != null) throw new IllegalStateException("Cannot replace native runtime state during an active turn");
+        if (closed.get()) throw new IllegalStateException("Native CLI Agent is closed");
+        runtimeState = provider == null ? ownedRuntimeState : provider;
         return this;
     }
 
@@ -852,5 +856,15 @@ public abstract class AbstractCliAgent implements Agent {
     public void close() {
         closed.set(true);
         interrupt();
+        if (active.get() == null) closeOwnedRuntimeState();
+    }
+
+    /** Releases only the provider owned by this Agent, after its native process stops. */
+    private void closeOwnedRuntimeState() {
+        try {
+            ownedRuntimeState.close();
+        } catch (IOException failure) {
+            throw new IllegalStateException("Native temporary state could not be removed");
+        }
     }
 }

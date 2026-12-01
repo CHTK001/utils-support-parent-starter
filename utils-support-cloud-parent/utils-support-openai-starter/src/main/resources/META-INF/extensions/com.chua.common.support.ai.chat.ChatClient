@@ -1,4 +1,6 @@
 openai=com.chua.openai.support.OpenAiChatClient
+openai-response=com.chua.openai.support.OpenAiResponsesChatClient
+openai-responses=com.chua.openai.support.OpenAiResponsesChatClient
 siliconflow=com.chua.openai.support.OpenAiChatClient
 sensetime=com.chua.openai.support.OpenAiChatClient
 sensenova=com.chua.openai.support.OpenAiChatClient

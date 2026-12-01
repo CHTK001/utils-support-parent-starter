@@ -66,6 +66,14 @@ public interface ChatClient extends AutoCloseable, PooledObjectClient<ChatClient
     String OPENAI_EXTENSION = "openai";
 
     /**
+     * OpenAI Responses 协议扩展名。
+     *
+     * <p>与 {@link #OPENAI_EXTENSION} 并列，由需要 {@code /v1/responses} 语义的
+     * 客户端按渠道协议选择；未注册时仍按 {@link #OPENAI_EXTENSION} 的兼容路径兜底。</p>
+     */
+    String OPENAI_RESPONSE_EXTENSION = "openai-response";
+
+    /**
      * 通过完整配置创建 AI 对话客户端
      *
      * <p>provider 名在 SPI 中未注册（或实例化失败）时，只要设置里给出了

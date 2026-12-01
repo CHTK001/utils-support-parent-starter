@@ -17,12 +17,18 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import static java.util.Objects.requireNonNull;
+
 
 /**
- * 基于 Redisson rtopic 的 Redis 发布订阅分发器提供者
+ * 基于 Redisson RTopic 的 Redis 发布订阅分发器提供者。
+ *
+ * <p>通过连接配置创建的客户端由本分发器关闭；通过构造器传入的客户端由调用方管理，
+ * 分发器关闭时只移除自身注册的监听器，不关闭共享客户端。</p>
  *
  * @author CH
  * @since 4.0.0.42
+ * @see <a href="https://redisson.pro/docs/data-and-services/publish-subscribe/">Redisson 发布订阅</a>
  */
 @Slf4j
 @Spi("redis")
@@ -32,6 +38,10 @@ public class RedissonDispatcherProvider extends AbstractDispatcherProvider {
      * Redisson客户端
     */
     private final RedissonClient redissonClient;
+    /**
+     * 是否由当前分发器创建并持有客户端。
+     */
+    private final boolean ownsClient;
     /**
      * topic映射
     */
@@ -54,11 +64,12 @@ public class RedissonDispatcherProvider extends AbstractDispatcherProvider {
      * @param config 配置
      */
     public RedissonDispatcherProvider(DispatcherConfig config) {
-        super(config);
+        super(requireNonNull(config, "分发器配置不能为空"));
         var redisUri = config.getUrl() != null ? config.getUrl() : "redis://127.0.0.1:6379";
         var c = new Config();
         c.useSingleServer().setAddress(redisUri);
         this.redissonClient = Redisson.create(c);
+        this.ownsClient = true;
         log.info("Redisson 客户端已创建，连接：{}", redisUri);
     }
 
@@ -68,15 +79,18 @@ public class RedissonDispatcherProvider extends AbstractDispatcherProvider {
      * @param redissonClient redisson客户端
      */
     public RedissonDispatcherProvider(DispatcherConfig config, RedissonClient redissonClient) {
-        super(config);
-        this.redissonClient = redissonClient;
+        super(requireNonNull(config, "分发器配置不能为空"));
+        this.redissonClient = requireNonNull(redissonClient, "Redisson 客户端不能为空");
+        this.ownsClient = false;
     }
 
     /**
      * 发布
     */
     @Override
-    public void publish(String topic, Object body) {
+    public synchronized void publish(String topic, Object body) {
+        requireNonNull(topic, "发布主题不能为空");
+        ensureOpen();
         var value = body == null ? "" : body.toString();
         var rt = getOrCreateTopic(topic);
         rt.publish(value);
@@ -87,7 +101,9 @@ public class RedissonDispatcherProvider extends AbstractDispatcherProvider {
      * 订阅
     */
     @Override
-    public void subscribe(DispatcherDefinition definition) {
+    public synchronized void subscribe(DispatcherDefinition definition) {
+        requireNonNull(definition, "订阅定义不能为空");
+        ensureOpen();
         for (var topic : definition.getTopics()) {
             definitionMap.computeIfAbsent(topic, t -> new CopyOnWriteArrayList<>()).add(definition);
             if (!listenerIdMap.containsKey(topic) && !closed) {
@@ -98,6 +114,9 @@ public class RedissonDispatcherProvider extends AbstractDispatcherProvider {
                     */
                     @Override
                     public void onMessage(CharSequence channel, String msg) {
+                        if (closed) {
+                            return;
+                        }
                         var definitions = definitionMap.get(topic);
                         if (definitions != null) {
                             for (var def : definitions) {
@@ -117,7 +136,11 @@ public class RedissonDispatcherProvider extends AbstractDispatcherProvider {
      * 取消订阅
     */
     @Override
-    public void unsubscribe(DispatcherDefinition definition) {
+    public synchronized void unsubscribe(DispatcherDefinition definition) {
+        requireNonNull(definition, "订阅定义不能为空");
+        if (closed) {
+            return;
+        }
         for (var topic : definition.getTopics()) {
             var definitions = definitionMap.get(topic);
             if (definitions != null) {
@@ -141,12 +164,46 @@ public class RedissonDispatcherProvider extends AbstractDispatcherProvider {
      * 关闭
     */
     @Override
-    public void close() {
+    public synchronized void close() {
+        if (closed) {
+            return;
+        }
         closed = true;
+        RuntimeException cleanupFailure = null;
+        for (var entry : listenerIdMap.entrySet()) {
+            var topic = topicMap.get(entry.getKey());
+            if (topic != null) {
+                try {
+                    topic.removeListener(entry.getValue());
+                } catch (RuntimeException exception) {
+                    if (cleanupFailure == null) {
+                        cleanupFailure = new IllegalStateException("移除 Redis 分发器监听器失败", exception);
+                    } else {
+                        cleanupFailure.addSuppressed(exception);
+                    }
+                }
+            }
+        }
         listenerIdMap.clear();
         definitionMap.clear();
         topicMap.clear();
-        redissonClient.shutdown();
+        if (ownsClient) {
+            redissonClient.shutdown();
+        }
+        if (cleanupFailure != null) {
+            throw cleanupFailure;
+        }
+    }
+
+    /**
+     * 确认分发器尚未关闭，防止关闭后再次创建监听器。
+     *
+     * @throws IllegalStateException 分发器已经关闭
+     */
+    private void ensureOpen() {
+        if (closed) {
+            throw new IllegalStateException("Redis 分发器已关闭");
+        }
     }
 
     /**

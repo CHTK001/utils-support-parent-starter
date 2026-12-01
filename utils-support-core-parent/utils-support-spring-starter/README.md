@@ -299,11 +299,11 @@ public class UserService {
 | 类 | 声明 | 说明 |
 | --- | --- | --- |
 | `CollapsibleIntercept` | `@Spi("com.chua.spring.support.annotation.Collapsible")`，`order=100` | 折叠拦截器；折叠执行器取自 SPI 名 `collapse`（需 `utils-support-collapse-starter`）；`DisposableBean` + `ApplicationContextAware`（注册全局降级容器） |
-| `DistributedLockIntercept` | `@Spi("...lock.annotation.DistributedLock")` | `LockFlow.of(name)` 链式加锁执行 |
-| `RateLimiterIntercept` | `@Spi("...rate.annotation.RateLimiter")` | 属性支持 SpEL / 占位符解析（继承 `AbstractMethodAnnotationIntercept`） |
-| `CircuitBreakerIntercept` | `@Spi("...circuitbreaker.annotation.CircuitBreaker")` | 同上 |
-| `BulkheadIntercept` | `@Spi("...bulkhead.annotation.Bulkhead")` | 同上 |
-| `TimeoutIntercept` | `@Spi("...timeout.annotation.Timeout")` | 同上 |
+| `DistributedLockIntercept` | `@Spi("com.chua.common.support.concurrent.lock.annotation.DistributedLock")` | `LockFlow.of(name)` 链式加锁执行 |
+| `RateLimiterIntercept` | `@Spi("com.chua.common.support.concurrent.rate.annotation.RateLimiter")` | 属性支持 SpEL / 占位符解析（继承 `AbstractMethodAnnotationIntercept`） |
+| `CircuitBreakerIntercept` | `@Spi("com.chua.common.support.concurrent.circuitbreaker.annotation.CircuitBreaker")` | 同上 |
+| `BulkheadIntercept` | `@Spi("com.chua.common.support.concurrent.bulkhead.annotation.Bulkhead")` | 同上 |
+| `TimeoutIntercept` | `@Spi("com.chua.common.support.concurrent.timeout.annotation.Timeout")` | 同上 |
 | `CacheableIntercept` | `@Spi("org.springframework.cache.annotation.Cacheable")`，`order=200` | 占位直通 |
 | `TransactionalIntercept` | `@Spi("org.springframework.transaction.annotation.Transactional")`，`order=200` | 占位直通（感知实际事务状态） |
 | `SpelExpressionResolver` | `@Spi(value="spel", order=100)` + `@ConditionalOnClass(SpelExpressionParser)` | 解析 `#{...}`，支持 `@beanName` 引用容器 Bean；根对象绑定目标实例，调用方传入的上下文变量（如 `method` / `args` / `targetClass`）原样设为 SpEL 变量 |

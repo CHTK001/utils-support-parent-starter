@@ -22,7 +22,7 @@
   - [3.6 log / status / commit / tag](#36-log--status--commit--tag)
   - [3.7 push：推送](#37-push推送)
   - [3.8 deploy：拉取 → 编译 → 部署流水线](#38-deploy拉取--编译--部署流水线)
-  - [3.9 actions：CI 流水线（GitHub Actions / Gitee Go）](#39-actions-ci-流水线github-actions--gitee-go)
+  - [3.9 actions CI 流水线](#39-actions-ci-流水线)
   - [3.10 结果模型](#310-结果模型)
   - [3.11 监听器与异常](#311-监听器与异常)
 - [4. 快速开始](#4-快速开始)
@@ -258,7 +258,7 @@
 
 > 本模块**不提供任何 `Deployer` 实现**；没有可用实现时 `execute()` 不会抛异常，而是返回 `DeployResult.failure("未找到能处理此部署配置的 Deployer 实现。请确保 maven-starter 在 classpath 中，或手动调用 deployer()。")`（该提示文案来自源码；当前工作区内未检索到 `Deployer` 实现类）。
 
-### 3.9 actions：CI 流水线（GitHub Actions / Gitee Go）
+### 3.9 actions CI 流水线
 
 `ActionsOperation`（`com.chua.git.support.operation`）通过平台 REST API 操作 CI，**不依赖本地仓库**。构造时会从 `GitClient` 的远程地址自动推断 `owner` / `repo` / 平台（URL 含 `gitee.com` 判为 GITEE，否则 GITHUB），并继承 `getAccessToken()` 作为令牌；可用链式方法覆盖：`.owner(String)`、`.repo(String)`、`.token(String)`、`.platform(CiPlatform)`（枚举 `GITHUB` / `GITEE`）。
 

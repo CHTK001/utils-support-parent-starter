@@ -67,7 +67,7 @@
 
 | 入口 | 说明 |
 |---|---|
-| `OcrPipeline.builder().detector(...).recognizer(...).direction("pp-word-rotate").enhancer("text-bsr").minConfidence(0.6f).build()` | `recognize` / `recognizeDetail` / `recognizeDetailWithImage`（图+结果）/ `correct`（整图矫正）/ `enhance`（高清化） |
+| `OcrPipeline.builder().detector(...).recognizer(...).direction("doc-orientation").enhancer("text-bsr").minConfidence(0.6f).build()` | `recognize` / `recognizeDetail` / `recognizeDetailWithImage`（图+结果）/ `correct`（整图矫正）/ `enhance`（高清化） |
 | `FacePipeline.builder().detector("scrfd-face-detector").feature("r50-face-feature").liveness("face-anti-spoof")....requireLive(true).build()` | `detectPipeline` → `List<FaceDetectionHit>`；`identifyPipeline` → `List<FaceIdentifyHit>`；`enrollPipeline(uid, imageBytes, metadata)` |
 
 ---
@@ -107,7 +107,7 @@ public class Demo {
 OcrPipeline pipeline = OcrPipeline.builder()
         .detector("paddleocrv6-medium-det")
         .recognizer("paddleocrv6-medium-rec")
-        .direction("pp-word-rotate")       // 方向矫正
+        .direction("doc-orientation")      // 四方向整图矫正（旧 pp-word-rotate 已停用）
         .enhancer("text-bsr")              // 文字高清化（可选）
         .minConfidence(0.6f)               // 置信度过滤
         .build();
@@ -167,7 +167,27 @@ byte[] enhanced = pipeline.enhance(imageBytes);                // 单独高清�
 |---|---|
 | `com.chua.deeplearning.support.engine.ModelRegistrar` | `parakeet=com.chua.deeplearning.support.audio.CliAsrModelRegistrar` |
 | `com.chua.common.support.ai.audio.VirtualClient` | `parakeet` / `parakeet-v3` / `nemo-speech` / `nemo-speech-asr` → `CliAsrAudioClient` |
-| `com.chua.common.support.ai.agent.Agent` | `opencode-server=com.chua.deeplearning.support.agent.opencode.OpencodeServerAgent` |
+| `com.chua.common.support.ai.agent.Agent` | `opencode-server=OpencodeServerAgent`、`claude-code=ClaudeCodeAgent`、`codex-cli=CodexCliAgent` |
+
+### 原生 CLI Agent（claude-code / codex-cli）
+
+`ClaudeCodeAgent` 与 `CodexCliAgent` 是**可选**的原生 CLI 适配器：模块本身不安装、不启动 CLI，也不替宿主申请权限；`available()` 只检查本机是否已有可执行的 native 二进制。
+
+```java
+import com.chua.common.support.ai.agent.Agent;
+
+try (Agent agent = Agent.create("claude-code")) {
+    if (!agent.available()) {
+        throw new IllegalStateException(agent.unavailableReason());
+    }
+    System.out.println(agent.run("总结当前工作区的构建配置").getOutput());
+}
+```
+
+- 可执行文件路径用系统属性 `deeplearning.cli.<provider>.bin` 指定（如 `deeplearning.cli.claude-code.bin`）；不执行 npm 的 `.cmd` 包装器，Windows 只认原生 `.exe`。
+- 两个适配器都是 `SINGLE` 叶子，只声明 `stream`、`native-session`、`native-read-only`、`shell-control` 能力；不桥接宿主 MCP、技能或人工审批（HITL），不要在需要这些能力的会话里把它们当完整 Agent 使用。
+- 模型、endpoint、API Key 来自所选 `ChatClient` 渠道配置；CLI 只在隔离子进程环境中读取，不会沿用本机账号/钥匙串发现。
+- 未安装 CLI 时 `available()=false`，`run*` 会给出可操作的不可用原因；安装依赖、登录和版本兼容性由部署方负责，均属未实测边界。
 
 新增模型引擎子模块的接入步骤（详见 `架构设计.md`）：
 

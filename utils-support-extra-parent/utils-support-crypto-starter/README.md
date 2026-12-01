@@ -110,8 +110,8 @@ chua:
 **第一步：准备打包机 classpath**（`pack-cp.txt`，一行一个或分号分隔）：
 
 ```
-utils-support-crypto-starter-4.0.0.42.jar      本模块
-utils-support-common-starter-4.0.0.42.jar      common 基础包
+utils-support-crypto-starter-4.0.0.51.jar      本模块
+utils-support-common-starter-4.0.0.51.jar      common 基础包
 asm-9.9.1.jar / asm-commons-9.9.1.jar          混淆用
 guava-33.4.8-jre.jar / javassist-3.30.2-GA.jar / slf4j-api-2.0.5.jar
 ```
@@ -170,7 +170,13 @@ java -Dchua.crypto.server-id=node1 -jar app-secure.jar    # 容灾迁移固定�
 
 实现 `com.chua.crypto.support.store.SecretKeyStore` 并注册到
 `META-INF/extensions/com.chua.crypto.support.store.SecretKeyStore`（`别名=实现类全名`），
-即可通过 `Crypto.create().<自定义载体>` 接入更多介质（如智能卡、KMS 等）。
+即可通过 `Crypto.create().<自定义载体>` 接入更多介质（如智能卡、KMS 等）。内置别名为 `file`（`FileSecretKeyStore`）。
+
+模块还注册了 `ServerFilter` 别名 `license`（`LicenseServerFilter`），用于包加密后的授权分发：
+
+- 绑定 `POST /license`，按请求体中的 `fingerprint` 查注册表，命中返回私钥封装块，未注册返回 403；非 POST 返回 405。
+- `license.registry` 指定注册表文件（默认 `licenses.txt`）；`license.secret` 配置后响应格式为 `v1.base64(块).base64(HmacSHA256(secret,块))`，客户端必须用相同 `chua.crypto.license-secret` 校验。
+- 注册表为空时 `isEnabled()=false`，自动挂载不会接管 `/license`，避免把 404 变成 403。
 
 ## 安全须知
 

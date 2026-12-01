@@ -155,7 +155,7 @@ winget 必须用完整标识 `WiresharkFoundation.Wireshark`——
 
 ## 实时网卡采集
 
-`TsharkCapturePolledDirectory` 实现 `PolledDirectory`：
+`TsharkCapturePolledDirectory` 实现 `PolledDirectory`（SPI 名 `tshark-capture`；离线文件轮询是 `tshark`）：
 数据源虽不是文件系统而是外部进程输出流，但同样符合"数据源变更 → 解析 → 分发事件"的形状，
 因此复用既有的生命周期与监听器约定。
 
@@ -192,7 +192,7 @@ session.stop();
 
 实际执行的命令是 `tshark -i <网卡> -T json -x -l`：
 
-- `-T json` 保持与离线解析完全一致的层结构，30 个协议还原器**一行都不用改**；
+- `-T json` 保持与离线解析完全一致的层结构，34 个协议还原器**一行都不用改**；
 - `-x` 附带十六进制转储，还原器据此从载荷字节解析协议头；
 - `-l` 逐包刷新标准输出，**实时抓包必需**，否则输出被块缓冲，读侧收不到数据。
 
@@ -289,7 +289,22 @@ poller.setProcessExisting(true);
 | `PacketParserService` / `PacketRecord` / `PacketMeta` / `TsharkFields` | 单包解析、流式/增量读取、字段取值 |
 | `TcpStreamAssembler` / `TcpStreamKey` / `ReassembledMessage` | TCP 流重组 |
 | `SessionAggregator` / `PacketConversation` / `ProtocolExchange` | 会话聚合与请求响应配对 |
-| `restorer/*`（30 个） | 协议还原器 SPI 实现 |
+| `restorer/*`（34 个） | 协议还原器 SPI 实现 |
+
+### 协议还原器注册名
+
+`META-INF/extensions/com.chua.common.support.network.protocol.ProtocolRestorer` 共登记 34 个名称，按协议族分组：
+
+| 协议族 | 注册名 |
+| --- | --- |
+| HTTP/Web | `default`（HTTP 默认）、`https`、`http2`、`websocket` |
+| 基础网络 | `dns`、`mdns`、`ftp`、`ssh`、`telnet`、`icmp`、`dhcp`、`ntp`、`arp` |
+| 邮件/消息 | `email`、`smtp`、`qq`、`wechat`、`sip`、`smpp`、`msrp`、`im` |
+| 流媒体 | `rtp`、`rtsp` |
+| 数据库/队列 | `mysql`、`postgresql`、`redis`、`mongodb`、`kafka` |
+| 工业/远控 | `smb`、`mqtt`、`amqp`、`modbus`、`coap`、`rdp` |
+
+新增协议只实现 `ProtocolRestorer` 并登记名称，解析、流重组与会话聚合链路无需改动；同一报文可能命中多个还原器，具体结果以 `PacketRecord` 的还原文本为准。
 
 ---
 

@@ -978,7 +978,20 @@ server.stop();
 ```
 
 - `ServerSetting`：线程数、`maxConnections`、`backlog`、`tcpNoDelay`、空闲超时、缓冲区、CORS、安全响应头（`securityHeaders`，默认关闭）、SSL、Reactor 模式等。
-- 传输加密：`ServerSetting.encrypt` / `encryptType`（`aes-gcm`、`keylog`）/ `encryptKey`，基于 `StreamCodec` SPI，未知类型启动即失败；`JdkTcpServer`、`AioTcpServer`、`VertxTcpServer` 已支持，`SipServer` 经 `SipConfig.encrypt` 走同一套线格式。
+- 传输加密：`ServerSetting.encrypt` / `encryptType` / `encryptKey`，基于 `StreamCodec` SPI，未知类型启动即失败；`JdkTcpServer`、`AioTcpServer`、`VertxTcpServer` 已支持，`SipServer` 经 `SipConfig.encrypt` 走同一套线格式。
+
+  `StreamCodec` 注册名：
+
+  | 名称 | 实现 | 说明 |
+  | --- | --- | --- |
+  | `aes-gcm` / `aes` | `AesGcmStreamCodec` | AES-GCM 认证加密；`aes` 与 `AesCbcCodec` 的同名别名冲突，建议显式写 `aes-gcm` |
+  | `aes-cbc` | `AesCbcCodec` | AES-CBC；使用前确认填充与 IV 约定与对端一致 |
+  | `sm4` / `sm4-ecb` | `Sm4Codec` | 国密 SM4 |
+  | `des` | `DesCodec` | DES（兼容旧链路，不建议新系统使用） |
+  | `hex` | `HexCodec` | 十六进制透传/可读编码，不是加密 |
+  | `keylog` / `hpke` | `KeyLogStreamCodec` | keylog 线格式；具体密钥材料由调用方提供 |
+
+  同一 `aes` 别名被两个实现声明，选择时不要依赖简称；优先 `aes-gcm` / `aes-cbc`。
 - 共享容器：`ServerBuilder.objectContext(ctx)`，多个 Server 复用同一套 Bean。
 - 过滤器 SPI：`ServerFilter`（`ip`、`firewall`、`rate-limit`、`routing`、`request-id`、`request-timeout`、`ipc`、`response-rewrite`、`gzip`、`cors`、`ws-proxy`、`url-mapping`、`invoker_inject`、`ai_token`）。
 - 注解驱动：`ServerHandlerAnnotationParser`（`request-method`、`ipc-method`）、`HandlerMethodArgumentResolver`、`ListenerParser`（`javax` / `custom` / `objectcontext`）。
@@ -1770,6 +1783,30 @@ client.close();
 | `ai.audio` / `ai.image` / `ai.video` / `ai.generation` | 音频、图像、视频生成 |
 | `ai.memory` / `ai.context` / `ai.runtime` | 记忆、上下文、运行时 |
 | `ai.rule` / `ai.translate` / `ai.bot` | 规则、翻译、机器人 |
+
+#### 图片 AI 检测
+
+`AiImageDetector` 是判断“一张图是否 AI 参与”的唯一门户，默认实现 `heuristic`（元数据 + 像素统计，纯 JDK）。当前 common-starter 只注册 `heuristic`；模型实现由对应引擎 starter 注册，名称以实际 `META-INF/extensions/com.chua.common.support.ai.image.AiImageDetector` 为准，未就绪时 `available()=false`。
+
+```java
+import com.chua.common.support.ai.image.AiImageDetector;
+import com.chua.common.support.ai.image.AiImageDetectResult;
+
+AiImageDetector detector = AiImageDetector.create();        // 默认 heuristic
+// 有模型实现时：AiImageDetector.create("<实际注册名>")，先检查 available()
+AiImageDetectResult result = detector.detect(imageBytes);
+
+System.out.println(result.verdict());       // AI_GENERATED / AI_EDITED / NO_AI_SIGNAL / UNKNOWN
+System.out.println(result.confidence());    // LOW / MEDIUM / HIGH
+System.out.println(result.aiGenerated());   // 仅 AI_GENERATED / AI_EDITED 为 true
+System.out.println(result.evidence());      // 证据描述，不承载结论
+```
+
+- 只经 `create()` / `create(name)` 取实例，**不要用 `ServiceProvider#getPriority()`**：`@SpiDefault` 只保护默认路径，`getPriority()` 会按 order 选到模型实现。
+- 模型实现的 `available()=false` 时 `detect()` 返回 `AiImageDetectResult.unavailable(...)`，`verdict=UNKNOWN`，不能据此判“人工创作”。
+- 启发式实现 `aiProbability` 恒为 `null`（不产出校准概率）；需要概率用模型实现。
+- `NO_AI_SIGNAL` 语义是“没发现 AI 痕迹”，不等于“人工创作”；上层不要把它渲染成“人工”。
+- 证据字段与 C2PA/生成器识别口径见 `PhotoMetadataUtils` 源码与 `utils-support-parent-starter/AGENTS.md` 的图片 AI 检测条目。
 
 #### Agent 运行时
 

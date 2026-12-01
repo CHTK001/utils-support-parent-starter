@@ -181,7 +181,7 @@ ssh.connect().forward().dynamic(1080).start();
 - `defaultKnownHostsPath()`：`${user.home}/.ssh/known_hosts`（与 OpenSSH 约定一致，可复用运维已有信任库）。
 - `of(policy, knownHostsPath, host, port)`：按策略装配 MINA `ServerKeyVerifier`。MINA 未显式设置 verifier 时会退化为 `AcceptAllServerKeyVerifier`（接受任意密钥，仅打 WARN），因此本模块显式装配；`ACCEPT_NEW` 为手写实现——MINA 2.20 的 `DefaultKnownHostsServerKeyVerifier` 在 `strict=false` 时存在「delegate 返回 true 仍返回 false」的 bug。`ACCEPT_NEW` 与 `STRICT` 共用同一份 known_hosts，策略可随时收紧而无需重新播种。
 
-### 3.4 SshServer：SSH Shell 服务端
+### 3.4 SshServer SSH Shell 服务端
 
 `com.chua.ssh.support.server.SshServer`，继承 `AbstractServer`，协议类型 `ProtocolType.SSH`。使用 `ShellUrlServerFilter` 做命令路由，支持 `@ShellMethod` 注解声明式注册命令。
 
