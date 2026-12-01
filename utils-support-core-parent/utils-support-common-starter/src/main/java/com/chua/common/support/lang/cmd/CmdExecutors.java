@@ -66,6 +66,20 @@ public final class CmdExecutors {
     private CmdExecutors() {}
 
     /**
+     * 将命令字符串解析为当前平台可直接启动的参数数组。
+     *
+     * <p>Windows 使用 {@code cmd.exe /c}，Unix 使用 {@code /bin/sh -c}。该入口与
+     * {@link ProcessCmdExecutor#execute(String)} 的解析规则一致，供其它
+     * {@link CmdExecutor} 实现（如 native 实现）复用，避免各写一套平台分支。</p>
+     *
+     * @param command 命令字符串
+     * @return 参数数组；空命令返回空数组
+     */
+    public static String[] parseCommand(String command) {
+        return ProcessCmdExecutor.parseCommand(command);
+    }
+
+    /**
      * 设置默认执行器名称
      *
      * @param name SPI 执行器名称
