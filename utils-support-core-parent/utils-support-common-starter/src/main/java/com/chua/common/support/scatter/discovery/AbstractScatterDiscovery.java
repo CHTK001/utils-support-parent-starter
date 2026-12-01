@@ -351,7 +351,14 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
      * 更新自身动态权重（同步即心跳）。
      */
     protected void updateSelfWeight() {
-        upsertSelf(computeDynamicWeight());
+        double weight = computeDynamicWeight();
+        Discovery old = findByServerId(setting.getServicePath(), setting.getNodeId());
+        // 权重变化 <1% 视为不变：避免每轮 updateService 触发全表快照失效与版本自增
+        if (old != null && Math.abs(old.getWeight() - weight) < 0.01D) {
+            lastSeenAtMillis.put(setting.getNodeId(), System.currentTimeMillis());
+            return;
+        }
+        upsertSelf(weight);
     }
 
     /**
@@ -364,12 +371,17 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
         // 使用 scatter 通信端口注册，确保对端可通过该端口连接到本节点的 scatter 服务
         Discovery self = buildSelfDiscovery(weight);
         Discovery old = findByServerId(setting.getServicePath(), setting.getNodeId());
+        if (old != null && !memberChanged(old, self)) {
+            // 条目无实质变化：只刷新活跃时间，不写缓存/不失效快照/不触发事件
+            lastSeenAtMillis.put(setting.getNodeId(), System.currentTimeMillis());
+            return;
+        }
         updateService(setting.getServicePath(), self);
         lastSeenAtMillis.put(setting.getNodeId(), System.currentTimeMillis());
         if (old == null) {
             nodesAdded.incrementAndGet();
             fireEvent(self, Event.ADD);
-        } else if (memberChanged(old, self)) {
+        } else {
             nodesUpdated.incrementAndGet();
             fireEvent(self, Event.UPDATE);
         }
