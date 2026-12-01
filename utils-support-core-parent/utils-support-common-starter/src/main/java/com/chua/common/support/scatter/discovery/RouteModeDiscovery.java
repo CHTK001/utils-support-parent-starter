@@ -92,6 +92,10 @@ public class RouteModeDiscovery extends AbstractScatterDiscovery {
 
     @Override
     protected void doDiscoveryRound() {
+        if (!setting.isAutoDiscovery()) {
+            // autoDiscovery=false 且无 seeds/dns：独立节点，不做网段扫描
+            return;
+        }
         List<ScatterNode> targets = resolveSubnetNodes();
         if (targets.isEmpty()) {
             return;

@@ -667,8 +667,27 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
         int maxMembers = setting.getMaxMembers();
         // 本地成员数快照：批内新增同步递增，避免逐条全表扫描
         int localSize = maxMembers > 0 ? getServiceAll(setting.getServicePath()).size() : 0;
+        String localPath = StringUtils.startWithAppend(setting.getServicePath(), "/");
         for (Discovery r : remote) {
             if (r != null && r.getServerId() != null && getGroupId().equals(r.getScatterId())) {
+                // 本节点自署条目（组网 self 或带 owner-node-id 的业务条目）不接受远端副本覆盖，
+                // 否则对端公告的旧副本会把本地刚做的权重/元数据更新打回。
+                if (setting.getNodeId().equals(r.getServerId())) {
+                    continue;
+                }
+                // 产品约定：本节点业务端点 serverId = nodeId + ":<protocol>"；这些条目由本节点自署，拒绝远端旧副本覆盖
+                if (r.getServerId().startsWith(setting.getNodeId() + ":")) {
+                    continue;
+                }
+                if (r.getMetadata() != null
+                        && setting.getNodeId().equals(r.getMetadata().get("owner-node-id"))) {
+                    continue;
+                }
+                // service-path 是服务分组边界：不同 path 的条目不得合并进本组（PUSH 会带发送方自己的 uriSpec）
+                if (StringUtils.isNotBlank(r.getUriSpec())
+                        && !localPath.equals(StringUtils.startWithAppend(r.getUriSpec(), "/"))) {
+                    continue;
+                }
                 Discovery old = findByServerId(setting.getServicePath(), r.getServerId());
                 if (old == null && maxMembers > 0 && localSize >= maxMembers) {
                     rejectedMembers.incrementAndGet();
