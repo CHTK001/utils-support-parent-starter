@@ -1,5 +1,6 @@
 package com.chua.common.support.concurrent.dispatcher.message;
 
+import com.chua.common.support.concurrent.dispatcher.DispatchAcknowledgment;
 import com.chua.common.support.concurrent.dispatcher.DispatcherDefinition;
 import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.chua.common.support.lang.json.Json.fromJson;
 import static com.chua.common.support.lang.json.Json.toJson;
@@ -51,7 +53,8 @@ public class DispatcherTemplate implements MessageQueueTemplate {
 
     static {
         try {
-            ON_MESSAGE = DestinationSubscriber.class.getDeclaredMethod("onMessage", Object.class);
+            ON_MESSAGE = DestinationSubscriber.class.getDeclaredMethod("onMessage", Object.class,
+                    DispatchAcknowledgment.class);
         } catch (NoSuchMethodException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -222,22 +225,38 @@ public class DispatcherTemplate implements MessageQueueTemplate {
      *
      * @param destination 目的地
      * @param body        消息体（本模板发送时为 {@link Message}）
+     * @param brokerAck   分发器提供的确认句柄（不支持 broker ack 时为 {@link DispatchAcknowledgment#AUTO}）
      */
-    private void dispatch(String destination, Object body) {
+    private void dispatch(String destination, Object body, DispatchAcknowledgment brokerAck) {
         CopyOnWriteArrayList<Subscription> list = subscriptions.get(destination);
+        DispatchAcknowledgment ack = brokerAck == null ? DispatchAcknowledgment.AUTO : brokerAck;
         if (list == null || list.isEmpty()) {
+            ack.ack();
             return;
         }
         Message message = body instanceof Message msg ? msg : messageOf(body);
+        int manual = (int) list.stream().filter(subscription -> !subscription.autoAck()).count();
+        AtomicInteger pending = new AtomicInteger(manual);
+        AtomicBoolean failed = new AtomicBoolean();
         for (Subscription subscription : list) {
-            Acknowledgment acknowledgment = subscription.autoAck()
-                    ? new MessageHandler.AutoAcknowledgment()
-                    : new TemplateAcknowledgment(destination, message);
+            if (subscription.autoAck()) {
+                try {
+                    subscription.handler().handle(message, new MessageHandler.AutoAcknowledgment());
+                } catch (Exception e) {
+                    log.error("[Queue] 消费失败 destination={}", destination, e);
+                }
+                continue;
+            }
+            Acknowledgment acknowledgment = new TemplateAcknowledgment(destination, message, ack, pending, failed);
             try {
                 subscription.handler().handle(message, acknowledgment);
             } catch (Exception e) {
                 log.error("[Queue] 消费失败 destination={}", destination, e);
+                acknowledgment.nack(true);
             }
+        }
+        if (manual == 0 && ack != DispatchAcknowledgment.AUTO) {
+            ack.ack();
         }
     }
 
@@ -334,14 +353,15 @@ public class DispatcherTemplate implements MessageQueueTemplate {
          * 分发器回调入口。
          *
          * @param body 消息体
+         * @param ack  分发器确认句柄
          */
-        public void onMessage(Object body) {
-            dispatch(destination, body);
+        public void onMessage(Object body, DispatchAcknowledgment ack) {
+            dispatch(destination, body, ack);
         }
     }
 
     /**
-     * 手动确认实现：nack(requeue=true) 重新投递当前消息。
+     * 手动确认实现：有 broker 句柄时透传 ack/nack；无句柄时 nack(requeue) 重新投递当前消息。
      */
     private final class TemplateAcknowledgment implements Acknowledgment {
 
@@ -349,16 +369,29 @@ public class DispatcherTemplate implements MessageQueueTemplate {
 
         private final Message message;
 
+        private final DispatchAcknowledgment brokerAck;
+
+        private final AtomicInteger pending;
+
+        private final AtomicBoolean failed;
+
         private final AtomicBoolean acknowledged = new AtomicBoolean();
 
-        private TemplateAcknowledgment(String destination, Message message) {
+        private TemplateAcknowledgment(String destination, Message message, DispatchAcknowledgment brokerAck,
+                                       AtomicInteger pending, AtomicBoolean failed) {
             this.destination = destination;
             this.message = message;
+            this.brokerAck = brokerAck;
+            this.pending = pending;
+            this.failed = failed;
         }
 
         @Override
         public void acknowledge() {
-            acknowledged.set(true);
+            if (!acknowledged.compareAndSet(false, true)) {
+                return;
+            }
+            release(false);
         }
 
         @Override
@@ -366,7 +399,33 @@ public class DispatcherTemplate implements MessageQueueTemplate {
             if (!acknowledged.compareAndSet(false, true)) {
                 return;
             }
-            if (!requeue) {
+            failed.set(true);
+            release(requeue);
+        }
+
+        @Override
+        public boolean isAcknowledged() {
+            return acknowledged.get();
+        }
+
+        /**
+         * 全部手动订阅都确认后：有 broker 句柄透传，无句柄时按需重新投递。
+         *
+         * @param requeue 是否要求重新入队
+         */
+        private void release(boolean requeue) {
+            if (pending.decrementAndGet() > 0) {
+                return;
+            }
+            if (brokerAck != DispatchAcknowledgment.AUTO) {
+                if (failed.get()) {
+                    brokerAck.nack(requeue);
+                } else {
+                    brokerAck.ack();
+                }
+                return;
+            }
+            if (!failed.get() || !requeue) {
                 return;
             }
             try {
@@ -374,11 +433,6 @@ public class DispatcherTemplate implements MessageQueueTemplate {
             } catch (Exception e) {
                 log.error("[Queue] 重新入队失败 destination={}", destination, e);
             }
-        }
-
-        @Override
-        public boolean isAcknowledged() {
-            return acknowledged.get();
         }
     }
 }

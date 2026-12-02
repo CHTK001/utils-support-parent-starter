@@ -1,15 +1,19 @@
 package com.chua.kafka.support.dispatcher;
 
+import com.chua.common.support.concurrent.dispatcher.DispatchAcknowledgment;
 import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
 import com.chua.common.support.concurrent.dispatcher.DispatcherDefinition;
 import com.chua.common.support.concurrent.dispatcher.provider.AbstractDispatcherProvider;
 import com.chua.common.support.spi.annotations.Spi;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 
@@ -114,6 +118,44 @@ public class KafkaDispatcherProvider extends AbstractDispatcherProvider {
     }
 
     /**
+     * 构造当前记录的确认句柄：关闭自动提交时同步提交位点，nack 时回退到当前位点重新消费。
+     *
+     * @param consumer Kafka 消费者
+     * @param record   当前记录
+     * @return 确认句柄
+     */
+    private DispatchAcknowledgment brokerAck(KafkaConsumer<Object, Object> consumer,
+                                             ConsumerRecord<Object, Object> record) {
+        return new DispatchAcknowledgment() {
+            @Override
+            public void ack() {
+                if (config.isAutoCommitOffset()) {
+                    return;
+                }
+                try {
+                    consumer.commitSync(Map.of(
+                            new TopicPartition(record.topic(), record.partition()),
+                            new OffsetAndMetadata(record.offset() + 1)));
+                } catch (Exception e) {
+                    log.warn("Kafka 位点提交失败 topic={} offset={}: {}", record.topic(), record.offset(), e.getMessage());
+                }
+            }
+
+            @Override
+            public void nack(boolean requeue) {
+                if (!requeue) {
+                    return;
+                }
+                try {
+                    consumer.seek(new TopicPartition(record.topic(), record.partition()), record.offset());
+                } catch (Exception e) {
+                    log.warn("Kafka 位点回退失败 topic={} offset={}: {}", record.topic(), record.offset(), e.getMessage());
+                }
+            }
+        };
+    }
+
+    /**
      * 启动 Kafka 消费者监听指定主题。
      *
      * @param topic 主题
@@ -128,7 +170,7 @@ public class KafkaDispatcherProvider extends AbstractDispatcherProvider {
                         var definitions = definitionMap.get(topic);
                         if (definitions != null) {
                             for (var def : definitions) {
-                                def.dispatch(record.value());
+                                def.dispatchAck(record.value(), brokerAck(consumer, record));
                             }
                         }
                     }

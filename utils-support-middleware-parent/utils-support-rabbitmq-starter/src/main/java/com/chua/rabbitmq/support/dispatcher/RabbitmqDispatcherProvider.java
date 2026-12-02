@@ -1,5 +1,6 @@
 package com.chua.rabbitmq.support.dispatcher;
 
+import com.chua.common.support.concurrent.dispatcher.DispatchAcknowledgment;
 import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
 import com.chua.common.support.concurrent.dispatcher.DispatcherDefinition;
 import com.chua.common.support.concurrent.dispatcher.provider.AbstractDispatcherProvider;
@@ -20,6 +21,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * RabbitMQ 分发器提供者，基于 RabbitMQ 实现跨进程的发布订阅。
@@ -123,13 +126,45 @@ public class RabbitmqDispatcherProvider extends AbstractDispatcherProvider {
             channel.exchangeDeclare(topic, "fanout", true);
             var queueName = channel.queueDeclare().getQueue();
             channel.queueBind(queueName, topic, "");
-            channel.basicConsume(queueName, true, (consumerTag, delivery) -> {
+            channel.basicConsume(queueName, false, (consumerTag, delivery) -> {
+                long deliveryTag = delivery.getEnvelope().getDeliveryTag();
                 var body = new String(delivery.getBody(), StandardCharsets.UTF_8);
                 var definitions = definitionMap.get(topic);
-                if (definitions != null) {
-                    for (var def : definitions) {
-                        def.dispatch(body);
+                if (definitions == null || definitions.isEmpty()) {
+                    channel.basicAck(deliveryTag, false);
+                    return;
+                }
+                AtomicInteger pending = new AtomicInteger(definitions.size());
+                AtomicBoolean failed = new AtomicBoolean();
+                DispatchAcknowledgment shared = new DispatchAcknowledgment() {
+                    @Override
+                    public void ack() {
+                        finish(false);
                     }
+
+                    @Override
+                    public void nack(boolean requeue) {
+                        failed.set(true);
+                        finish(requeue);
+                    }
+
+                    private void finish(boolean requeue) {
+                        if (pending.decrementAndGet() > 0) {
+                            return;
+                        }
+                        try {
+                            if (failed.get()) {
+                                channel.basicNack(deliveryTag, false, requeue);
+                            } else {
+                                channel.basicAck(deliveryTag, false);
+                            }
+                        } catch (IOException e) {
+                            log.warn("RabbitMQ 确认失败 topic={} tag={}: {}", topic, deliveryTag, e.getMessage());
+                        }
+                    }
+                };
+                for (var def : definitions) {
+                    def.dispatchAck(body, shared);
                 }
             }, consumerTag -> {});
         } catch (IOException e) {
