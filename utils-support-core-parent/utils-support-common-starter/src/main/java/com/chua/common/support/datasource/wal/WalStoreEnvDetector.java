@@ -1,5 +1,7 @@
 package com.chua.common.support.datasource.wal;
 
+import com.chua.common.support.lang.cmd.CmdExecutors;
+import com.chua.common.support.lang.cmd.CmdResult;
 import com.chua.common.support.lang.cmd.OsFamily;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.vector.RuntimeDetector;
@@ -166,20 +168,16 @@ public class WalStoreEnvDetector implements RuntimeDetector {
         try {
             String dir = baseDir.toAbsolutePath().toString();
             String disk = dir.substring(0, 2); // "C:\"
-            ProcessBuilder pb = new ProcessBuilder(
+            CmdResult result = CmdExecutors.execute(new String[]{
                     "powershell", "-Command",
                     "Get-PhysicalDisk -DeviceId (Get-Disk -PartitionAccessible | Where-Object " +
                             "{$_.PartitionStyle -eq 'MBR' -or $_.PartitionStyle -eq 'GPT'} | Select-Object -First " +
                             "1).DeviceId | Select-Object MediaType | ConvertTo-Json"
-            );
-            pb.redirectErrorStream(true);
-            Process p = pb.start();
-            boolean done = p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
-            if (!done) {
-                p.destroyForcibly();
+            }, 3, java.util.concurrent.TimeUnit.SECONDS);
+            if (result.isTimeout() || result.getThrowable() != null) {
                 return false;
             }
-            String out = new String(p.getInputStream().readAllBytes()).trim();
+            String out = result.getStdout().trim();
             return out.contains("SSD") || out.contains("fixed");
         } catch (Exception e) {
             return false;
@@ -195,14 +193,12 @@ public class WalStoreEnvDetector implements RuntimeDetector {
     private boolean detectSSDLinux(Path baseDir) {
         try {
             String disk = baseDir.toAbsolutePath().toString().substring(0, 3); // "/dev/sd"
-            Process pb = new ProcessBuilder("lsblk", "-d", "-o", "NAME,ROTA", disk)
-                    .redirectErrorStream(true).start();
-            boolean done = pb.waitFor(2, java.util.concurrent.TimeUnit.SECONDS);
-            if (!done) {
-                pb.destroyForcibly();
+            CmdResult result = CmdExecutors.execute(new String[]{"lsblk", "-d", "-o", "NAME,ROTA", disk},
+                    2, java.util.concurrent.TimeUnit.SECONDS);
+            if (result.isTimeout() || result.getThrowable() != null) {
                 return false;
             }
-            String out = new String(pb.getInputStream().readAllBytes()).trim();
+            String out = result.getStdout().trim();
             // ROTA=0 表示 SSD，ROTA=1 表示 HDD
             String[] lines = out.split("\n");
             for (String line : lines) {

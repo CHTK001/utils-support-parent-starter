@@ -1,10 +1,14 @@
 package com.chua.deeplearning.support.safetensors.download;
 
+import com.chua.common.support.lang.cmd.CmdExecutors;
+import com.chua.common.support.lang.cmd.CmdResult;
 import com.chua.deeplearning.support.safetensors.SafeTensorServiceClient;
 import lombok.extern.slf4j.Slf4j;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import com.chua.common.support.utils.StringUtils;
 
 /**
@@ -94,21 +98,19 @@ public class SafeTensorModelDownloadManager {
                 return targetPath.toString();
             }
             log.info("[SafeTensor] Python 直接下载: {} -> {}", modelName, targetPath);
-            var pb = new ProcessBuilder("python", "-m", "modelscope.hub.snapshot_download",
-                    modelName, "--cache-dir", modelRoot.toString());
+            List<String> cmd = new ArrayList<>(List.of("python", "-m", "modelscope.hub.snapshot_download",
+                    modelName, "--cache-dir", modelRoot.toString()));
             if (StringUtils.isNotBlank(revision)) {
-                pb.command().add("--revision");
-                pb.command().add(revision);
+                cmd.add("--revision");
+                cmd.add(revision);
             }
-            pb.redirectErrorStream(true);
-            Process process = pb.start();
-            String output = new String(process.getInputStream().readAllBytes());
-            int exit = process.waitFor();
+            CmdResult result = CmdExecutors.execute(cmd.toArray(String[]::new));
+            int exit = result.getExitCode();
             if (exit == 0) {
                 log.info("[SafeTensor] 直接下载成功: {}", modelName);
                 return targetPath.toString();
             }
-            log.warn("[SafeTensor] 直接下载失败 exit={}: {}", exit, output);
+            log.warn("[SafeTensor] 直接下载失败 exit={}: {}", exit, result.getStdout() + result.getStderr());
         } catch (Exception e) {
             log.warn("[SafeTensor] 直接下载失败: {}", e.getMessage(), e);
         }

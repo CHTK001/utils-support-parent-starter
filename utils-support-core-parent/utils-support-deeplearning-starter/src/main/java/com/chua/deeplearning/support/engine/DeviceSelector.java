@@ -1,5 +1,7 @@
 package com.chua.deeplearning.support.engine;
 
+import com.chua.common.support.lang.cmd.CmdExecutors;
+import com.chua.common.support.lang.cmd.CmdResult;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.concurrent.TimeUnit;
@@ -166,15 +168,12 @@ public final class DeviceSelector {
                     {"nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"},
                     {"nvidia-smi.exe", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"}}) {
                 try {
-                    Process process = new ProcessBuilder(cmd)
-                            .redirectErrorStream(true)
-                            .start();
-                    if (!process.waitFor(DETECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                        process.destroyForcibly();
+                    CmdResult result = CmdExecutors.execute(cmd, DETECT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                    if (result.isTimeout() || result.getThrowable() != null) {
                         continue;
                     }
-                    if (process.exitValue() == 0) {
-                        String output = new String(process.getInputStream().readAllBytes()).trim();
+                    if (result.getExitCode() == 0) {
+                        String output = result.getStdout().trim();
                         if (!output.isEmpty()) {
                             String[] parts = output.split(",");
                             String name = parts.length > 0 ? parts[0].trim() : "Unknown GPU";
@@ -229,15 +228,12 @@ public final class DeviceSelector {
     private static boolean isNvidiaDriverPresent() {
         for (String[] cmd : new String[][]{{"nvidia-smi", "-L"}, {"nvidia-smi.exe", "-L"}}) {
             try {
-                Process process = new ProcessBuilder(cmd)
-                        .redirectErrorStream(true)
-                        .start();
-                if (!process.waitFor(DETECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                    process.destroyForcibly();
+                CmdResult result = CmdExecutors.execute(cmd, DETECT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                if (result.isTimeout() || result.getThrowable() != null) {
                     continue;
                 }
-                if (process.exitValue() == 0) {
-                    String output = new String(process.getInputStream().readAllBytes()).trim();
+                if (result.getExitCode() == 0) {
+                    String output = result.getStdout().trim();
                     if (!output.isEmpty()) {
                         log.debug("[deeplearning-engine] nvidia-smi: {}", output.split("\n")[0]);
                         return true;

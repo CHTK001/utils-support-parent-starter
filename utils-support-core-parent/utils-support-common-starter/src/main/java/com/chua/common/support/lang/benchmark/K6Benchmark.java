@@ -1,6 +1,8 @@
 package com.chua.common.support.lang.benchmark;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.lang.cmd.CmdExecutors;
+import com.chua.common.support.lang.cmd.CmdResult;
 import com.chua.common.support.lang.document.BenchmarkDocumentData;
 import com.chua.common.support.lang.document.BenchmarkHtmlProvider;
 import com.chua.common.support.lang.document.DocumentProvider;
@@ -10,7 +12,6 @@ import lombok.extern.slf4j.Slf4j;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -211,14 +212,9 @@ public class K6Benchmark implements Benchmark {
         cmd.add(script.toAbsolutePath().toString());
 
         log.info("执行 k6: {}", String.join(" ", cmd));
-        var pb = new ProcessBuilder(cmd);
-        pb.redirectErrorStream(true);
-        Process process = pb.start();
-        String output;
-        try (InputStream in = process.getInputStream()) {
-            output = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        int exit = process.waitFor();
+        CmdResult result = CmdExecutors.execute(cmd.toArray(String[]::new));
+        String output = result.getStdout() + result.getStderr();
+        int exit = result.getExitCode();
         if (exit != 0) {
             log.warn("k6 退出码 {}，输出尾部:\n{}", exit,
                     output.length() > 800 ? output.substring(output.length() - 800) : output);

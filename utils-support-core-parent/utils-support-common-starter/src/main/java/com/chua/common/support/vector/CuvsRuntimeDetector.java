@@ -1,13 +1,13 @@
 package com.chua.common.support.vector;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.lang.cmd.CmdExecutors;
+import com.chua.common.support.lang.cmd.CmdResult;
 import com.chua.common.support.lang.cmd.OsFamily;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.utils.ClassUtils;
 import lombok.extern.slf4j.Slf4j;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -154,22 +154,17 @@ public class CuvsRuntimeDetector implements RuntimeDetector {
     private List<String> detectGpus() {
         List<String> gpus = Wraps.list();
         try {
-            ProcessBuilder pb = new ProcessBuilder("nvidia-smi", "--query-gpu=name", "--format=csv,noheader");
-            pb.redirectErrorStream(true);
-            Process p = pb.start();
-            boolean completed = p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
-            if (!completed) {
-                p.destroyForcibly();
+            CmdResult result = CmdExecutors.execute(
+                    new String[]{"nvidia-smi", "--query-gpu=name", "--format=csv,noheader"},
+                    3, java.util.concurrent.TimeUnit.SECONDS);
+            if (result.isTimeout() || result.getThrowable() != null) {
                 log.debug("[vector-runtime] nvidia-smi timed out, no GPU");
                 return gpus;
             }
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    String gpu = line.trim();
-                    if (!gpu.isEmpty()) {
-                        gpus.add(gpu);
-                    }
+            for (String line : result.getStdout().split("\\R")) {
+                String gpu = line.trim();
+                if (!gpu.isEmpty()) {
+                    gpus.add(gpu);
                 }
             }
         } catch (Exception e) {
@@ -184,15 +179,11 @@ public class CuvsRuntimeDetector implements RuntimeDetector {
      */
     private boolean checkNvidiaRegistry() {
         try {
-            ProcessBuilder pb = new ProcessBuilder(
+            CmdResult result = CmdExecutors.execute(new String[]{
                     "reg", "query",
                     "HKLM\\SYSTEM\\CurrentControlSet\\Services\\nvidia",
-                    "/ve");
-            pb.redirectOutput(ProcessBuilder.Redirect.PIPE);
-            pb.redirectError(ProcessBuilder.Redirect.PIPE);
-             Process p = pb.start();
-             boolean completed = p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS);
-             return completed && p.exitValue() == 0;
+                    "/ve"}, 3, java.util.concurrent.TimeUnit.SECONDS);
+            return !result.isTimeout() && result.getThrowable() == null && result.getExitCode() == 0;
         } catch (Exception e) {
             return false;
         }

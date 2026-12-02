@@ -1,14 +1,17 @@
 package com.chua.deeplearning.support.engine;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.lang.cmd.CmdExecutor;
+import com.chua.common.support.lang.cmd.CmdExecutors;
+import com.chua.common.support.lang.cmd.CmdOptions;
+import com.chua.common.support.lang.cmd.CmdResult;
+import com.chua.common.support.lang.cmd.CmdSession;
 import com.chua.common.support.lang.cmd.OsFamily;
 import com.chua.common.support.utils.DigestUtils;
 import lombok.extern.slf4j.Slf4j;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -22,7 +25,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -613,22 +616,18 @@ public final class CliModelRunner {
      * @throws IOException 失败
      */
     private static void installFromTarGz(Path archive, Path outDir) throws IOException {
-        ProcessBuilder pb = new ProcessBuilder("tar", "-xzf", archive.toString(), "-C", outDir.toString());
-        pb.redirectErrorStream(true);
-        Process p = pb.start();
-        byte[] out = p.getInputStream().readAllBytes();
-        try {
-            if (!p.waitFor(120, TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                throw new IOException("tar 超时: " + archive);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted", e);
+        CmdResult result = CmdExecutors.execute(
+                new String[]{"tar", "-xzf", archive.toString(), "-C", outDir.toString()},
+                120, TimeUnit.SECONDS);
+        if (result.isTimeout()) {
+            throw new IOException("tar 超时: " + archive);
         }
-        if (p.exitValue() != 0) {
-            throw new IOException("tar 退出码 " + p.exitValue() + ": " +
-                    new String(out, 0, Math.min(out.length, ERROR_SNIPPET_BYTES), StandardCharsets.UTF_8));
+        if (result.getThrowable() != null) {
+            throw new IOException("tar 启动失败: " + result.getThrowable().getMessage(), result.getThrowable());
+        }
+        if (result.getExitCode() != 0) {
+            throw new IOException("tar 退出码 " + result.getExitCode() + ": "
+                    + snippet(result.getStdout()) + " | stderr: " + snippet(result.getStderr()));
         }
     }
 
@@ -706,54 +705,22 @@ public final class CliModelRunner {
             }
         }
         log.debug("[cli-runner] 运行: {}", String.join(" ", cmd));
-        ProcessBuilder pb = new ProcessBuilder(cmd);
-        pb.redirectErrorStream(false);
-        Process p = pb.start();
-        // 关闭子进程 stdin：Java 起的空管道永不 EOF，避免 bun 类 CLI 阻塞等待输入
-        try {
-            p.getOutputStream().close();
-        } catch (IOException e) {
-            log.debug("[cli] 关闭进程输入流失败，已忽略: {}", e.getMessage());
-        }
-        StringBuilder err = new StringBuilder();
-        Thread errThread = Thread.startVirtualThread(() -> {
-            try (var in = p.getErrorStream()) {
-                byte[] buf = new byte[4096];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    synchronized (err) {
-                        if (err.length() < 16_384) {
-                            err.append(new String(buf, 0, n, StandardCharsets.UTF_8));
-                        }
-                    }
-                }
-            } catch (IOException e) {
-                log.debug("[cli] IO 操作失败，已忽略: {}", e.getMessage());
-            }
-        });
-        String out;
-        try (var os = p.getInputStream()) {
-            out = new String(os.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        try {
-            errThread.join(5000);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        boolean ok = p.waitFor(timeoutSec, TimeUnit.SECONDS);
-        if (!ok) {
-            p.destroyForcibly();
+        // 命令执行交给 SPI：超时强杀、stdout/stderr 分流与退出码语义都由执行器实现，
+        // 调用方只按结果判定；默认 process 执行器等价于原 ProcessBuilder 行为。
+        CmdResult result = CmdExecutors.execute(cmd.toArray(String[]::new), timeoutSec, TimeUnit.SECONDS);
+        if (result.isTimeout()) {
             throw new TimeoutException("CLI 超时 " + timeoutSec + "s: " + exePath + " "
                     + (args == null ? "" : String.join(" ", args)));
         }
-        int code = p.exitValue();
-        if (code != 0) {
-            synchronized (err) {
-                throw new IllegalStateException("CLI 退出码 " + code + " (" + exePath.getFileName() + "): "
-                        + snippet(out) + " | stderr: " + snippet(String.valueOf(err)));
-            }
+        if (result.getThrowable() != null) {
+            throw new IOException("CLI 启动失败: " + result.getThrowable().getMessage(), result.getThrowable());
         }
-        return out;
+        int code = result.getExitCode();
+        if (code != 0) {
+            throw new IllegalStateException("CLI 退出码 " + code + " (" + exePath.getFileName() + "): "
+                    + snippet(result.getStdout()) + " | stderr: " + snippet(result.getStderr()));
+        }
+        return result.getStdout();
     }
 
     /**
@@ -795,78 +762,80 @@ public final class CliModelRunner {
             }
         }
         log.debug("[cli-runner] 流式运行: {}", String.join(" ", cmd));
-        ProcessBuilder pb = new ProcessBuilder(cmd);
-        pb.redirectErrorStream(false);
-        Process p = pb.start();
-        // 关闭子进程 stdin：Java 起的空管道永不 EOF，避免 bun 类 CLI 阻塞等待输入
-        try {
-            p.getOutputStream().close();
-        } catch (IOException e) {
-            log.debug("[cli] 关闭进程输入流失败，已忽略: {}", e.getMessage());
+        CmdExecutor executor = CmdExecutors.getExecutor();
+        if (!executor.supportsSession()) {
+            throw new IOException("当前命令执行器不支持会话式执行: " + executor.getName());
         }
         StringBuilder err = new StringBuilder();
-        Thread errThread = Thread.startVirtualThread(() -> {
-            try (var in = p.getErrorStream()) {
-                byte[] buf = new byte[4096];
-                int n;
-                while ((n = in.read(buf)) > 0) {
+        AtomicReference<RuntimeException> consumerFailure = new AtomicReference<>();
+        AtomicReference<CmdSession> holder = new AtomicReference<>();
+        CmdOptions options = CmdOptions.none()
+                .withTimeout(TimeUnit.SECONDS.toMillis(timeoutSec))
+                .withCharset(StandardCharsets.UTF_8)
+                .withOutputLimits(200, 4000);
+        CmdSession session;
+        try {
+            session = executor.open(cmd.toArray(String[]::new), options, line -> {
+                // stderr 只做失败诊断，不能混进 NDJSON 事件流：调用方按行解析 stdout
+                if (line.stderr()) {
                     synchronized (err) {
                         if (err.length() < 16_384) {
-                            err.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                            err.append(line.text()).append('\n');
                         }
                     }
+                    return;
                 }
-            } catch (IOException e) {
-                log.debug("[cli] IO 操作失败，已忽略: {}", e.getMessage());
-            }
-        });
-        // 看门狗：到点强杀，使阻塞在 readLine 的当前线程收到 EOF/异常而解除
-        AtomicBoolean timedOut = new AtomicBoolean(false);
-// 守护/后台线程：有独立生命周期，不适合交给通用执行器
-        Thread watchdog = new Thread(() -> {
-            try {
-                if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
-                    timedOut.set(true);
-                    p.destroyForcibly();
+                if (onLine == null || consumerFailure.get() != null) {
+                    return;
                 }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }, "cli-runner-watchdog");
-        watchdog.setDaemon(true);
-        watchdog.start();
-        try {
-            try (BufferedReader br = new BufferedReader(
-                    new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    if (onLine != null) {
-                        onLine.accept(line);
+                try {
+                    onLine.accept(line.text());
+                } catch (RuntimeException e) {
+                    // 回调失败立即杀进程；不能在本线程直接 close，避免与管道泵线程互等
+                    consumerFailure.compareAndSet(null, e);
+                    CmdSession running = holder.get();
+                    if (running != null) {
+                        Thread.startVirtualThread(() -> running.close(true));
                     }
                 }
-            }
-        } catch (RuntimeException e) {
-            // 回调抛错：立即强杀进程，稍后向上抛
-            p.destroyForcibly();
+            });
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            throw new IOException("CLI 启动失败: " + e.getMessage(), e);
+        }
+        holder.set(session);
+        if (consumerFailure.get() != null) {
+            session.close(true);
+        }
+        try {
+            session.await();
+        } catch (InterruptedException e) {
+            session.close(true);
+            Thread.currentThread().interrupt();
             throw e;
         } finally {
-            watchdog.interrupt();
-            try {
-                errThread.join(5000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            holder.set(null);
         }
-        p.waitFor();
-        if (timedOut.get()) {
+        RuntimeException failure = consumerFailure.get();
+        if (failure != null) {
+            throw failure;
+        }
+        CmdResult result = session.toResult();
+        if (result == null) {
+            throw new IOException("CLI 未返回结果: " + exePath);
+        }
+        if (result.isTimeout()) {
             throw new TimeoutException("CLI 超时 " + timeoutSec + "s: " + exePath + " "
                     + (args == null ? "" : String.join(" ", args)));
         }
-        int code = p.exitValue();
+        if (result.getThrowable() != null) {
+            throw new IOException("CLI 启动失败: " + result.getThrowable().getMessage(), result.getThrowable());
+        }
+        int code = result.getExitCode();
         if (code != 0) {
             synchronized (err) {
+                String stderr = err.length() > 0 ? err.toString() : result.getStderr();
                 throw new IllegalStateException("CLI 退出码 " + code + " (" + exePath.getFileName() + "): stderr "
-                        + snippet(String.valueOf(err)));
+                        + snippet(stderr));
             }
         }
     }

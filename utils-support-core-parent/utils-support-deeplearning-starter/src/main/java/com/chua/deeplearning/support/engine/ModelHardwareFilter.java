@@ -1,5 +1,7 @@
 package com.chua.deeplearning.support.engine;
 
+import com.chua.common.support.lang.cmd.CmdExecutors;
+import com.chua.common.support.lang.cmd.CmdResult;
 import com.chua.deeplearning.support.model.HardwareConfig;
 import lombok.extern.slf4j.Slf4j;
 
@@ -170,17 +172,11 @@ public final class ModelHardwareFilter {
      */
     private static long probeByCommand(String[] cmd) {
         try {
-            Process process = new ProcessBuilder(cmd)
-                    .redirectErrorStream(true)
-                    .start();
-            if (!process.waitFor(DETECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
+            CmdResult result = CmdExecutors.execute(cmd, DETECT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            if (result.isTimeout() || result.getThrowable() != null || result.getExitCode() != 0) {
                 return -1;
             }
-            if (process.exitValue() != 0) {
-                return -1;
-            }
-            String output = new String(process.getInputStream().readAllBytes());
+            String output = result.getStdout();
             for (String line : output.split("\r?\n")) {
                 String trimmed = line.trim();
                 // 跳过表头/空行，取第一个纯数字行（字节数）
