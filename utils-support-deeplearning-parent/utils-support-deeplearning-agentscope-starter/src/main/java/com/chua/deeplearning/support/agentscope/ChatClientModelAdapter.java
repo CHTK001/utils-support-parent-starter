@@ -3,6 +3,9 @@ package com.chua.deeplearning.support.agentscope;
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ChatCall;
+import com.chua.common.support.ai.chat.ChatClientType;
+import com.chua.common.support.ai.chat.ChatTool;
+import com.chua.common.support.ai.chat.ChatToolCallData;
 import com.chua.common.support.ai.chat.LocalCapacityException;
 import com.chua.common.support.ai.chat.ChatMessage;
 import com.openai.client.OpenAIClient;
@@ -20,7 +23,11 @@ import com.openai.models.chat.completions.ChatCompletionStreamOptions;
 import com.openai.models.chat.completions.ChatCompletionTool;
 import com.openai.models.chat.completions.ChatCompletionToolChoiceOption;
 import com.openai.models.chat.completions.ChatCompletionToolMessageParam;
+import io.agentscope.core.message.Base64Source;
 import io.agentscope.core.message.ContentBlock;
+import io.agentscope.core.message.ImageBlock;
+import io.agentscope.core.message.Source;
+import io.agentscope.core.message.URLSource;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.TextBlock;
@@ -34,6 +41,7 @@ import io.agentscope.core.model.ToolSchema;
 import reactor.core.publisher.Flux;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +53,7 @@ import com.openai.models.completions.CompletionUsage;
 import lombok.extern.slf4j.Slf4j;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.common.support.utils.CollectionUtils;
+import com.chua.common.support.ai.chat.ToolOutputImageHandler;
 
 /**
  * 对话客户端模型适配器类。
@@ -256,6 +265,9 @@ public class ChatClientModelAdapter implements Model {
     private Flux<ChatResponse> streamWithTools(List<Msg> messages, List<ToolSchema> tools,
                                                String systemPrompt, GenerateOptions options,
                                                java.util.concurrent.atomic.AtomicBoolean output) {
+        if (chatClient.type() == ChatClientType.OPENAI_RESPONSES) {
+            return streamWithChatClientTools(messages, tools, systemPrompt, options, output);
+        }
         return Flux.create(sink -> {
             var current = new java.util.concurrent.atomic.AtomicReference<ChatCall>();
             Thread worker = Thread.currentThread();
@@ -354,6 +366,251 @@ public class ChatClientModelAdapter implements Model {
                 if (sdk != null) sdk.close();
             }
         }, reactor.core.publisher.FluxSink.OverflowStrategy.BUFFER);
+    }
+
+    /**
+     * Responses 渠道的原生工具流：不经过 OpenAI SDK 的 Chat Completions 参数，
+     * 直接把 AgentScope 的 ToolSchema 交给 {@link ChatClient}，由客户端按
+     * Responses 的 {@code function_call} 事件返回工具调用。
+     *
+     * @param messages     AgentScope 原始消息
+     * @param tools        工具定义
+     * @param systemPrompt system 提示词
+     * @param options      生成选项
+     * @param output       是否已有输出（用于外层降级判断）
+     * @return 流式 ChatResponse Flux
+     */
+    private Flux<ChatResponse> streamWithChatClientTools(List<Msg> messages, List<ToolSchema> tools,
+                                                         String systemPrompt, GenerateOptions options,
+                                                         java.util.concurrent.atomic.AtomicBoolean output) {
+        return Flux.create(sink -> {
+            ChatCall call = new ChatCall(chatClient, failure -> { });
+            var terminal = new java.util.concurrent.atomic.AtomicBoolean();
+            sink.onCancel(call::cancel);
+            try {
+                if (sink.isCancelled()) return;
+                Prepared prepared = prepare(messages);
+                chatClient.newChat();
+                chatClient.session("agentscope-" + modelName + "-" + UUID.randomUUID().toString().substring(0, 8));
+                if (StringUtils.isNotBlank(systemPrompt)) {
+                    chatClient.system(systemPrompt);
+                }
+                chatClient.history(prepared.history());
+                chatClient.tools(convertTools(tools));
+                chatClient.toolChoice("auto");
+                applyOptions(options);
+                Map<Integer, ToolCallAcc> accumulators = Wraps.linkedMap();
+                final ChatUsage[] usage = {null};
+                chatClient.chat(prepared.prompt(), resp -> {
+                    if (resp == null || call.isFinished() || sink.isCancelled()) {
+                        return;
+                    }
+                    switch (resp.getState()) {
+                        case START -> { }
+                        case STREAMING -> {
+                            if (StringUtils.isNotEmpty(resp.getReasoningContent())) {
+                                output.set(true);
+                                sink.next(thinkingDelta(resp.getReasoningContent()));
+                            }
+                            if (StringUtils.isNotEmpty(resp.getContent())) {
+                                output.set(true);
+                                sink.next(textDelta(resp.getContent()));
+                            }
+                            if (CollectionUtils.isNotEmpty(resp.getToolCalls())) {
+                                output.set(true);
+                                mergeToolCalls(accumulators, resp.getToolCalls());
+                            }
+                        }
+                        case STOP -> {
+                            if (!terminal.compareAndSet(false, true)) return;
+                            call.close();
+                            usage[0] = toAgentscopeUsage(resp.getUsage());
+                            sink.next(toolResponse(accumulators, usage[0]));
+                            sink.complete();
+                        }
+                        case ERROR -> {
+                            if (!terminal.compareAndSet(false, true)) return;
+                            RuntimeException failure = new RuntimeException(
+                                    resp.getErrorMessage() != null ? resp.getErrorMessage() : "stream error");
+                            call.fail(failure);
+                            sink.error(failure);
+                        }
+                        default -> throw new IllegalStateException("未预期的取值: " + resp.getState());
+                    }
+                }, () -> {
+                    if (!terminal.compareAndSet(false, true)) return;
+                    call.close();
+                    sink.next(toolResponse(accumulators, usage[0]));
+                    sink.complete();
+                }, failure -> {
+                    call.fail(failure);
+                    if (terminal.compareAndSet(false, true) && !sink.isCancelled()) sink.error(failure);
+                }, call);
+            } catch (Exception e) {
+                call.fail(e);
+                if (terminal.compareAndSet(false, true) && !sink.isCancelled()) sink.error(e);
+            }
+        }, reactor.core.publisher.FluxSink.OverflowStrategy.BUFFER);
+    }
+
+    /**
+     * 把 AgentScope 消息转换为 ChatClient 历史与当前输入。
+     *
+     * @param messages AgentScope 消息
+     * @return 历史与当前提示词
+     */
+    private static Prepared prepare(List<Msg> messages) {
+        List<ChatMessage> history = Wraps.list();
+        String prompt = "";
+        for (int i = 0; i < messages.size(); i++) {
+            Msg msg = messages.get(i);
+            MsgRole role = msg.getRole();
+            if (role == null || role == MsgRole.SYSTEM) {
+                continue;
+            }
+            if (role == MsgRole.TOOL) {
+                for (ToolResultBlock result : msg.getContentBlocks(ToolResultBlock.class)) {
+                    history.add(ChatMessage.builder()
+                            .role("tool")
+                            .toolCallId(result.getId())
+                            .content(blocksToText(result.getOutput()))
+                            .build());
+                }
+                continue;
+            }
+            if (role == MsgRole.ASSISTANT) {
+                List<ChatToolCallData> calls = Wraps.list();
+                for (ToolUseBlock call : msg.getContentBlocks(ToolUseBlock.class)) {
+                    calls.add(ChatToolCallData.builder()
+                            .index(calls.size())
+                            .id(call.getId())
+                            .name(call.getName())
+                            .arguments(toolArguments(call))
+                            .build());
+                }
+                history.add(ChatMessage.builder()
+                        .role("assistant")
+                        .content(msg.getTextContent())
+                        .toolCalls(calls.isEmpty() ? null : calls)
+                        .build());
+                continue;
+            }
+            String text = msg.getTextContent();
+            if (i == messages.size() - 1) {
+                prompt = text == null ? "" : text;
+            } else if (StringUtils.isNotBlank(text)) {
+                history.add(ChatMessage.builder().role("user").content(text).build());
+            }
+        }
+        return new Prepared(history, prompt);
+    }
+
+    /**
+     * AgentScope ToolSchema 转 ChatClient 工具定义。
+     *
+     * @param tools 工具定义
+     * @return ChatTool 列表
+     */
+    private static List<ChatTool> convertTools(List<ToolSchema> tools) {
+        List<ChatTool> result = Wraps.list();
+        for (ToolSchema tool : tools) {
+            result.add(ChatTool.builder()
+                    .name(tool.getName())
+                    .description(tool.getDescription())
+                    .parameters(tool.getParameters())
+                    .build());
+        }
+        return result;
+    }
+
+    /**
+     * 应用生成参数到客户端。
+     *
+     * @param options 生成选项
+     */
+    private void applyOptions(GenerateOptions options) {
+        if (options == null) return;
+        Integer maxTokens = options.getMaxTokens() != null ? options.getMaxTokens() : options.getMaxCompletionTokens();
+        if (maxTokens != null && maxTokens > 0) {
+            chatClient.maxTokens(maxTokens);
+        }
+        String effort = options.getReasoningEffort();
+        Integer budget = options.getThinkingBudget();
+        if (StringUtils.isBlank(effort) && budget != null && budget > 0) {
+            effort = "medium";
+        }
+        if (StringUtils.isNotBlank(effort)) {
+            chatClient.thinking(true);
+            chatClient.thinkingEffort(effort);
+        } else {
+            // 客户端按模型缓存复用，必须显式清掉上一轮的思考开关
+            chatClient.thinking(false);
+        }
+    }
+
+    /**
+     * 合并工具调用增量。
+     *
+     * @param accumulators 累加器
+     * @param calls        本次增量
+     */
+    private static void mergeToolCalls(Map<Integer, ToolCallAcc> accumulators, List<ChatToolCallData> calls) {
+        for (ChatToolCallData data : calls) {
+            if (data == null) continue;
+            ToolCallAcc acc = accumulators.computeIfAbsent((int) data.getIndex(), key -> new ToolCallAcc());
+            if (StringUtils.isNotBlank(data.getId())) acc.id = data.getId();
+            if (StringUtils.isNotBlank(data.getName())) acc.name = data.getName();
+            if (StringUtils.isNotEmpty(data.getArguments())) acc.args += data.getArguments();
+        }
+    }
+
+    /**
+     * 生成工具调用终态帧。
+     *
+     * @param accumulators 工具累加器
+     * @param usage        用量
+     * @return ChatResponse
+     */
+    private static ChatResponse toolResponse(Map<Integer, ToolCallAcc> accumulators, ChatUsage usage) {
+        List<ContentBlock> blocks = Wraps.list();
+        for (ToolCallAcc acc : accumulators.values()) {
+            String callId = acc.id != null ? acc.id : ("call_" + UUID.randomUUID());
+            blocks.add(ToolUseBlock.builder()
+                    .id(callId)
+                    .name(acc.name)
+                    .input(parseJsonStatic(acc.args))
+                    .content(acc.args)
+                    .build());
+        }
+        return ChatResponse.builder()
+                .content(blocks)
+                .finishReason(blocks.isEmpty() ? "stop" : "tool_calls")
+                .usage(usage)
+                .build();
+    }
+
+    /**
+     * 静态 JSON 解析（工具参数）。
+     *
+     * @param json JSON
+     * @return 映射
+     */
+    private static Map<String, Object> parseJsonStatic(String json) {
+        if (StringUtils.isBlank(json)) return Collections.emptyMap();
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, Map.class);
+        } catch (Exception ignored) {
+            return Collections.emptyMap();
+        }
+    }
+
+    /**
+     * AgentScope 历史与当前输入。
+     *
+     * @param history 历史消息
+     * @param prompt  当前输入
+     */
+    private record Prepared(List<ChatMessage> history, String prompt) {
     }
 
     /**
@@ -560,6 +817,7 @@ public class ChatClientModelAdapter implements Model {
      */
     private static String blocksToText(List<ContentBlock> blocks) {
         StringBuilder sb = new StringBuilder();
+        List<ToolOutputImageHandler.Image> images = new ArrayList<>();
         if (blocks != null) {
             for (ContentBlock block : blocks) {
                 if (block instanceof TextBlock textBlock) {
@@ -567,10 +825,38 @@ public class ChatClientModelAdapter implements Model {
                         sb.append('\n');
                     }
                     sb.append(textBlock.getText());
+                } else if (block instanceof ImageBlock imageBlock) {
+                    collectImage(imageBlock, images);
                 }
             }
         }
-        return sb.isEmpty() ? "工具无输出" : sb.toString();
+        if (images.isEmpty()) {
+            return sb.isEmpty() ? "工具无输出" : sb.toString();
+        }
+        ToolOutputImageHandler.Result result = ToolOutputImageHandler.normalize(
+                new ToolOutputImageHandler.Context(null, null, sb.toString(), images, null));
+        return result.text().isBlank() ? "工具无输出" : result.text();
+    }
+
+    /**
+     * 收集工具结果里的图片，交给工具结果图片门户决定如何投递。
+     *
+     * @param block  图片块
+     * @param images 图片收集器
+     */
+    private static void collectImage(ImageBlock block, List<ToolOutputImageHandler.Image> images) {
+        Source source = block == null ? null : block.getSource();
+        if (source instanceof URLSource url) {
+            images.add(new ToolOutputImageHandler.Image(url.getUrl(), url.getMimeType()));
+        } else if (source instanceof Base64Source base64) {
+            String data = base64.getData();
+            String mediaType = base64.getMediaType();
+            if (data != null && !data.isBlank()) {
+                images.add(new ToolOutputImageHandler.Image(
+                        "data:" + (mediaType == null ? "image/png" : mediaType) + ";base64," + data,
+                        mediaType));
+            }
+        }
     }
 
     /**
