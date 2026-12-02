@@ -21,7 +21,7 @@
 
 - 基础文件/目录备份 SPI 由 `BackupStrategy` 改名 **`BackupProvider`**（`EnhanceBackupStrategyProvider` → `EnhanceBackupProvider`），文件名与 SPI index 同步；不是新能力，不保留旧别名。
 - 数据库/表备份分别走 **`DatabaseBackupProvider`** / **`TableBackupProvider`**；`DatabaseBackupDispatcher` 按 JDBC URL 选原生实现，工具缺失或原生执行失败时自动回落 `JdbcDatabaseBackupProvider`（结果标 `mode=jdbc` + `fallback=true` + 原因）。恢复不做自动兜底。
-- 原生实现：MySQL `mysqldump`、PostgreSQL `pg_dump`（数据库级/表级）；H2 `SCRIPT TO`、SQLite `VACUUM INTO`（数据库级文件快照，表级走 JDBC）。SQL Server/Oracle 暂只有 JDBC 兜底，不得在能力矩阵里标原生。
+- 原生实现：MySQL `mysqldump`、PostgreSQL `pg_dump`（数据库级/表级）；SQL Server `sqlcmd BACKUP DATABASE`（仅同机、产物 `.bak`，表级走 JDBC）；H2 `SCRIPT TO`、SQLite `VACUUM INTO`（数据库级文件快照，表级走 JDBC）。Oracle `expdp` 写在数据库服务器，当前只走 JDBC，不得在能力矩阵里标原生。
 - 原生命令执行用 `NativeCommandRunner`：stdout 直接落盘（不收集内存）、stderr 只留尾部诊断、超时终止进程树；密码走 `MYSQL_PWD` / `PGPASSWORD` 环境变量，不拼进命令行。
 - 工具目录由 `plugin.monitor.database-backup.tool-dirs.<product>` 配置，未配置走 PATH；`.sqlite` 与 `.sql` 同为数据库备份产物，归档/清理/校验必须同时识别。
 
@@ -157,3 +157,5 @@
 ## 提交
 
 只提交自己的文件；本仓库变更若影响上层，必须在同批说明中标注需要同步发布的模块。
+
+**推送远端口径（2026-12-02 实证）**：本仓 `origin` 指向 `https://github.com/CHTK001/utils-support-parent-starter.git`，当前网络不可达（直连与经 `127.0.0.1:7897` 代理均 SSL/TLS 握手失败）；真正可用的工作远端是 **`gitee`**（`https://gitee.com/achtk/utils-support-parent-starter.git`），与 `spring-support-api-starter` 的 `origin` 一致。**推送一律走 `git push gitee master`，不要推 `origin`。** 提交前用显式 pathspec（`git commit -F msg -- <paths>`），避免把多会话共享工作区的他方改动一并入库。
