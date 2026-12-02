@@ -1,0 +1,3 @@
+text=com.chua.common.support.ai.chat.TextToolOutputImageHandler
+follow-up-user=com.chua.common.support.ai.chat.FollowUpToolOutputImageHandler
+inline=com.chua.common.support.ai.chat.InlineToolOutputImageHandler

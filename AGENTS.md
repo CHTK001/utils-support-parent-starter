@@ -17,6 +17,14 @@
 
 通用工具（HTTP、JSON、缓存、SPI、脚本/迁移、渠道上游契约如 `MagpieSupport` / `ChannelUpstreamProvider` / `ChannelHttp` 等）。新增能力先查本层是否已有同类实现。
 
+## 数据库/表备份 SPI（2026-12-02 用户定版）
+
+- 基础文件/目录备份 SPI 由 `BackupStrategy` 改名 **`BackupProvider`**（`EnhanceBackupStrategyProvider` → `EnhanceBackupProvider`），文件名与 SPI index 同步；不是新能力，不保留旧别名。
+- 数据库/表备份分别走 **`DatabaseBackupProvider`** / **`TableBackupProvider`**；`DatabaseBackupDispatcher` 按 JDBC URL 选原生实现，工具缺失或原生执行失败时自动回落 `JdbcDatabaseBackupProvider`（结果标 `mode=jdbc` + `fallback=true` + 原因）。恢复不做自动兜底。
+- 原生实现：MySQL `mysqldump`、PostgreSQL `pg_dump`（数据库级/表级）；H2 `SCRIPT TO`、SQLite `VACUUM INTO`（数据库级文件快照，表级走 JDBC）。SQL Server/Oracle 暂只有 JDBC 兜底，不得在能力矩阵里标原生。
+- 原生命令执行用 `NativeCommandRunner`：stdout 直接落盘（不收集内存）、stderr 只留尾部诊断、超时终止进程树；密码走 `MYSQL_PWD` / `PGPASSWORD` 环境变量，不拼进命令行。
+- 工具目录由 `plugin.monitor.database-backup.tool-dirs.<product>` 配置，未配置走 PATH；`.sqlite` 与 `.sql` 同为数据库备份产物，归档/清理/校验必须同时识别。
+
 ## Agent 核心与业务持久化边界（2026-12-01 用户明确）
 
 - **Agent 核心不负责业务持久化**：只提供执行、配置、事件、存储契约与进程内默认状态；配置、会话、审批、挂起状态、运行记录、评测与长期记忆的持久化由 `pages/ai` 对应业务后端装配。
@@ -27,6 +35,13 @@
 ## 渠道口径
 
 渠道管理业务属于 `spring-support-account-starter`；本层只提供**契约与工具**，不持有渠道表、不实现渠道规则。
+
+## 模型资产归属（2026-12-02 用户定版）
+
+- 模型文件（`.onnx`、`.pt`、`.pth`、`.pdmodel`、`.pb`、`.safetensors`、`.gguf`、`.ckpt`、`.onnx_data`、`*.extra_file` 等权重/外置权重）只允许放在 `utils-support-models-parent` 对应资源 jar；本仓库其它模块（starter、acceptance、测试资源）不得携带。
+- 模型注册条目的 `downloadFiles` 必须列出主文件之外的词表、配置、标签与外置权重；同远程目录用相对文件名（按主文件目录拼接），跨目录用绝对 URL。
+- 新增模型时先看 model-parent 资源目录的全部文件，再登记 `downloadFiles`；附属文件下载失败只告警、不阻断主文件，但文档不得声称“下载即完整可用”。
+- 提交前运行 `node test/model-assets/check-model-assets.cjs`，输出 `violations=0`（任一命中即不得提交）。
 
 ## README 文档口径
 
@@ -79,6 +94,15 @@
 - **Codex Windows 沙箱与安全边界（2026-12-01 补）**：隔离 `CODEX_HOME` 下 `windows.sandbox="elevated"` 因缺少 provisioning 报 `timed out connecting runner pipe-out`；不显式设置时 `exec_command` 被 policy 拒绝；`windows.sandbox="unelevated"` 可执行，适配器已在 Windows 上显式设置。**只读沙箱只拒绝写**：实测可读工作区外 `C:\Windows\win.ini`；外网 `example.com` 被阻断（curl 7/000），仅本机回环 `127.0.0.1` 可达（200）；`shell_environment_policy.inherit="none"` 只清环境变量。不要把 `native-read-only` 当成工作区隔离或无本机访问。`workspace-write` 可正常写工作区（测试文件已清理）。用 `cline/nvidia/nemotron-3.5-lightning-free` 实测适配器 `read` 读到 token、`readonly` 文件未创建、越界读成功、外网阻断；`turn.failed` 必须透出脱敏、压平、≤600 字符的 `error.message`（410/401/402/403 可诊断），不能只回通用“unsuccessful turn”。扩展场景：损坏 `native-session` 被拒、含空格/中文工作区可用、状态目录覆盖生效、system 正文 `SYSTEM_MARKER_42` 到达、Unicode prompt 原样返回、命令行无密钥/prompt、超时前已有输出，均通过。**主机技能仍无法关闭**：`skills={}`、`skills.enabled=false`、`skip_host_skill_discovery=true` 都无法阻止 `~/.agents/skills` 加载；需要独立 Windows 用户/OS 级隔离或上游开关。`cline` 模型的 resume 命令确实使用保存 UUID，但未回忆出前文 token（hungerg/mimo 曾通过），属模型行为。
 - **Agent SPI 能力矩阵（2026-12-01 审计）**：注册项为 `opencode-server` / `agentscope` / `langchain4j` / `codex-cli` / `claude-code`；旧 `OpencodeAgent` 不在索引中，已 `@Deprecated(forRemoval=true)`，仅二进制兼容。CLI 两个实现只有 `mode:SINGLE/stream/native-session/native-read-only/shell-control`，没有 MCP/技能/规划/预算/决策/重试/压缩；`opencode-server` 明确不支持 memory/retry/decision-tool，因此不声明；`agentscope`/`langchain4j` 为全能力实现。`AgentMatrixProbe` 对 4 个可构建实现 32/32 PASS。全功能一致不是目标：需要全能力选 agentscope/langchain4j，或另做 RouterAgent + MCP/技能桥接，禁止给 CLI 补假能力位。common 已实现 `AgentRouter`/`CapabilityAgentRouter` 能力选择内核（`AgentRouterProbe` 13/13：显式不满足拒绝、允许回退、自动/大小写/不可用/无候选）；Spring 侧已在 `AgentProviderFactory#createAgent(preferred, required, allowFallback)` 落地，并接入主聊天、托管子 Agent、运行实例与主 Agent 创建路径（`CapabilityRoutingProbe` 对真实 SPI 目录 11/11：自动按记忆/决策能力选实现、显式 `codex-cli` 保留 `mode:SINGLE`、显式 `codex-cli` 拒绝 `mode:ROUTER`、显式 `opencode-server` 拒绝 `decision-tool`、未知能力拒绝、SINGLE 正常解析）；能力目录按 30 秒 TTL 缓存（构建约 360ms，缓存后带路由创建平均 60ms）。AI 宿主 POM 已显式引入 langchain4j starter（根 POM 统一版本），目录里 5 个实现全部可用。复杂度模型路由（`agent_complexity_routing` / `agent_simple_model` / `agent_complex_model`）已实现：只在请求未指定模型或使用平台默认模型时按问题复杂度选模型，`resume` 不重路由，`ComplexityRoutingProbe` 11/11。
 
+## 工具结果图片门户（2026-12-02 定版）
+
+- **唯一入口**：`com.chua.common.support.ai.chat.ToolOutputImageHandler`（utils common，SPI）。`function_call_output` 里的 `input_image` 一律经它决定投递方式，不在客户端写死某家网关的限制。
+- **实现**：`text`（默认，`@SpiDefault`，图片改写成文字占位，适配只收文本的网关，如 aidock 的 `function_call_output only supports text content parts`）、`follow-up-user`（工具结果只留文字，图片移到紧随的 user 消息）、`inline`（保留 `input_image` parts，仅确认上游支持内联的模型用）。
+- **配置**：`-Dplugin.ai.tool-output-image.handler=<name>`；未配置或名称未注册回落 `text`，SPI 索引缺失时直接实例化默认实现，不能让工具结果整体发不出去。
+- **接线**：`OpenAiResponsesChatClient`（`function_call_output` 归一化 + follow-up 图片）、`ServiceInstanceManager#responsesContentText`（Responses 文本提取）、agentscope `ChatClientModelAdapter.blocksToText`（工具结果里的 `ImageBlock`/`Base64Source`）共用同一门户；默认路径不会把 `input_image` 写进工具结果。
+- **解析**：`ToolOutputContent.parse` 同时接受纯文本与 JSON content parts（`input_text`/`input_image`，兼容 `image_url` 字符串与对象），纯文本走无 SPI 的快路径；解析失败按原文处理，不篡改工具输出。
+- **探针**：`ToolOutputImageHandlerTest` 7/7（解析、默认文字化、follow-up、inline、未知实现回落、配置切换）。
+
 ## Invoker 统一调用契约（2026-11-30 定版）
 
 `com.chua.common.support.network.invoker.Invoker` 是「一次调用」的统一门面，契约含两类能力，**不支持的一类由默认方法明确抛 `UnsupportedOperationException`**，不得写空实现返回 null：
@@ -112,6 +136,13 @@
 - 当前 NIO 剩余分配热点（JFR）：请求体数组 44%、请求头值字符串 ~15%、虚拟线程提交 ~7%、每请求链对象 ~2%。去掉它们分别需要改 `getBody()` 所有权、`headers` 契约与线程模型，属 API 变更，未获批准不得为实现跑分擅改语义。
 - **Armeria 不在 HTTP 性能验收范围**（2026-12-01 用户决定）：不再安排 Armeria 的 QPS 测量与优化，历史数据保留在报告中。
 - **Vert.x 5 的 HTTP server 单实例只用一个 event loop**：默认单实例会把所有连接压在 `vert.x-eventloop-thread-0`，64 连接实测只有 4~8K QPS（p50 7~12ms）。正确做法是同一端口创建多个共享监听的实例，且每个实例必须在**独立线程**里 `runOnContext` 后创建——Vert.x 对非 Vert.x 线程按 threadId 做 sticky event-loop 绑定，同一线程多次调用仍落同一个 loop。`VertxHttpServer` 已按 `min(cores,8)` 启多实例（`-Dplugin.vertx.http.instances` 可覆盖），A/B 交替三轮中位 8,096→13,467，隔离窗口单轮达 25~28K；新增实例数不再线性提升，默认按核数即可。**QuarkusHttpServer 用的是同一套 Vert.x HTTP server，同病同治**（`-Dplugin.quarkus.http.instances`），64 连接中位 10,102→40,048（+296.4%）；两处共享监听均已在 Windows 验证 4/8 实例同端口启动，CORS/上传/WebSocket/SSE 回归 4/4。
+
+- **QPS 优化定版（2026-12-01 晚，64 并发、1 KiB echo、两进程）**：NIO 中位 **100,490**（最高 105,480）、AIO **37,735**、Vert.x **16,011**；`errors=0`。**Vert.x 的天花板不在适配层**：最小 Vert.x 直连（无 Router/BodyHandler）64 并发中位 17,200、最高 17,478，框架版优化后 17,964——已贴住原生上限；服务端内计时（handler 入口→写完成）平均 **164.5 µs/请求**（处理 95.4 + 写回 69.1），JFR 中 CPU 仅约 9%，与 NIO 的约 40 µs 相差 4 倍，属 Vert.x/Netty 自身成本。**三项“看起来像优化”的配置已被 A/B 否决**：`io.netty.allocator.type=pooled`（中位 13,087→11,252）、`-Xmx1024m`、`-XX:MaxDirectMemorySize=1024m`，均无稳定收益，禁止靠调这些参数跑分。
+- **Vert.x 适配层可削减项已落地**：`VertxServerRequest` 请求体改惰性物化（只读头链路不再拷贝 body）、`attributes` 与响应头 `ConcurrentHashMap` 改为首次写入才分配、`reset()` 置空不再 `clear()`。4 组 ABBA 交替：QPS 中位 16,745→17,964（+7.3%），CPU/请求 323.6→298.3 µs（−7.8%）。
+- **AIO 不要用 JDK 的“带超时异步写”**：`channel.write(src, timeout, unit, ...)` 每次都在通道组超时池建 `ScheduledFutureTask`（含 `Long` 装箱与 `DelayedWorkQueue.siftUp`），实测占 AIO 请求 CPU 的 7–10%。定版做法 = 无超时写 + `writeDeadlineNanos` 记录截止时刻 + 单线程每秒扫描 `liveConnections` 关闭卡死连接，`writeTimeout` 语义不变。另：合并缓冲池的 `ConcurrentLinkedQueue#size()` 是 O(n) 遍历，改原子计数。结果 CPU/请求 52.4→46.2 µs（−12%，4 组配对全部更低），但 QPS 不变——**AIO 受 IOCP 完成回调延迟限制**：IOCP 线程 2/4/8 时 QPS 39,496/39,188/39,285 无差异，且 CPU/请求 × QPS ≈ 2 核（4 核只用一半）；再上台阶需要“响应写回前预读下一条请求”的读前移改造，未做。
+- **零拷贝与原地解析口径（2026-12-02）**：`NioServerRequest.feedBufBody()` 在「请求体恰好是解析缓冲剩余内容」时把 body 切片为只读 `bodyView`（零拷贝），`NioServerResponse.end(ByteBuffer)` 持有视图直接写出；AIO 复用同一响应类，>64 KB 头/体分两次写不合并、≤64 KB 合并一次写（小包少一次 syscall）。`NioServerRequest.feedInPlace(ByteBuffer)` 在「请求起点 + 行缓冲无残留 + 堆读缓冲」时把解析缓冲临时绑定到 socket 读缓冲原地解析，消掉「socket 读缓冲 → 行缓冲」那次整段拷贝；不满足条件（含 `useDirectBuffer=true`，解析器依赖 `array()`）回退 `feed()`。**Vert.x 5 已移除公开的 `Buffer.getByteBuf()` / `Buffer.buffer(ByteBuf)`**，零拷贝只能经 `io.vertx.core.internal.buffer.BufferInternal`（`getByteBuf()` / `buffer(ByteBuf)`），必须 `instanceof` 判定 + 回退 null，不得硬绑内部类；`VertxServerResponse` 的 `getBodyView()`/`end(ByteBuffer)` 已按此补齐。**1 KiB 下零拷贝与原地解析对 QPS 都无可测收益**（NIO 原地解析 A/B：QPS 中位 77,478→76,982，CPU/请求 38.98→38.09 µs，−2.3%；`/echo` 与 `/echo-view` 各 3 轮同区间），别把「已零拷贝」当吞吐证据；正确性必须覆盖 echo/echo-view/流水线（一次写完两条）/64KB~1MiB 大报文。
+- **I/O 模式矩阵口径（2026-12-02）**：同一探针按 `-Dbench.ioMode=auto|epoll|io_uring` 各 3 轮（64 并发）实测：NIO 83,768 / 89,309 / 90,745；AIO 34,665 / 28,854 / 30,044；Vert.x 10,191 / 11,976 / 11,890；JDK 36,914 / 34,107 / 38,458。差异全在噪声内——Windows 下 Netty 系降级 `netty-nio`（`OS_UNSUPPORTED`）、JDK 系固定传输（`FAMILY_MISMATCH`），**不得据此声称 epoll/io_uring 更快**，真实收益只能在 Linux 复测。完整 36 轮原始数据见 `D:\ch\验收报告\服务验收.md`。**探针传参坑**：`run-two-process.ps1` 的 `-ServerProps "-Dxxx"` 会被 PowerShell 当成参数名而绑定失败（整轮 `requested=auto` 却看不出来），服务端参数一律走环境变量 `BENCH_SERVER_PROPS`。
+- **共享机测量口径补充**：同一实现同一配置可在数分钟内波动 2–3 倍（NIO 64 并发实测 39.5K–105K），单轮数字不足以判断优化是否有效。判定优化一律用 **ABBA 交替 4 组以上 + 中位**，并同时看**服务端 CPU/请求**（`EchoServerMain` 退出时打印 `SERVER_STATS cpuUsPerReq`）：QPS 不动而 CPU/请求下降，说明瓶颈不在 CPU，不能据此宣称吞吐提升。
 
 ## OpenAI Responses 客户端（2026-12-01 定版）
 

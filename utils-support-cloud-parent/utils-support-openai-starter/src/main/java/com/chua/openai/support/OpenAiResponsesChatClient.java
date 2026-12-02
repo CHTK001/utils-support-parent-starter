@@ -11,6 +11,8 @@ import com.chua.common.support.ai.chat.ChatSyncResponse;
 import com.chua.common.support.ai.chat.ChatTool;
 import com.chua.common.support.ai.chat.ChatToolCallData;
 import com.chua.common.support.ai.chat.ModelDefinition;
+import com.chua.common.support.ai.chat.ToolOutputContent;
+import com.chua.common.support.ai.chat.ToolOutputImageHandler;
 import com.chua.common.support.ai.skill.SkillManager;
 import com.chua.common.support.ai.skill.SkillPrompt;
 import com.chua.common.support.lang.json.Json;
@@ -616,6 +618,7 @@ public class OpenAiResponsesChatClient implements ChatClient {
      */
     private List<Object> input(String prompt) {
         List<Object> items = new ArrayList<>();
+        List<ToolOutputImageHandler.Image> followUpImages = new ArrayList<>();
         List<ChatMessage> messages = history == null ? List.of() : history;
         for (ChatMessage message : messages) {
             if (message == null) {
@@ -628,8 +631,9 @@ public class OpenAiResponsesChatClient implements ChatClient {
             if ("tool".equalsIgnoreCase(role)) {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("type", "function_call_output");
-                item.put("call_id", message.getToolCallId() == null ? "" : message.getToolCallId());
-                item.put("output", message.getContent() == null ? "" : message.getContent());
+                String callId = message.getToolCallId() == null ? "" : message.getToolCallId();
+                item.put("call_id", callId);
+                item.put("output", toolOutput(callId, message.getContent(), followUpImages));
                 items.add(item);
                 continue;
             }
@@ -651,6 +655,9 @@ public class OpenAiResponsesChatClient implements ChatClient {
                 items.add(message(role, message.getContent(), List.of()));
             }
         }
+        if (!followUpImages.isEmpty()) {
+            items.add(message("user", "", ToolOutputContent.imageParts(followUpImages)));
+        }
         List<Map<String, Object>> images = new ArrayList<>();
         for (String imageUrl : imageUrls) {
             Map<String, Object> image = new LinkedHashMap<>();
@@ -662,6 +669,33 @@ public class OpenAiResponsesChatClient implements ChatClient {
             items.add(message("user", prompt == null ? "" : prompt, images));
         }
         return items;
+    }
+
+    /**
+     * 归一化工具结果：模型不支持内联图片时按门户改写，图片不丢也不触发上游校验。
+     *
+     * <p>默认实现把图片改写成文字占位（部分网关只接受文本 {@code function_call_output}）；
+     * 配置 {@code -Dplugin.ai.tool-output-image.handler=follow-up-user} 时图片改由紧随的
+     * user 消息携带；{@code inline} 则保留结构化 content parts。</p>
+     *
+     * @param callId         工具调用标识
+     * @param content        工具结果原文
+     * @param followUpImages 收集需要另行附加的图片
+     * @return 写入 {@code function_call_output.output} 的值
+     */
+    private Object toolOutput(String callId, String content, List<ToolOutputImageHandler.Image> followUpImages) {
+        ToolOutputContent.Parsed parsed = ToolOutputContent.parse(content);
+        if (!parsed.hasImages()) {
+            return content == null ? "" : content;
+        }
+        ToolOutputImageHandler handler = ToolOutputImageHandler.create();
+        if (handler.supportsInlineImage()) {
+            return ToolOutputContent.parts(parsed);
+        }
+        ToolOutputImageHandler.Result result = handler.adapt(new ToolOutputImageHandler.Context(
+                null, callId, parsed.text(), parsed.images(), null));
+        followUpImages.addAll(result.followUpImages());
+        return result.text();
     }
 
     /**
