@@ -975,6 +975,22 @@ public class DeadLetterTemplate implements MessageTemplate {
         headers.put(HEADER_FAILURE_TIME, LocalDateTime.now().toString());
         headers.put(HEADER_RETRY_COUNT, config.getMaxRetries());
 
+        String recordId = message.getId() != null ? message.getId() : UUID.randomUUID().toString();
+        try {
+            DeadLetterPortal.store().save(new DeadLetterRecord(
+                    recordId,
+                    dlqDestination,
+                    destination,
+                    message.getPayload(),
+                    headers,
+                    config.getMaxRetries(),
+                    cause != null && cause.getMessage() != null ? cause.getMessage() : "Unknown error",
+                    LocalDateTime.now(),
+                    dlqMessageTemplate.getType()));
+        } catch (Exception recordError) {
+            log.warn("Failed to record dead letter in portal: {}", recordId, recordError);
+        }
+
         SendResult result = dlqMessageTemplate.send(dlqDestination, message.getPayload(), headers);
 
         if (result.isSuccess()) {
