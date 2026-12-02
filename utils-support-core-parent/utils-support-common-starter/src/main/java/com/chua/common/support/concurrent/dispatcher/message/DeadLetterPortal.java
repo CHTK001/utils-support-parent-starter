@@ -96,13 +96,13 @@ public final class DeadLetterPortal {
      * @param template 目标队列模板
      * @return 发送结果
      */
-    public static SendResult replay(String id, MessageTemplate template) {
+    public static SendResult replay(String id, MessageQueueTemplate template) {
         DeadLetterRecord record = store.find(id);
         if (record == null) {
             return SendResult.failure("dlq:" + id, new IllegalArgumentException("死信不存在: " + id));
         }
         if (template == null) {
-            return SendResult.failure(record.destination(), new IllegalArgumentException("重放需要 MessageTemplate"));
+            return SendResult.failure(record.destination(), new IllegalArgumentException("重放需要 MessageQueueTemplate"));
         }
         Map<String, Object> headers = new LinkedHashMap<>(record.headers());
         headers.remove(DeadLetterTemplate.HEADER_RETRY_COUNT);

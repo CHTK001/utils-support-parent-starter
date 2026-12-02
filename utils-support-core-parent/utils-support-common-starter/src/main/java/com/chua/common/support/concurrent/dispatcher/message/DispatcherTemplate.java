@@ -42,7 +42,7 @@ import static com.chua.common.support.lang.json.Json.toJson;
  * @since 4.0.0.51
  */
 @Slf4j
-public class DispatcherTemplate implements MessageTemplate {
+public class DispatcherTemplate implements MessageQueueTemplate {
 
     /**
      * 分发回调方法：参数声明为 Object，DispatcherDefinition 转换时原样透传。
@@ -104,7 +104,7 @@ public class DispatcherTemplate implements MessageTemplate {
     @Override
     public SendResult send(String destination, Object payload, Map<String, Object> headers) {
         if (!running) {
-            return SendResult.failure(destination, new IllegalStateException("MessageTemplate is closed"));
+            return SendResult.failure(destination, new IllegalStateException("MessageQueueTemplate is closed"));
         }
         String messageId = UUID.randomUUID().toString();
         try {
@@ -129,7 +129,7 @@ public class DispatcherTemplate implements MessageTemplate {
     @Override
     public SendResult sendDelayed(String destination, Object payload, Duration delay) {
         if (!running) {
-            return SendResult.failure(destination, new IllegalStateException("MessageTemplate is closed"));
+            return SendResult.failure(destination, new IllegalStateException("MessageQueueTemplate is closed"));
         }
         String messageId = UUID.randomUUID().toString();
         try {
@@ -152,7 +152,7 @@ public class DispatcherTemplate implements MessageTemplate {
     @Override
     public void subscribe(String destination, MessageHandler handler, boolean autoAck) {
         if (!running) {
-            throw new IllegalStateException("MessageTemplate is closed");
+            throw new IllegalStateException("MessageQueueTemplate is closed");
         }
         subscriptions.computeIfAbsent(destination, key -> new CopyOnWriteArrayList<>())
                 .add(new Subscription(handler, autoAck));

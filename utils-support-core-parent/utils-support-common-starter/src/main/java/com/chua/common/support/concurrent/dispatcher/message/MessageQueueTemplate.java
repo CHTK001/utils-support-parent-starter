@@ -14,7 +14,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 2025-12-25
  * @author CH
  */
-public interface MessageTemplate {
+public interface MessageQueueTemplate {
 
     /**
      * 同步发送消息

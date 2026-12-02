@@ -29,7 +29,7 @@ import java.util.function.BiConsumer;
  * @author CH
  */
 @Slf4j
-public class DeadLetterTemplate implements MessageTemplate {
+public class DeadLetterTemplate implements MessageQueueTemplate {
 
     /**
      * 死信队列前缀
@@ -69,12 +69,12 @@ public class DeadLetterTemplate implements MessageTemplate {
     /**
      * 主消息模板
      */
-    private final MessageTemplate messageTemplate;
+    private final MessageQueueTemplate messageTemplate;
 
     /**
      * 死信队列消息模板（可独立配置）
      */
-    private final MessageTemplate dlqMessageTemplate;
+    private final MessageQueueTemplate dlqMessageTemplate;
 
     /**
      * 配置
@@ -102,7 +102,7 @@ public class DeadLetterTemplate implements MessageTemplate {
      * @param messageTemplate 消息模板
      * @param config          配置
      */
-    public DeadLetterTemplate(MessageTemplate messageTemplate, DeadLetterConfig config) {
+    public DeadLetterTemplate(MessageQueueTemplate messageTemplate, DeadLetterConfig config) {
         /**
          * this。
          * @param messageTemplate 消息template
@@ -119,14 +119,14 @@ public class DeadLetterTemplate implements MessageTemplate {
      * @param dlqMessageTemplate 死信队列消息模板
      * @param config             配置
      */
-    public DeadLetterTemplate(MessageTemplate messageTemplate, MessageTemplate dlqMessageTemplate, DeadLetterConfig config) {
+    public DeadLetterTemplate(MessageQueueTemplate messageTemplate, MessageQueueTemplate dlqMessageTemplate, DeadLetterConfig config) {
         if (messageTemplate == null) {
             /**
              * IllegalArgumentException。
              * @param null" 空"
              * @return IllegalArgumentException的结果
              */
-            throw new IllegalArgumentException("MessageTemplate cannot be null");
+            throw new IllegalArgumentException("MessageQueueTemplate cannot be null");
         }
         if (dlqMessageTemplate == null) {
             /**
@@ -134,7 +134,7 @@ public class DeadLetterTemplate implements MessageTemplate {
              * @param null" 空"
              * @return IllegalArgumentException的结果
              */
-            throw new IllegalArgumentException("DLQ MessageTemplate cannot be null");
+            throw new IllegalArgumentException("DLQ MessageQueueTemplate cannot be null");
         }
         if (config == null) {
             /**
