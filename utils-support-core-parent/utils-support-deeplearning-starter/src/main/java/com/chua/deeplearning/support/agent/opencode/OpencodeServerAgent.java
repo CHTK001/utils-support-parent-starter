@@ -16,6 +16,7 @@ import com.chua.common.support.ai.agent.AgentRiskAdjudicator;
 import com.chua.common.support.ai.agent.AgentRiskDecision;
 import com.chua.common.support.ai.agent.AgentRiskRequest;
 import com.chua.common.support.ai.agent.DecisionsAgentRiskAdjudicator;
+import com.chua.common.support.ai.agent.DecisionsAgentTool;
 import com.chua.common.support.ai.agent.AgentRetryConfig;
 import com.chua.common.support.ai.agent.AgentStreamEvent;
 import com.chua.common.support.ai.agent.AgentBudget;
@@ -43,12 +44,14 @@ import com.chua.common.support.ai.agent.ToolRiskPolicy;
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ChatClientSetting;
 import com.chua.common.support.ai.chat.DecisionsClient;
+import com.chua.common.support.ai.mcp.AgentToolMcpServer;
 import com.chua.common.support.ai.mcp.McpManager;
 import com.chua.common.support.ai.memory.MemoryConfig;
 import com.chua.common.support.ai.memory.MemoryManager;
 import com.chua.common.support.ai.skill.SkillHandler;
 import com.chua.common.support.ai.skill.SkillManager;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.chua.deeplearning.support.agent.AgentDecisionMcp;
 import lombok.extern.slf4j.Slf4j;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
@@ -459,6 +462,12 @@ public class OpencodeServerAgent implements Agent {
     private volatile AgentDecisionConfig decisionConfig;
 
     /**
+     * 进程内决策工具 MCP 桥；opencode 是独立进程，只能经 MCP 调用本进程的决策工具。
+     * 首次生成项目配置时启动，Agent 关闭时释放。
+     */
+    private volatile AgentToolMcpServer decisionToolServer;
+
+    /**
      * 上层审批规则；决策模型只能在这些规则允许后进一步裁决。
      */
     private volatile AgentRiskAdjudicator riskAdjudicator;
@@ -845,9 +854,6 @@ public class OpencodeServerAgent implements Agent {
     @Override
     public OpencodeServerAgent decisionConfig(AgentDecisionConfig config) {
         AgentDecisionConfig effective = config != null ? config : AgentDecisionConfig.disabled();
-        if (effective.enabled() && effective.decisionTool()) {
-            throw new UnsupportedOperationException("opencode 进程外运行时不支持 Java 决策工具；请通过 MCP 提供决策工具");
-        }
         this.decisionConfig = effective;
         return this;
     }
@@ -864,8 +870,8 @@ public class OpencodeServerAgent implements Agent {
     @Override
     public java.util.Set<String> supportedFeatures() {
         return java.util.Set.of("mode:SINGLE", "mode:AUTO", "mode:ROUTER", "mode:PLAN_AND_EXECUTE",
-                "mcp", "skills", "planning", "shell-control", "decision-risk", "compression",
-                "budget", "stream", "resume");
+                "mcp", "skills", "planning", "shell-control", "decision-risk", "decision-tool",
+                "compression", "budget", "stream", "resume");
     }
 
     /**
@@ -1484,6 +1490,18 @@ public class OpencodeServerAgent implements Agent {
             }
         }
         currentSession = null;
+        closeDecisionToolServer();
+    }
+
+    /**
+     * 释放进程内决策工具 MCP 桥；未启动时为空操作。
+     */
+    private void closeDecisionToolServer() {
+        AgentToolMcpServer server = decisionToolServer;
+        decisionToolServer = null;
+        if (server != null) {
+            server.close();
+        }
     }
 
     @Override
@@ -2258,6 +2276,51 @@ public class OpencodeServerAgent implements Agent {
     }
 
     /**
+     * 决策工具桥的 opencode MCP 条目；未启用决策工具时返回 {@code null}。
+     *
+     * <p>opencode 是独立进程，无法回调本进程对象，因此决策工具只能经 MCP 暴露。
+     * 桥按 Agent 实例复用（同一端口与令牌），避免每轮重建配置让原生侧反复重新加载。</p>
+     *
+     * @return opencode remote MCP 条目，未启用时为 null
+     */
+    Map<String, Object> decisionToolSpec() {
+        AgentDecisionConfig settings = decisionConfig();
+        DecisionsClient client = decisionsClient();
+        if (!settings.enabled() || !settings.decisionTool() || client == null) {
+            return null;
+        }
+        AgentToolMcpServer server = decisionToolServer;
+        if (server == null) {
+            synchronized (this) {
+                server = decisionToolServer;
+                if (server == null) {
+                    server = new AgentToolMcpServer(AgentDecisionMcp.SERVER_NAME,
+                            List.of(DecisionsAgentTool.create(client)));
+                    server.start();
+                    decisionToolServer = server;
+                }
+            }
+        }
+        return AgentDecisionMcp.opencodeServer(server.endpoint(), server.token());
+    }
+
+    /**
+     * 在用户选择名单上追加决策服务，避免「只启用所选」把它关掉。
+     *
+     * @param names 用户选择
+     * @param add   是否需要追加
+     * @return 追加后的名单
+     */
+    private static List<String> withDecisionServer(List<String> names, boolean add) {
+        if (!add || names.contains(AgentDecisionMcp.SERVER_NAME)) {
+            return names;
+        }
+        List<String> result = new ArrayList<>(names);
+        result.add(AgentDecisionMcp.SERVER_NAME);
+        return result;
+    }
+
+    /**
      * 把上层配置翻译成 opencode 项目配置并落盘。
      *
      * <p>opencode 自管工具循环、子 agent、MCP、技能与压缩，进程外无法注入 Java 回调，
@@ -2275,7 +2338,9 @@ public class OpencodeServerAgent implements Agent {
                 ? compressionConfig
                 : (definition == null ? null : definition.getCompressionConfig());
         boolean disableMcp = !mcpEnabled || (definition != null && !definition.isMcp());
-        boolean manageMcp = disableMcp || !mcpServerSpecs.isEmpty() || selectedMcpServers != null;
+        Map<String, Object> decisionMcp = disableMcp ? null : decisionToolSpec();
+        boolean manageMcp = disableMcp || !mcpServerSpecs.isEmpty() || selectedMcpServers != null
+                || decisionMcp != null;
         boolean managePlan = planRequested();
         boolean hasManaged = !specs.isEmpty() || globalModel != null || hasText(instructions)
                 || manageMcp || managePlan || shellEnabled != null
@@ -2305,7 +2370,11 @@ public class OpencodeServerAgent implements Agent {
         if (manageMcp) {
             config.mcpEnabled(!disableMcp);
             mcpServerSpecs.forEach(config::mcpServer);
-            config.mcpSelection(selectedMcpServers);
+            if (decisionMcp != null) {
+                config.mcpServer(AgentDecisionMcp.SERVER_NAME, decisionMcp);
+            }
+            config.mcpSelection(selectedMcpServers == null ? null
+                    : withDecisionServer(selectedMcpServers, decisionMcp != null));
         }
         if (compression != null) {
             config.compaction(compression.isEnabled());

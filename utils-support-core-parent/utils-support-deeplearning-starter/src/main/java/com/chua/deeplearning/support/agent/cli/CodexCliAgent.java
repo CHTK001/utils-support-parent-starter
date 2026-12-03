@@ -1,15 +1,20 @@
 package com.chua.deeplearning.support.agent.cli;
 
+import com.chua.common.support.ai.mcp.AgentToolMcpServer;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.lang.json.JsonNode;
+import com.chua.deeplearning.support.agent.AgentDecisionMcp;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Optional Codex exec CLI Agent with a channel-selected model and endpoint.
@@ -52,6 +57,22 @@ public final class CodexCliAgent extends AbstractCliAgent {
             }
         }
         return null;
+    }
+
+    /**
+     * 声明真实接通的决策能力。
+     *
+     * <p>只声明 {@code decision-tool}：{@code codex exec} 是非交互运行，没有宿主审批回调，
+     * 把 {@code approval_policy} 改成需要人应答的值会直接破坏现有非交互语义，
+     * 因此不声明 {@code decision-risk}——宁可缺也不报一个没有接线的能力位。</p>
+     *
+     * @return 能力集合
+     */
+    @Override
+    public Set<String> supportedFeatures() {
+        Set<String> features = new LinkedHashSet<>(super.supportedFeatures());
+        features.add("decision-tool");
+        return Set.copyOf(features);
     }
 
     /**
@@ -102,7 +123,15 @@ public final class CodexCliAgent extends AbstractCliAgent {
                 "memories", "remote_control", "daemon_auto_start")) {
             argv.addAll(List.of("--config", "features." + feature + "=false"));
         }
-        argv.addAll(List.of("--config", "mcp_servers={}", "--config", "web_search=\"disabled\"",
+        // 先清空 MCP 服务表再按需登记本进程的决策工具桥；顺序颠倒会把刚登记的条目清掉。
+        argv.addAll(List.of("--config", "mcp_servers={}"));
+        AgentToolMcpServer bridge = decisionToolServer();
+        if (bridge != null) {
+            config(argv, "mcp_servers." + AgentDecisionMcp.SERVER_NAME + ".url", bridge.endpoint());
+            config(argv, "mcp_servers." + AgentDecisionMcp.SERVER_NAME + ".bearer_token_env_var",
+                    AgentDecisionMcp.BEARER_ENV);
+        }
+        argv.addAll(List.of("--config", "web_search=\"disabled\"",
                 "--config", "agents.enabled=false", "--config", "apps._default.enabled=false",
                 "--config", "notify=[]",
                 "--config", "shell_environment_policy.inherit=\"none\"",
@@ -142,8 +171,15 @@ public final class CodexCliAgent extends AbstractCliAgent {
     protected Map<String, String> environment(Channel channel, Path stateDirectory) throws IOException {
         Path nativeHome = owned(stateDirectory, "codex-home");
         Files.createDirectories(nativeHome);
-        return Map.of("CHUA_AGENT_API_KEY", channel.key(),
-                "CODEX_HOME", nativeHome.toString());
+        Map<String, String> environment = new LinkedHashMap<>(4);
+        environment.put("CHUA_AGENT_API_KEY", channel.key());
+        AgentToolMcpServer bridge = decisionToolServer();
+        if (bridge != null) {
+            // 决策桥令牌只经环境变量下发，不进命令行。
+            environment.put(AgentDecisionMcp.BEARER_ENV, bridge.token());
+        }
+        environment.put("CODEX_HOME", nativeHome.toString());
+        return environment;
     }
 
     /**

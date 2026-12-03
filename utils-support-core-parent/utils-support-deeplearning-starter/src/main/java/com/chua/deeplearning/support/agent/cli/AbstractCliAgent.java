@@ -19,11 +19,16 @@ import com.chua.common.support.ai.agent.AgentRetryConfig;
 import com.chua.common.support.ai.agent.AgentRiskAdjudicator;
 import com.chua.common.support.ai.agent.AgentRuntimeStateProvider;
 import com.chua.common.support.ai.agent.AgentStreamEvent;
+import com.chua.common.support.ai.agent.AgentTool;
 import com.chua.common.support.ai.agent.AgentToolSafetyPolicy;
+import com.chua.common.support.ai.agent.DecisionsAgentRiskAdjudicator;
+import com.chua.common.support.ai.agent.DecisionsAgentTool;
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ChatClientSetting;
 import com.chua.common.support.ai.chat.DecisionsClient;
+import com.chua.common.support.ai.mcp.AgentToolMcpServer;
 import com.chua.common.support.ai.mcp.McpManager;
+import com.chua.deeplearning.support.agent.AgentDecisionMcp;
 import com.chua.common.support.ai.memory.MemoryConfig;
 import com.chua.common.support.ai.skill.SkillHandler;
 import com.chua.common.support.ai.skill.SkillManager;
@@ -106,6 +111,18 @@ public abstract class AbstractCliAgent implements Agent {
 
     /** Host-injected providers are borrowed and retain their own lifecycle. */
     private volatile AgentRuntimeStateProvider runtimeState = ownedRuntimeState;
+
+    /** 决策客户端仅作配置来源，生命周期由宿主持有，本类不关闭。 */
+    private volatile DecisionsClient decisionsClient;
+
+    /** 决策能力配置；{@code null} 表示尚未接管。 */
+    private volatile AgentDecisionConfig decisionSettings;
+
+    /** 宿主显式注入的风险裁决器；为空时按决策配置在进程内构造。 */
+    private volatile AgentRiskAdjudicator declaredRiskAdjudicator;
+
+    /** 本轮启动的进程内 MCP 桥：每轮创建、回合结束即关闭。 */
+    private volatile AgentToolMcpServer decisionToolServer;
 
     /**
      * Creates an optional executor without starting or installing anything.
@@ -273,6 +290,8 @@ public abstract class AbstractCliAgent implements Agent {
             guard.reset();
             Channel channel = channel();
             String displayId = agentId();
+            // 决策工具经进程内 MCP 桥暴露给原生 CLI；本轮开始时启动，回合结束在 finally 关闭。
+            openDecisionToolServer(displayId);
             String businessId = businessSession;
             Path root = workspace;
             if (root == null || !Files.isDirectory(root)) {
@@ -337,6 +356,7 @@ public abstract class AbstractCliAgent implements Agent {
             throw new IllegalStateException("Native CLI invocation timed out");
         } finally {
             execution.close();
+            closeDecisionToolServer();
             active.compareAndSet(execution, null);
             if (closed.get()) closeOwnedRuntimeState();
         }
@@ -721,34 +741,106 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param value host risk callback @return this Agent */
     @Override
     public Agent riskAdjudicator(AgentRiskAdjudicator value) {
-        if (value != null) {
-            throw unsupported("host risk callbacks; native read-only permissions are enforced instead");
+        if (value != null && !supportedFeatures().contains("decision-risk")) {
+            throw unsupported("host risk callbacks; this adapter has no native approval callback");
         }
+        declaredRiskAdjudicator = value;
         return this;
+    }
+
+    /** @return 生效的风险裁决器：显式注入优先，否则按决策配置在进程内构造 */
+    @Override
+    public AgentRiskAdjudicator riskAdjudicator() {
+        AgentRiskAdjudicator explicit = declaredRiskAdjudicator;
+        if (explicit != null) {
+            return explicit;
+        }
+        AgentDecisionConfig config = decisionConfig();
+        if (!config.enabled() || !config.riskAssessment()) {
+            return null;
+        }
+        return new DecisionsAgentRiskAdjudicator(decisionsClient, config.autoApproveHighRisk(),
+                config.minimumConfidence());
     }
 
     /** @param value decision client @return this Agent */
     @Override
     public Agent decisionsClient(DecisionsClient value) {
-        if (value != null) {
-            throw unsupported("host AI decision callbacks");
-        }
+        decisionsClient = value;
         return this;
     }
 
     /** @param value requested decision configuration @return this Agent */
     @Override
     public Agent decisionConfig(AgentDecisionConfig value) {
-        if (value != null && value.enabled()) {
-            throw unsupported("host AI decision configuration; native tool approval has no host callback bridge");
-        }
+        decisionSettings = value;
         return this;
     }
 
-    /** @return disabled host decision configuration */
+    /** @return 生效的决策配置；未接管时为全部关闭 */
     @Override
     public AgentDecisionConfig decisionConfig() {
-        return AgentDecisionConfig.disabled();
+        AgentDecisionConfig config = decisionSettings;
+        return config != null ? config : AgentDecisionConfig.disabled();
+    }
+
+    /**
+     * 本轮要通过进程内 MCP 桥暴露给原生运行时的工具。
+     *
+     * <p>默认只提供通用决策工具；原生审批回调（{@code decision-risk}）由声明该能力位的
+     * 子类追加。原生 CLI 无法回调本进程的 Java 对象，因此这些工具必须经
+     * {@link AgentToolMcpServer} 暴露，不能像进程内运行时那样直接注册。</p>
+     *
+     * @param agentId Agent 标识
+     * @param client  决策客户端，可为 null
+     * @param config  生效的决策配置
+     * @return 工具列表；空表示本轮不启动桥
+     */
+    protected List<AgentTool> decisionTools(String agentId, DecisionsClient client, AgentDecisionConfig config) {
+        if (config == null || !config.enabled() || !config.decisionTool() || client == null) {
+            return List.of();
+        }
+        return List.of(DecisionsAgentTool.create(client));
+    }
+
+    /**
+     * 本轮已启动的 MCP 桥，供子类构造 argv / 原生配置。
+     *
+     * @return 已启动的服务端；本轮未启用决策能力时为 {@code null}
+     */
+    protected final AgentToolMcpServer decisionToolServer() {
+        return decisionToolServer;
+    }
+
+    /**
+     * 启动本轮进程内 MCP 桥。
+     *
+     * <p>只有 {@link #execute} 在回合开始时调用；包内可见，便于适配器与探针在不启动
+     * 真实进程的前提下验证桥与原生配置的一致性。</p>
+     *
+     * @param agentId Agent 标识
+     */
+    void openDecisionToolServer(String agentId) {
+        AgentDecisionConfig config = decisionConfig();
+        if (!config.enabled()) {
+            return;
+        }
+        List<AgentTool> tools = decisionTools(agentId, decisionsClient, config);
+        if (tools.isEmpty()) {
+            return;
+        }
+        AgentToolMcpServer server = new AgentToolMcpServer(AgentDecisionMcp.SERVER_NAME, tools);
+        server.start();
+        decisionToolServer = server;
+    }
+
+    /** 关闭并清空本轮 MCP 桥。 */
+    void closeDecisionToolServer() {
+        AgentToolMcpServer server = decisionToolServer;
+        decisionToolServer = null;
+        if (server != null) {
+            server.close();
+        }
     }
 
     /** @param value host tool policy @return this Agent */

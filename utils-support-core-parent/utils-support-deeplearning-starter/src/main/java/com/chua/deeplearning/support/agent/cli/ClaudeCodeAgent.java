@@ -1,14 +1,26 @@
 package com.chua.deeplearning.support.agent.cli;
 
+import com.chua.common.support.ai.agent.AgentDecisionConfig;
+import com.chua.common.support.ai.agent.AgentPermissionPromptTool;
+import com.chua.common.support.ai.agent.AgentTool;
+import com.chua.common.support.ai.agent.DecisionsAgentTool;
+import com.chua.common.support.ai.chat.DecisionsClient;
+import com.chua.common.support.ai.mcp.AgentToolMcpServer;
+import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.lang.json.JsonNode;
+import com.chua.deeplearning.support.agent.AgentDecisionMcp;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Optional Claude Code CLI Agent using the documented headless JSON protocol.
@@ -50,12 +62,29 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
      */
     @Override
     protected List<String> command(Path binary, Channel channel, String nativeSession) {
+        AgentToolMcpServer bridge = decisionToolServer();
+        // 只有真正挂了审批回调工具时才把权限提示交给宿主管理；
+        // 否则保持「非交互、全部自动拒绝」，避免出现无人应答的提示。
+        // auto 只在原生判定为有风险时升级到 --permission-prompt-tool，
+        // 普通读取仍走原生快速路径，不会为每次 Read 都产生一次审批请求。
+        boolean approvalBridge = bridge != null && decisionConfig().riskAssessment();
         List<String> argv = arguments(binary, "--bare", "--safe-mode", "--restricted", "--print",
                 "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                "--permission-mode", "dontAsk", "--permission-prompts", "none",
-                "--setting-sources", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}",
+                "--permission-mode", approvalBridge ? "auto" : "dontAsk",
+                "--permission-prompts", approvalBridge ? "host" : "none",
+                "--setting-sources", "", "--strict-mcp-config", "--mcp-config", mcpConfig(bridge),
                 "--disable-slash-commands", "--no-chrome", "--tools", "Read,Glob,Grep",
                 "--model", channel.model());
+        if (approvalBridge) {
+            argv.addAll(List.of("--permission-prompt-tool",
+                    AgentDecisionMcp.reference(AgentPermissionPromptTool.NAME)));
+        }
+        if (bridge != null) {
+            // 决策工具属于平台能力，不应再走一次审批（否则每次调用都要多付一次裁决）。
+            // --tools 只限制内置工具集，MCP 工具由 --allowedTools 放行。
+            argv.addAll(List.of("--allowedTools",
+                    AgentDecisionMcp.reference(DecisionsAgentTool.NAME)));
+        }
         if (nativeSession != null) {
             argv.addAll(List.of("--resume", nativeSession));
         }
@@ -63,6 +92,52 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
             argv.addAll(List.of("--append-system-prompt", channel.system()));
         }
         return argv;
+    }
+
+    /**
+     * 声明真实接通的决策能力：决策工具经进程内 MCP 桥提供，风险审批走
+     * {@code --permission-prompt-tool} 回调同一个裁决器。
+     *
+     * @return 能力集合
+     */
+    @Override
+    public Set<String> supportedFeatures() {
+        Set<String> features = new LinkedHashSet<>(super.supportedFeatures());
+        features.add("decision-tool");
+        features.add("decision-risk");
+        return Set.copyOf(features);
+    }
+
+    /**
+     * 在通用决策工具之上追加权限提示工具。
+     *
+     * @param agentId Agent 标识
+     * @param client  决策客户端，可为 null
+     * @param config  生效的决策配置
+     * @return 本轮要暴露的工具
+     */
+    @Override
+    protected List<AgentTool> decisionTools(String agentId, DecisionsClient client, AgentDecisionConfig config) {
+        List<AgentTool> tools = new ArrayList<>(super.decisionTools(agentId, client, config));
+        if (config != null && config.enabled() && config.riskAssessment()) {
+            tools.add(AgentPermissionPromptTool.create(agentId, riskAdjudicator()));
+        }
+        return tools;
+    }
+
+    /**
+     * 生成 {@code --mcp-config} 的 JSON 文本；无桥时为空服务表，等价于禁用全部 MCP。
+     *
+     * @param bridge 进程内 MCP 桥，可为 null
+     * @return 单行 JSON
+     */
+    private String mcpConfig(AgentToolMcpServer bridge) {
+        Map<String, Object> servers = new LinkedHashMap<>();
+        if (bridge != null) {
+            servers.put(AgentDecisionMcp.SERVER_NAME,
+                    AgentDecisionMcp.claudeServer(bridge.endpoint(), bridge.token()));
+        }
+        return Json.toJson(Map.of("mcpServers", servers));
     }
 
     /**
