@@ -761,10 +761,16 @@ public class NioHttpServer extends AbstractServer {
     private void handleRead(SelectionKey key) throws IOException {
         ConnectionState st = (ConnectionState) key.attachment();
         // 请求已在 worker 处理中:摘除读兴趣,避免事件循环空转与重复提交 worker;
-        // worker 完成后经 pendingWrites 由事件循环重新注册 OP_WRITE
+        // 摘除动作与 worker 完成的挂回判定必须同锁，否则会交错成「刚摘掉兴趣、
+        // worker 已判定无须挂回」，读兴趣永久丢失、连接停摆。
         if (st.inWorker) {
-            key.interestOps(0);
-            return;
+            synchronized (key) {
+                if (st.inWorker) {
+                    st.readCleared = true;
+                    key.interestOps(0);
+                    return;
+                }
+            }
         }
         // 懒分配读缓冲:空闲连接(未收发数据)不占用读缓冲,百万级空闲连接场景节省数十 GB 堆内存。
         // 缓冲大小跟随 setting.bufferSize; 区域由 setting.useDirectBuffer 决定:
@@ -803,7 +809,12 @@ public class NioHttpServer extends AbstractServer {
         buf.flip();
         // 探针: 请求开始解析 (feed() 之前)
         WriteProbe.entered(n);
-        int r = st.request.feed(buf);
+        // 原地解析快路径:请求起点且行缓冲无残留时直接在读缓冲上解析,
+        // 省掉「读缓冲 → 行缓冲」的一次整段拷贝;不满足条件回退通用路径(-2)
+        int r = st.request.feedInPlace(buf);
+        if (r == -2) {
+            r = st.request.feed(buf);
+        }
         // 修复连接停滞:读缓冲一次 read 可能吞下整个请求(读缓冲 ≥ 请求头+体总长时),
         // feed 只消费行缓冲容量,剩余 body 字节仍滞留在读缓冲;若就此返回等待内核可读事件,
         // 而对端已在等响应、内核无新数据,该连接将永久停滞(实测 256KB 读缓冲 + 64KB 请求吞吐归零)。
@@ -821,9 +832,15 @@ public class NioHttpServer extends AbstractServer {
         buf = resizeReadBuffer(st, buf);
         st.readBuf = buf;
         if (r == 1) {
-            // 完整请求解析完成:摘除 OP_READ
-            key.interestOps(0);
+            // 完整请求解析完成:派发 worker，但不再无条件摘除 OP_READ。
+            //
+            // 请求-响应式 HTTP 在 worker 处理期间通常没有新数据，保留读兴趣能让
+            // 同一连接的下一条请求直接唤醒 Selector，省掉 worker 完成后的
+            // rearm 入队 + wakeup 往返；若客户端流水线/批量发送，事件循环在
+            // worker 在途时会走 handleRead 的 defer 分支摘兴趣，worker 完成
+            // 后再挂回，语义与旧实现一致。
             st.inWorker = true;
+            st.readCleared = false;
             // 内联快速路径按需启用(setting.isInlineDispatch=true 且非 SSL/WS):
             // 非阻塞 handler 事件循环线程内执行并同步写出,省虚拟线程提交 + Selector 唤醒
             // 一次 read 里已缓存多条请求时改走 worker：pipeline 循环可能很长，
@@ -1038,10 +1055,38 @@ public class NioHttpServer extends AbstractServer {
     private void finishAfterWrite(ConnectionState st, SelectionKey key) {
         if (st.keepAlive && running) {
             key.interestOps(SelectionKey.OP_READ);
+            st.readCleared = false;
             st.inWorker = false;
         } else {
             closeConn(key, st);
         }
+    }
+
+    /**
+     * 虚拟线程直写完成后的收尾：只有读兴趣在 worker 在途期间被摘除过，
+     * 才需要经分片队列挂回并唤醒 Selector；请求-响应式连接在读兴趣一直
+     * 保持注册的情况下直接放行，省掉一次入队 + {@code wakeup()} 系统调用。
+     *
+     * @param st  连接状态
+     * @param key 选择键
+     */
+    private void finishDirectWrite(ConnectionState st, SelectionKey key) {
+        if (!st.keepAlive || !running) {
+            // 交给事件循环统一走关闭分支，保持与旧路径一致的收尾位置
+            rearmReadQueues[st.shard].add(key);
+            selectors[st.shard].wakeup();
+            return;
+        }
+        synchronized (key) {
+            if (!st.readCleared) {
+                st.inWorker = false;
+                return;
+            }
+            st.readCleared = false;
+            st.inWorker = false;
+        }
+        rearmReadQueues[st.shard].add(key);
+        selectors[st.shard].wakeup();
     }
 
     /** gathering write 一轮排空的结果:队列不足 2 段,未执行写出(调用方走单缓冲快路径)。 */
@@ -1242,10 +1287,16 @@ public class NioHttpServer extends AbstractServer {
             }
             // 整个循环只入队一次，避免 rearm 在 pipeline 期间提前恢复 OP_READ
             if (allWritten) {
-                // 直写完成:通知事件循环恢复 OP_READ(interestOps 仍由事件循环线程修改)
-                rearmReadQueues[st.shard].add(key);
-                selectors[st.shard].wakeup();
+                finishDirectWrite(st, key);
             } else {
+                // 响应未写完：写队列排空前绝不能再读下一帧（单连接串行），
+                // 读兴趣若还在注册态就先摘掉，等 handleWrite 排空后统一挂回。
+                synchronized (key) {
+                    if (!st.readCleared) {
+                        st.readCleared = true;
+                        key.interestOps(0);
+                    }
+                }
                 pendingWriteQueues[st.shard].add(key);
                 selectors[st.shard].wakeup();
             }
@@ -1347,6 +1398,7 @@ public class NioHttpServer extends AbstractServer {
         // 写完:Keep-Alive 则重新注册 OP_READ,否则关闭
         if (st.keepAlive && running) {
             key.interestOps(SelectionKey.OP_READ);
+            st.readCleared = false;
             st.inWorker = false;
         } else {
             closeConn(key, st);
@@ -1406,7 +1458,21 @@ public class NioHttpServer extends AbstractServer {
          */
         long pendingWriteBytes;
         boolean keepAlive = true;
-        boolean inWorker = false;
+        /**
+         * 是否有 worker 在途。事件循环与 worker 都会读写，必须 volatile：
+         * 事件循环看到陈旧的 false 会把下一帧与在途 worker 并发处理，
+         * 造成响应串位（旧实现只由事件循环线程写，无此要求）。
+         */
+        volatile boolean inWorker = false;
+        /**
+         * worker 在途期间是否因新数据到达而摘除过读兴趣。
+         *
+         * <p>不在派发时无条件摘兴趣：请求-响应式连接在 worker 处理期间通常
+         * 没有新数据，保持 OP_READ 可让下一条请求直接唤醒 Selector，省掉
+         * worker 完成后的 rearm 入队 + wakeup。只有真的在途到达数据时才
+         * 摘兴趣，并在 worker 完成后挂回。</p>
+         */
+        volatile boolean readCleared = false;
         /**
          * 连接关闭标志(幂等关闭):closeConn 可能被事件循环、worker 与背压路径并发调用,
          * 若不判重会重复递减 activeConnections,导致连接数上限被提前耗尽。

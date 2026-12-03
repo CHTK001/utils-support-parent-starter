@@ -148,6 +148,16 @@ public class JdkHttpServer extends AbstractServer {
     }
 
     /**
+     * 传输家族：JDK 内置 HttpServer，传输由 JVM 固定。
+     *
+     * @return JDK_HTTP
+     */
+    @Override
+    protected com.chua.common.support.network.server.io.TransportFamily transportFamily() {
+        return com.chua.common.support.network.server.io.TransportFamily.JDK_HTTP;
+    }
+
+    /**
      * 处理Exchange
      * @param exchange 方法入参 exchange
      */

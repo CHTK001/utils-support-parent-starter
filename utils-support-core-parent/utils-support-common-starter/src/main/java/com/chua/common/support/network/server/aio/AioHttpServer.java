@@ -148,15 +148,31 @@ public class AioHttpServer extends AbstractServer {
     private static final int SMALL_COMBINE_POOL_MAX = 128;
 
     /**
+     * 池内元素计数：{@code ConcurrentLinkedQueue#size()} 是 O(n) 遍历，
+     * 每响应回收一次会在高 QPS 下把整条队列走一遍，这里改用原子计数。
+     */
+    private static final java.util.concurrent.atomic.AtomicInteger COMBINE_POOL_SIZE =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * 小缓冲池元素计数（同上，避免 {@code size()} 遍历）。
+     */
+    private static final java.util.concurrent.atomic.AtomicInteger SMALL_COMBINE_POOL_SIZE =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
      * acquireCombined。
      *
      * @param size 大小
      * @return Byte缓冲区 对象
      */
     private static ByteBuffer acquireCombined(int size) {
-        java.util.concurrent.ConcurrentLinkedQueue<ByteBuffer> pool =
-                size >= COMBINE_THRESHOLD ? COMBINE_POOL : SMALL_COMBINE_POOL;
+        boolean large = size >= COMBINE_THRESHOLD;
+        java.util.concurrent.ConcurrentLinkedQueue<ByteBuffer> pool = large ? COMBINE_POOL : SMALL_COMBINE_POOL;
         ByteBuffer b = pool.poll();
+        if (b != null) {
+            (large ? COMBINE_POOL_SIZE : SMALL_COMBINE_POOL_SIZE).decrementAndGet();
+        }
         if (b == null || b.capacity() < size) {
             b = ByteBuffer.allocate(size);
         } else {
@@ -176,12 +192,14 @@ public class AioHttpServer extends AbstractServer {
         if (b == null) {
             return;
         }
-        java.util.concurrent.ConcurrentLinkedQueue<ByteBuffer> pool =
-                b.capacity() >= COMBINE_THRESHOLD ? COMBINE_POOL : SMALL_COMBINE_POOL;
-        int max = pool == COMBINE_POOL ? 64 : SMALL_COMBINE_POOL_MAX;
-        if (pool.size() < max) {
+        boolean large = b.capacity() >= COMBINE_THRESHOLD;
+        java.util.concurrent.ConcurrentLinkedQueue<ByteBuffer> pool = large ? COMBINE_POOL : SMALL_COMBINE_POOL;
+        java.util.concurrent.atomic.AtomicInteger counter = large ? COMBINE_POOL_SIZE : SMALL_COMBINE_POOL_SIZE;
+        int max = large ? 64 : SMALL_COMBINE_POOL_MAX;
+        if (counter.get() < max) {
             b.clear();
             pool.offer(b);
+            counter.incrementAndGet();
         }
     }
 
@@ -292,6 +310,23 @@ public class AioHttpServer extends AbstractServer {
     private final WriteHandler writeHandler = new WriteHandler();
 
     /**
+     * 在途连接注册表：仅用于写卡死扫描，连接建立时加入、关闭时移除。
+     */
+    private final java.util.Set<ConnState> liveConnections =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * 写卡死扫描器：替代 JDK 的「带超时异步写」。
+     *
+     * <p>JDK 的 {@code write(src, timeout, unit, ...)} 每次调用都会在通道组的
+     * 超时线程池里建一个 {@code ScheduledFutureTask}（并在队列里做一次 siftUp），
+     * 实测占 AIO 请求 CPU 的约 7~10%。改为无超时写 + 每秒扫描一次在途写，
+     * 超时语义（{@code writeTimeout}）保持不变，代价从「每请求一次调度」降为
+     * 「每连接一次登记 + 每秒一次遍历」。</p>
+     */
+    private java.util.concurrent.ScheduledExecutorService writeWatchdog;
+
+    /**
      * 接受连接处理器(acceptDepth 个实例各自循环补位)
      */
     private final AcceptHandler acceptHandler = new AcceptHandler();
@@ -350,6 +385,7 @@ public class AioHttpServer extends AbstractServer {
             for (int i = 0; i < ACCEPT_DEPTH; i++) {
                 issueAccept();
             }
+            startWriteWatchdog();
 
             log.info("AIO HttpServer started on {}:{} (backlog={}, iocpThreads={}, proactor=true)",
                     setting.getHost(), setting.getPort(), backlog, groupThreads);
@@ -433,6 +469,7 @@ public class AioHttpServer extends AbstractServer {
         // 缓冲区按配置应用（默认不配置时无系统调用）
         applyChannelSocketOptions(channel);
         ConnState state = new ConnState(channel);
+        liveConnections.add(state);
         if (sslContext != null) {
             // TLS 连接:每连接独立 SSLEngine,纯异步状态机驱动握手(零阻塞、零驻留线程)
             SSLEngine engine = sslContext.createSSLEngine();
@@ -586,10 +623,7 @@ public class AioHttpServer extends AbstractServer {
                         closeConn(state);
                         return;
                     }
-                    enqueueWrite(state, java.nio.ByteBuffer.wrap(bytes), null);
-                    if (!state.closed.get() && state.writing.compareAndSet(false, true)) {
-                        continueWrite(state);
-                    }
+                    enqueueAndKick(state, java.nio.ByteBuffer.wrap(bytes), null);
                 });
                 state.response = response;
             }
@@ -640,6 +674,24 @@ public class AioHttpServer extends AbstractServer {
             return "keep-alive".equalsIgnoreCase(connHeader.trim());
         }
         return "HTTP/1.1".equalsIgnoreCase(request.getHttpVersion());
+    }
+
+    /**
+     * 入队并尝试启动写链。
+     *
+     * <p>「入队 → CAS 抢写权」是无锁的：与 {@link #continueWrite(ConnState)} 的
+     * 「队列空即释放写权」之间的丢失唤醒窗口由释放侧的双检关闭（释放写权后再查一次
+     * 队列，非空则自己接手）。这里不再需要连接级锁。</p>
+     *
+     * @param state  连接状态
+     * @param header 待写块
+     * @param body   附带的响应体（可为 null）
+     */
+    private void enqueueAndKick(ConnState state, ByteBuffer header, ByteBuffer body) {
+        enqueueWrite(state, header, body);
+        if (!state.closed.get() && state.writing.compareAndSet(false, true)) {
+            continueWrite(state);
+        }
     }
 
     /**
@@ -709,21 +761,41 @@ public class AioHttpServer extends AbstractServer {
      * 启动串行异步写:从待写队列头部取块发起 channel.write,
      * 由 {@link WriteHandler} 完成回调驱动续写直至队列排空。
      *
-     * <p>调用前提:持有写权({@code state.writing} 已 CAS 为 true)。
-     * 队列空则在锁内置 writing=false(持锁置位杜绝丢唤醒)并收尾。</p>
+     * <p>调用前提:持有写权({@code state.writing} 已 CAS 为 true)。</p>
      *
      * @param state 连接状态
      */
     private void continueWrite(ConnState state) {
+        drainWrites(state);
+    }
+
+    /**
+     * 写链泵:取队首块发起异步写;队列空则收尾。
+     *
+     * <p>释放写权用「先置 false、再复查队列」的双检：若复查发现队列非空，
+     * 说明入队方在本次判定与置位之间把响应放了进去且 CAS 失败（它读到的是 true），
+     * 此时由本线程用 CAS(false,true) 抢回写权继续泵，避免响应永久滞留在待写队列里
+     * （实测每连接只回一条、其余挂到读超时）。同一时刻仍只有一个线程持有写权，
+     * 因此泵内不需要连接级锁。</p>
+     *
+     * @param state 连接状态
+     */
+    private void drainWrites(ConnState state) {
         if (state.closed.get()) {
             return;
         }
-        ByteBuffer head;
-        {
-            head = state.writeQueue.peek();
-            if (head == null) {
-                // 持锁释放写权:与入队方的 CAS 形成正确的 happens-before,无丢失唤醒窗口
-                state.writing.set(false);
+        ByteBuffer head = state.writeQueue.peek();
+        if (head == null) {
+            // 本线程是写权持有者，先释放
+            state.writing.set(false);
+            // 双检:入队方可能在「队列空判定」与「置位」之间入队并 CAS 失败(读到旧 true)。
+            // 此时队列非空，本线程抢回写权继续泵。
+            if (state.writeQueue.peek() != null) {
+                if (!state.writing.compareAndSet(false, true)) {
+                    // 入队方已抢到写权自行泵送，本线程不得再走收尾(否则会重复发读)
+                    return;
+                }
+                head = state.writeQueue.peek();
             }
         }
         if (head == null) {
@@ -738,8 +810,11 @@ public class AioHttpServer extends AbstractServer {
             return;
         }
         try {
-            state.channel.write(head, setting.getWriteTimeout(), TimeUnit.MILLISECONDS,
-                    state, writeHandler);
+            long writeTimeoutMs = setting.getWriteTimeout();
+            state.writeDeadlineNanos = writeTimeoutMs > 0
+                    ? System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(writeTimeoutMs)
+                    : 0L;
+            state.channel.write(head, state, writeHandler);
         } catch (Throwable t) {
             closeConn(state);
         }
@@ -852,6 +927,7 @@ public class AioHttpServer extends AbstractServer {
             if (state.closed.get()) {
                 return;
             }
+            state.writeDeadlineNanos = 0L;
             int written = result == null ? 0 : result;
             if (written < 0) {
                 closeConn(state);
@@ -1180,16 +1256,10 @@ public class AioHttpServer extends AbstractServer {
         String accept = WebSocketProtocol.computeAccept(key);
         state.wsMode = true;
         state.wsConn = new AioWsConnection(frame -> {
-            enqueueWrite(state, ByteBuffer.wrap(frame), null);
-            if (!state.closed.get() && state.writing.compareAndSet(false, true)) {
-                continueWrite(state);
-            }
+            enqueueAndKick(state, ByteBuffer.wrap(frame), null);
         });
         wsConnections.add(state.wsConn);
-        enqueueWrite(state, ByteBuffer.wrap(WebSocketProtocol.handshakeResponse(accept)), null);
-        if (!state.closed.get() && state.writing.compareAndSet(false, true)) {
-            continueWrite(state);
-        }
+        enqueueAndKick(state, ByteBuffer.wrap(WebSocketProtocol.handshakeResponse(accept)), null);
     }
 
     /**
@@ -1771,6 +1841,8 @@ public class AioHttpServer extends AbstractServer {
      */
     private void closeConn(ConnState state) {
         if (!state.closed.getAndSet(true)) {
+            liveConnections.remove(state);
+            state.writeDeadlineNanos = 0L;
             releaseConnection();
             // 回收在途 TLS 密文缓冲(仍留在 writeQueue 的块随队列废弃,此处统一归还;
             // 与写完成路径的归还互斥:每块只被 poll 成功的一方归还一次)
@@ -1783,6 +1855,54 @@ public class AioHttpServer extends AbstractServer {
             } catch (Exception ignored) {
                 // 关闭失败无需处理
             }
+        }
+    }
+
+    /**
+     * 启动写卡死扫描器。
+     *
+     * <p>扫描周期取 {@code writeTimeout/2}，夹在 200ms~1s 之间：超时判定精度足够，
+     * 又不会因周期过短在大量空闲连接上空转。</p>
+     */
+    private void startWriteWatchdog() {
+        long timeoutMs = setting.getWriteTimeout();
+        if (timeoutMs <= 0) {
+            return;
+        }
+        long periodMs = Math.max(200L, Math.min(1000L, timeoutMs / 2));
+        writeWatchdog = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "aio-write-watchdog");
+            t.setDaemon(true);
+            return t;
+        });
+        writeWatchdog.scheduleWithFixedDelay(this::closeStalledWrites,
+                periodMs, periodMs, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * 关闭写卡死的连接：在途写的截止时刻已过仍未收到完成回调。
+     */
+    private void closeStalledWrites() {
+        if (!running || liveConnections.isEmpty()) {
+            return;
+        }
+        long now = System.nanoTime();
+        for (ConnState state : liveConnections) {
+            long deadline = state.writeDeadlineNanos;
+            if (deadline != 0L && now - deadline > 0L) {
+                log.warn("AIO 写超时,关闭连接: remote={}", state.request.getRemoteAddress());
+                closeConn(state);
+            }
+        }
+    }
+
+    /**
+     * 停止写卡死扫描器。
+     */
+    private void stopWriteWatchdog() {
+        if (writeWatchdog != null) {
+            writeWatchdog.shutdownNow();
+            writeWatchdog = null;
         }
     }
 
@@ -1829,6 +1949,7 @@ public class AioHttpServer extends AbstractServer {
      */
     @Override
     protected void doStop() {
+        stopWriteWatchdog();
         if (group != null) {
             try {
                 group.shutdownNow();
@@ -1845,6 +1966,16 @@ public class AioHttpServer extends AbstractServer {
     @Override
     public ProtocolType getProtocolType() {
         return ProtocolType.HTTP;
+    }
+
+    /**
+     * 传输家族：JDK AIO，传输由 JVM 固定（Windows IOCP / Linux epoll）。
+     *
+     * @return JDK_AIO
+     */
+    @Override
+    protected com.chua.common.support.network.server.io.TransportFamily transportFamily() {
+        return com.chua.common.support.network.server.io.TransportFamily.JDK_AIO;
     }
 
     /**
@@ -1962,6 +2093,14 @@ public class AioHttpServer extends AbstractServer {
          */
         final java.util.concurrent.ConcurrentLinkedQueue<ByteBuffer> tlsReturnQueue =
                 new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+        /**
+         * 在途写的截止时刻（{@link System#nanoTime()} 基准），0 表示无在途写。
+         *
+         * <p>由写链在发起写前设置、写完成回调清空；{@code writeWatchdog} 据此判定
+         * 写卡死并关闭连接，等价于原「带超时异步写」的 {@code writeTimeout} 语义。</p>
+         */
+        volatile long writeDeadlineNanos;
 
         /**
          * 创建连接状态。

@@ -555,6 +555,7 @@ public class JdkTcpServer extends AbstractServer implements TcpServer {
                 att.pendingWrite = null;
                 clearWriteInterest(key);
                 if (!att.workerInFlight && key.isValid()) {
+                    att.readCleared = false;
                     addReadInterest(key);
                     att.ioSelector.wakeup();
                 }
@@ -633,90 +634,178 @@ public class JdkTcpServer extends AbstractServer implements TcpServer {
     private void doRead(SelectionKey key) throws IOException {
         SocketChannel sc = (SocketChannel) key.channel();
         Attachment att = (Attachment) key.attachment();
-        if (readFrame(sc, att)) {
-            // bodyBuf 每帧由 ByteBuffer.allocate(bodyLen) 新建，reset() 只把引用置 null，
-            // 下一帧会重新分配新数组，因此可直接把底层数组交给 worker，
-            // 无需 Arrays.copyOf 再做一次全量分配 + 拷贝（热路径每帧省一次 O(bodyLen)）。
-            byte[] body = att.bodyBuf.array();
-            att.reset();
-            // 单连接严格串行：派发 worker 前摘掉 OP_READ，worker 完成后再挂回。
-            //
-            // 不摘的后果是真实的字节损坏，不是性能问题：客户端在同一连接上连发多帧时，
-            // 事件循环会把第二、第三帧也各自提交一个 worker，于是多个 worker 并发对同一
-            // 通道做非阻塞 write ——
-            //   一是 pendingWrite 只有一个槽，后挂上的会覆盖前一条尚未写完的响应，
-            //      那半截字节永久丢失；
-            //   二是两条响应的剩余字节会交错写出，客户端解析到错位的长度头之后，
-            //      这条连接上后续所有帧全部对不上。
-            // 摘掉读兴趣后，未读的数据留在内核缓冲里，等级触发的 Selector 会在
-            // 兴趣重新挂回时再次通知，一帧都不会丢。
-            clearReadInterest(key);
-            // 记录「有 worker 在途」：flush 排空缓冲后的挂回决策必须知道 worker 是否已走完
-            // finally，否则可能在 worker 还没判定时就把 OP_READ 挂回去，放行下一帧。
-            att.workerInFlight = true;
-            virtualPool.execute(() -> {
-                try {
-                    processRequest(sc, body, att);
-                } finally {
-                    // 必须放在 finally：handler 抛异常时若忘了挂回读兴趣，
-                    // 这条连接就会永久停摆（客户端还在发，服务端再也不读）。
-                    //
-                    // 但只有在本帧响应已写尽时才放行下一帧：pendingWrite 是单槽，
-                    // 若它还有剩余字节就放行，下一个 worker 的 writeFrame 会把这块
-                    // 缓冲覆盖掉，前一条响应的后半截永久丢失（缺陷 10）。
-                    // 「清 workerInFlight → 判 pendingWrite → 挂回」必须整段持锁：
-                    // flush 排空完成后的挂回决策在另一线程，两边各自判一次会交错成
-                    // 双跳过（谁都不挂回 → 连接停摆）或双放行（worker 判完后 flush
-                    // 才挂回并派发，worker 的陈旧挂回让下一帧与在途 worker 并发）。
-                    // 锁内两方顺序执行时后到方必然看到先到方的完整结果，二选一恰好挂回一次。
-                    synchronized (key) {
-                        att.workerInFlight = false;
-                        if (key.isValid() && att.pendingWrite == null) {
-                            addReadInterest(key);
-                            att.ioSelector.wakeup();
-                        }
-                    }
+        synchronized (key) {
+            if (att.workerInFlight) {
+                // worker 在途期间到达的新数据（流水线/批量请求）：先摘读兴趣，
+                // 等 worker 完成后再挂回；否则 level-triggered Selector 会因内核
+                // 仍有未读数据而反复唤醒事件循环，形成忙转。
+                //
+                // 摘兴趣与置 readCleared 必须和 worker finally 的挂回判定同锁：
+                // 分开做会交错成「事件循环刚清掉兴趣、worker 已判定无需挂回」，
+                // 读兴趣永久丢失，连接停摆（实测批量压测 1.2 万帧后卡死）。
+                if (!att.readCleared) {
+                    att.readCleared = true;
+                    clearReadInterest(key);
                 }
-            });
+                return;
+            }
+        }
+        if (readFrame(sc, att)) {
+            dispatchFrame(key, sc, att);
         }
     }
 
     /**
-     * 读取Frame
-     * @param att 方法入参 att
-     * @param sc 方法入参 sc
-     * @return 是否成功（true 表示成功）
-     * @throws IOException 异常
-    */
+     * 从连接读缓冲里取出一帧并派发 worker。
+     *
+     * <p>调用前提：{@link #readFrame} 已确认缓冲中有一帧完整数据
+     * （{@code att.bodyLen} 有效）。帧体复制成独立数组后交给 worker，
+     * 读缓冲只保留后续未消费的字节。</p>
+     *
+     * @param key 选择键
+     * @param sc  通道
+     * @param att 连接级拼帧上下文
+     */
+    private void dispatchFrame(SelectionKey key, SocketChannel sc, Attachment att) {
+        // 帧体在 readBuf 里的位置由 bodyLen 决定；复制出去后 worker 不再持有读缓冲，
+        // 事件循环可以继续 read 追加而不会破坏在途请求的数据。
+        byte[] body = att.takeBody();
+        // 单连接严格串行：同一连接同时只允许一个 worker。
+        //
+        // 派发前不再无条件摘读兴趣：请求-响应式协议在 worker 处理期间通常
+        // 没有新数据，保留读兴趣能让下一条请求直接唤醒 Selector，省掉
+        // worker 完成后的 wakeup 与兴趣位往返；若确有数据在途，本轮
+        // doRead 的 workerInFlight 分支会摘兴趣并在完成后挂回，语义不变。
+        att.workerInFlight = true;
+        virtualPool.execute(() -> {
+            try {
+                processRequest(sc, body, att);
+            } finally {
+                finishWorker(key, att);
+            }
+        });
+    }
+
+    /**
+     * worker 完成后的收尾：清在途标记，并按「剩余响应 / 缓冲中已攒下的后续帧 /
+     * 读兴趣是否需要挂回」三个条件决定下一步。
+     *
+     * <p>必须放在 finally：handler 抛异常时若忘了挂回读兴趣，这条连接就会
+     * 永久停摆（客户端还在发，服务端再也不读）。</p>
+     *
+     * <p>但只有在本帧响应已写尽时才放行下一帧：{@code pendingWrite} 是单槽，
+     * 若它还有剩余字节就放行，下一个 worker 的 writeFrame 会把这块缓冲覆盖掉，
+     * 前一条响应的后半截永久丢失。门控判定必须整段持锁：flush 排空完成后的
+     * 挂回决策在另一线程，两边各自判一次会交错成双跳过（谁都不挂回 → 连接停摆）
+     * 或双放行（worker 判完后 flush 才挂回并派发，worker 的陈旧挂回让下一帧
+     * 与在途 worker 并发）。锁内两方顺序执行时后到方必然看到先到方的完整结果，
+     * 二选一恰好挂回一次。</p>
+     *
+     * @param key 选择键
+     * @param att 连接级拼帧上下文
+     */
+    private void finishWorker(SelectionKey key, Attachment att) {
+        synchronized (key) {
+            att.workerInFlight = false;
+            if (!key.isValid()) {
+                // 连接已并发关闭，不再碰兴趣位
+                return;
+            }
+            if (att.pendingWrite != null) {
+                // 响应还有剩余字节未写出：pendingWrite 是单槽，
+                // 在排空之前绝不能再读下一帧，否则新响应会覆盖它。
+                if (!att.readCleared) {
+                    att.readCleared = true;
+                    clearReadInterest(key);
+                }
+                return;
+            }
+            if (att.hasBufferedFrame()) {
+                // 同一次读事件里已经攒下后续完整帧（流水线/批量发送）：
+                // 直接派发下一帧，省掉「挂回 OP_READ → Selector 唤醒 → read」
+                // 一整轮往返（实测每帧省 1 次 read 系统调用与一次唤醒）。
+                dispatchFrame(key, (SocketChannel) key.channel(), att);
+                return;
+            }
+            if (att.readCleared) {
+                att.readCleared = false;
+                addReadInterest(key);
+                att.ioSelector.wakeup();
+            }
+        }
+    }
+
+    /**
+     * 从连接读缓冲里解析一帧：不足一帧时继续 read 补数据，凑满即返回。
+     *
+     * <p>旧实现用 4 字节 {@code headerBuf} 单独读长度头、再为 body 分配新缓冲
+     * 读体，每帧至少两次 read 系统调用。现在改为「一个连接级读缓冲 + 一次 read
+     * 尽量多拿」，常见的一请求一响应（1 KiB 帧）只需一次系统调用；同一读事件
+     * 里到达的多帧留在缓冲中，由 {@link #finishWorker} 连续派发。</p>
+     *
+     * @param sc  通道
+     * @param att 连接级拼帧上下文
+     * @return 是否已凑满一帧（true 表示可派发）
+     * @throws IOException 读失败或帧长度非法
+     */
     private boolean readFrame(SocketChannel sc, Attachment att) throws IOException {
-        if (att.state == State.HEADER) {
-            // 只在起始位置清空 header，避免半包场景下把已读字节清掉导致数据丢失
-            if (att.headerBuf.position() == 0) {
-                att.headerBuf.clear();
+        ByteBuffer buf = att.readBuf;
+        if (buf == null) {
+            // 懒分配：空闲连接（从未收到数据）不占用读缓冲
+            buf = att.readBuf = ByteBuffer.allocate(Math.max(setting.getBufferSize(), 8192));
+        }
+        while (true) {
+            // 不变式：写模式下有效数据为 [0, position)，下一帧从 0 开始
+            if (buf.position() >= HEADER_SIZE) {
+                int bodyLen = buf.getInt(0);
+                if (bodyLen <= 0 || bodyLen > MAX_BODY_SIZE) {
+                    closeChannel(keyFor(sc, att));
+                    throw new IOException("Invalid body length: " + bodyLen);
+                }
+                int total = HEADER_SIZE + bodyLen;
+                if (buf.position() >= total) {
+                    att.bodyLen = bodyLen;
+                    return true;
+                }
+                if (total > buf.capacity()) {
+                    // 大帧：按需扩容。有效数据仍是从 0 开始的写模式区间
+                    buf = growReadBuffer(buf, total);
+                    att.readBuf = buf;
+                }
             }
-            int r = sc.read(att.headerBuf);
-            if (r == -1) {
+            // 未凑满一帧：直接续读（写模式 position 即写入游标，无需 compact）
+            int r = sc.read(buf);
+            if (r < 0) {
                 closeChannel(keyFor(sc, att));
                 return false;
             }
-            if (att.headerBuf.position() < HEADER_SIZE) {
+            if (r == 0) {
                 return false;
             }
-            att.headerBuf.flip();
-            att.bodyLen = att.headerBuf.getInt();
-            if (att.bodyLen <= 0 || att.bodyLen > MAX_BODY_SIZE) {
-                closeChannel(keyFor(sc, att));
-                throw new IOException("Invalid body length: " + att.bodyLen);
+        }
+    }
+
+    /**
+     * 把读缓冲扩容到至少 {@code required} 字节（几何级数，避免逐字节重配）。
+     *
+     * @param old      当前缓冲（写模式，有效数据为 {@code [0, position)}）
+     * @param required 所需最小容量
+     * @return 扩容后的缓冲（写模式，position 与旧缓冲一致）
+     */
+    private static ByteBuffer growReadBuffer(ByteBuffer old, int required) {
+        int capacity = old.capacity();
+        int newCapacity = Math.max(capacity, 1);
+        while (newCapacity < required) {
+            int doubled = newCapacity << 1;
+            if (doubled <= 0) {
+                newCapacity = required;
+                break;
             }
-            att.bodyBuf = ByteBuffer.allocate(att.bodyLen);
-            att.state = State.BODY;
+            newCapacity = doubled;
         }
-        int r = sc.read(att.bodyBuf);
-        if (r == -1) {
-            closeChannel(keyFor(sc, att));
-            return false;
-        }
-        return !att.bodyBuf.hasRemaining();
+        ByteBuffer grown = ByteBuffer.allocate(newCapacity);
+        grown.put(old.array(), 0, old.position());
+        return grown;
     }
 
     /**
@@ -1415,17 +1504,19 @@ public class JdkTcpServer extends AbstractServer implements TcpServer {
         }
     }
 
-    private enum State { HEADER, BODY }
-
     /**
      * 连接级粘包拼帧上下文。
      */
     private static class Attachment {
 
         /**
-         * 长度头缓冲区
+         * 连接级读缓冲（懒分配）：长度头与消息体共用同一次 read 的结果，
+         * 避免旧实现「先读 4 字节头、再为体分配新缓冲读体」的每帧两次系统调用。
+         *
+         * <p>写模式下有效数据为 {@code [0, position)}，下一帧从 {@code position}
+         * 处开始；不足一帧时 compact 后继续 read 补数据。</p>
          */
-        final ByteBuffer headerBuf = ByteBuffer.allocate(HEADER_SIZE);
+        ByteBuffer readBuf;
 
         /**
          * 归属的 IO Selector（用于 keyFor 关闭连接时定位注册表）
@@ -1433,19 +1524,9 @@ public class JdkTcpServer extends AbstractServer implements TcpServer {
         final Selector ioSelector;
 
         /**
-         * 当前拼帧阶段
-         */
-        State state = State.HEADER;
-
-        /**
-         * 消息体长度
+         * 当前帧的消息体长度（{@link #readFrame} 解析出完整帧后写入）
          */
         int bodyLen;
-
-        /**
-         * 消息体缓冲区
-         */
-        ByteBuffer bodyBuf;
 
         /**
          * 未写完的响应字节（非阻塞写入的剩余部分，注册 OP_WRITE 后由事件循环续写）。
@@ -1469,6 +1550,17 @@ public class JdkTcpServer extends AbstractServer implements TcpServer {
         volatile boolean workerInFlight;
 
         /**
+         * worker 在途期间是否已因「新数据到达」而摘除读兴趣。
+         *
+         * <p>不派发前无条件摘读兴趣，而是让读兴趣保持注册：请求-响应式协议在
+         * worker 处理期间通常没有新数据，此时下一条请求到达会自然唤醒 Selector，
+         * 省掉 worker 完成后的 {@code wakeup()} 与一次兴趣位往返。只有数据真的
+         * 在 worker 在途时到达（流水线/批量发送），事件循环才摘读兴趣并在
+         * worker 完成后挂回，避免 level-triggered Selector 空转。</p>
+         */
+        volatile boolean readCleared;
+
+        /**
          * 连接预算是否已归还：关闭可能同时发生在 IO 线程与 worker 线程，
          * 用 CAS 保证 {@code releaseConnection()} 严格只调用一次。
          */
@@ -1484,11 +1576,39 @@ public class JdkTcpServer extends AbstractServer implements TcpServer {
         }
 
         /**
-         * 重置拼帧上下文，等待下一帧请求。
+         * 从读缓冲取出当前帧的消息体（复制成独立数组），并把后续未消费字节移到缓冲头部。
+         *
+         * <p>调用前提：{@link #readFrame} 已解析出完整帧，{@link #bodyLen} 有效。</p>
+         *
+         * @return 帧体字节
          */
-        void reset() {
-            headerBuf.clear();
-            state = State.HEADER;
-            bodyBuf = null;
+        byte[] takeBody() {
+            int len = bodyLen;
+            byte[] body = new byte[len];
+            // 绝对批量读：不影响 position，随后统一前移
+            readBuf.get(HEADER_SIZE, body, 0, len);
+            int end = HEADER_SIZE + len;
+            int remaining = readBuf.position() - end;
+            if (remaining > 0) {
+                // 同一读事件里攒下的后续帧前移，保持「下一帧从 0 开始」的不变式；
+                // 一请求一响应时 remaining 恒为 0，不产生任何拷贝。
+                System.arraycopy(readBuf.array(), end, readBuf.array(), 0, remaining);
+            }
+            readBuf.position(remaining);
+            return body;
+        }
+
+        /**
+         * 读缓冲里是否已有下一条完整帧（同一读事件里到达的流水线帧）。
+         *
+         * @return true 表示可直接派发下一帧，无需再 read
+         */
+        boolean hasBufferedFrame() {
+            ByteBuffer buf = readBuf;
+            if (buf == null || buf.position() < HEADER_SIZE) {
+                return false;
+            }
+            int len = buf.getInt(0);
+            return len > 0 && len <= MAX_BODY_SIZE && buf.position() >= HEADER_SIZE + len;
         }
     }}

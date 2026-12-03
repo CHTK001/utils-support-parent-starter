@@ -7,6 +7,9 @@ import com.chua.common.support.network.http.HttpMethod;
 import com.chua.common.support.network.server.filter.*;
 import com.chua.common.support.network.server.handler.ServerHandler;
 import com.chua.common.support.network.server.http.ConfigServer;
+import com.chua.common.support.network.server.io.IoBackendResolver;
+import com.chua.common.support.network.server.io.IoBackendSelection;
+import com.chua.common.support.network.server.io.TransportFamily;
 import com.chua.common.support.network.server.request.ServerRequest;
 import com.chua.common.support.network.server.resolver.HandlerMethodArgumentResolver;
 import com.chua.common.support.network.server.response.ServerResponse;
@@ -314,7 +317,6 @@ public abstract class AbstractServer implements ConfigServer {
             metrics.incrementErrors();
             return CompletableFuture.completedFuture(null);
         }
-        long active = metrics.getActiveRequests() + 1;
         metrics.incrementActive();
         // 延迟采样：sampleEvery<=1 时全量记录，否则按 1/sampleEvery 概率随机抽取
         // （ThreadLocalRandom 无争用；等价于旧「按请求数取模」的采样率，但省去
@@ -326,7 +328,9 @@ public abstract class AbstractServer implements ConfigServer {
             // 峰值活跃数随延迟采样同频刷新：getActiveRequests() 是 LongAdder 全量求和，
             // 分片多时是一次跨缓存行的遍历，每请求执行在十万级 RPS 下是可测的纯开销；
             // 高负载下采样点足够密集，不会漏掉真实的并发高峰（低负载时并发本就低）。
-            metrics.updatePeakActive(active);
+            // 必须放在采样分支内：它只在采样时被消费，无采样时计算纯属浪费。
+            // 此处 incrementActive() 已执行，活跃数即当前值（原实现是「自增前 +1」，等价）。
+            metrics.updatePeakActive(metrics.getActiveRequests());
         }
         long start = sampleLatency ? System.nanoTime() : 0L;
         CompletionStage<Void> stage;
@@ -548,6 +552,18 @@ public abstract class AbstractServer implements ConfigServer {
     }
 
     /**
+     * 当前实现的传输家族。
+     *
+     * <p>用于解析 I/O 后端：Netty 系实现可以选择框架 native 传输；JDK 系实现的
+     * 传输由 JVM 固定，解析结果只用于报告。子类按实际引擎覆写。</p>
+     *
+     * @return 传输家族
+     */
+    protected TransportFamily transportFamily() {
+        return TransportFamily.JDK_NIO;
+    }
+
+    /**
      * 开始
      */
     @Override
@@ -556,6 +572,9 @@ public abstract class AbstractServer implements ConfigServer {
             return;
         }
         logSettingProblems();
+        IoBackendSelection ioSelection = IoBackendResolver.resolve(setting, transportFamily());
+        setting.setEffectiveIoBackend(ioSelection);
+        log.info("[io] {}", ioSelection.summary());
         if (objectContext != null) {
             Map<String, ServerFilter> filters = objectContext.getBeanOfTypes(ServerFilter.class);
             if (filters != null) {

@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import com.chua.common.support.lang.cmd.OsFamily;
+import com.chua.common.support.network.server.io.IoBackendSelection;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -890,6 +891,28 @@ public class ServerSetting {
      */
     @Builder.Default
     private boolean inlineDispatch = false;
+
+    /**
+     * 网络 I/O 模式：{@code auto} / {@code epoll} / {@code io_uring}。
+     *
+     * <p>{@code epoll} 表示平台原生就绪型多路复用（Linux epoll、Windows IOCP、
+     * macOS/BSD kqueue）；{@code io_uring} 表示平台原生环形队列，不可用时按规则
+     * 降级到本平台 {@code epoll} 基线。JDK 系实现的传输由 JVM 固定，本配置只用于
+     * 记录与诊断。</p>
+     */
+    @Builder.Default
+    private String ioMode = "auto";
+
+    /**
+     * 显式 I/O 模式不可用时是否启动失败：true 失败，false 降级并 WARN。
+     */
+    @Builder.Default
+    private boolean ioStrict = false;
+
+    /**
+     * 最近一次启动解析出的 I/O 后端，只读诊断用。
+     */
+    private transient IoBackendSelection effectiveIoBackend;
 
     /**
      * 响应超时时间（毫秒）

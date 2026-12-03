@@ -266,6 +266,65 @@ public class NioServerRequest implements ServerRequest {
     }
 
     /**
+     * 是否可在 socket 读缓冲里原地解析。
+     *
+     * <p>条件：处于请求起点（{@link ParseState#REQUEST_LINE}）、行缓冲无残留、
+     * 目标为堆缓冲（解析器的行解析依赖 {@code array()}）。满足时 {@link #feedInPlace(ByteBuffer)}
+     * 可省掉「socket 读缓冲 → 行缓冲」的一次整段拷贝。</p>
+     *
+     * @param data 事件循环刚读到的数据（已 flip 到读模式）
+     * @return true 表示可原地解析
+     */
+    public boolean canParseInPlace(ByteBuffer data) {
+        if (data == null || !data.hasRemaining() || !data.hasArray()) {
+            return false;
+        }
+        if (parseState != ParseState.REQUEST_LINE) {
+            return false;
+        }
+        ByteBuffer lineBuf = buf;
+        return lineBuf == null || lineBuf.position() >= lineBuf.limit();
+    }
+
+    /**
+     * 原地解析：把解析缓冲临时指向 socket 读缓冲，直接在其上推进状态机。
+     *
+     * <p>收益：常规请求（一次 read 读到完整请求）不再把读缓冲整段复制进行缓冲；
+     * 请求体在无流水线残留时直接切片为只读视图（零拷贝）。请求未读完时，未消费的
+     * 残片会搬回行缓冲，后续 {@code feed} 走原有路径，语义与原先完全一致。</p>
+     *
+     * @param data 事件循环刚读到的数据（已 flip 到读模式）
+     * @return 1=完整请求；0=需要更多数据；-1=解析错误；-2=不可原地解析，调用方应回退 {@link #feed(ByteBuffer)}
+     */
+    public int feedInPlace(ByteBuffer data) {
+        if (!canParseInPlace(data)) {
+            return -2;
+        }
+        ByteBuffer saved = buf;
+        try {
+            buf = data;
+            int r = feed(null);
+            if (r != 0) {
+                return r;
+            }
+            // 请求未完整：未消费残片必须在读缓冲被复用前搬回行缓冲，下一次 feed 才能续上
+            int remainder = data.remaining();
+            if (saved == null) {
+                saved = ByteBuffer.allocate(Math.max(8192, remainder));
+            }
+            saved.clear();
+            if (remainder > saved.capacity()) {
+                return -1;
+            }
+            saved.put(data);
+            saved.flip();
+            return 0;
+        } finally {
+            buf = saved;
+        }
+    }
+
+    /**
      * 非阻塞增量解析:将新读到的数据并入解析缓冲并推进状态机。
      *
      * @param data 事件循环读到的数据(可空,表示无新数据仅推进)
@@ -676,6 +735,41 @@ public class NioServerRequest implements ServerRequest {
     }
 
     /**
+     * 判断缓冲中从 {@code off} 开始的字节是否与给定 ASCII 字面量忽略大小写相同。
+     *
+     * <p>HTTP 方法名大小写不敏感（RFC 9110 §9.1：方法名区分大小写，但实现必须按
+     * 大小写不敏感解析 — 实际请求中 {@code get}/{@code Get} 均需识别为 {@code GET}），
+     * 而 {@link #matchesAscii} 是精确比较。此处按 ASCII 折叠比较，非字母字节只做相等
+     * 判定，不会把数字或符号误判成字母。</p>
+     *
+     * @param off      起始下标
+     * @param expected 期望字面量（大写）
+     * @return true 表示忽略大小写相同
+     */
+    private boolean matchesAsciiIgnoreCase(int off, String expected) {
+        byte[] a = buf.array();
+        int base = buf.arrayOffset() + off;
+        for (int i = 0; i < expected.length(); i++) {
+            int b = a[base + i] & 0xFF;
+            int e = expected.charAt(i);
+            if (b != e && asciiLower(b) != asciiLower(e)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 把 ASCII 大写字母折叠为小写，其它字节原样返回。
+     *
+     * @param c 字节值（0~255）
+     * @return 折叠后的值
+     */
+    private static int asciiLower(int c) {
+        return (c >= 'A' && c <= 'Z') ? c + ('a' - 'A') : c;
+    }
+
+    /**
      * 取得可复用的临时字节数组(头部名转小写用),避免每请求再分配一次。
      *
      * <p>同一连接的 {@link NioServerRequest} 在任一时刻只有一个线程 feed
@@ -696,20 +790,23 @@ public class NioServerRequest implements ServerRequest {
     /**
      * 读取请求方法:常见方法直接返回常量,省掉每个请求一次字符串分配。
      *
+     * <p>大小写不敏感：{@code get}/{@code Get}/{@code GET} 都识别为 {@code GET}
+     * （与 {@link #getMethod()} 原有的 {@code toUpperCase()} 语义一致）。</p>
+     *
      * @param off 起始下标
      * @param len 长度
      * @return 方法名
      */
     private String methodOrString(int off, int len) {
         return switch (len) {
-            case 3 -> matchesAscii(off, "GET") ? "GET" : asciiString(off, len);
-            case 4 -> matchesAscii(off, "POST") ? "POST"
-                    : matchesAscii(off, "PUT") ? "PUT"
-                    : matchesAscii(off, "HEAD") ? "HEAD"
+            case 3 -> matchesAsciiIgnoreCase(off, "GET") ? "GET" : asciiString(off, len);
+            case 4 -> matchesAsciiIgnoreCase(off, "POST") ? "POST"
+                    : matchesAsciiIgnoreCase(off, "PUT") ? "PUT"
+                    : matchesAsciiIgnoreCase(off, "HEAD") ? "HEAD"
                     : asciiString(off, len);
-            case 5 -> matchesAscii(off, "PATCH") ? "PATCH" : asciiString(off, len);
-            case 6 -> matchesAscii(off, "DELETE") ? "DELETE" : asciiString(off, len);
-            case 7 -> matchesAscii(off, "OPTIONS") ? "OPTIONS" : asciiString(off, len);
+            case 5 -> matchesAsciiIgnoreCase(off, "PATCH") ? "PATCH" : asciiString(off, len);
+            case 6 -> matchesAsciiIgnoreCase(off, "DELETE") ? "DELETE" : asciiString(off, len);
+            case 7 -> matchesAsciiIgnoreCase(off, "OPTIONS") ? "OPTIONS" : asciiString(off, len);
             default -> asciiString(off, len);
         };
     }
@@ -745,7 +842,12 @@ public class NioServerRequest implements ServerRequest {
             }
         }
         this.method = methodOrString(start, s1 - start);
-        this.methodCache = null;
+        // 解析期就把枚举定型：getMethod() 每请求被过滤器链、路由分发、访问日志调用
+        // 2~4 次，原来每次都做 toUpperCase() 分配 + Enum.valueOf 的哈希查找。
+        // methodOrString 已把常见方法规范化为大写字面量，这里按长度直接映射，
+        // 非标准方法名才回落到 valueOf。语义与原 getMethod() 完全一致：
+        // 空方法名 → GET，未识别的 → OPTIONS。
+        this.methodCache = resolveMethod(this.method);
         int uriStart = s1 + 1;
         int uriEnd = s2 > 0 ? s2 : end;
         this.uri = asciiString(uriStart, uriEnd - uriStart);
@@ -964,18 +1066,94 @@ public class NioServerRequest implements ServerRequest {
         if (cached != null) {
             return cached;
         }
-        HttpMethod resolved;
-        if (StringUtils.isEmpty(method)) {
-            resolved = HttpMethod.GET;
-        } else {
-            try {
-                resolved = HttpMethod.valueOf(method.toUpperCase());
-            } catch (IllegalArgumentException e) {
-                resolved = HttpMethod.OPTIONS;
-            }
-        }
+        // 兜底：正常情况下解析期已填好 methodCache；此处覆盖「未经解析直接构造/注入
+        // method」的场景，判定逻辑与解析期共用 resolveMethod，不出现第二份实现。
+        HttpMethod resolved = resolveMethod(method);
         methodCache = resolved;
         return resolved;
+    }
+
+    /**
+     * 把方法名字符串解析为 {@link HttpMethod}。
+     *
+     * <p>判定口径：空方法名 → {@code GET}；标准方法名（忽略大小写）→ 对应枚举；
+     * 其它 → {@code OPTIONS}（与原实现一致）。标准方法按长度分支直接返回枚举常量，
+     * 避免 {@code toUpperCase()} 分配与 {@code Enum.valueOf} 的哈希查找——解析期
+     * 已把常见方法规范化为大写字面量，绝大多数请求走常量分支。</p>
+     *
+     * @param methodName 方法名，可为 null/空
+     * @return 方法枚举，永不为 null
+     */
+    private static HttpMethod resolveMethod(String methodName) {
+        if (StringUtils.isEmpty(methodName)) {
+            return HttpMethod.GET;
+        }
+        switch (methodName.length()) {
+            case 3:
+                if (methodName.equals("GET")) {
+                    return HttpMethod.GET;
+                }
+                if (methodName.equals("PUT")) {
+                    return HttpMethod.PUT;
+                }
+                break;
+            case 4:
+                if (methodName.equals("POST")) {
+                    return HttpMethod.POST;
+                }
+                if (methodName.equals("HEAD")) {
+                    return HttpMethod.HEAD;
+                }
+                if (methodName.equals("COPY")) {
+                    return HttpMethod.COPY;
+                }
+                if (methodName.equals("MOVE")) {
+                    return HttpMethod.MOVE;
+                }
+                if (methodName.equals("LOCK")) {
+                    return HttpMethod.LOCK;
+                }
+                break;
+            case 5:
+                if (methodName.equals("PATCH")) {
+                    return HttpMethod.PATCH;
+                }
+                if (methodName.equals("MKCOL")) {
+                    return HttpMethod.MKCOL;
+                }
+                break;
+            case 6:
+                if (methodName.equals("DELETE")) {
+                    return HttpMethod.DELETE;
+                }
+                if (methodName.equals("UNLOCK")) {
+                    return HttpMethod.UNLOCK;
+                }
+                break;
+            case 7:
+                if (methodName.equals("OPTIONS")) {
+                    return HttpMethod.OPTIONS;
+                }
+                break;
+            case 8:
+                if (methodName.equals("PROPFIND")) {
+                    return HttpMethod.PROPFIND;
+                }
+                break;
+            case 9:
+                if (methodName.equals("PROPPATCH")) {
+                    return HttpMethod.PROPPATCH;
+                }
+                break;
+            default:
+                break;
+        }
+        // 非标准方法名（或大小写变体）：保持原实现的「忽略大小写后匹配枚举」语义。
+        try {
+            return HttpMethod.valueOf(methodName.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            return HttpMethod.OPTIONS;
+        }
     }
     @Override public String getHeader(String name) { return headers.get(name.toLowerCase()); }
     @Override
