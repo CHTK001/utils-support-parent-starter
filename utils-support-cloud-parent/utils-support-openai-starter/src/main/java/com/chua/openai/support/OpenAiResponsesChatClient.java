@@ -516,9 +516,9 @@ public class OpenAiResponsesChatClient implements ChatClient {
      * @param streaming 是否流式
      * @return HTTP 请求
      */
-    private HttpRequest request(String prompt, boolean streaming) {
+    protected HttpRequest request(String prompt, boolean streaming) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", StringUtils.isBlank(model) ? "gpt-4o" : model);
+        body.put("model", StringUtils.isBlank(model) ? defaultModel() : model);
         String instructions = instructions();
         if (StringUtils.isNotBlank(instructions)) {
             body.put("instructions", instructions);
@@ -560,6 +560,7 @@ public class OpenAiResponsesChatClient implements ChatClient {
             body.put("text", Map.of("format", Map.of("type", responseFormat)));
         }
         body.putAll(extraBody);
+        decorateBody(body);
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(endpoint()))
                 .timeout(timeout())
                 .header("Content-Type", "application/json")
@@ -570,7 +571,41 @@ public class OpenAiResponsesChatClient implements ChatClient {
             builder.header(auth.getKey(), auth.getValue());
         }
         extraHeaders.forEach(builder::header);
+        decorate(builder);
         return builder.build();
+    }
+
+    /**
+     * 默认模型。
+     *
+     * <p>未显式配置模型时使用；子类可覆盖为自身协议或账号体系的默认模型。</p>
+     *
+     * @return 默认模型名
+     */
+    protected String defaultModel() {
+        return "gpt-4o";
+    }
+
+    /**
+     * 请求体装饰钩子。
+     *
+     * <p>在请求体序列化前调用，子类可追加或覆盖协议字段（如强制
+     * {@code store=false}）。默认不做任何处理。</p>
+     *
+     * @param body 待序列化的请求体
+     */
+    protected void decorateBody(Map<String, Object> body) {
+    }
+
+    /**
+     * 请求装饰钩子。
+     *
+     * <p>在认证头与自定义头写入后调用，子类可追加传输层要求的头
+     * （如账号标识、协议 Beta 头）。默认不做任何处理。</p>
+     *
+     * @param builder 请求构建器
+     */
+    protected void decorate(HttpRequest.Builder builder) {
     }
 
     /**
@@ -1083,7 +1118,7 @@ public class OpenAiResponsesChatClient implements ChatClient {
      *
      * @return 完整 URL
      */
-    private String endpoint() {
+    protected String endpoint() {
         String base = setting == null ? null : setting.getBaseUrl();
         if (StringUtils.isBlank(base)) {
             base = DEFAULT_URL;
