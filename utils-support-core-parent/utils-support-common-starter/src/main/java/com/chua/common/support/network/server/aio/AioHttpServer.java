@@ -669,11 +669,11 @@ public class AioHttpServer extends AbstractServer {
         if (response.isChannelClosed()) {
             return false;
         }
-        String connHeader = request.getHeader("connection");
-        if (connHeader != null) {
-            return "keep-alive".equalsIgnoreCase(connHeader.trim());
-        }
-        return "HTTP/1.1".equalsIgnoreCase(request.getHttpVersion());
+        // 与 NIO 收敛到同一口径：支持 Connection 多 token（如 "keep-alive, Upgrade"），
+        // 并对 close / 其它 token / HTTP 版本做完整判定。旧实现只做整串 equalsIgnoreCase，
+        // 会把 "keep-alive, Upgrade" 误判为不复用，与 NIO 行为不一致。
+        // NioServerRequest 在首次判定后缓存结果，AIO 每请求只需一次字段读。
+        return request.isKeepAlivePreferred();
     }
 
     /**

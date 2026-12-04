@@ -43,22 +43,9 @@ public final class WebSocketProtocol {
      * @return true 表示携带 {@code Upgrade: websocket} 头
      */
     public static boolean isUpgradeRequest(ServerRequest request) {
-        // 传入已小写的字面量：NIO/AIO 请求头键均按小写存入，getHeader 内部
-        // toLowerCase 对已小写串返回原实例，避免热路径每次分配新 String
-        String upgrade = request.getHeader("upgrade");
-        if (upgrade == null || !"websocket".equalsIgnoreCase(upgrade.trim())) {
-            return false;
-        }
-        String connection = request.getHeader("connection");
-        if (connection == null) {
-            return false;
-        }
-        for (String token : connection.split(",")) {
-            if ("upgrade".equalsIgnoreCase(token.trim())) {
-                return true;
-            }
-        }
-        return false;
+        // 判定口径收敛到 ServerRequest#isWebSocketUpgrade：默认实现走 RequestHeaderSupport，
+        // NIO/AIO 共用请求类在解析期算好标志后直接返回缓存值，不再每请求做头查找。
+        return request.isWebSocketUpgrade();
     }
 
     /**

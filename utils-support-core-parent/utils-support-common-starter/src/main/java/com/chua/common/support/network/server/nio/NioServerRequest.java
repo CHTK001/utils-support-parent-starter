@@ -5,6 +5,7 @@ import com.chua.common.support.network.http.HttpHeader;
 import com.chua.common.support.network.http.HttpMethod;
 import com.chua.common.support.network.server.request.FormFile;
 import com.chua.common.support.network.server.request.MultipartParser;
+import com.chua.common.support.network.server.request.RequestHeaderSupport;
 import com.chua.common.support.network.server.request.ServerRequest;
 import com.chua.common.support.spi.ServiceProvider;
 import lombok.extern.slf4j.Slf4j;
@@ -109,6 +110,21 @@ public class NioServerRequest implements ServerRequest {
      * 一同失效（请求行解析赋值与 {@link #resetForNextRequest()} 两处）。</p>
      */
     private HttpMethod methodCache;
+    /**
+     * WebSocket 升级判定缓存：-1 未计算、0 否、1 是。
+     *
+     * <p>每个请求在 worker 入口都要判定一次是否为升级请求；判定涉及
+     * {@code Upgrade}/{@code Connection} 两次头查找。解析结果只依赖本次请求头，
+     * 随 {@link #resetForNextRequest()} 失效，因此首次判定后缓存，后续读取只需一次字段读。</p>
+     */
+    private byte wsUpgradeCache = -1;
+    /**
+     * Keep-Alive 判定缓存：-1 未计算、0 否、1 是。
+     *
+     * <p>服务端写出响应前需要判断连接能否复用，判定要扫描 {@code Connection} 的
+     * token 列表并比较 HTTP 版本；同一请求可能被判定多次，故缓存结果。</p>
+     */
+    private byte keepAliveCache = -1;
     /**
      * URI
      */
@@ -1156,6 +1172,34 @@ public class NioServerRequest implements ServerRequest {
         }
     }
     @Override public String getHeader(String name) { return headers.get(name.toLowerCase()); }
+    /**
+     * 覆写默认判定：解析后首次调用时计算并缓存，之后退化为一次字段读。
+     *
+     * @return true 表示是 WebSocket 升级请求
+     */
+    @Override
+    public boolean isWebSocketUpgrade() {
+        byte cached = wsUpgradeCache;
+        if (cached < 0) {
+            cached = (byte) (RequestHeaderSupport.isWebSocketUpgrade(this) ? 1 : 0);
+            wsUpgradeCache = cached;
+        }
+        return cached == 1;
+    }
+    /**
+     * 覆写默认判定：解析后首次调用时计算并缓存，之后退化为一次字段读。
+     *
+     * @return true 表示客户端允许保持长连接
+     */
+    @Override
+    public boolean isKeepAlivePreferred() {
+        byte cached = keepAliveCache;
+        if (cached < 0) {
+            cached = (byte) (RequestHeaderSupport.isKeepAlivePreferred(this) ? 1 : 0);
+            keepAliveCache = cached;
+        }
+        return cached == 1;
+    }
     @Override
     public HttpHeader getHeaders() {
         HttpHeader h = HttpHeader.create();
@@ -1373,6 +1417,8 @@ public class NioServerRequest implements ServerRequest {
     public void resetForNextRequest() {
         method = null;
         methodCache = null;
+        wsUpgradeCache = -1;
+        keepAliveCache = -1;
         uri = null;
         path = null;
         queryString = null;

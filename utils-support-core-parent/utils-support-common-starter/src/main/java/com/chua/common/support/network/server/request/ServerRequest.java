@@ -46,6 +46,43 @@ public interface ServerRequest {
      */
     HttpHeader getHeaders();
     /**
+     * 获取 HTTP 协议版本。
+     *
+     * <p>默认返回 {@code HTTP/1.1}。非 HTTP 协议或无法获取版本的实现可保持默认；
+     * HTTP 传输实现应在解析请求行时覆写为真实版本，供求连接复用等语义判定使用。</p>
+     *
+     * @return 协议版本字符串
+     * @since 4.0.0.55
+     */
+    default String getHttpVersion() {
+        return "HTTP/1.1";
+    }
+    /**
+     * 判断当前请求是否希望复用连接（Keep-Alive）。
+     *
+     * <p>默认按协议语义从 {@code Connection} 头与 HTTP 版本推导，任意传输实现都可用。
+     * 传输层若在解析期已算出该结论，应覆写本方法直接返回缓存值——服务端在写出响应前
+     * 每请求都要判定一次，重复做头查找与 token 扫描是热路径上的纯开销。</p>
+     *
+     * @return true 表示客户端允许保持长连接
+     * @since 4.0.0.55
+     */
+    default boolean isKeepAlivePreferred() {
+        return RequestHeaderSupport.isKeepAlivePreferred(this);
+    }
+    /**
+     * 判断当前请求是否为 WebSocket 升级请求。
+     *
+     * <p>默认按 RFC 6455 从 {@code Upgrade}/{@code Connection} 头推导。传输实现可覆写为
+     * 解析期缓存的标志，避免每个请求都做一次头查找。</p>
+     *
+     * @return true 表示是 WebSocket 升级请求
+     * @since 4.0.0.55
+     */
+    default boolean isWebSocketUpgrade() {
+        return RequestHeaderSupport.isWebSocketUpgrade(this);
+    }
+    /**
      * 获取 Params。
      *
      * @return 查询参数 Map

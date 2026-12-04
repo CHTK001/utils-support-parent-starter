@@ -221,21 +221,25 @@ public class DefaultReactiveFilterChain implements ReactiveFilterChain {
 
         ReactiveServerFilter filter = filters.get(index++);
 
-        // 契约：过滤器停用后必须被跳过。同步 {@link ServerFilter} 直接判定 isEnabled()；
-        // 过滤链列表被 ServerFilterManager 缓存，而「过滤器热启停」只改实例标志、不重建
-        // 列表，因此必须逐请求判定，否则热切换形同虚设。响应式原生过滤器不参与该开关，
-        // 视为恒启用（仅包装的同步过滤器与 DelegatingServerFilter 支持热启停）。
-        if (filter instanceof ServerFilter syncFilter && !syncFilter.isEnabled()) {
-            if (response.isEnded()) {
-                return COMPLETED;
-            }
-            return doFilter(request, response);
+        // 契约：过滤器停用后必须被跳过。
+        //
+        // 静态适配器（内置/手动注册的同步过滤器都是这一形态）在装配期就已判定过
+        // “底层是否覆写了 isEnabled/supportPath”。未覆写时结果恒为 true/null，
+        // 直接取常量，不再每请求走 adapter.isEnabled() → delegate.isEnabled()
+        // 与 adapter.supportPath() → delegate.supportPath() 两层虚调用。
+        boolean enabled;
+        String path;
+        if (filter instanceof ServerFilterManager.StaticReactiveFilterAdapter adapter) {
+            enabled = !adapter.hasDynamicEnabled() || adapter.delegate().isEnabled();
+            path = adapter.hasDynamicSupportPath() ? adapter.delegate().supportPath() : null;
+        } else {
+            enabled = !(filter instanceof ServerFilter syncFilter) || syncFilter.isEnabled();
+            path = filter.supportPath();
         }
 
         // 路径匹配检查：Endpoint Filter 仅在路径匹配时执行
-        String path = filter.supportPath();
-        if (path != null && !matchPath(path, request.getPath())) {
-            // 路径不匹配，跳过此 filter 继续下一个
+        if (!enabled || (path != null && !matchPath(path, request.getPath()))) {
+            // 过滤器被停用或路径不匹配，跳过此 filter 继续下一个
             if (response.isEnded()) {
                 return COMPLETED;
             }
