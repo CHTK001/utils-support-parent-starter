@@ -1176,6 +1176,9 @@ public class OpencodeServerAgent implements Agent {
         }
         validateDefinition(subAgent);
         subAgents.add(subAgent);
+        if (subAgent.getChatClient() != null && StringUtils.isNotBlank(subAgent.getId())) {
+            agentChatClients.put(subAgent.getId(), subAgent.getChatClient());
+        }
         return this;
     }
 

@@ -723,6 +723,9 @@ public class AgentScopeAgent implements Agent {
     public Agent subAgent(AgentDefinition subAgent) {
         if (subAgent != null) {
             this.subAgentDefinitions.add(subAgent);
+            if (subAgent.getChatClient() != null && StringUtils.isNotBlank(subAgent.getId())) {
+                this.chatClients.put(subAgent.getId(), subAgent.getChatClient());
+            }
         }
         return this;
     }

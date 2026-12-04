@@ -1,6 +1,7 @@
 package com.chua.common.support.ai.agent;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.mcp.McpManager;
 import com.chua.common.support.ai.memory.MemoryConfig;
 import com.chua.common.support.ai.skill.SkillManager;
@@ -83,6 +84,11 @@ public class AgentDefinition {
      * 系统指令（即 system prompt）
      */
     private final String instruction;
+
+    /**
+     * 该 Agent 专属的对话客户端；为空时由调用方通过 {@code Agent.chatClient(id, client)} 绑定
+     */
+    private final ChatClient chatClient;
 
     /**
      * 是否允许启用规划
@@ -195,12 +201,13 @@ public class AgentDefinition {
                             AgentRetryConfig retryConfig, int maxToolIterations,
                             AgentCompressionConfig compressionConfig,
                             int planMaxTask, AgentDebugHook debugHook, AgentPlanHook planHook,
-                            String systemPrompt) {
+                            ChatClient chatClient, String systemPrompt) {
         this.id = id;
         this.name = name;
         this.description = description;
         this.role = role;
         this.instruction = instruction;
+        this.chatClient = chatClient;
         this.planning = planning;
         this.mcp = mcp;
         this.leader = leader;
@@ -273,6 +280,15 @@ public class AgentDefinition {
      */
     public String getInstruction() {
         return instruction;
+    }
+
+    /**
+     * 获取该 Agent 绑定的对话客户端
+     *
+     * @return 专属客户端；未绑定时为 null
+     */
+    public ChatClient getChatClient() {
+        return chatClient;
     }
 
     /**
@@ -449,6 +465,10 @@ public class AgentDefinition {
          */
         private String instruction;
         /**
+         * 该 Agent 专属的对话客户端
+         */
+        private ChatClient chatClient;
+        /**
          * 自动生成的完整系统提示词
          */
         private String systemPrompt;
@@ -567,6 +587,20 @@ public class AgentDefinition {
          */
         public Builder instruction(String instruction) {
             this.instruction = instruction;
+            return this;
+        }
+
+        /**
+         * 绑定该 Agent 专属的对话客户端。
+         *
+         * <p>声明在 {@link AgentDefinition} 上后，注册到主 Agent 时会自动完成按 id 绑定，
+         * 不需要再单独调用 {@code Agent.chatClient(id, client)}。</p>
+         *
+         * @param chatClient 对话客户端
+         * @return 当前 Builder
+         */
+        public Builder chatClient(ChatClient chatClient) {
+            this.chatClient = chatClient;
             return this;
         }
 
@@ -803,7 +837,7 @@ public class AgentDefinition {
             return new AgentDefinition(id, name, description, role,
                     instruction, planning, mcp, leader, agents,
                     mcpManager, skillManager, memory, memoryConfig, retryConfig, maxToolIterations, compressionConfig,
-                    planMaxTask, debugHook, planHook, systemPrompt);
+                    planMaxTask, debugHook, planHook, chatClient, systemPrompt);
         }
     }
 }
