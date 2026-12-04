@@ -193,6 +193,44 @@ public class AgentDefinition {
      * @param debugHook         调试 Hook
      * @param planHook          规划 Hook
      */
+    /**
+     * 兼容旧签名的构造：未绑定 {@code chatClient}，子类通过 {@code super(...)} 调用时无需改动。
+     *
+     * @param id                标识
+     * @param name              名称
+     * @param description       描述
+     * @param role              角色
+     * @param instruction       系统指令
+     * @param planning          是否启用规划
+     * @param mcp               是否启用 MCP
+     * @param leader            是否主 Agent
+     * @param agents            子 Agent 定义
+     * @param mcpManager        MCP 管理器
+     * @param skillManager      技能管理器
+     * @param memory            是否启用记忆
+     * @param memoryConfig      记忆配置
+     * @param retryConfig       重试配置
+     * @param maxToolIterations 工具轮数
+     * @param compressionConfig 压缩配置
+     * @param planMaxTask       规划子任务上限
+     * @param debugHook         调试 Hook
+     * @param planHook          规划 Hook
+     * @param systemPrompt      系统提示词
+     */
+    public AgentDefinition(String id, String name, String description, String role,
+                           String instruction, boolean planning, boolean mcp, boolean leader,
+                           List<AgentDefinition> agents,
+                           McpManager mcpManager, SkillManager skillManager,
+                           boolean memory, MemoryConfig memoryConfig,
+                           AgentRetryConfig retryConfig, int maxToolIterations,
+                           AgentCompressionConfig compressionConfig,
+                           int planMaxTask, AgentDebugHook debugHook, AgentPlanHook planHook,
+                           String systemPrompt) {
+        this(id, name, description, role, instruction, planning, mcp, leader, agents,
+                mcpManager, skillManager, memory, memoryConfig, retryConfig, maxToolIterations,
+                compressionConfig, planMaxTask, debugHook, planHook, null, systemPrompt);
+    }
+
     public AgentDefinition(String id, String name, String description, String role,
                             String instruction, boolean planning, boolean mcp, boolean leader,
                             List<AgentDefinition> agents,
