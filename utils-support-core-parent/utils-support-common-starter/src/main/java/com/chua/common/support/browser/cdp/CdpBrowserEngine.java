@@ -951,6 +951,15 @@ public class CdpBrowserEngine implements BrowserEngine {
         command.add("about:blank");
 
         Path logFile = profileDir.resolve("chrome.log");
+        // 清掉上一次进程遗留的端口/单例文件：复用 profile 时旧 DevToolsActivePort
+        // 会让新进程连到已关闭的端口（ConnectException），SingletonLock 会让新进程直接退出
+        for (String stale : new String[]{"DevToolsActivePort", "SingletonLock", "SingletonCookie", "SingletonSocket"}) {
+            try {
+                Files.deleteIfExists(profileDir.resolve(stale));
+            } catch (IOException e) {
+                log.debug("[cdp] 清理 profile 残留文件 {} 失败: {}", stale, e.getMessage());
+            }
+        }
         try {
             process = new ProcessBuilder(command)
                     .redirectErrorStream(true)
@@ -1111,6 +1120,56 @@ public class CdpBrowserEngine implements BrowserEngine {
         return value instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
     }
 
+    /**
+     * 导出当前浏览器全部 Cookie（含会话 Cookie）。
+     *
+     * <p>会话 Cookie 不落盘，浏览器正常退出就没了；需要「登录一次、下次复用」时
+     * 由调用方把结果存起来，下次启动后交给 {@link #importCookies(java.util.List)} 回写。</p>
+     *
+     * @return Cookie 参数列表（可直接回写）；浏览器未启动返回空列表
+     */
+    public List<Map<String, Object>> exportCookies() {
+        if (connection == null) {
+            return List.of();
+        }
+        try {
+            Map<String, Object> got = connection.call("Storage.getCookies", Map.of(), null,
+                    Duration.ofSeconds(10));
+            Object cookies = got == null ? null : got.get("cookies");
+            if (cookies instanceof List<?> list) {
+                List<Map<String, Object>> result = new ArrayList<>();
+                for (Object item : list) {
+                    if (item instanceof Map<?, ?> cookie) {
+                        Map<String, Object> copy = new LinkedHashMap<>();
+                        cookie.forEach((k, v) -> copy.put(String.valueOf(k), v));
+                        result.add(copy);
+                    }
+                }
+                return result;
+            }
+        } catch (RuntimeException e) {
+            log.debug("[cdp] 导出 Cookie 失败: {}", e.getMessage());
+        }
+        return List.of();
+    }
+
+    /**
+     * 回写 Cookie（含会话 Cookie）。
+     *
+     * @param cookies {@link #exportCookies()} 的结果
+     */
+    public void importCookies(List<Map<String, Object>> cookies) {
+        if (connection == null || cookies == null || cookies.isEmpty()) {
+            return;
+        }
+        try {
+            connection.call("Storage.setCookies", Map.of("cookies", cookies), null,
+                    Duration.ofSeconds(10));
+        } catch (RuntimeException e) {
+            log.debug("[cdp] 回写 Cookie 失败: {}", e.getMessage());
+        }
+    }
+
     @Override
     public void close() {
         if (closed) {
@@ -1134,13 +1193,20 @@ public class CdpBrowserEngine implements BrowserEngine {
             windows11 = false;
         }
         if (process != null) {
+            // Chrome 是进程树：只 destroy 主进程会把渲染/GPU/网络子进程留在后台，
+            // 下次复用同一 profile 时被单例机制接管，新进程直接退出
+            var children = process.descendants().toList();
+            children.forEach(ProcessHandle::destroy);
             process.destroy();
             try {
                 if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                    children.forEach(ProcessHandle::destroyForcibly);
                     process.destroyForcibly();
+                    process.waitFor(3, TimeUnit.SECONDS);
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                children.forEach(ProcessHandle::destroyForcibly);
                 process.destroyForcibly();
             }
             process = null;
