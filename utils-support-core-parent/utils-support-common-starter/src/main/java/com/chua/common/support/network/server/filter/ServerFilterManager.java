@@ -416,30 +416,6 @@ public class ServerFilterManager {
             return delegate;
         }
 
-        /**
-         * 底层过滤器是否覆写了 {@code isEnabled()}。
-         *
-         * <p>供执行链直接判定：未覆写时热路径无需再调 {@link #isEnabled()}，
-         * 直接按恒启用处理，省去一层适配器虚调用。</p>
-         *
-         * @return true 表示启用状态是动态的，需逐请求询问底层
-         */
-        boolean hasDynamicEnabled() {
-            return dynamicEnabled;
-        }
-
-        /**
-         * 底层过滤器是否覆写了 {@code supportPath()}。
-         *
-         * <p>供执行链直接判定：未覆写时绑定路径恒为 null，无需再调
-         * {@link #supportPath()}。</p>
-         *
-         * @return true 表示绑定路径是动态的，需逐请求询问底层
-         */
-        boolean hasDynamicSupportPath() {
-            return dynamicSupportPath;
-        }
-
         @Override
         public CompletionStage<Void> doFilter(ServerRequest request, ServerResponse response,
                                               ReactiveFilterChain chain) {
