@@ -1,3 +1,1 @@
 opencode-server=com.chua.deeplearning.support.agent.opencode.OpencodeServerAgent
-claude-code=com.chua.deeplearning.support.agent.cli.ClaudeCodeAgent
-codex-cli=com.chua.deeplearning.support.agent.cli.CodexCliAgent

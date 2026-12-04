@@ -14,6 +14,8 @@ import com.chua.common.support.ai.agent.AgentPlanHook;
 import com.chua.common.support.ai.agent.AgentQuestionAnswer;
 import com.chua.common.support.ai.agent.AgentResponse;
 import com.chua.common.support.ai.agent.AgentRetryConfig;
+import com.chua.common.support.ai.agent.AgentRuntimeStateProvider;
+import com.chua.common.support.ai.agent.EphemeralAgentRuntimeStateProvider;
 import com.chua.common.support.ai.agent.AgentStreamEvent;
 import com.chua.common.support.ai.agent.AgentSystemPromptBuilder;
 import com.chua.common.support.ai.agent.AgentTool;
@@ -106,6 +108,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import com.chua.common.support.utils.DigestUtils;
 import lombok.extern.slf4j.Slf4j;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.common.support.utils.CollectionUtils;
@@ -420,6 +426,21 @@ public class LangChain4jAgent implements Agent {
      * 工作目录
      */
     private String workspacePath;
+
+    /**
+     * 宿主注入的运行状态提供者；null 时使用本实例临时目录
+     */
+    private volatile AgentRuntimeStateProvider runtimeStateProvider;
+
+    /**
+     * 未注入宿主存储时的临时状态提供者
+     */
+    private final EphemeralAgentRuntimeStateProvider ownedRuntimeState = new EphemeralAgentRuntimeStateProvider();
+
+    /**
+     * 按命名空间缓存的运行状态租约
+     */
+    private final java.util.Map<String, AgentRuntimeStateProvider.State> runtimeStates = new LinkedHashMap<>();
 
     /**
      * 目标能力共享支撑
@@ -878,6 +899,78 @@ public class LangChain4jAgent implements Agent {
     }
 
     /**
+     * 注入宿主运行状态存储；未注入时只用本实例临时目录。
+     *
+     * <p>本实现没有原生会话 UUID，状态只用于把记忆与产物落到宿主控制的目录；
+     * 租约在关闭或更换提供者时释放，provider 的保留与关闭权归宿主。</p>
+     *
+     * @param provider 宿主提供者，null 恢复实例内默认
+     * @return 当前 Agent 实例
+     */
+    @Override
+    public synchronized Agent runtimeStateProvider(AgentRuntimeStateProvider provider) {
+        if (runtimeStateProvider != provider) {
+            closeRuntimeStates();
+            runtimeStateProvider = provider;
+        }
+        return this;
+    }
+
+    /**
+     * 取当前调用范围的运行状态租约（按身份缓存）。
+     *
+     * @return 状态租约或 null（未注入宿主存储时）
+     */
+    private synchronized AgentRuntimeStateProvider.State runtimeState() {
+        AgentRuntimeStateProvider provider = runtimeStateProvider;
+        if (provider == null) {
+            return null;
+        }
+        List<String> identity = new ArrayList<>();
+        identity.add("langchain4j");
+        identity.add(agentId() == null ? "" : agentId());
+        identity.add(defaultSessionId == null ? "" : defaultSessionId);
+        identity.add(StringUtils.isNotBlank(workspacePath)
+                ? Path.of(workspacePath).toAbsolutePath().normalize().toString() : "");
+        StringBuilder encoded = new StringBuilder();
+        for (String field : identity) {
+            encoded.append(field.length()).append(':').append(field);
+        }
+        String namespace = DigestUtils.sha256(encoded.toString());
+        AgentRuntimeStateProvider.State current = runtimeStates.get(namespace);
+        if (current != null) {
+            return current;
+        }
+        AgentRuntimeStateProvider.State lease = null;
+        try {
+            lease = provider.open(namespace);
+            runtimeStates.put(namespace, lease);
+            return lease;
+        } catch (IOException failure) {
+            if (lease != null) {
+                try {
+                    lease.close();
+                } catch (IOException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    /** 只释放借用租约；provider 的关闭权仍归宿主。 */
+    private synchronized void closeRuntimeStates() {
+        for (AgentRuntimeStateProvider.State state : runtimeStates.values()) {
+            try {
+                state.close();
+            } catch (IOException failure) {
+                log.debug("[LangChain4j] 运行状态租约关闭失败: {}", failure.getMessage());
+            }
+        }
+        runtimeStates.clear();
+    }
+
+    /**
      * 默认会话标识
      *
      * @param sessionId 会话标识
@@ -938,8 +1031,8 @@ public class LangChain4jAgent implements Agent {
     @Override
     public java.util.Set<String> supportedFeatures() {
         return java.util.Set.of("mode:SINGLE", "mode:AUTO", "mode:ROUTER", "mode:PLAN_AND_EXECUTE", "mode:PIPELINE", "mode:FAN_OUT", "mcp", "skills", "memory",
-                "planning", "shell-control", "decision-risk", "decision-tool", "retry", "compression",
-                "budget", "stream", "resume");
+                "planning", "plan-task-limit", "tool-iterations", "shell-control", "decision-risk", "decision-tool", "retry", "compression",
+                "budget", "stream", "resume", "runtime-state");
     }
 
     /**
@@ -2713,9 +2806,12 @@ public class LangChain4jAgent implements Agent {
         }
         if (!config.isEnabled()) return null;
         String workspace = config.getWorkspace();
-        if (workspacePath != null && workspacePath.isBlank() == false
+        String stateRoot = StringUtils.isNotBlank(workspacePath) ? workspacePath
+                : runtimeStateProvider != null && runtimeState() != null
+                        ? runtimeState().directory().toString() : null;
+        if (stateRoot != null
                 && (StringUtils.isBlank(workspace) || ".agent/memory".equals(workspace))) {
-            String resolved = workspacePath + "/.agent/memory";
+            String resolved = stateRoot + "/.agent/memory";
             return MemoryConfig.builder()
                     .enabled(config.isEnabled())
                     .store(config.getStore())
@@ -2832,6 +2928,10 @@ public class LangChain4jAgent implements Agent {
     private String resolveWorkspace() {
         if (StringUtils.isNotBlank(workspacePath)) {
             return workspacePath;
+        }
+        AgentRuntimeStateProvider.State state = runtimeState();
+        if (state != null) {
+            return state.directory().toString();
         }
         return System.getProperty("user.dir");
     }
@@ -3993,6 +4093,12 @@ public class LangChain4jAgent implements Agent {
     public void close() {
         loopGuard.interrupt();
         closeMemoryManager();
+        closeRuntimeStates();
+        try {
+            ownedRuntimeState.close();
+        } catch (IOException failure) {
+            log.debug("[LangChain4j] 临时状态目录清理失败: {}", failure.getMessage());
+        }
         this.compressionService = null;
     }
 

@@ -18,6 +18,8 @@ import com.chua.common.support.ai.agent.AgentRiskRequest;
 import com.chua.common.support.ai.agent.DecisionsAgentRiskAdjudicator;
 import com.chua.common.support.ai.agent.DecisionsAgentTool;
 import com.chua.common.support.ai.agent.AgentRetryConfig;
+import com.chua.common.support.ai.agent.AgentRuntimeStateProvider;
+import com.chua.common.support.ai.agent.EphemeralAgentRuntimeStateProvider;
 import com.chua.common.support.ai.agent.AgentStreamEvent;
 import com.chua.common.support.ai.agent.AgentBudget;
 import com.chua.common.support.ai.agent.AgentBudgetTracker;
@@ -47,6 +49,7 @@ import com.chua.common.support.ai.chat.DecisionsClient;
 import com.chua.common.support.ai.mcp.AgentToolMcpServer;
 import com.chua.common.support.ai.mcp.McpManager;
 import com.chua.common.support.ai.memory.MemoryConfig;
+import com.chua.common.support.ai.memory.MemoryEntry;
 import com.chua.common.support.ai.memory.MemoryManager;
 import com.chua.common.support.ai.skill.SkillHandler;
 import com.chua.common.support.ai.skill.SkillManager;
@@ -55,12 +58,18 @@ import com.chua.deeplearning.support.agent.AgentDecisionMcp;
 import lombok.extern.slf4j.Slf4j;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
+import reactor.core.publisher.Mono;
 
 import java.math.BigDecimal;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
@@ -77,6 +86,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.common.support.utils.CollectionUtils;
+import com.chua.common.support.utils.DigestUtils;
+import com.chua.common.support.utils.PathContainment;
 
 /**
  * 基于单个 {@code opencode serve} + HTTP/SSE 的 Agent 实现。
@@ -140,8 +151,9 @@ import com.chua.common.support.utils.CollectionUtils;
  * </ul>
  *
  * <h3>能力映射</h3>
- * <p>opencode 自管工具循环、技能、子 agent、记忆与重试，因此这些能力不是“本层转发”，
- * 而是在 {@link #ensureSession()} 前把上层配置翻译成 opencode 自己的项目配置：
+ * <p>工具循环、技能与子 agent 由 opencode 自管；宿主的<b>长期记忆与重试</b>则不写进
+ * opencode.json，而是由本层在外围兑现（轮前检索注入、轮后回写；仅整轮无进展时重试）。
+ * 其余能力在 {@link #ensureSession()} 前把上层配置翻译成 opencode 自己的项目配置：
  * {@code opencode.json}（agent / permission / mcp / compaction / skills）与
  * {@code AGENTS.md}。生成逻辑见 {@link OpencodeProjectConfig}。</p>
  *
@@ -421,7 +433,25 @@ public class OpencodeServerAgent implements Agent {
     /**
      * server 进程管理器
      */
-    private final OpencodeServerProcess server = OpencodeServerProcess.getInstance();
+    private OpencodeServerProcess server;
+
+    /** Configuration input stays instance-local until a matching native resource is borrowed. */
+    private final Map<String, String> providerCredentials = new LinkedHashMap<>();
+
+    /** Default native files are owned temporary artifacts, never a shared cache home. */
+    private final EphemeralAgentRuntimeStateProvider ownedRuntimeState = new EphemeralAgentRuntimeStateProvider();
+
+    /** Host providers and retained files are borrowed by this Agent. */
+    private volatile AgentRuntimeStateProvider runtimeStateProvider = ownedRuntimeState;
+
+    /** State and exclusive native-resource leases have separate host-owned retention policies. */
+    private AgentRuntimeStateProvider.State runtimeStateLease;
+    private AgentRuntimeStateProvider.Resource<NativeRuntime> runtimeResource;
+    private NativeRuntime nativeRuntime;
+    private String runtimeConfigurationKey;
+
+    /** Prevents sessionless calls from selecting another instance's native history. */
+    private final String ephemeralSession = java.util.UUID.randomUUID().toString();
 
     /**
      * 业务会话 ID（由上层会话编排传入，用于派生 opencode 会话）
@@ -512,6 +542,44 @@ public class OpencodeServerAgent implements Agent {
      */
     private volatile AgentCompressionConfig compressionConfig;
 
+    /** 记忆检索条数上限 */
+    private static final int MEMORY_SEARCH_LIMIT = 5;
+
+    /**
+     * 宿主侧长期记忆配置；null 或 enabled=false 表示不启用
+     */
+    private volatile MemoryConfig memoryConfig;
+
+    /**
+     * 惰性创建的记忆管理器
+     */
+    private volatile MemoryManager memoryManager;
+
+    /**
+     * 最大重试次数；-1 无限、0 不重试、N 重试 N 次
+     */
+    private volatile int maxRetries;
+
+    /**
+     * 重试退避策略
+     */
+    private volatile AgentRetryConfig.BackoffStrategy retryStrategy = AgentRetryConfig.BackoffStrategy.EXPONENTIAL;
+
+    /**
+     * 重试基础延迟（毫秒）
+     */
+    private volatile long retryBaseDelay = 1000L;
+
+    /**
+     * 重试最大等待（毫秒）
+     */
+    private volatile long retryMaxDelay = 30000L;
+
+    /**
+     * 计划子任务上限；≤0 表示不限制
+     */
+    private volatile int planMaxTask;
+
     /**
      * 是否打印生效配置
      */
@@ -589,12 +657,12 @@ public class OpencodeServerAgent implements Agent {
     /**
      * 待回答的提问：提问请求 ID -> 各问题的 questionId（顺序与提问顺序一致）
      */
-    private final Map<String, List<String>> pendingQuestionIds = new ConcurrentHashMap<>();
+    private Map<String, List<String>> pendingQuestionIds = new ConcurrentHashMap<>();
 
     /**
      * 待回答的 2.x 表单：表单请求 ID -> 字段定义（顺序与字段顺序一致）
      */
-    private final Map<String, List<FormField>> pendingFormFields = new ConcurrentHashMap<>();
+    private Map<String, List<FormField>> pendingFormFields = new ConcurrentHashMap<>();
 
     /**
      * 单条工具结果触发截断的字符数上限
@@ -835,6 +903,17 @@ public class OpencodeServerAgent implements Agent {
         return this;
     }
 
+    /** @param provider host retention policy, or null for temporary state @return this Agent */
+    @Override
+    public synchronized OpencodeServerAgent runtimeStateProvider(AgentRuntimeStateProvider provider) {
+        if (runtimeStateLease != null || activeTurn != null) {
+            throw new IllegalStateException("Cannot replace OpenCode state after native initialization");
+        }
+        if (closed) throw new IllegalStateException("Agent is closed");
+        runtimeStateProvider = provider == null ? ownedRuntimeState : provider;
+        return this;
+    }
+
     @Override
     public OpencodeServerAgent shellTool(boolean enabled) {
         this.shellEnabled = enabled;
@@ -853,8 +932,7 @@ public class OpencodeServerAgent implements Agent {
     /** {@inheritDoc} */
     @Override
     public OpencodeServerAgent decisionConfig(AgentDecisionConfig config) {
-        AgentDecisionConfig effective = config != null ? config : AgentDecisionConfig.disabled();
-        this.decisionConfig = effective;
+        this.decisionConfig = config != null ? config : AgentDecisionConfig.disabled();
         return this;
     }
 
@@ -869,9 +947,10 @@ public class OpencodeServerAgent implements Agent {
     /** {@inheritDoc} */
     @Override
     public java.util.Set<String> supportedFeatures() {
-        return java.util.Set.of("mode:SINGLE", "mode:AUTO", "mode:ROUTER", "mode:PLAN_AND_EXECUTE",
-                "mcp", "skills", "planning", "shell-control", "decision-risk", "decision-tool",
-                "compression", "budget", "stream", "resume");
+        return java.util.Set.of("runtime-state", "mode:SINGLE", "mode:AUTO", "mode:ROUTER", "mode:PLAN_AND_EXECUTE",
+                "mode:PIPELINE", "mode:FAN_OUT",
+                "mcp", "skills", "memory", "planning", "plan-task-limit", "tool-iterations", "shell-control",
+                "decision-risk", "decision-tool", "retry", "compression", "budget", "stream", "resume");
     }
 
     /**
@@ -903,24 +982,18 @@ public class OpencodeServerAgent implements Agent {
     /**
      * 设置运行模式。
      *
-     * <p>opencode 是进程外服务，原生没有顺序/并行多 agent 编排原语，
-     * 因此 {@link AgentMode#PIPELINE} 与 {@link AgentMode#FAN_OUT} 无法在本实现内模拟，
-     * 传入即抛 {@link UnsupportedOperationException}（契约允许的引擎限制，非缺陷）；
-     * 需要编排时请改用 goal 循环或由调用方自行编排多个 agent。</p>
+     * <p>opencode 原生没有顺序/并行多 agent 编排原语，但平台契约要求这两种模式；
+     * 本实现在适配层复用 {@link AgentTaskOrchestrator} 这一与其它引擎完全相同的编排内核：
+     * 按已绑定子 Agent 的 ChatClient 串行链接（PIPELINE）或并行聚合（FAN_OUT），
+     * 不依赖 opencode 自己的子 agent 机制。</p>
      */
     @Override
     public OpencodeServerAgent mode(AgentMode mode) {
         AgentMode value = mode == null ? AgentMode.SINGLE : mode;
-        switch (value) {
-            case PIPELINE, FAN_OUT -> throw new UnsupportedOperationException(
-                    "opencode 原生没有顺序/并行多 agent 编排原语，无法实现 " + value
-                            + "；请改用 goal 循环或调用方自行编排");
-            case PLAN_AND_EXECUTE -> {
-                this.planEnabled = true;
-                this.mode = value;
-            }
-            default -> this.mode = value;
+        if (value == AgentMode.PLAN_AND_EXECUTE) {
+            this.planEnabled = true;
         }
+        this.mode = value;
         return this;
     }
 
@@ -1123,81 +1196,180 @@ public class OpencodeServerAgent implements Agent {
         return loopGuard;
     }
 
+    /**
+     * 宿主侧长期记忆配置。
+     *
+     * <p>opencode 的会话历史由服务端自管；本配置只承载<b>宿主侧长期记忆</b>：
+     * 每轮开始前按输入检索相关条目并注入 prompt，轮次正常完成后把「用户 / 助手」
+     * 对话写回存储。存储与检索都在宿主 JVM 内完成，不写进 opencode.json，
+     * 也不向子进程传凭据。</p>
+     *
+     * @param memoryConfig 记忆体配置；null 表示关闭宿主侧记忆
+     * @return 当前 agent（链式）
+     */
     @Override
     public OpencodeServerAgent memoryConfig(MemoryConfig memoryConfig) {
-        if (memoryConfig == null) {
-            return this;
-        }
-        throw new UnsupportedOperationException(
-                "opencode 自管会话记忆，不接受进程内 MemoryConfig；"
-                        + "如需项目级长期记忆，请写入 AGENTS.md 或改为 opencode 技能");
+        this.memoryConfig = memoryConfig;
+        return this;
+    }
+
+    @Override
+    public MemoryManager getMemoryManager() {
+        return resolveMemoryManager();
     }
 
     /**
-     * 重试次数：opencode 在独立进程内自管重试，适配层无法插入重试钩子。
+     * 惰性解析记忆管理器：未配置或显式关闭时返回 null，不创建空存储。
      *
-     * <p>本方法只接受「不启用重试」的取值（{@code 0}）。一旦要求真正重试
-     * （{@code > 0} 或 {@code -1} 无限重试）就显式失败，避免出现
-     * 「存下来但从不生效」的静默失配。</p>
+     * @return 记忆管理器或 null
+     */
+    private MemoryManager resolveMemoryManager() {
+        MemoryConfig config = memoryConfig;
+        if (config == null || !config.isEnabled()) {
+            return null;
+        }
+        MemoryManager current = memoryManager;
+        if (current != null) {
+            return current;
+        }
+        synchronized (this) {
+            current = memoryManager;
+            if (current == null) {
+                current = new MemoryManager(config);
+                memoryManager = current;
+            }
+        }
+        return current;
+    }
+
+    /**
+     * 关闭并清空记忆管理器；注入的存储由宿主持有，不在此释放。
+     */
+    private void closeMemoryManager() {
+        MemoryManager current = memoryManager;
+        memoryManager = null;
+        if (current != null) {
+            try {
+                current.close();
+            } catch (Exception e) {
+                log.debug("[opencode-server] 关闭记忆管理器失败: {}", e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * 组装本轮实际发送的文本：相关长期记忆 + 计划子任务上限。
      *
-     * @param maxRetries 最大重试次数，只有 {@code 0} 被接受
+     * @param input 已过内容护栏的输入
+     * @return 实际发送文本
+     */
+    private String preparePrompt(String input) {
+        String prepared = input;
+        MemoryManager manager = resolveMemoryManager();
+        if (manager != null && StringUtils.isNotBlank(prepared)) {
+            try {
+                List<MemoryEntry> entries = manager.search(prepared, MEMORY_SEARCH_LIMIT);
+                if (entries != null && !entries.isEmpty()) {
+                    StringBuilder sb = new StringBuilder("【相关长期记忆】\n");
+                    for (MemoryEntry entry : entries) {
+                        if (entry != null && StringUtils.isNotBlank(entry.getContent())) {
+                            sb.append("- ").append(entry.getContent()).append('\n');
+                        }
+                    }
+                    sb.append('\n').append(prepared);
+                    prepared = sb.toString();
+                }
+            } catch (Exception e) {
+                log.warn("[opencode-server] 记忆检索失败，跳过注入: {}", e.getMessage());
+            }
+        }
+        if (planMaxTask > 0 && (planEnabled || planMode)) {
+            prepared = "【规划约束】本轮计划最多拆分为 " + planMaxTask + " 个子任务。\n\n" + prepared;
+        }
+        return prepared;
+    }
+
+    /**
+     * 轮次完成后回写长期记忆。
+     *
+     * @param input  用户输入
+     * @param output 助手输出
+     */
+    private void autoSaveMemory(String input, String output) {
+        MemoryManager manager = resolveMemoryManager();
+        if (manager == null || input == null || StringUtils.isBlank(output)) {
+            return;
+        }
+        try {
+            manager.saveFromConversation("用户: " + input + "\n助手: " + output, sessionId, agentId());
+        } catch (Exception e) {
+            log.warn("[opencode-server] 记忆保存失败: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 最大重试次数。
+     *
+     * <p>重试在适配层完成，但只覆盖「整轮没有任何进展」的失败（会话建立/传输失败，
+     * 通常表现为单个 ERROR 事件后结束）。opencode 会在工作目录真实执行工具，
+     * 已产生正文或工具事件后重放会重复副作用，因此那种情况一律不重试。</p>
+     *
+     * @param maxRetries -1 无限、0 不重试、N 重试 N 次
      * @return 当前 agent（链式）
      */
     @Override
     public OpencodeServerAgent maxRetries(int maxRetries) {
-        if (maxRetries != 0) {
-            throw new UnsupportedOperationException(
-                    "opencode 在独立进程内自管重试，进程内 maxRetries 不会生效；"
-                            + "请在 opencode 侧配置 provider 重试，或用 RetryFlow 包裹 run()/chat() 在外部重试");
-        }
+        this.maxRetries = maxRetries;
         return this;
     }
 
     /**
-     * 重试退避策略：opencode 自管重试间隔，进程内策略无从生效。
+     * 重试退避策略；{@code null} 保持当前策略。
      *
-     * @param strategy 退避策略，只有 {@code null} 被接受
+     * @param strategy 退避策略
      * @return 当前 agent（链式）
      */
     @Override
     public OpencodeServerAgent retryBackoff(AgentRetryConfig.BackoffStrategy strategy) {
         if (strategy != null) {
-            throw new UnsupportedOperationException(
-                    "opencode 在独立进程内自管重试退避，retryBackoff 不会生效；"
-                            + "请在 opencode 侧配置 provider 重试，或用 RetryFlow 配置退避策略");
+            this.retryStrategy = strategy;
         }
         return this;
     }
 
     /**
-     * 重试基础延迟：opencode 自管重试间隔，进程内延迟无从生效。
+     * 重试基础延迟；非正数保持当前取值。
      *
-     * @param baseDelayMillis 基础延迟（毫秒），只有 {@code <= 0} 被接受
+     * @param baseDelayMillis 基础延迟（毫秒）
      * @return 当前 agent（链式）
      */
     @Override
     public OpencodeServerAgent retryBaseDelay(long baseDelayMillis) {
         if (baseDelayMillis > 0) {
-            throw new UnsupportedOperationException(
-                    "opencode 在独立进程内自管重试延迟，retryBaseDelay 不会生效；"
-                            + "请在 opencode 侧配置 provider 重试，或用 RetryFlow 设置基础延迟");
+            this.retryBaseDelay = baseDelayMillis;
         }
         return this;
     }
 
     /**
-     * 完整重试配置：与 {@link #maxRetries(int)} 同口径，只接受不启用重试的配置。
+     * 完整重试配置；{@code null} 忽略。
      *
-     * @param retryConfig 重试配置，{@code null} 或 {@code maxRetries == 0} 被接受
+     * @param retryConfig 重试配置
      * @return 当前 agent（链式）
      */
     @Override
     public OpencodeServerAgent retryConfig(AgentRetryConfig retryConfig) {
-        if (retryConfig != null && retryConfig.getMaxRetries() != 0) {
-            throw new UnsupportedOperationException(
-                    "opencode 在独立进程内自管重试，retryConfig.maxRetries="
-                            + retryConfig.getMaxRetries() + " 不会生效；"
-                            + "请在 opencode 侧配置 provider 重试，或用 RetryFlow 包裹 run()/chat()");
+        if (retryConfig != null) {
+            this.maxRetries = retryConfig.getMaxRetries();
+            if (retryConfig.getBackoffStrategy() != null) {
+                this.retryStrategy = retryConfig.getBackoffStrategy();
+            }
+            if (retryConfig.getBaseDelayMillis() > 0) {
+                this.retryBaseDelay = retryConfig.getBaseDelayMillis();
+            }
+            if (retryConfig.getMaxDelayMillis() > 0) {
+                this.retryMaxDelay = retryConfig.getMaxDelayMillis();
+            }
         }
         return this;
     }
@@ -1225,12 +1397,19 @@ public class OpencodeServerAgent implements Agent {
         return this;
     }
 
+    /**
+     * 计划子任务上限。
+     *
+     * <p>opencode 的 plan 由原生 agent 产出，本层拿不到结构化计划可裁剪；这里把上限
+     * 写进本轮 prompt 的规划约束（与 langchain4j 的 {@code producePlan} 同为提示级约束），
+     * 而不是声明一个无法兑现的硬限制。</p>
+     *
+     * @param planMaxTask 最大子任务数；≤0 表示不限制
+     * @return 当前 agent（链式）
+     */
     @Override
     public OpencodeServerAgent planMaxTask(int planMaxTask) {
-        if (planMaxTask > 0) {
-            throw new UnsupportedOperationException(
-                    "opencode 没有计划子任务上限配置；请改用 maxToolIterations(steps) 或把任务拆分写进 prompt");
-        }
+        this.planMaxTask = planMaxTask;
         return this;
     }
 
@@ -1408,14 +1587,8 @@ public class OpencodeServerAgent implements Agent {
             if (StringUtils.isBlank(replyId)) {
                 return Flux.just(errorEvent("提问请求 ID 为空"));
             }
-            if (!pendingQuestionIds.containsKey(replyId)) {
-                return Flux.just(errorEvent("未找到待回答的提问: " + replyId));
-            }
             try {
-                SessionContext context = currentSession;
-                if (context == null) {
-                    context = ensureSession();
-                }
+                SessionContext context = requirePendingSession(replyId, true);
                 SessionContext session = context;
                 List<List<String>> ordered = orderAnswers(replyId, answers);
                 return streamTurn(session, () -> replyQuestion(session, replyId, ordered),
@@ -1437,19 +1610,6 @@ public class OpencodeServerAgent implements Agent {
     @Override
     public AgentDefinition getDefinition() {
         return definition;
-    }
-
-    /**
-     * opencode 自管会话记忆，进程内没有 {@code MemoryManager}。
-     *
-     * <p>显式返回 null 而不是沿用接口默认值，避免调用方误以为可以拿到进程内记忆管理器
-     * 去做读写或 {@code saveFromConversation}。需要项目级长期记忆请写 {@code AGENTS.md}。</p>
-     *
-     * @return 恒为 null
-     */
-    @Override
-    public MemoryManager getMemoryManager() {
-        return null;
     }
 
     @Override
@@ -1479,18 +1639,20 @@ public class OpencodeServerAgent implements Agent {
 
     @Override
     public void close() {
+        if (closed) return;
         closed = true;
-        pendingQuestionIds.clear();
-        pendingFormFields.clear();
         Turn turn = activeTurn;
         if (turn != null) {
             turn.closeQuietly();
             if (!turn.isFinished()) {
+                clearPendingRequests();
                 requestInterrupt(turn.context);
             }
         }
         currentSession = null;
+        closeRuntimeState();
         closeDecisionToolServer();
+        closeMemoryManager();
     }
 
     /**
@@ -1506,6 +1668,10 @@ public class OpencodeServerAgent implements Agent {
 
     @Override
     public AgentResponse run(String input) {
+        if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
+            return com.chua.common.support.ai.agent.AgentTaskOrchestrator.run(
+                    this, mode, input, getSubAgents(), agentChatClients);
+        }
         StringBuilder output = new StringBuilder();
         AtomicReference<AiUsage> usage = new AtomicReference<>();
         AtomicReference<String> error = new AtomicReference<>();
@@ -1545,7 +1711,98 @@ public class OpencodeServerAgent implements Agent {
 
     @Override
     public Flux<AgentStreamEvent> runStream(String input) {
+        if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
+            return com.chua.common.support.ai.agent.AgentTaskOrchestrator.runStream(
+                    this, mode, input, getSubAgents(), agentChatClients);
+        }
         return runStream(input, "stream");
+    }
+
+    /**
+     * 带重试的流式入口。
+     *
+     * <p>只重试「整轮没有任何进展」的失败：会话建立/传输失败通常会以一个 ERROR 事件
+     * 结束，此时把 ERROR 暂存，若本轮没有发出任何正文/工具事件且仍有重试额度，就
+     * 按退避等待后重新发起；一旦有进展，暂存的 ERROR 原样下发，不重放已执行的工具。</p>
+     *
+     * @param input    输入文本
+     * @param evalMode 评测记录中的模式标签（sync / stream）
+     * @return 事件流
+     */
+    private Flux<AgentStreamEvent> runStream(String input, String evalMode) {
+        if (maxRetries == 0) {
+            return runStreamOnce(input, evalMode);
+        }
+        return runStreamAttempt(input, evalMode, 0);
+    }
+
+    /**
+     * 单个重试轮次。
+     *
+     * @param input    输入文本
+     * @param evalMode 评测模式标签
+     * @param attempt  当前已重试次数
+     * @return 事件流
+     */
+    private Flux<AgentStreamEvent> runStreamAttempt(String input, String evalMode, int attempt) {
+        return Flux.defer(() -> {
+            List<AgentStreamEvent> heldErrors = new ArrayList<>();
+            AtomicBoolean progressed = new AtomicBoolean(false);
+            return runStreamOnce(input, evalMode)
+                    .concatMap(event -> {
+                        if (event == null) {
+                            return Flux.empty();
+                        }
+                        if (event.getType() == AgentStreamEvent.Type.ERROR && !progressed.get()) {
+                            heldErrors.add(event);
+                            return Flux.empty();
+                        }
+                        if (event.getType() != null && event.getType() != AgentStreamEvent.Type.ERROR) {
+                            progressed.set(true);
+                        }
+                        return Flux.just(event);
+                    })
+                    .concatWith(Flux.defer(() -> {
+                        if (progressed.get() || !retryable(attempt)) {
+                            return Flux.fromIterable(heldErrors);
+                        }
+                        return Mono.delay(Duration.ofMillis(retryDelayMillis(attempt)))
+                                .thenMany(runStreamAttempt(input, evalMode, attempt + 1));
+                    }))
+                    .onErrorResume(error -> {
+                        if (progressed.get() || !retryable(attempt)) {
+                            return Flux.error(error);
+                        }
+                        return Mono.delay(Duration.ofMillis(retryDelayMillis(attempt)))
+                                .thenMany(runStreamAttempt(input, evalMode, attempt + 1));
+                    });
+        });
+    }
+
+    /**
+     * 是否还能重试：-1 无限，其余按次数；已请求中断则不再重试。
+     *
+     * @param attempt 已重试次数
+     * @return true 表示可重试
+     */
+    private boolean retryable(int attempt) {
+        return (maxRetries < 0 || attempt < maxRetries) && !isInterrupted();
+    }
+
+    /**
+     * 按退避策略计算等待时长，并受最大等待封顶。
+     *
+     * @param attempt 已重试次数（从 0 开始）
+     * @return 等待毫秒数
+     */
+    private long retryDelayMillis(int attempt) {
+        long delay;
+        switch (retryStrategy) {
+            case FIXED -> delay = retryBaseDelay;
+            case LINEAR -> delay = retryBaseDelay * (attempt + 1L);
+            default -> delay = retryBaseDelay * (1L << Math.min(attempt, 20));
+        }
+        return Math.max(0L, Math.min(delay, retryMaxDelay));
     }
 
     /**
@@ -1560,7 +1817,7 @@ public class OpencodeServerAgent implements Agent {
      * @param evalMode 评测记录中的模式标签（sync / stream）
      * @return 事件流
      */
-    private Flux<AgentStreamEvent> runStream(String input, String evalMode) {
+    private Flux<AgentStreamEvent> runStreamOnce(String input, String evalMode) {
         // 内容护栏：用户输入边界（注入默认阻断；脱敏命中替换后放行）
         AgentContentVerdict inputVerdict = inspectUserInput(input);
         if (inputVerdict.action() == AgentContentVerdict.Action.BLOCK) {
@@ -1603,7 +1860,7 @@ public class OpencodeServerAgent implements Agent {
                             resolveModelRef(), shellEnabled, mode);
                 }
                 SessionContext context = ensureSession();
-                return streamTurn(context, () -> sendPrompt(context, guardedInput), tracker)
+                return streamTurn(context, () -> sendPrompt(context, preparePrompt(guardedInput)), tracker)
                         .timeout(Duration.ofSeconds(resolveTurnTimeoutSeconds()));
             } catch (Throwable t) {
                 return Flux.just(errorEvent(messageOf(t)));
@@ -1619,8 +1876,10 @@ public class OpencodeServerAgent implements Agent {
                     }
                 }
                 case COMPLETE -> {
-                    evalComplete.set(true);
-                    evalUsage.set(event.getUsage());
+                    if (evalComplete.compareAndSet(false, true)) {
+                        evalUsage.set(event.getUsage());
+                        autoSaveMemory(guardedInput, evalOutput.toString());
+                    }
                 }
                 case ERROR -> evalError.set(event.getToolOutput());
                 default -> {
@@ -1695,10 +1954,7 @@ public class OpencodeServerAgent implements Agent {
             }
             final String guardedFeedback = feedbackVerdict.content() != null ? feedbackVerdict.content() : feedback;
             try {
-                SessionContext context = currentSession;
-                if (context == null) {
-                    context = ensureSession();
-                }
+                SessionContext context = requirePendingSession(replyId, false);
                 SessionContext session = context;
                 return streamTurn(session, () -> replyPermissions(session, replyId, decisions, guardedFeedback),
                         newBudgetTracker())
@@ -1716,12 +1972,23 @@ public class OpencodeServerAgent implements Agent {
      */
     private SessionContext ensureSession() {
         Path workspacePath = resolveWorkspacePath();
-        applyProjectConfig(workspacePath);
+        String configuration = projectConfig(workspacePath);
+        attachRuntimeState(workspacePath, configuration);
+        if (nativeRuntime.hasPendingRequests() && !server.isRunning()) {
+            clearPendingRequests();
+            throw new IllegalStateException("待处理请求已失效，请重新发起运行");
+        }
         OpencodeServerProcess.ServerInfo serverInfo = server.ensureStarted();
         String directory = resolveWorkspace(workspacePath);
         String opencodeSessionId = deriveSessionId(directory);
         OpencodeHttpClient client = serverInfo.newClient(directory);
+        if (!nativeRuntime.permissionsPrepared) {
+            serverInfo = prepareNativePermissions(workspacePath, client);
+            client = serverInfo.newClient(directory);
+            nativeRuntime.permissionsPrepared = true;
+        }
         OpencodeApiProfile profile = OpencodeApiProfile.detect(client);
+        verifyNativePermissions(client);
         String sessionPath = SESSION_PATH + "/" + opencodeSessionId;
         if (!exists(client, sessionPath)) {
             createSession(client, opencodeSessionId, directory);
@@ -1731,6 +1998,86 @@ public class OpencodeServerAgent implements Agent {
         SessionContext context = new SessionContext(client, opencodeSessionId, directory, profile);
         currentSession = context;
         return context;
+    }
+
+    /** A vanished or expired native wait must fail before creating a replacement process or session. */
+    private SessionContext requirePendingSession(String replyId, boolean question) {
+        Path workspacePath = resolveWorkspacePath();
+        attachRuntimeState(workspacePath, projectConfig(workspacePath));
+        boolean pending = StringUtils.isNotBlank(replyId) && (question
+                ? nativeRuntime.pendingQuestionIds.containsKey(replyId)
+                : nativeRuntime.pendingPermissions.contains(replyId));
+        if (!pending || !server.isRunning()) {
+            clearPendingRequests();
+            throw new IllegalStateException("待处理请求已失效，请重新发起运行");
+        }
+        return ensureSession();
+    }
+
+    /** Includes discovered parent and project Agents before any prompt can reach their native tools. */
+    private OpencodeServerProcess.ServerInfo prepareNativePermissions(Path workspacePath, OpencodeHttpClient client) {
+        JsonNode discovered = nativeAgents(client);
+        if (!discovered.isArray() || discovered.isEmpty()) {
+            throw new IllegalStateException("运行环境未提供可验证的工具权限，请检查 Agent 配置");
+        }
+        List<String> names = new ArrayList<>();
+        discovered.forEach(agent -> names.add(agent.path("id").asText()));
+        String configured = projectConfig(workspacePath, names);
+        server.configure(nativeRuntime.directory, workspacePath, configured);
+        return server.ensureStarted();
+    }
+
+    /** Checks the rules actually loaded by the native runtime before tools or pending replies can execute. */
+    private void verifyNativePermissions(OpencodeHttpClient client) {
+        JsonNode agents = nativeAgents(client);
+        if (!agents.isArray() || agents.isEmpty()) {
+            throw new IllegalStateException("运行环境未提供可验证的工具权限，请检查 Agent 配置");
+        }
+        String expected = Boolean.FALSE.equals(shellEnabled)
+                ? OpencodeProjectConfig.PERMISSION_DENY : OpencodeProjectConfig.PERMISSION_ASK;
+        boolean selectedExists = false;
+        String selected = effectiveAgentName();
+        for (JsonNode agent : agents) {
+            if (selected == null || selected.equals(agent.path("id").asText())) selectedExists = true;
+            JsonNode permissions = agent.path("permissions");
+            int guard = -1;
+            for (int index = 0; index < permissions.size(); index++) {
+                JsonNode rule = permissions.get(index);
+                if ("bash".equals(rule.path("action").asText())
+                        && "*".equals(rule.path("resource").asText())
+                        && expected.equals(rule.path("effect").asText())) guard = index;
+            }
+            if (guard < 0) throw new IllegalStateException("项目工具权限与托管配置冲突，请检查 Agent 配置");
+            for (int index = guard + 1; index < permissions.size(); index++) {
+                JsonNode rule = permissions.get(index);
+                String action = rule.path("action").asText();
+                boolean matchesShell = "bash".matches(action.chars().mapToObj(c -> c == '*' ? ".*"
+                        : c == '?' ? "." : java.util.regex.Pattern.quote(Character.toString((char) c)))
+                        .collect(Collectors.joining()));
+                if (matchesShell && !expected.equals(rule.path("effect").asText())) {
+                    throw new IllegalStateException("项目工具权限与托管配置冲突，请检查 Agent 配置");
+                }
+            }
+        }
+        if (!selectedExists) throw new IllegalStateException("运行环境未加载所选 Agent，请检查 Agent 配置");
+    }
+
+    /** Native plugin discovery can complete after health becomes ready; wait without sending a prompt. */
+    private static JsonNode nativeAgents(OpencodeHttpClient client) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+        JsonNode agents;
+        do {
+            JsonNode response = client.getJson("/api/agent");
+            agents = response.isArray() ? response : response.path("data");
+            if (agents.isArray() && !agents.isEmpty()) return agents;
+            try {
+                Thread.sleep(100L);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("运行准备已被中断", interrupted);
+            }
+        } while (System.nanoTime() < deadline);
+        return agents;
     }
 
     /**
@@ -1780,9 +2127,13 @@ public class OpencodeServerAgent implements Agent {
                 requestId = replyId;
             }
             String reply = permissionReplyOf(decision);
+            if (nativeRuntime == null || !nativeRuntime.pendingPermissions.contains(requestId)) {
+                throw new IllegalStateException("待审批请求已失效，请重新发起运行");
+            }
             Map<String, Object> body = permissionReplyBody(context.profile(), reply, feedback);
             context.client().postNoContent(SESSION_PATH + "/" + context.sessionId()
                     + "/permission/" + requestId + "/reply", body);
+            nativeRuntime.pendingPermissions.remove(requestId);
         }
     }
 
@@ -2005,6 +2356,7 @@ public class OpencodeServerAgent implements Agent {
                 boolean finished = turn.isFinished();
                 turn.closeQuietly();
                 if (!finished) {
+                    clearPendingRequests();
                     requestInterrupt(context);
                 }
             });
@@ -2045,15 +2397,136 @@ public class OpencodeServerAgent implements Agent {
     private Path resolveWorkspacePath() {
         String value = workspace;
         if (StringUtils.isBlank(value)) {
-            value = System.getProperty("user.dir");
+            throw new IllegalStateException("OpenCode requires an existing explicit Agent workspace");
         }
         Path path = Paths.get(value).toAbsolutePath().normalize();
-        try {
-            Files.createDirectories(path);
-        } catch (Exception e) {
-            throw new IllegalStateException("创建工作目录失败: " + path, e);
-        }
+        if (!Files.isDirectory(path)) throw new IllegalStateException("OpenCode workspace does not exist");
         return path;
+    }
+
+    /** Selects only a namespace; the host decides where native files are retained. */
+    private synchronized void attachRuntimeState(Path workspacePath, String configuration) {
+        if (closed) throw new IllegalStateException("Agent is closed");
+        String configurationKey = DigestUtils.sha256(com.chua.common.support.lang.json.Json.toJson(
+                List.of(configuration, new java.util.TreeMap<>(providerCredentials))));
+        if (runtimeResource != null && !configurationKey.equals(runtimeConfigurationKey)) {
+            throw new IllegalStateException("运行配置已更改，请重新创建 Agent");
+        }
+        if (runtimeStateLease == null) {
+            try {
+                String identity = com.chua.common.support.lang.json.Json.toJson(List.of("opencode-server",
+                        workspacePath.toRealPath().toString(), agentId(),
+                        StringUtils.isBlank(sessionId) ? ephemeralSession : sessionId));
+                runtimeStateLease = runtimeStateProvider.open(DigestUtils.sha256(identity));
+                Path directory = runtimeStateLease.directory().toAbsolutePath().normalize();
+                if (!Files.isDirectory(directory)) throw new IllegalStateException("OpenCode state directory must exist");
+                Path resourceDirectory = PathContainment.requireUnaliased(directory, directory.resolve(configurationKey));
+                runtimeResource = runtimeStateLease.acquireResource(configurationKey, NativeRuntime.class,
+                        () -> new NativeRuntime(resourceDirectory, workspacePath, configuration, providerCredentials));
+                nativeRuntime = runtimeResource.value();
+                runtimeConfigurationKey = configurationKey;
+                server = nativeRuntime.server;
+                pendingQuestionIds = nativeRuntime.pendingQuestionIds;
+                pendingFormFields = nativeRuntime.pendingFormFields;
+            } catch (IOException | OverlappingFileLockException failure) {
+                closeRuntimeState();
+                throw new IllegalStateException("OpenCode runtime state could not be acquired", failure);
+            } catch (RuntimeException failure) {
+                closeRuntimeState();
+                throw failure;
+            }
+        }
+    }
+
+    /** Returns a pending native resource to host retention; default providers close it immediately. */
+    private synchronized void closeRuntimeState() {
+        try {
+            if (runtimeResource != null && nativeRuntime != null && nativeRuntime.hasPendingRequests()) {
+                runtimeResource.retain();
+            }
+        } catch (RuntimeException failure) {
+            log.debug("[opencode] native resource retention unavailable during shutdown", failure);
+        } finally {
+            try {
+                if (runtimeResource != null) runtimeResource.close();
+            } catch (IOException | RuntimeException failure) {
+                log.debug("[opencode] native resource release failed", failure);
+            }
+        }
+        runtimeResource = null;
+        nativeRuntime = null;
+        runtimeConfigurationKey = null;
+        server = null;
+        pendingQuestionIds = new ConcurrentHashMap<>();
+        pendingFormFields = new ConcurrentHashMap<>();
+        try {
+            if (runtimeStateLease != null) runtimeStateLease.close();
+        } catch (IOException | RuntimeException failure) { log.debug("[opencode] state lease close failed", failure); }
+        runtimeStateLease = null;
+        try { ownedRuntimeState.close(); }
+        catch (IOException failure) { throw new IllegalStateException("OpenCode temporary artifacts could not be removed", failure); }
+    }
+
+    /** Forgets native waits after a terminal result or cancellation, never after a pause. */
+    private void clearPendingRequests() {
+        NativeRuntime runtime = nativeRuntime;
+        if (runtime != null) runtime.clearPendingRequests();
+    }
+
+    /** Host-retainable native process and opaque waiting metadata, never a platform session store. */
+    private static final class NativeRuntime implements AutoCloseable {
+        private final Path directory;
+        private final OpencodeServerProcess server = OpencodeServerProcess.create();
+        private final Map<String, List<String>> pendingQuestionIds = new ConcurrentHashMap<>();
+        private final Map<String, List<FormField>> pendingFormFields = new ConcurrentHashMap<>();
+        private final java.util.Set<String> pendingPermissions = ConcurrentHashMap.newKeySet();
+        private FileChannel lockChannel;
+        private FileLock lock;
+        private boolean permissionsPrepared;
+
+        /** Acquires a checked native directory lock before any child process can be started. */
+        private NativeRuntime(Path directory, Path workspace, String configuration,
+                              Map<String, String> credentials) throws IOException {
+            this.directory = directory;
+            Files.createDirectories(directory);
+            Path lockPath = PathContainment.requireUnaliased(directory, directory.resolve("runtime.lock"));
+            try {
+                lockChannel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                lock = lockChannel.tryLock();
+                if (lock == null) throw new IOException("This OpenCode session already has an active runtime");
+                server.configure(directory, workspace, configuration);
+                credentials.forEach(server::providerCredential);
+            } catch (IOException | RuntimeException failure) {
+                try { close(); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+                throw failure;
+            }
+        }
+
+        /** @return whether host retention is required to keep a native request answerable */
+        private boolean hasPendingRequests() {
+            return !pendingPermissions.isEmpty() || !pendingQuestionIds.isEmpty();
+        }
+
+        /** Clears runtime-only metadata once the corresponding native turn has ended. */
+        private void clearPendingRequests() {
+            pendingPermissions.clear();
+            pendingQuestionIds.clear();
+            pendingFormFields.clear();
+        }
+
+        /** Stops only this resource's child and releases its lock; host artifact retention is untouched. */
+        @Override
+        public void close() throws IOException {
+            server.shutdown();
+            clearPendingRequests();
+            try {
+                if (lock != null) lock.release();
+            } finally {
+                lock = null;
+                if (lockChannel != null) lockChannel.close();
+                lockChannel = null;
+            }
+        }
     }
 
     /**
@@ -2315,7 +2788,7 @@ public class OpencodeServerAgent implements Agent {
         if (!add || names.contains(AgentDecisionMcp.SERVER_NAME)) {
             return names;
         }
-        List<String> result = new ArrayList<>(names);
+        List<String> result = new java.util.ArrayList<>(names);
         result.add(AgentDecisionMcp.SERVER_NAME);
         return result;
     }
@@ -2329,7 +2802,12 @@ public class OpencodeServerAgent implements Agent {
      *
      * @param workspacePath 工作目录
      */
-    private void applyProjectConfig(Path workspacePath) {
+    private String projectConfig(Path workspacePath) {
+        return projectConfig(workspacePath, List.of());
+    }
+
+    /** Renders configured and native-discovered Agents with the same final platform guard. */
+    private String projectConfig(Path workspacePath, List<String> discoveredAgents) {
         Map<String, OpencodeProjectConfig.AgentSpec> specs = collectAgentSpecs();
         Map<String, OpencodeProjectConfig.ProviderSpec> providers = collectProviderSpecs();
         String globalModel = specs.isEmpty() ? resolvedModelId(null) : null;
@@ -2348,13 +2826,13 @@ public class OpencodeServerAgent implements Agent {
                 || delegationEnabled != null || !disabledTools.isEmpty()
                 || !providers.isEmpty();
         if (!hasManaged) {
-            return;
+            return "{}";
         }
         OpencodeProjectConfig config = OpencodeProjectConfig.in(workspacePath);
         specs.values().forEach(config::agent);
         providers.values().forEach(config::provider);
-        // 1.x serve 模式不消费 auth.json，密钥必须随 opencode.json 的 1.x 段下发。
-        server.providerCredentials().forEach(config::providerApiKey);
+        // Native references select child-only credentials; rendered files never contain their values.
+        providerCredentials.forEach(config::providerApiKey);
         if (globalModel != null) {
             config.model(globalModel);
         }
@@ -2364,6 +2842,15 @@ public class OpencodeServerAgent implements Agent {
         config.permission("bash", shellEnabled == null || shellEnabled
                 ? OpencodeProjectConfig.PERMISSION_ASK
                 : OpencodeProjectConfig.PERMISSION_DENY);
+        // Built-ins also participate in delegation and must receive the same final guard.
+        for (String builtIn : List.of("build", "plan", "general", "explore", "compaction", "title", "summary")) {
+            if (!specs.containsKey(builtIn)) config.agent(OpencodeProjectConfig.AgentSpec.modelOnly(builtIn, null));
+        }
+        for (String discovered : discoveredAgents) {
+            if (!discovered.isBlank() && !specs.containsKey(discovered)) {
+                config.agent(OpencodeProjectConfig.AgentSpec.modelOnly(discovered, null));
+            }
+        }
         if (managePlan) {
             planPermissions().forEach(config::permission);
         }
@@ -2379,19 +2866,17 @@ public class OpencodeServerAgent implements Agent {
         if (compression != null) {
             config.compaction(compression.isEnabled());
         }
-        skillPaths.forEach(config::skillPath);
+        skillPaths.forEach(path -> {
+            Path selected = Path.of(path);
+            config.skillPath((selected.isAbsolute() ? selected : workspacePath.resolve(selected))
+                    .toAbsolutePath().normalize().toString());
+        });
         config.skillSelection(selectedSkills);
         config.delegation(delegationEnabled);
         if (hasText(instructions)) {
             config.instructions(instructions);
         }
-        OpencodeProjectConfig.Result result = config.write();
-        if (result.changed()) {
-            log.info("[opencode-server] 已生成 opencode 配置: {}{}", result.configFile(),
-                    result.instructionsFile() == null ? "" : "，" + result.instructionsFile());
-        } else if (debug) {
-            log.info("[opencode-server] opencode 配置无变化: {}", result.configFile());
-        }
+        return config.render();
     }
 
     /**
@@ -2439,7 +2924,7 @@ public class OpencodeServerAgent implements Agent {
             return;
         }
         String apiKey = setting != null ? setting.getAppKey() : null;
-        server.providerCredential(providerId, apiKey);
+        if (StringUtils.isNotBlank(apiKey)) providerCredentials.put(providerId, apiKey.trim());
         if (StringUtils.isBlank(baseUrl)) {
             return;
         }
@@ -2502,7 +2987,9 @@ public class OpencodeServerAgent implements Agent {
         if (client == null && def != null) {
             client = findAgentChatClient(def.getId());
         }
-        Map<String, String> permissions = def != null && def.isPlanning() ? planPermissions() : null;
+        Map<String, String> permissions = new LinkedHashMap<>();
+        permissions.put("*", OpencodeProjectConfig.PERMISSION_ALLOW);
+        if (def != null && def.isPlanning()) permissions.putAll(planPermissions());
         return new OpencodeProjectConfig.AgentSpec(name, OpencodeProjectConfig.MODE_PRIMARY,
                 description, prompt, steps > 0 ? steps : null, resolvedModelId(client), permissions,
                 toolsOverride());
@@ -2557,10 +3044,6 @@ public class OpencodeServerAgent implements Agent {
     private String managedPrimaryAgentName() {
         if (agentName != null) {
             return agentName;
-        }
-        if (!shouldManagePrimary()) {
-            // 仅按名称裁剪工具时也必须有一个可写的 agent 承载 tools 覆盖
-            return disabledTools.isEmpty() ? null : DEFAULT_MANAGED_AGENT;
         }
         if (definition != null && hasText(definition.getId())) {
             String name = sanitizeAgentName(definition.getId());
@@ -3292,6 +3775,7 @@ public class OpencodeServerAgent implements Agent {
                 return;
             }
             closeQuietly();
+            clearPendingRequests();
             sink.next(AgentStreamEvent.builder()
                     .type(AgentStreamEvent.Type.COMPLETE)
                     .agentId(agentId())
@@ -3322,6 +3806,7 @@ public class OpencodeServerAgent implements Agent {
                 return;
             }
             closeQuietly();
+            clearPendingRequests();
             sink.next(errorEvent(messageOf(throwable)));
             sink.complete();
         }
@@ -3376,6 +3861,7 @@ public class OpencodeServerAgent implements Agent {
                 return;
             }
             closeQuietly();
+            clearPendingRequests();
             sink.next(errorEvent(message));
             sink.complete();
         }
@@ -4034,6 +4520,7 @@ public class OpencodeServerAgent implements Agent {
                     .description(truncate(resources))
                     .riskLevel(riskLevel)
                     .build());
+            nativeRuntime.pendingPermissions.add(requestId);
             sink.next(AgentStreamEvent.confirmationRequest(agentId(), requestId, items));
             pause();
         }

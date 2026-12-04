@@ -59,8 +59,8 @@
 
 ### 1.3 规模
 
-- Java 源文件约 **1880** 个，顶层包 **51** 个。
-- SPI 扩展声明文件 **50+** 个（`src/main/resources/META-INF/extensions/`）。
+- Java 源文件约 **2090** 个，顶层包 **57** 个。
+- SPI 扩展声明文件 **59** 个（`src/main/resources/META-INF/extensions/`）。
 - 同时内置 GraalVM `native-image` 的 `reflect-config.json` / `proxy-config.json` / `resource-config.json`。
 
 ### 1.4 常用能力速查
@@ -92,31 +92,32 @@
 
 ## 2. 包地图
 
-按源文件数量排序，括号内为 `.java` 文件数。
+按业务域分组，数量为该顶层包（含子包）的 `.java` 文件数，统计时点见文末版本。
 
 | 包 | 数量 | 职责 | 代表类型 |
 | --- | --- | --- | --- |
-| `lang` | 341 | 语言层：算法、AST/表达式、Bean 路径、基准、CLI、数据源引擎、日期、目录轮询、文档、JSON、占位符、进程、二维码、脚本、模板、视图解析 | `lang.json.Json`、`lang.datasource.engine.Engine`、`lang.process.ProgressBar`、`lang.view.ViewParser` |
-| `network` | 319 | HTTP 客户端、服务端、协议、RPC、发现、下载、SSE、SIP、隧道、TLS、同步 | `network.client.HttpClientFactory`、`network.server.Server`、`network.discovery.ServiceDiscovery` |
-| `ai` | 252 | 对话、Agent、RAG、Embedding、图像/音频/视频生成、MCP、技能、规则、校准、探测 | `ai.chat.ChatClient`、`ai.agent.*`、`ai.rag.RagClient` |
-| `task` | 137 | 调度、流程、管道、重试、冷却、去重、备份恢复、脚本 | `task.scheduler.TimeScheduler`、`task.flow.Flow`、`task.pipeline.*` |
-| `concurrent` | 91 | 锁、限流、熔断、舱壁、批量合并、派发、队列、线程流、结构化并发 | `concurrent.lock.LockProvider`、`concurrent.rate.RateLimiter` |
-| `objects` | 75 | 轻量 IoC：BeanDefinition、注册器、注入器、生命周期、事件、环境 | `objects.ObjectContext`、`objects.DefaultObjectContext` |
+| `lang` | 359 | 语言层：算法、AST/表达式、Bean 路径、基准、CLI、数据源引擎、日期、目录轮询、文档、JSON、占位符、进程、二维码、脚本、模板、视图解析 | `lang.json.Json`、`lang.datasource.engine.Engine`、`lang.process.ProgressBar`、`lang.view.ViewParser` |
+| `network` | 382 | HTTP 客户端、服务端、协议、RPC、发现、下载、SSE、SIP、隧道、TLS、同步 | `network.client.HttpClientFactory`、`network.server.Server`、`network.discovery.ServiceDiscovery` |
+| `ai` | 331 | 对话、Agent、RAG、Embedding、图像/音频/视频生成、MCP、技能、规则、校准、探测 | `ai.chat.ChatClient`、`ai.agent.*`、`ai.rag.RagClient` |
+| `task` | 176 | 调度、流程、管道、重试、冷却、去重、备份恢复、脚本 | `task.scheduler.TimeScheduler`、`task.flow.Flow`、`task.pipeline.*` |
+| `concurrent` | 120 | 锁、限流、熔断、舱壁、批量合并、派发、消息队列、死信、线程流、结构化并发 | `concurrent.lock.LockProvider`、`concurrent.dispatcher.message.MessageQueueTemplate` |
+| `objects` | 79 | 轻量 IoC：BeanDefinition、注册器、注入器、生命周期、事件、环境 | `objects.ObjectContext`、`objects.DefaultObjectContext` |
 | `file` | 51 | 文件系统 SPI、读写构建器、归档、资源、文本抽取 | `file.FileSystem`、`file.impl.ZipFileSystem` |
 | `converter` | 52 | 类型转换器定义与统一入口 | `converter.Converter` |
 | `collection` | 42 | 增强集合：多值 Map、环形结构、位图、堆外存储、大小写不敏感 | `collection.MultiValueMap`、`collection.BitList` |
-| `utils` | 41 | 静态工具类 | `utils.StringUtils`、`utils.MapUtils`、`utils.DigestUtils` |
+| `utils` | 45 | 静态工具类 | `utils.StringUtils`、`utils.MapUtils`、`utils.DigestUtils` |
 | `export` | 30 | 数据导出与模板填充 SPI | `export.Documents`、`export.spi.DocumentGenerator` |
 | `spi` | 30 | SPI 注解、条件、解析器、自动注入 | `spi.ServiceProvider`、`spi.annotations.Spi` |
-| `scatter` | 25 | 无中心化对等网格：发现、节点、帧协议、TCP/UDP 传输 | `scatter.Scatter`、`scatter.ScatterBuilder` |
-| `apm` | 25 | Otnl 可观测引擎 SPI 与 SkyWalking 对齐的模型 | `apm.OtnlEngine`、`apm.model.*` |
+| `scatter` | 31 | 无中心化对等网格：发现、节点、帧协议、TCP/UDP 传输 | `scatter.Scatter`、`scatter.ScatterBuilder` |
+| `apm` | 27 | Otnl 可观测引擎 SPI 与 SkyWalking 对齐的模型 | `apm.OtnlEngine`、`apm.model.*` |
 | `wal` | 21 | 预写日志：单文件/分片、checkpoint、回放、链式事务 | `wal.WalLog`、`wal.WalFactory` |
 | `taskdistribution` | 24 | 分布式任务：manager/store/dispatcher/node/strategy | `taskdistribution.manager.TaskManager` |
 | `storage` | 18 | 对象存储 SPI 与请求/结果模型、分片上传 | `storage.FileStorage`、`storage.MultipartStorage` |
 | `vector` | 17 | 向量存储 SPI、距离算法、JUMP 加速 | `vector.VectorStorage`、`vector.VectorStorageBuilder` |
 | `datasource` | 14 | 数据源 JOIN 策略、WAL 存储引擎 | `datasource.join.JoinStrategy`、`datasource.wal.WalStoreSystem` |
 | `proxy` | 15 | 动态代理、方法拦截、注解切面 | `proxy.ProxyFactory`、`proxy.intercept.MethodIntercept` |
-| `config` | 26 | 配置中心、加载器、解析器、配置源 | `config.parser.ConfigParser`、`config.source.*` |
+| `config` | 27 | 配置中心、加载器、解析器、配置源 | `config.parser.ConfigParser`、`config.source.*` |
+| `condition` | 8 | 前置条件与候选资格判断：分支、异常分支、逐步求值、链路日志 | `condition.Precondition`、`condition.Step` |
 | `constant` | 12 | 常量 | — |
 | `exception` | 11 | 异常体系 | — |
 | `function` | 11 | 安全函数式接口、`SafeOptional`、命名线程工厂 | `function.SafeOptional` |
@@ -126,8 +127,10 @@
 | `host` | 8 | 主机指纹与不可变信息采集 | `host.HostIdentity`、`host.HostInfoProvider` |
 | `image` | 7 | 图像处理管线与图像处理器 SPI | `image.ImageProcessors`、`image.ImageProcessor` |
 | `sync` | 7 | 旧版同步模型（Input/Output/Sink）；新同步在 `datasync-starter` | `sync.Input`、`sync.Sink` |
-| `tree` | 7 | B/B+ 树与二叉树互转 | `tree.TreeEngine`、`tree.BPlusTree` |
-| `browser` | 7 | 浏览器引擎 SPI（CDP 实现） | `browser.BrowserEngine`、`browser.BrowserPage` |
+| `tree` | 8 | B/B+ 树与二叉树互转 | `tree.TreeEngine`、`tree.BPlusTree` |
+| `browser` | 14 | 浏览器引擎 SPI（CDP 实现） | `browser.BrowserEngine`、`browser.BrowserPage` |
+| `nativeapi` | 14 | 原生库 SPI：FFmpeg、图像、文件搜索、SQLite、SMB、Nmap、RDP 等 | `nativeapi.NativeService`、`nativeapi.NativeServices` |
+| `trace` | 2 | 分布式链路上下文 SPI | `trace.TraceContextProvider`、`trace.TraceContextSnapshot` |
 | `language` | 6 | 拼音、分词 | `language.Pinyin`、`language.tokenizer.Tokenizer` |
 | `service` | 6 | 本地/远程服务进程管理 | `service.ServiceBuilder`、`service.ServiceManager` |
 | `value` | 6 | 值包装（懒加载、过期、数字） | `value.Value`、`value.LazyValue` |
@@ -136,14 +139,14 @@
 | `document` | 3 | 文档生成请求/结果 + Provider | `document.DocumentProvider` |
 | `shmqueue` | 3 | 共享内存队列 | `shmqueue.ShmQueue` |
 | `matcher` | 3 | Ant 风格路径匹配 | `matcher.MatcherUtils` |
-| `osgi` | 8 | OSGi 启动器与 Bundle 抽象 | `osgi.OsgiLauncher` |
 | `probability` | 2 | 概率碰撞（布隆/计数） | `probability.ProbabilityCollision` |
 | `pool` | 2 | 可池化对象 | `pool.PooledObjectClient` |
 | `math` | 2 | 数据大小单位与解析 | `math.unit.size.SizeValue`、`math.unit.size.SizeUnit` |
-| `mock` | 2 | Mock 环境与字符串生成 | `mock.MockString` |
+| `mock` | 4 | Mock 环境与字符串生成 | `mock.MockString`、`mock.MockEnvironment` |
 | `env` | 2 | CUDA 环境安装 | `env.CudaEnvLoader` |
 | `content` | 2 | 通用内容上下文 | `content.ObjectContent` |
-| `setting` | 1 | 全局设置注解 | `setting.GlobalSettingGroup` |
+| `setting` | 1 | 全局设置注解 |
+| `osgi` | 8 | 宿主与插件共享的 OSGi 契约，只依赖 JDK | `setting.GlobalSettingGroup` |
 | `modules` | 1 | JPMS 模块导出 | `modules.ModuleLoader` |
 | `expression` | 3 | 表达式解析 SPI | `expression.ExpressionResolver` |
 | `reflection` | 2 | 反射工具 | `reflection.ReflectUtils` |
@@ -599,7 +602,7 @@ Map<String, Object> map = Wraps.map();
 | `circuitbreaker` / `circuit` | 熔断器与判定器，内存实现 |
 | `bulkhead` | 舱壁隔离 |
 | `collapse` | 请求合并 |
-| `dispatcher` | 统一缓冲派发（内存实现 + Jackson 序列化） |
+| `dispatcher` | 统一缓冲派发（`DispatcherProvider` SPI）+ 消息队列模板与死信（见 5.4） |
 | `queue` | 并发队列封装 |
 | `threadflow` / `structured` | 线程流与结构化并发 |
 | `timeout` / `backoff` | 超时与退避策略 |
@@ -670,6 +673,95 @@ try (ConnectionPool pool = ConnectionPool.builder()
 ```
 
 `GenericObjectPool` + `ObjectPoolConfig` + `ObjectFactory` 提供通用对象池：`borrow` / `returnObject` / `invalidateObject` / `guard`，含空闲回收、耗尽/超时异常（`PoolExhaustedException`、`PoolTimeoutException`）。
+
+### 5.4 消息队列模板与死信（`concurrent.dispatcher.message`）
+
+队列语义已下沉到 common：`MessageQueueTemplate` 是统一门面，`DispatcherTemplate` 把实际投递交给已有的 `DispatcherProvider`（`memory` / `event-bean` / `redis-bean` / `kafka` / `rabbitmq` / `mqtt` / `nats` …），**不再维护第二套 Provider SPI**。
+
+```java
+import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
+import com.chua.common.support.concurrent.dispatcher.message.DispatcherTemplate;
+import com.chua.common.support.concurrent.dispatcher.message.SendResult;
+import com.chua.common.support.spi.ServiceProvider;
+
+import java.time.Duration;
+
+DispatcherProvider provider = ServiceProvider.of(DispatcherProvider.class).getExtension("memory");
+try (DispatcherTemplate queue = new DispatcherTemplate(provider, "memory", false, 1)) {
+    SendResult sent = queue.send("orders", "created");          // 同步发送
+    queue.sendDelayed("orders", "remind", Duration.ofSeconds(5)); // 延迟投递
+
+    queue.subscribe("orders", (message, ack) -> {
+        try {
+            handle(message);          // message.getPayloadAsString() / getPayload(Class)
+            ack.acknowledge();        // autoAck=false 时必须显式确认
+        } catch (Exception e) {
+            ack.nack(true);           // 拒绝并重新入队
+        }
+    }, false);
+}
+```
+
+| 组件 | 作用 |
+| --- | --- |
+| `Message` | 目的地、payload（`byte[]`/对象）、headers、messageId、timestamp、type、group 与确认句柄 |
+| `send` / `sendAsync` / `sendDelayed` | 同步、虚拟线程异步与延迟投递；关闭后返回失败 `SendResult` |
+| `subscribe(..., autoAck)` | `autoAck=true` 自动确认；`false` 时由处理器调用 `acknowledge()` / `nack(requeue)` |
+| `MessageFilter` | 处理前过滤（去重/校验/丢弃），`filter=false` 即拒绝；内置 `DuplicateMessageFilter` |
+| `MessageConverter` | 发送/接收内容转换；内置 `GzipMessageConverter` |
+| `MessageInterceptor` | `beforeSend` / `afterSend` / `beforeReceive` / `afterReceive` / `onError`；内置日志、指标与链路追踪拦截器 |
+| `MessageRouter` / `TenantBasedMessageRouter` | 按消息内容或租户改投目的地；`supports` + `getOrder` 决定优先级 |
+| `MessageRateLimiter` / `SemaphoreMessageRateLimiter` | 消费限流；`MessagePriorityComparator` 按优先级排序；`MessageBatchProcessor` 批量处理 |
+| `RetryPolicy` | `maxRetries` / `initialDelay` / `maxDelay` / `multiplier` / `enableDeadLetter` / `deadLetterSuffix`，指数退避计算 |
+| `MessageQueueTemplates` | 多实例注册表：同一宿主可同时启用 `memory` / `redis-bean` / `kafka` 等；首个注册为默认，`send(instance, ...)` 指定实例、`sendAll(...)` 广播、`close()` 逐个关闭 |
+
+```java
+MessageQueueTemplates templates = new MessageQueueTemplates()
+        .register("local", localQueue)
+        .register("redis", redisQueue)
+        .defaultName("local");                 // 不指定时首个注册的实例为默认
+templates.send("redis", "orders", "created");
+templates.sendAll("audit", "event");       // 按注册顺序返回每个实例的 SendResult
+```
+
+#### 分发确认（broker ack）
+
+`concurrent.dispatcher.DispatchAcknowledgment` 把 broker 的 ack / nack 语义透传给业务订阅方法，只有 `ack()` 与 `nack(requeue)` 两个动作；`AUTO` 是空操作实现，代表「消费即完成」。
+
+```java
+import com.chua.common.support.concurrent.dispatcher.DispatchAcknowledgment;
+import com.chua.common.support.concurrent.dispatcher.Subscribe;
+
+@Subscribe(topic = "orders")
+public void onOrder(String body, DispatchAcknowledgment ack) {
+    try {
+        handle(body);
+        ack.ack();                 // 提交位点 / basicAck
+    } catch (Exception e) {
+        ack.nack(true);            // 回退位点重投 / basicNack(requeue=true)
+    }
+}
+```
+
+- **形参决定是否透传**：`DispatcherDefinition` 构造时检查第二个形参是否为 `DispatchAcknowledgment`（`isAckAware()`）；不是则调用完方法后自动 `ack()`，保持旧的「消费即完成」语义。
+- **分发器提供真实句柄**：kafka（`KafkaDispatcherProvider`）关闭自动提交时同步提交位点、`nack` 回退到当前位点；rabbitmq（`RabbitmqDispatcherProvider`）直接转 `basicAck` / `basicNack(deliveryTag, false, requeue)`。两者都经 `dispatchAck(body, ack)` 调用。
+- **无 broker 语义的传输**（memory / event-bean / redis 等）传 `AUTO`：确认是空操作；`nack(true)` 且 `AUTO` 时由 `DispatcherTemplate` 用 `provider.publish(destination, message)` 重新投递当前消息，`nack(false)` 则丢弃。
+- **`DispatcherTemplate` 聚合多处理器结果**：同一目的地有多个订阅时，`DeliveryAcknowledgment` 按订阅者数量计数，等全部处理器结算后才统一 `ack` / `nack`；任一处理器 `nack` 就整条拒绝，避免同一消息被部分确认。
+
+#### 死信
+
+`DeadLetterTemplate` 包装任意 `MessageQueueTemplate`，用 `subscribeWithRetry` 消费：处理异常按 `DeadLetterConfig`（`maxRetries=3`、`retryDelay=5s`、`maxRetryDelay=5m`、`exponentialBackoff=true`、`backoffMultiplier=2.0`）延迟重试；失败计数达到上限后转投 `dlq:<destination>`，并写入 `X-Retry-Count`、`X-Original-Destination`、`X-Failure-Reason`、`X-Failure-Time`、`X-Original-Message-Id` 等头。
+
+```java
+DeadLetterTemplate dlq = new DeadLetterTemplate(queue, new DeadLetterTemplate.DeadLetterConfig());
+dlq.subscribeWithRetry("orders", (message, ack) -> handle(message));
+
+// 死信门户：默认 InMemoryDeadLetterStore，可注册 Jdbc/Redis 实现替换
+DeadLetterPortal.list(0, 20).forEach(record -> System.out.println(record.id()));
+DeadLetterPortal.replay(DeadLetterPortal.list(0, 1).getFirst().id(), queue);
+```
+
+> `DeadLetterPortal` 的 `list` / `find` / `count` / `purge` / `clear` / `replay` 只依赖 `DeadLetterStore`；默认内存存储满足单机查看与重放，跨重启持久化需通过 `DeadLetterPortal.register(store)` 注入实现。重试消息会先确认原消息，死信发送失败时不确认原消息，避免消息丢失。
 
 ---
 
@@ -978,6 +1070,9 @@ server.stop();
 ```
 
 - `ServerSetting`：线程数、`maxConnections`、`backlog`、`tcpNoDelay`、空闲超时、缓冲区、CORS、安全响应头（`securityHeaders`，默认关闭）、SSL、Reactor 模式等。
+- 网络 I/O 选择：`ioMode`（`auto` / `epoll` / `io_uring`）、`ioStrict`（显式模式不可用或没有可用后端时启动失败；也可用 `-Dplugin.network.io.strict=true` 全局开启）。解析结果写入只读 `effectiveIoBackend` 并打印 `[io] ...` 日志；JDK 系传输层由 JVM 固定，该配置不会切换其实现，主要用于原生实现选择与诊断。
+- 零拷贝请求体：`ServerRequest#getBodyView()` 返回只读 `ByteBuffer` 视图；默认实现返回 `null`（调用方必须回退 `getBody()`）。视图只在本次请求处理期间有效，Keep-Alive 复用连接后会被覆盖；跨线程或长期持有必须复制。
+- 零拷贝响应：`ServerResponse#end(ByteBuffer)` 默认复制视图后走 `end(byte[])`；支持零拷贝的传输实现（如 NIO 合并写路径）可覆写以避免物化 `byte[]`。视图内容在响应写出前不得修改。
 - 传输加密：`ServerSetting.encrypt` / `encryptType` / `encryptKey`，基于 `StreamCodec` SPI，未知类型启动即失败；`JdkTcpServer`、`AioTcpServer`、`VertxTcpServer` 已支持，`SipServer` 经 `SipConfig.encrypt` 走同一套线格式。
 
   `StreamCodec` 注册名：
@@ -994,6 +1089,7 @@ server.stop();
   同一 `aes` 别名被两个实现声明，选择时不要依赖简称；优先 `aes-gcm` / `aes-cbc`。
 - 共享容器：`ServerBuilder.objectContext(ctx)`，多个 Server 复用同一套 Bean。
 - 过滤器 SPI：`ServerFilter`（`ip`、`firewall`、`rate-limit`、`routing`、`request-id`、`request-timeout`、`ipc`、`response-rewrite`、`gzip`、`cors`、`ws-proxy`、`url-mapping`、`invoker_inject`、`ai_token`）。
+- WebSocket 升级接管（当前仅 `NioHttpServer`）：过滤器同时实现 `WebSocketUpgradeHandler` 后，传输层在 101 握手完成后按过滤器顺序选第一个 `isEnabled()` 且 `supportsWebSocket(request)` 的处理器，命中即把整条连接交给 `handleWebSocket(request, session)`，不再进入主题分发；未命中保持原 WebSocket 主题分发。传输层只按协议路径与启用状态选择，不参与业务鉴权。
 - 注解驱动：`ServerHandlerAnnotationParser`（`request-method`、`ipc-method`）、`HandlerMethodArgumentResolver`、`ListenerParser`（`javax` / `custom` / `objectcontext`）。
 
 #### 健康探针与指标端点（默认关闭）
@@ -1026,7 +1122,15 @@ server.start();
 
 ### 7.4 发现与对等网格（`network.discovery`、`scatter`）
 
-- `ServiceDiscovery` SPI：`peermesh` 实现，自带节点表与故障剔除。
+- `ServiceDiscovery` SPI 有三个实现，按名称取用（查找大小写不敏感，声明名以源码为准）：
+
+  | SPI 名 | 实现 | 定位 |
+  | --- | --- | --- |
+  | `peerMesh` | `PeerMeshDiscovery` | 无中心 P2P：TCP 节点表、心跳与故障剔除，支持 C / SEED / C-SEED 三种启动发现模式 |
+  | `registry-hub` | `RegistryHubServiceDiscovery` | 内嵌/独立注册中心：独立进程时只维护服务表；与应用同进程时直接以本实例注册/查询。变更广播给在线客户端，客户端掉线时回收其注册 |
+  | `registry-client` | `RegistryClientServiceDiscovery` | 注册中心客户端：本地注册即时生效并同步 hub；启动拉全量快照，之后靠 hub 增量事件保持一致 |
+
+  `registry-hub` / `registry-client` 基于 `SyncServer` / `SyncClient` 传输（协议消息 `RegistrySyncMessage`）：上行与快照请求走共享主题，下行快照/事件走客户端专属主题，避免 HTTP 传输下事件串流。
 - `scatter`：无中心化集群，帧协议最小化，TCP/UDP 两种传输。**发现方式三选一：自动发现 / seed 引导 / DNS 服务发现**。
 - 负载均衡：`getService(path, balance, protocol)` 内置 `weight`（默认）/ `random` / `round` 策略，seed 引导节点不参与业务选取；成员自动注册、变更可订阅（详见下文）。
 
@@ -1148,7 +1252,9 @@ b.close();
 |---|---|
 | 默认策略 | `weight`（`balance` 参数为空时）；策略为 `LoadBalance` SPI（`lang.balance`），可自行扩展注册 |
 | 内置策略 | `weight`（按动态权重）、`random`、`round`（别名 `polling`） |
+| weight 衰减与复位 | 命中节点权重减半；总权重低于初始总量的 **1/1024** 时，按各节点初始权重归一化复位（保持相对比例），避免长期运行退化为总选首节点 |
 | 未知策略 | 回落返回列表第一个实例 |
+| 路径未命中 | `getService` 在精确路径无实例时回退 `getPath` 的向上回溯（父级 / 根路径），仅在未命中时付该成本 |
 | seed/网关节点 | 成员 metadata `seed=true` 的节点只做发现引导，**不参与业务负载均衡** |
 | 分组隔离 | `getService(path, scatterId, balance, protocol)` 仅在相同 `scatterId`（即 `groupId`）内选取；`protocol` 非空时按协议过滤 |
 | 实例缓存 | 服务表未变化时复用同一 `LoadBalance` 实例（保持 weight 衰减等状态），表变化时自动重建 |
@@ -1541,7 +1647,7 @@ String ip = resolver.resolveFirst("example.com", "AAAA");           // 首条内
 
 #### 内嵌 DNS 服务端：`DnsServerProvider`（SPI）
 
-在 JVM 内启动一个 DNS 服务器（默认 UDP 53，`port(0)` 系统分配），内存 zone 应答 A/AAAA/TXT/CNAME/MX/NS/SOA/SRV 查询；内置 `simple` 轻量实现，零第三方依赖。记录按 `name + type + content` 去重（RRset 语义）：同名同型不同 content 共存、重复发布幂等——7.4 的 scatter 多节点共用同一 SRV 名即依赖此行为；`removeRecord(record)` 按 content 精确删单条，`removeRecord(name, type)` 删该名下该类型全部。典型用途：测试环境模拟 DNS、配合 7.4 的 scatter DNS 服务发现、本地解析实验。完整递归解析仍建议部署 CoreDNS / BIND / PowerDNS。
+在 JVM 内启动一个 DNS 服务器（默认 UDP 53，`port(0)` 系统分配），内存 zone 应答 A/AAAA/TXT/CNAME/MX/NS/SOA/SRV 查询；内置 `simple` 轻量实现（`SimpleDnsServer`），零第三方依赖。记录按 `name + type + content` 去重（RRset 语义）：同名同型不同 content 共存、重复发布幂等——7.4 的 scatter 多节点共用同一 SRV 名即依赖此行为；`removeRecord(record)` 按 content 精确删单条，`removeRecord(name, type)` 删该名下该类型全部。典型用途：测试环境模拟 DNS、配合 7.4 的 scatter DNS 服务发现、本地解析实验。完整递归解析仍建议部署 CoreDNS / BIND / PowerDNS。
 
 ```java
 import com.chua.common.support.network.dns.DnsServerProvider;
@@ -1719,6 +1825,89 @@ ctx.getHistory();
 | 持久化 | `PipelineWal` 记录执行进度，支持恢复 |
 | JSON | `PipelineJsonParser`、`PipelineBuilder.fromJson(json)` |
 
+### 8.6 备份与恢复（`task.backup`）
+
+`BackupManager` 是备份/恢复的统一入口：文件备份、目录轮询备份、增量备份、数据库逻辑备份与恢复、备份校验、历史与过期清理。`BackupProvider` 是策略 SPI（当前注册 `database`）；`daily` / `directory` / `polled` 由 `BackupManager` 回退到内置实现，不依赖 SPI 登记。
+
+```java
+import com.chua.common.support.task.backup.BackupConfig;
+import com.chua.common.support.task.backup.BackupManager;
+import com.chua.common.support.task.backup.BackupResult;
+import java.nio.file.Path;
+
+BackupConfig config = BackupConfig.builder()
+        .backupDir(Path.of("/data/backup"))
+        .sourceDir(Path.of("/data/app"))
+        .retentionDays(30)          // 默认 30 天
+        .compressArchives(true)     // 昨日备份自动 ZIP
+        .includePattern("**/*.json")
+        .build();
+
+BackupManager manager = new BackupManager();
+BackupResult result = manager.backupDirectory(config);
+if (!result.isSuccess()) {
+    throw new IllegalStateException(result.getErrorMessage());
+}
+System.out.println(result.getFileCount() + " files / " + result.getTotalSize() + " bytes");
+```
+
+数据库逻辑备份走纯 JDBC（`DatabaseMetaData` 读表结构与主键，导出 `CREATE TABLE` + `INSERT`），不依赖原生 dump 工具或 Spring DataSource：
+
+```java
+import com.chua.common.support.task.backup.DatabaseBackupConfig;
+import java.util.Set;
+
+DatabaseBackupConfig db = DatabaseBackupConfig.builder()
+        .jdbcUrl("jdbc:mysql://127.0.0.1:3306/monitordb")
+        .username("root")
+        .password("secret")
+        .backupDir(Path.of("/data/backup"))
+        .includeTables(Set.of("sys_user"))   // 空集 = 全部表
+        .consistentSnapshot(true)            // 单连接事务保证多表同快照
+        .writeManifest(true)                 // 写 SHA-256 清单，供恢复前校验
+        .build();
+manager.backupDatabase(db);
+```
+
+| 能力 | 入口 |
+| --- | --- |
+| 指定策略 / 增量 / 目录 / 轮询目录 | `backup(config, type)`、`backupIncremental(config, lastBackupTime)`、`backupDirectory`、`backupPolledDirectory` |
+| 数据库备份与恢复 | `backupDatabase(DatabaseBackupConfig)`、`backupTables(TableBackupConfig)`、`restoreDatabase(DatabaseRestoreConfig)`、`preflightRestore` / `dryRunRestore` |
+| 文件恢复 | `restore(RestoreConfig)`、`restoreLatest`、`restoreByDate(config, date)`、`listAvailableDates` |
+| 校验与运维 | `verifyBackup(path)`、`history(store, limit)`、`cleanExpired(config)`、`listBackups(config)` |
+
+- 恢复前可用 `preflightRestore` / `dryRunRestore` 做只读预检；`RestoreConfig.overwrite` 默认 `true`，`deleteAfterRestore` 默认 `false`。
+- `DatabaseBackupConfig.remote` 配置后，备份文件经 `BackupUploader` SPI 上传；SFTP 实现由 `utils-support-ssh-starter` 提供（SPI 名 `sftp`），未引入时跳过远端上传、本地备份不受影响。
+- 数据库备份默认开启 `consistentSnapshot` 与 `writeManifest`；`fetchSize=0` 表示不设置，MySQL 真流式导出需显式设为 `Integer.MIN_VALUE`。
+- `includeData=false` 只导出建表语句、不写数据行（结构备份）；备份前可用 `new JdbcDatabaseBackupProvider().listTables(config)` 按同一 include/exclude 规则预览表清单。
+
+#### 原生工具与 JDBC 兜底（`DatabaseBackupDispatcher`）
+
+`BackupManager` 内部固定持有一个 `DatabaseBackupDispatcher`，数据库级与表级备份都由它按 JDBC URL 选实现：
+
+| SPI | 名称 | 注册 key → 实现 |
+| --- | --- | --- |
+| `task.backup.DatabaseBackupProvider` | `database-backup` | `mysql` → `MysqlDatabaseBackupProvider`、`postgresql` → `PostgresqlDatabaseBackupProvider`、`sqlserver` → `SqlServerDatabaseBackupProvider`、`h2` → `H2DatabaseBackupProvider`、`sqlite` → `SqliteDatabaseBackupProvider`、`jdbc` → `JdbcDatabaseBackupProvider` |
+| `task.backup.TableBackupProvider` | `table-backup` | 同上 6 个 key（`JdbcDatabaseBackupProvider` 同时实现两个契约） |
+
+- **选型规则**：`backupMode`（默认 `auto`）为 `jdbc` 时直接走 JDBC；否则按 `supports(jdbcUrl)` + `available(toolConfig)` 过滤掉 `jdbc` 后取 `order()` 最大的原生实现。
+- **自动兜底**：原生实现未命中、返回失败或抛异常时回落 `JdbcDatabaseBackupProvider`，结果标 `mode=jdbc`、`fallback=true`、`fallbackReason`（`BackupResult` 字段）。**恢复不做自动兜底**——原生恢复失败可能已写入一半，`restoreDatabase` 当前统一走 JDBC。
+- **各库原生能力边界**：MySQL `mysqldump`（库级 + 表级，密码走 `MYSQL_PWD`）、PostgreSQL `pg_dump -Fp`（库级 + `-t` 表级，密码走 `PGPASSWORD`）、SQL Server `sqlcmd BACKUP DATABASE`（**仅同机**，产物 `.bak`，远程实例由 `supports` 直接排除；表级无原生等价命令，走 JDBC）、H2 `SCRIPT TO`、SQLite `VACUUM INTO`（两者都是库级文件快照，表级走 JDBC）。
+- **工具目录**：`DatabaseToolConfig.binDir` 指定；未配置走 PATH。`.sqlite` 与 `.sql` 同为数据库备份产物，归档/清理/校验必须同时识别。
+
+表级备份用 `TableBackupConfig`：只额外限定表清单（`tables`），连接、输出目录、保留与历史配置复用 `DatabaseBackupConfig`；清单为空直接返回失败，**不做全库备份**。
+
+```java
+import com.chua.common.support.task.backup.TableBackupConfig;
+
+TableBackupConfig tables = TableBackupConfig.builder()
+        .database(db)                                  // 复用上面的 DatabaseBackupConfig
+        .tables(Set.of("sys_user", "sys_role"))         // 空集 = 调用方错误
+        .build();
+BackupResult tableResult = manager.backupTables(tables);
+System.out.println(tableResult.getMode() + " fallback=" + tableResult.isFallback());
+```
+
 ---
 
 ## 9. AI
@@ -1784,6 +1973,34 @@ client.close();
 | `ai.memory` / `ai.context` / `ai.runtime` | 记忆、上下文、运行时 |
 | `ai.rule` / `ai.translate` / `ai.bot` | 规则、翻译、机器人 |
 
+#### 工具结果图片门户
+
+`ai.chat.ToolOutputImageHandler`（SPI，`@Spi` 名称见 §14）决定 `function_call_output` 里的 `input_image` 怎么投递，不让客户端写死某家网关的限制：
+
+```java
+import com.chua.common.support.ai.chat.ToolOutputContent;
+import com.chua.common.support.ai.chat.ToolOutputImageHandler;
+
+ToolOutputImageHandler handler = ToolOutputImageHandler.create();       // 默认 text
+// 指定实现：ToolOutputImageHandler.create("follow-up-user")
+
+ToolOutputContent.Parsed parsed = ToolOutputContent.parse(rawToolOutput);   // 文本 + 图片部件
+ToolOutputImageHandler.Result adapted = handler.adapt(
+        new ToolOutputImageHandler.Context("web_search", callId, parsed.text(), parsed.images(), model));
+String text = adapted.text();          // 工具结果正文（图片可能已被改写/摘出）
+boolean inline = handler.supportsInlineImage();
+```
+
+| 实现（SPI 名） | 行为 | 适用 |
+| --- | --- | --- |
+| `text`（默认，`@SpiDefault`，`TextToolOutputImageHandler`） | 图片改写成文字占位，工具结果只留文本 | 只接受文本 content parts 的网关（如报 `function_call_output only supports text content parts` 的服务） |
+| `follow-up-user`（`FollowUpToolOutputImageHandler`） | 工具结果只留文字，图片移到紧随的 user 消息 | 模型能吃图但不接受在工具结果里内联 |
+| `inline`（`InlineToolOutputImageHandler`） | 保留 `input_image` parts | 已确认上游支持工具结果内联图片的模型 |
+
+- 配置项 `-Dplugin.ai.tool-output-image.handler=<name>`；**未配置或名称未注册回落 `text`**，SPI 索引缺失时直接实例化默认实现——不能让工具结果整体发不出去。
+- `ToolOutputContent.parse` 同时接受纯文本与 JSON content parts（`input_text` / `input_image`，兼容 `image_url` 字符串与对象）；纯文本走无 SPI 的快路径，解析失败按原文处理、不篡改工具输出。
+- 同一门户被 `OpenAiResponsesChatClient`、`ServiceInstanceManager#responsesContentText` 与 agentscope `ChatClientModelAdapter.blocksToText` 共用；默认路径不会把 `input_image` 写进工具结果。
+
 #### 图片 AI 检测
 
 `AiImageDetector` 是判断“一张图是否 AI 参与”的唯一门户，默认实现 `heuristic`（元数据 + 像素统计，纯 JDK）。当前 common-starter 只注册 `heuristic`；模型实现由对应引擎 starter 注册，名称以实际 `META-INF/extensions/com.chua.common.support.ai.image.AiImageDetector` 为准，未就绪时 `available()=false`。
@@ -1842,6 +2059,69 @@ try (Agent agent = Agent.create("langchain4j")) {
 
 `Agent.create(String)` 只按名称取实现；`create(String, Object)` 把参数传给实现构造。`Agent` 继承 `AutoCloseable`，应使用 try-with-resources 或显式 `close()`，由实现释放会话、子进程或 Harness。
 
+#### 架构总览
+
+```mermaid
+flowchart TB
+    subgraph HOST["宿主装配层 · spring-api-support-common-ai-starter"]
+        FACADE["对话门面<br/>AiChatFacadeServiceImpl / SysAiAgentServiceImpl"]
+        FACTORY["AgentProviderFactory<br/>SPI 解析 · 能力路由 · 降级 agentscope"]
+        ROUTER["CapabilityAgentRouter<br/>按 requiredFeatures 选择实现"]
+        PROFILE["AgentRuntimeProfile / AgentExecutionSettings<br/>DB 策略投影"]
+        CONFIGURER["AgentExecutionConfigurer<br/>能力校验 · 记忆/状态/决策/风险装配"]
+        MANAGED["ManagedAgentRuntimeFactory<br/>MCP 工具 · 技能 · 本地工具"]
+    end
+
+    subgraph CONTRACT["契约层 · utils-support-common-starter"]
+        AGENT["Agent 接口<br/>run / runStream / resumeStream / answerQuestion"]
+        STREAM["AgentStreamEvent<br/>REASONING_DELTA / TOOL_START / CONFIRMATION_REQUEST / COMPLETE"]
+        EXT["扩展点<br/>AgentTool · SkillManager · McpManager · MemoryManager<br/>AgentBudget · AgentCancellationToken · AgentLoopGuard<br/>AgentContentGuard · AgentRiskAdjudicator · AgentOrchestrator"]
+    end
+
+    subgraph IMPL["实现层 · 3 个 SPI 注册实现"]
+        AS["agentscope<br/>进程内 Java"]
+        LC["langchain4j<br/>进程内 Java"]
+        OS["opencode-server<br/>HTTP + SSE"]
+    end
+
+    subgraph BRIDGE["跨进程工具桥"]
+        MCP["AgentToolMcpServer<br/>回环 HTTP · Bearer 一次性令牌"]
+    end
+
+    subgraph DEP["外部依赖"]
+        CHAT["ChatClient<br/>对话模型"]
+        DEC["DecisionsClient<br/>/v1/decisions 或 /v1/systemone"]
+        RES["McpManager / SkillManager / MemoryManager"]
+    end
+
+    FACADE --> FACTORY
+    FACADE --> PROFILE
+    FACTORY --> ROUTER
+    PROFILE --> CONFIGURER
+    CONFIGURER --> MANAGED
+    MANAGED --> AGENT
+    CONFIGURER -->|"注入 decisionsClient + decisionConfig"| DEC
+    AGENT --> AS
+    AGENT --> LC
+    AGENT --> OS
+    ASSET["claude-code / codex-cli<br/>类保留，已移出 SPI 目录"]
+    AGENT -.->|"直接构造"| ASSET
+    AS --> CHAT
+    LC --> CHAT
+    OS --> CHAT
+    AS --> RES
+    LC --> RES
+    AS --> DEC
+    LC --> DEC
+    OS -->|"权限询问 / 决策工具"| MCP
+    MCP --> DEC
+    OS --> DEC
+    AGENT -.->|"事件流"| STREAM
+    AGENT -.->|"配置"| EXT
+```
+
+图里三层职责固定：宿主只做「选实现、校验能力、装扩展」，契约层不感知具体模型或进程，实现层按运行时形态分两档（进程内 / HTTP 服务）。`claude-code` / `codex-cli` 两个原生 CLI 适配器类仍保留在 deeplearning-starter，但已从 SPI 索引移出，不再作为可选运行时。跨进程运行时无法回调宿主 JVM，进程内工具与决策工具统一经 `AgentToolMcpServer` 以 MCP 暴露。
+
 运行时装配：
 
 | 方法 | 作用 |
@@ -1862,7 +2142,105 @@ try (Agent agent = Agent.create("langchain4j")) {
 | `maxRetries(int)` / `retryBackoff(...)` / `retryBaseDelay(long)` / `retryConfig(...)` | 失败重试：-1 无限、0 不重试（默认）、N 次；退避支持固定、线性、指数。 |
 | `plan(boolean)` / `startInPlanMode(boolean)` | 注册 Plan 工具；后者让首轮就处于只读 Plan，不产生文件写入或命令执行。 |
 | `sessionId(String)` / `workspace(String)` | 会话状态键与文件/shell 工具的工作根目录。 |
-| `decisionsClient(DecisionsClient)` / `decisionConfig(AgentDecisionConfig)` | 决策模型（System one / decisions 协议）与风险审批工具；调用方持有客户端，Agent 关闭时不得关闭它。 |
+| `decisionsClient(DecisionsClient)` / `decisionConfig(AgentDecisionConfig)` | 决策模型（System one / decisions 协议）与风险审批工具；调用方持有客户端，Agent 关闭时不得关闭它。不支持决策的实现必须明确拒绝非空客户端或启用配置。 |
+
+`AgentDecisionConfig(enabled, riskAssessment, decisionTool, autoApproveHighRisk, minimumConfidence)` 只描述决策能力策略，不选择对话模型、决策模型或 Agent 执行器。`disabled()` 关闭全部能力；`defaults()` 启用风险辅助审批，保留高风险人工确认，置信度下限为 `0.8`。置信度必须为 `[0, 1]` 内的有限数。危险操作始终人工确认；客户端缺失、决策失败或证据不可靠时同样转人工确认。
+
+支持决策的实例允许先注入客户端或先设置策略，显式策略不会因更换客户端而丢失。调用 `decisionConfig(null)` 等同于显式关闭；不同 Agent 实例的策略互不影响。主 Agent 与独立执行的子 Agent 由宿主分别装配实例配置，`AgentDefinition` 保持角色与路由描述职责，不保存渠道凭据或业务配置。
+
+#### 决策模型：在哪起作用
+
+`DecisionsClient` 是独立于对话模型的「有界判断」客户端：一次调用回答一组 `DecisionQuestion`，题型为 `noul`（是非）、`choice`（多选一）、`score`（有序分级），协议走 OpenAI 的 `/v1/decisions` 或 TypeSafe SystemOne 的 `/v1/systemone`。它在 Agent 里只有三个作用点，都不参与对话生成：
+
+| 作用点 | 触发时机 | 作用 | 实现 |
+| --- | --- | --- | --- |
+| 决策工具 `ai_decision` | 模型主动调用 | 把上下文交给决策模型做是非/多选/分级，返回概率与置信度；**只给证据，不批准其它工具** | `DecisionsAgentTool` |
+| 风险裁决 | 每次工具执行前 | 中风险交决策模型判「是否放行」；高风险默认转人工，仅 `autoApproveHighRisk=true` 才交 AI；危险级恒人工 | `DecisionsAgentRiskAdjudicator` |
+| 权限提示回调 | 原生 CLI 索要审批 | Claude Code 的 `--permission-prompt-tool` 回调 → `AgentPermissionPromptTool` → 同一裁决器 → `allow` / `deny` | `AgentPermissionPromptTool` + `AgentDecisionMcp` |
+
+接线方式按运行时形态分两类：
+
+| 运行时 | 决策工具 | 风险裁决 |
+| --- | --- | --- |
+| `agentscope` / `langchain4j` | `DecisionsAgentTool.include(...)` 直接进本地工具表 | 工具执行前经 `AgentToolGateMiddleware` / `adjudicateTool` 调裁决器 |
+| `opencode-server` | `decisionToolSpec()` 起 `AgentToolMcpServer`，写入 opencode 的 `mcp.chua_decision` | `permission.asked` 事件走 `riskAdjudicator()`，拒绝即回 `permission/reply` |
+| `claude-code`（类保留，已移出目录） | `--mcp-config` 注入 http MCP 服务，`--allowedTools` 放行 | `--permission-prompt-tool mcp__chua_decision__ai_permission_decision` |
+| `codex-cli`（类保留，已移出目录） | `--config mcp_servers.chua_decision.*` 注入 | 无（非交互 `codex exec` 没有审批回调，故不声明 `decision-risk`） |
+
+配置分两层，平台侧存策略、代码侧注入客户端：
+
+- 平台侧：Agent 策略 JSON 的 `decision` 段，字段 `enabled` / `provider_id` / `model` / `risk_assessment` / `decision_tool` / `auto_approve_high_risk` / `minimum_confidence`（默认 `0.8`）。`enabled=true` 必须给 `provider_id`，且 `risk_assessment` 与 `decision_tool` 至少开一个（`AgentExecutionSettings.from` 严格校验，不做静默修正）。
+- 代码侧：`agent.decisionsClient(client).decisionConfig(new AgentDecisionConfig(true, true, false, false, 0.8))`；客户端生命周期归调用方，Agent 关闭时不得关闭它。
+- 宿主装配顺序：`AgentExecutionConfigurer.configure` → 按 `decision-risk` / `decision-tool` 能力位校验（缺位直接拒绝，不偷偷降级）→ `decisions.client(providerId, model)` → 注入客户端与配置 → `attachRiskAdjudicator` 把 `RuntimeApprovalGate`（基础人工门）与 AI 裁决串联。
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as 用户
+    participant F as 对话门面
+    participant A as Agent 实现
+    participant G as 审批门
+    participant D as 决策模型
+    participant T as 工具
+
+    U->>F: 发送消息
+    F->>A: runStream 输入
+    A->>A: 模型决定调用工具
+    A->>G: adjudicate 工具名与入参
+    alt 低风险
+        G-->>A: ALLOW
+    else 中风险且已启用决策
+        G->>D: 是或否裁决
+        D-->>G: 概率与置信度
+        G-->>A: ALLOW 或 DENY 或 CONFIRM_REQUIRED
+    else 高风险或危险级
+        G-->>A: CONFIRM_REQUIRED
+        A-->>U: CONFIRMATION_REQUEST
+        U->>A: resumeStream 回传决策
+    end
+    A->>T: 执行工具
+    T-->>A: 结果
+    A-->>U: TOOL_START / TOOL_RESULT / COMPLETE
+```
+
+失败语义统一 fail-close：客户端缺失、调用异常、答案不明确或置信度低于 `minimum_confidence` 一律 `CONFIRM_REQUIRED`；CLI 非交互场景无法升级成人机对话，按「拒绝并说明」回 `deny`；危险级操作永远人工确认，不受 `autoApproveHighRisk` 影响。
+
+运行时实现与能力边界（SPI 名 → 实现）：
+
+| SPI 名 | 实现 | 能力边界 |
+| --- | --- | --- |
+| `opencode-server` | `OpencodeServerAgent`（deeplearning-starter） | 21 位：完整会话、工具与流式，MCP / 技能 / 记忆 / 规划 / plan-task-limit / 工具轮数 / shell 控制 / 决策（risk+tool）/ 重试 / 压缩 / 预算 / 恢复 / runtime-state / 六种编排模式；`PIPELINE` / `FAN_OUT` 由适配层复用 `AgentTaskOrchestrator` 兑现，仅进程内 `tool()` 不支持 |
+| `agentscope` | `AgentScopeAgent`（agentscope-starter） | 21 位全能力：MCP、技能、记忆、规划（含量上限）、预算、决策、重试、压缩、六种编排模式 |
+| `langchain4j` | `LangChain4jAgent`（langchain4j-starter） | 21 位全能力：同 `agentscope`（含 `runtime-state`：宿主注入的状态租约作为记忆与产物落盘目录） |
+
+> `claude-code` / `codex-cli` 已从 SPI 索引移出（类仍保留在 deeplearning-starter，供直接构造或后续恢复）：它们是原生 CLI 叶子，只支持 `SINGLE` + stream / native-session / native-read-only / shell-control，无法兑现 MCP、技能、记忆、规划、压缩、预算、HITL 恢复，因此不再作为可选运行时；显式配置这两个名字会被能力目录判为未知实现。
+
+> 旧 `OpencodeAgent` 仍可二进制加载，但已 `@Deprecated(forRemoval = true)` 且不在 SPI 索引中；新代码用 `opencode-server`。需要全能力时选 `agentscope` / `langchain4j`，不要给 CLI 实现补假能力位。
+
+#### 能力路由（`AgentRouter`）
+
+`AgentRouter` 决定“本轮用哪个已注册实现”，**不创建实例、不改模型、不启动运行时**；默认实现 `CapabilityAgentRouter` 只读调用方投影的候选（`id` / `available` / `features`）。
+
+```java
+import com.chua.common.support.ai.agent.AgentRouter;
+import com.chua.common.support.ai.agent.CapabilityAgentRouter;
+import java.util.List;
+import java.util.Set;
+
+AgentRouter router = new CapabilityAgentRouter();
+String selected = router.select(
+        null,                                  // null = 自动模式；显式名则优先保持
+        Set.of("stream", "native-session"),    // 必需能力
+        List.of(
+                new AgentRouter.Candidate("claude-code", true, Set.of("stream", "native-session")),
+                new AgentRouter.Candidate("agentscope", true, Set.of("stream", "memory", "retry"))),
+        true);                                 // 显式选择不满足时是否允许换实现
+```
+
+- 显式 `preferred` 可用且覆盖全部必需能力 → 保持；显式不满足且 `allowFallback=false` → 返回 `null`，由调用方报错。
+- 自动模式或允许回退 → 按候选顺序取第一个 `available` 且覆盖全部必需能力的实现；没有可用候选返回 `null`。
+- `id` 大小写不敏感；`features` 构造时做不可变拷贝；候选顺序即自动模式优先级。
+- 该契约与 `AgentMode.ROUTER` 无关：后者是主 Agent 对子 Agent 的任务委派，前者是宿主对运行时实现的能力选择。
 
 目标循环与人工确认：
 
@@ -1871,6 +2249,8 @@ try (Agent agent = Agent.create("langchain4j")) {
 - 流式执行收到 `CONFIRMATION_REQUEST` 时携带 `replyId` 与 `confirmations`，用户批准/拒绝后调用 `resumeStream(replyId, decisions[, feedback])`；`feedback` 非空时实现应注入修改意见让模型重新规划。
 - 收到 `QUESTION_REQUEST` 时携带 `replyId` 与 `questions`，答案经 `answerQuestion(replyId, answers)` 回传。
 - `pendingToolRecovery(boolean)` 控制是否允许恢复被暂停的待执行工具；关闭后恢复方法必须直接返回错误事件。
+
+**宿主状态与原生资源**：`AgentRuntimeStateProvider` 由宿主提供会话 ID、工作目录与原生资源租约。`State#acquireResource(key, type, factory)` 返回独占的 `Resource<T>`：默认实现每次新建资源、`close()` 即释放；`Resource#retain()` 用于在挂起审批/问题时请求宿主保留，是否保留、容量与过期由宿主策略决定，默认实现忽略该请求。`key` 必须包含配置身份，禁止放入凭据。
 
 **默认实现边界**：接口里的目标循环、进程内工具、按名禁用工具、人工确认恢复等能力默认抛 `UnsupportedOperationException` 或返回错误事件。调用前应按实现能力判断，不能假设所有 provider 都支持。`AgentStreamEvent.Type` 包含 `REASONING_DELTA`、`THINKING_DELTA`、`TOOL_START`、`TOOL_RESULT`、`COMPLETE`、`TRACE`、`CONFIRMATION_REQUEST`、`QUESTION_REQUEST`、`ERROR`；正文增量在 `delta`，工具输出在 `toolOutput`，执行轨迹在 `trace`。
 
@@ -2076,10 +2456,10 @@ byte[] out = ImageProcessors.from(bytes)
 | `apm` | `OtnlEngine` SPI + SkyWalking 对齐模型（Service/Instance/Endpoint/Trace/Span/Topology/Alarm/Profile/Log/Metric）与 ORM 通道 |
 | `service` | `ServiceBuilder`：本地/远程（SSH）启停、安装、卸载、状态；`PidFileProcessTracker` |
 | `browser` | `BrowserEngine` SPI（`cdp` 实现）、`BrowserPage`、截图 |
-| `osgi` | `OsgiLauncher`、`BundleContext`、`BundleLifecycleListener` |
 | `modules` | `ModuleLoader`（JPMS 模块导出） |
 | `env` | CUDA 环境下载与安装（`CudaEnvLoader` / `CudaEnvironmentInstaller`） |
 | `setting` | `@GlobalSettingGroup` 全局设置分组 |
+| `osgi` | 宿主与插件共享的 OSGi 契约（`BundleApplication` / `BundleContext` / `OsgiLauncher` / `OsgiServiceDescriptor`），只依赖 JDK；2026-12-02 起随 common-starter 一起发布，不再单独成模块 |
 
 ```java
 import com.chua.common.support.service.ServiceBuilder;
@@ -2340,6 +2720,35 @@ String text = resolver.resolvePlaceholders("${app.name} 启动于 ${app.port:808
 
 支持 `${key}`、`${key:默认值}`、函数调用、三目与数组下标；解析源可叠加 Map、Properties、系统属性、环境变量。
 
+### 13.11 命令执行与会话（`lang.cmd`）
+
+```java
+import com.chua.common.support.lang.cmd.*;
+import java.util.concurrent.TimeUnit;
+
+// ① 一次性执行：超时/非零退出都体现在 CmdResult
+CmdResult result = CmdExecutors.execute("mvn -v", 30, TimeUnit.SECONDS);
+System.out.println(result.getExitCode() + " / " + result.getStdout());
+
+// ② 命令行字符串 → 平台参数数组（Windows: cmd /c；Unix: /bin/sh -c），供自定义执行器复用
+String[] argv = CmdExecutors.parseCommand("python -c \"print('hi')\"");
+
+// ③ 长命令会话：先拿句柄，再实时收输出 / 等待 / 关闭
+try (CmdSession session = CmdExecutors.getExecutor().open(
+        "ping 127.0.0.1",
+        CmdOptions.timeout(5, TimeUnit.SECONDS))) {
+    session.onOutput(line -> System.out.println(line.text()));   // record: seq / stderr / text
+    CmdResult done = session.completion().get(6, TimeUnit.SECONDS);
+    System.out.println(session.state() + " / " + session.exitCode());
+}
+```
+
+- `CmdExecutor` 是 SPI（默认 `ProcessCmdExecutor`，名称 `process`）；`CmdExecutors.getExecutor()` 取当前实现，`setDefaultName` / `refresh` 可切换。
+- `CmdSession` 把“启动”和“等待”拆开：`completion()` 只等直接子进程退出，不等输出管道排空；`close()` 返回后 `isAlive()=false`；超时由实现主动关闭并置 `TIMED_OUT`。
+- 整树终止能力看 `CmdExecutor#supportsTreeTermination()`；不具备时 `treeAlive()` 只是尽力而为的快照，不能当“树已清空”的证明。
+- 输出以 `onOutput` 实时推送为主，`stdout()` / `stderr()` 是有界回放（保留头尾、中间只计数）；是否截断看 `CmdOutput.truncated()`。
+- 会话不会自行消失：终态会话由 `CmdSessions` 保留一段时间供回放，直到空闲 TTL 到期或被显式移除。
+
 ---
 
 ## 14. SPI 扩展点总表
@@ -2358,9 +2767,9 @@ String text = resolver.resolvePlaceholders("${app.name} 启动于 ${app.port:808
 | `network.server.parser.ServerHandlerAnnotationParser` | `request-method`、`ipc-method` |
 | `network.server.resolver.HandlerMethodArgumentResolver` | `default` |
 | `network.annotations.ListenerParser` | `javax`、`custom`、`objectcontext` |
-| `network.discovery.ServiceDiscovery` | `peermesh` |
+| `network.discovery.ServiceDiscovery` | `peerMesh`、`registry-hub`、`registry-client` |
 | `network.dns.DnsResolverProvider` | `jndi` |
-| `network.dns.DnsServerProvider` | `simple` |
+| `network.dns.DnsServerProvider` | `simple`（`SimpleDnsServer`） |
 | `network.download.DownloadService` | `default`、`aria2` |
 | `network.download.extractor.Extractor` | `zip`、`tar`、`tar.gz`、`tgz`、`gz` |
 | `network.rpc.RpcClient` / `RpcServer` | `native` |
@@ -2371,6 +2780,8 @@ String text = resolver.resolvePlaceholders("${app.name} 启动于 ${app.port:808
 | `ai.rag.RagClient$UploadProvider` | `local` |
 | `ai.splitter.TextSplitterProvider` | `sentence` |
 | `ai.rule.RuleBuilder` | `native` |
+| `ai.image.AiImageDetector` | `heuristic`（默认；模型实现由各引擎 starter 注册，不得抢默认） |
+| `ai.chat.ToolOutputImageHandler` | `text`（默认，`@SpiDefault`）、`follow-up-user`、`inline`；`-Dplugin.ai.tool-output-image.handler=<name>` 切换 |
 | `browser.BrowserEngine` | `cdp` |
 | `codec.Decoder` | `keylog` |
 | `config.parser.ConfigParser` | `properties`、`xml`、`json` / `json5`、`jsonl`（注解注册，无扩展文件） |
@@ -2382,6 +2793,10 @@ String text = resolver.resolvePlaceholders("${app.name} 启动于 ${app.port:808
 | `document.DocumentProvider` | `html`、`markdown`、`benchmark-html` |
 | `export.spi.MetaResolver` | `javabean`、`third-party`、`export` |
 | `image.ImageProcessor` | `jdk`、`rust` |
+| `lang.algorithm.cipher.AesCipher` | `jdk` / `default`（AES/CBC/PKCS5Padding，密文前置 16 字节随机 IV） |
+| `lang.algorithm.cipher.DesCipher` | `jdk` / `default`（已废弃，新项目用 AES 或 SM4） |
+| `lang.algorithm.crypto.Codec` | `aes` / `aes-cbc`、`aes-gcm`、`sm4`、`des`、`hex`、`keylog` / `hpke` |
+| `lang.algorithm.crypto.StreamCodec` | `aes-gcm` / `aes`、`keylog` / `hpke` |
 | `lang.benchmark.Benchmark` | `k6`、`java` |
 | `lang.cmd.CliTool` | `tshark`、`aria2c`、`nvidia-smi` |
 | `lang.datasource.flyway.Flyway` | `flyway` |
@@ -2390,6 +2805,7 @@ String text = resolver.resolvePlaceholders("${app.name} 启动于 ${app.port:808
 | `lang.directory.PolledDirectory` | `filesystem` |
 | `lang.document.OpenApiDocumentProvider` | `html` |
 | `lang.view.ViewParser` | `list`、`table`、`kv`、`card`、`tree`、`md`、`plain`、`json`、`barchart` |
+| `mock.MockString` | 源码登记 `CreditCardMockString`（`creditcard` / `credit-card`、`credit-card-no`）与 `UserProfileMockString`（`user-profile` / `userinfo` / `user-info` / `profile`）；更多生成器由 `@AutoSpi` 生成索引 |
 | `objects.creator.Quick` | `quick` |
 | `objects.environment.ConfigValueExpressionResolver` | `default` |
 | `objects.inject.BeanDefinitionConfigInjector` | `default` |
@@ -2400,11 +2816,14 @@ String text = resolver.resolvePlaceholders("${app.name} 启动于 ${app.port:808
 | `probability.ProbabilityCollision` | `simple` |
 | `serialize.DeserializationPolicy` | `denylist` |
 | `storage.FileStorage` | 各对象存储 starter 注册 |
+| `task.backup.BackupProvider` | `database`（daily / directory / polled 由 `BackupManager` 回退内置实现） |
+| `task.backup.DatabaseBackupProvider` | `mysql`、`postgresql`、`sqlserver`、`h2`、`sqlite`、`jdbc`（原生工具缺失/失败时调度器回落 `jdbc`） |
+| `task.backup.TableBackupProvider` | `mysql`、`postgresql`、`sqlserver`、`h2`、`sqlite`、`jdbc`（表级备份，清单为空即失败） |
 | `vector.VectorStorageProvider` | `memory` |
 | `vector.RuntimeDetector` | `wal-store-detector` |
 | `wal.WalFileSystem` | `wal-kv`、`wal-ts`、`wal-vec`、`wal-filesearch` |
 
-> 另有 `META-INF/services/` 下的标准 `ServiceLoader` 登记：`Serialization`、`CollectionBackend`、`ImageProcessor`、`ServiceDiscovery`、`Server`、`ProbabilityCollision`。
+> 另有 `META-INF/services/` 下的标准 `ServiceLoader` 登记：`Serialization`、`CollectionBackend`、`ImageProcessor`、`ServiceDiscovery`、`Server`、`ProbabilityCollision`、`ServiceManager`、`ServiceProcessTracker`、`ScriptProvider`。
 
 ---
 
