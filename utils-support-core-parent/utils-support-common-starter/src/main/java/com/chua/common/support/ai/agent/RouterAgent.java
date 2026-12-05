@@ -1,6 +1,7 @@
 package com.chua.common.support.ai.agent;
 
 import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.chat.ChatClientSetting;
 import com.chua.common.support.utils.StringUtils;
 import reactor.core.publisher.Flux;
 
@@ -18,7 +19,8 @@ import java.util.Set;
  * 前一步的输出作为后一步的输入，最终返回最后一步的输出。</p>
  *
  * <p>每个子 Agent 的客户端直接写在 {@link AgentDefinition#getChatClient()} 上，不再需要
- * 额外的 {@code chatClient(id, client)} 绑定：</p>
+ * 额外的 {@code chatClient(id, client)} 绑定；{@link AgentDefinition#getInstruction()} 会在
+ * 每次调用前作为 system prompt 注入该步的客户端（链式顺序执行，后一步会覆盖前一步的 system）。</p>
  *
  * <pre>{@code
  *   try (RouterAgent router = RouterAgent.create()
@@ -79,7 +81,8 @@ public final class RouterAgent implements Agent {
             throw new IllegalArgumentException("子 Agent 标识重复: " + id);
         }
         chain.add(definition);
-        clients.put(id, client);
+        clients.put(id, StringUtils.isBlank(definition.getInstruction())
+                ? client : new InstructionChatClient(client, definition.getInstruction()));
         return this;
     }
 
@@ -137,6 +140,48 @@ public final class RouterAgent implements Agent {
     private void requireChain() {
         if (chain.isEmpty()) {
             throw new IllegalStateException("RouterAgent 至少需要一个子 Agent");
+        }
+    }
+
+    /**
+     * 在每次调用前把子 Agent 的 instruction 设为该客户端的 system prompt。
+     *
+     * <p>链式按注册顺序串行，因此每次调用前覆写 system 不会互相干扰；
+     * 若多个定义复用同一个客户端，后定义的系统指令会覆盖先定义（链路本身仍按序执行）。</p>
+     */
+    private static final class InstructionChatClient implements ChatClient {
+        private final ChatClient delegate;
+        private final String instruction;
+
+        private InstructionChatClient(ChatClient delegate, String instruction) {
+            this.delegate = delegate;
+            this.instruction = instruction;
+        }
+
+        @Override
+        public String chatSync(String prompt) {
+            delegate.system(instruction);
+            return delegate.chatSync(prompt);
+        }
+
+        @Override
+        public ChatClientSetting getSetting() {
+            return delegate.getSetting();
+        }
+
+        @Override
+        public String getModel() {
+            return delegate.getModel();
+        }
+
+        @Override
+        public String getApiKey() {
+            return delegate.getApiKey();
+        }
+
+        @Override
+        public String getBaseUrl() {
+            return delegate.getBaseUrl();
         }
     }
 }
