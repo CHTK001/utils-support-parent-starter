@@ -113,6 +113,10 @@ public class AgentScopeAgent implements Agent {
     */
     private long retryBaseDelay = 1000;
     /**
+     * 重试最大延迟（封顶值，毫秒）
+    */
+    private long retryMaxDelay = 30000L;
+    /**
      * 重试退避策略
     */
     private AgentRetryConfig.BackoffStrategy retryStrategy = AgentRetryConfig.BackoffStrategy.EXPONENTIAL;
@@ -977,16 +981,17 @@ public class AgentScopeAgent implements Agent {
      * @return 注入后的系统提示词
      */
     private String injectMemory(String systemPrompt, String input) {
+        String prompt = injectPlanLimit(systemPrompt);
         MemoryManager manager = resolveMemoryManager();
         if (manager == null || StringUtils.isBlank(input)) {
-            return systemPrompt;
+            return prompt;
         }
         try {
             List<MemoryEntry> entries = manager.search(input, MEMORY_SEARCH_LIMIT);
             if (CollectionUtils.isEmpty(entries)) {
-                return systemPrompt;
+                return prompt;
             }
-            StringBuilder sb = new StringBuilder(systemPrompt);
+            StringBuilder sb = new StringBuilder(prompt);
             sb.append("\n\n【相关长期记忆】\n");
             for (MemoryEntry entry : entries) {
                 if (entry != null && entry.getContent() != null && !entry.getContent().isBlank()) {
@@ -996,8 +1001,32 @@ public class AgentScopeAgent implements Agent {
             return sb.toString();
         } catch (Exception e) {
             log.warn("[AgentScope] 记忆检索失败，跳过注入: {}", e.getMessage());
+            return prompt;
+        }
+    }
+
+    /**
+     * 把计划子任务上限写进系统提示语（与 langchain4j / opencode 同为提示级约束）。
+     *
+     * <p>AgentScope 的计划由模型自由产出，宿主拿不到结构化计划做硬裁剪；
+     * 这里把上限作为显式约束加入 system prompt，否则 {@code planMaxTask}
+     * 只是个不会被读取的属性。</p>
+     *
+     * @param systemPrompt 原系统提示语
+     * @return 注入约束后的系统提示语
+     */
+    private String injectPlanLimit(String systemPrompt) {
+        int limit = this.planMaxTask > 0
+                ? this.planMaxTask
+                : (definition != null ? definition.getPlanMaxTask() : 0);
+        boolean planning = this.planEnabled || this.planStartActive
+                || this.mode == AgentMode.PLAN_AND_EXECUTE
+                || (definition != null && definition.isPlanning());
+        if (!planning || limit <= 0) {
             return systemPrompt;
         }
+        String constraint = "【规划约束】本轮计划最多拆分为 " + limit + " 个子任务。";
+        return StringUtils.isBlank(systemPrompt) ? constraint : constraint + "\n\n" + systemPrompt;
     }
 
     /**
@@ -1253,8 +1282,15 @@ public class AgentScopeAgent implements Agent {
     public Agent retryConfig(AgentRetryConfig retryConfig) {
         if (retryConfig != null) {
             this.maxRetries = retryConfig.getMaxRetries();
-            this.retryStrategy = retryConfig.getBackoffStrategy();
-            this.retryBaseDelay = retryConfig.getBaseDelayMillis();
+            this.retryStrategy = retryConfig.getBackoffStrategy() != null
+                    ? retryConfig.getBackoffStrategy()
+                    : AgentRetryConfig.BackoffStrategy.EXPONENTIAL;
+            if (retryConfig.getBaseDelayMillis() > 0) {
+                this.retryBaseDelay = retryConfig.getBaseDelayMillis();
+            }
+            if (retryConfig.getMaxDelayMillis() > 0) {
+                this.retryMaxDelay = retryConfig.getMaxDelayMillis();
+            }
         }
         return this;
     }
@@ -3164,7 +3200,7 @@ public class AgentScopeAgent implements Agent {
         AgentRetryConfig cfg = AgentRetryConfig.builder()
                 .backoffStrategy(retryStrategy)
                 .baseDelayMillis(retryBaseDelay)
-                .maxDelayMillis(30000)
+                .maxDelayMillis(retryMaxDelay)
                 .build();
         return cfg.calculateDelayMillis(attempt);
     }

@@ -393,6 +393,11 @@ public class LangChain4jAgent implements Agent {
     private long retryBaseDelay = 1000L;
 
     /**
+     * 重试最大延迟（封顶值，毫秒）
+     */
+    private long retryMaxDelay = 30000L;
+
+    /**
      * 是否已通过链式方法显式配置过重试
      */
     private boolean retryConfigured;
@@ -865,7 +870,12 @@ public class LangChain4jAgent implements Agent {
             this.retryStrategy = retryConfig.getBackoffStrategy() != null
                     ? retryConfig.getBackoffStrategy()
                     : AgentRetryConfig.BackoffStrategy.EXPONENTIAL;
-            this.retryBaseDelay = retryConfig.getBaseDelayMillis();
+            if (retryConfig.getBaseDelayMillis() > 0) {
+                this.retryBaseDelay = retryConfig.getBaseDelayMillis();
+            }
+            if (retryConfig.getMaxDelayMillis() > 0) {
+                this.retryMaxDelay = retryConfig.getMaxDelayMillis();
+            }
             this.retryConfigured = true;
         }
         return this;
@@ -2627,6 +2637,7 @@ public class LangChain4jAgent implements Agent {
                 .maxRetries(maxRetries)
                 .backoffStrategy(retryStrategy)
                 .baseDelayMillis(retryBaseDelay)
+                .maxDelayMillis(retryMaxDelay)
                 .build();
     }
 

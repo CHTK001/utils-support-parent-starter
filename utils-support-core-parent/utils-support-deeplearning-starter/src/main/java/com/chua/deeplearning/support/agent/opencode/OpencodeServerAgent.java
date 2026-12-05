@@ -9,6 +9,7 @@ import com.chua.common.support.ai.agent.AgentDefinition;
 import com.chua.common.support.ai.agent.AgentLoopGuard;
 import com.chua.common.support.ai.agent.AgentMode;
 import com.chua.common.support.ai.agent.AgentPlanHook;
+import com.chua.common.support.ai.agent.AgentHookEvent;
 import com.chua.common.support.ai.agent.AgentQuestion;
 import com.chua.common.support.ai.agent.AgentQuestionAnswer;
 import com.chua.common.support.ai.agent.AgentResponse;
@@ -48,13 +49,18 @@ import com.chua.common.support.ai.chat.ChatClientSetting;
 import com.chua.common.support.ai.chat.DecisionsClient;
 import com.chua.common.support.ai.mcp.AgentToolMcpServer;
 import com.chua.common.support.ai.mcp.McpManager;
+import com.chua.common.support.ai.mcp.McpToolCall;
+import com.chua.common.support.ai.mcp.McpToolDescriptor;
+import com.chua.common.support.ai.mcp.McpToolResult;
 import com.chua.common.support.ai.memory.MemoryConfig;
 import com.chua.common.support.ai.memory.MemoryEntry;
 import com.chua.common.support.ai.memory.MemoryManager;
 import com.chua.common.support.ai.skill.SkillHandler;
 import com.chua.common.support.ai.skill.SkillManager;
+import com.chua.common.support.ai.skill.SkillResult;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.chua.deeplearning.support.agent.AgentDecisionMcp;
+import com.chua.deeplearning.support.engine.CliModelRunner;
 import lombok.extern.slf4j.Slf4j;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.FluxSink;
@@ -403,6 +409,11 @@ public class OpencodeServerAgent implements Agent {
     private static final String DEFAULT_MANAGED_AGENT = "chua";
 
     /**
+     * 本地工具桥的 MCP 服务名（与决策桥 {@code chua_decision} 区分）
+     */
+    private static final String LOCAL_TOOL_SERVER_NAME = "chua_local_tools";
+
+    /**
      * 单轮默认超时秒数
      */
     private static final long DEFAULT_TURN_TIMEOUT_SECONDS = 1800L;
@@ -434,6 +445,35 @@ public class OpencodeServerAgent implements Agent {
      * server 进程管理器
      */
     private OpencodeServerProcess server;
+
+    /**
+     * 宿主进程内注册的工具（与 langchain4j / agentscope 的 {@code localTools} 同义）。
+     *
+     * <p>opencode 无法直接回调本进程 Java 对象，因此这些工具统一经
+     * {@link AgentToolMcpServer} 桥接：首次需要时在宿主 JVM 内起一个仅监听回环的 MCP 服务端，
+     * 子进程按 MCP 协议连回来调用，执行仍在宿主进程内完成。</p>
+     */
+    private final Map<String, AgentTool> localTools = new LinkedHashMap<>();
+
+    /**
+     * 已接入的进程内 MCP 管理器（可选）。其工具会与 {@link #localTools} 一起并入桥服务端。
+     */
+    private volatile McpManager mcpManager;
+
+    /**
+     * 已接入的进程内技能管理器（可选）。技能会以工具形式并入桥服务端。
+     */
+    private volatile SkillManager skillManager;
+
+    /**
+     * 绑定本地工具的 MCP 桥；首次需要时创建，Agent 关闭时释放。
+     */
+    private volatile AgentToolMcpServer localToolServer;
+
+    /**
+     * 本地工具集变化标记：工具/MCP/技能增删后需重建桥（MCP 工具表在构造时固定）。
+     */
+    private volatile boolean localToolBridgeDirty;
 
     /** Configuration input stays instance-local until a matching native resource is borrowed. */
     private final Map<String, String> providerCredentials = new LinkedHashMap<>();
@@ -579,6 +619,11 @@ public class OpencodeServerAgent implements Agent {
      * 计划子任务上限；≤0 表示不限制
      */
     private volatile int planMaxTask;
+
+    /**
+     * 规划 Hook；在规划请求进入/结束时回调（opencode 不提供结构化计划，只有边界事件）
+     */
+    private volatile AgentPlanHook planHook;
 
     /**
      * 是否打印生效配置
@@ -1089,19 +1134,28 @@ public class OpencodeServerAgent implements Agent {
         if (mcpManager == null) {
             return this;
         }
-        throw new UnsupportedOperationException(
-                "opencode 是独立进程，无法使用进程内的 McpManager；"
-                        + "请改调 mcpServer(name, spec) 或在 workspace 的 opencode.json 中声明 mcp 服务");
+        this.mcpManager = mcpManager;
+        return this;
     }
 
+    /**
+     * 绑定到指定子 Agent 的 MCP 管理器。
+     *
+     * <p>桥服务端是 Agent 实例级（一个宿主进程一个端点），注册进去的工具对所有
+     * 子 Agent 可见；opencode 原生不支持按子 Agent 隔离 MCP 工具集，因此这里
+     * 与无参重载语义相同，并在子 Agent id 非空时记录以便诊断。</p>
+     *
+     * @param agentId    子 Agent 标识
+     * @param mcpManager MCP 管理器
+     * @return 当前实例
+     */
     @Override
     public OpencodeServerAgent mcpManager(String agentId, McpManager mcpManager) {
         if (mcpManager == null) {
             return this;
         }
-        throw new UnsupportedOperationException(
-                "opencode 是独立进程，无法给 agent " + agentId + " 注入进程内的 McpManager；"
-                        + "请改调 mcpServer(name, spec) 或在 workspace 的 opencode.json 中声明 mcp 服务");
+        log.debug("[opencode-server] McpManager 绑定到 agent={}，桥服务端按实例共享", agentId);
+        return mcpManager(mcpManager);
     }
 
     @Override
@@ -1109,19 +1163,27 @@ public class OpencodeServerAgent implements Agent {
         if (skillManager == null) {
             return this;
         }
-        throw new UnsupportedOperationException(
-                "opencode 是独立进程，无法使用进程内的 SkillManager；"
-                        + "请把 SKILL.md 放进 workspace 的 .opencode/skill/<name>/，或调用 skillPath(path) 追加技能目录");
+        this.skillManager = skillManager;
+        return this;
     }
 
+    /**
+     * 绑定到指定子 Agent 的技能管理器。
+     *
+     * <p>与 {@link #skillManager(SkillManager)} 同义：桥服务端按实例共享，
+     * opencode 无法按子 Agent 隔离进程内技能。</p>
+     *
+     * @param agentId      子 Agent 标识
+     * @param skillManager 技能管理器
+     * @return 当前实例
+     */
     @Override
     public OpencodeServerAgent skillManager(String agentId, SkillManager skillManager) {
         if (skillManager == null) {
             return this;
         }
-        throw new UnsupportedOperationException(
-                "opencode 是独立进程，无法给 agent " + agentId + " 注入进程内的 SkillManager；"
-                        + "请把 SKILL.md 放进 workspace 的 .opencode/skill/<name>/，或调用 skillPath(path) 追加技能目录");
+        log.debug("[opencode-server] SkillManager 绑定到 agent={}，桥服务端按实例共享", agentId);
+        return skillManager(skillManager);
     }
 
     /**
@@ -1143,21 +1205,60 @@ public class OpencodeServerAgent implements Agent {
 
     @Override
     public OpencodeServerAgent skill(String name, String description, SkillHandler handler) {
+        if (StringUtils.isBlank(name)) {
+            throw new IllegalArgumentException("技能名称不能为空");
+        }
         if (handler == null) {
             throw new IllegalArgumentException("技能 handler 不能为空（skill=" + name + "）");
         }
-        throw new UnsupportedOperationException(
-                "Java 技能 handler 只在当前进程内可调用，opencode 无法访问；技能 " + name
-                        + " 请改写为 workspace/.opencode/skill/" + name + "/SKILL.md，再调用 skillPath(..)");
+        String toolName = name.trim();
+        // 技能就是一个带 Schema 的工具；将其以工具形式并入同一座 MCP 桥，
+        // handler 仍在宿主进程内执行。
+        Map<String, Object> parameters = Map.of(
+                "type", "object",
+                "properties", Map.of("args", Map.of("type", "object", "description", "技能调用参数")),
+                "required", List.of());
+        localTools.put(toolName, AgentTool.builder()
+                .name(toolName)
+                .description(StringUtils.isBlank(description) ? "技能: " + toolName : description)
+                .parameters(parameters)
+                .executor(args -> {
+                    Map<String, Object> callArgs = new java.util.LinkedHashMap<>();
+                    Object nested = args == null ? null : args.get("args");
+                    if (nested instanceof Map<?, ?> map) {
+                        map.forEach((k, v) -> callArgs.put(String.valueOf(k), v));
+                    } else if (args != null) {
+                        callArgs.putAll(args);
+                    }
+                    SkillResult result = handler.handle(callArgs);
+                    if (result == null) {
+                        return "";
+                    }
+                    return result.isSuccess() ? String.valueOf(result.getContent()) : "ERROR: " + result.getErrorMessage();
+                })
+                .build());
+        localToolBridgeDirty = true;
+        return this;
     }
 
     @Override
     public OpencodeServerAgent tool(AgentTool tool) {
-        String name = tool == null ? "null" : tool.getName();
-        throw new UnsupportedOperationException(
-                "进程内工具执行器无法跨进程回调：opencode 是独立进程，工具 " + name
-                        + " 的 Java executor 不会被调用。请改用 mcpServer(name, spec) 暴露 MCP 服务，"
-                        + "或把能力写成 workspace/.opencode/skill/<name>/SKILL.md 后 skillPath(..)");
+        if (tool == null) {
+            return this;
+        }
+        localTools.put(tool.getName(), tool);
+        localToolBridgeDirty = true;
+        return this;
+    }
+
+    /**
+     * 取回本进程注册的工具（与 {@code tool(..)} 的入参同义）。
+     *
+     * @return 不可变工具列表
+     */
+    @Override
+    public List<AgentTool> tools() {
+        return List.copyOf(localTools.values());
     }
 
     @Override
@@ -1416,13 +1517,57 @@ public class OpencodeServerAgent implements Agent {
         return this;
     }
 
+    /**
+     * 规划 Hook。
+     *
+     * <p>opencode 的 plan 由原生 agent 产出，宿主拿不到结构化计划，因此这里在
+     * 规划请求的进入/退出两个点回调：开始一轮计划请求时发 {@code PLAN_ENTER}，
+     * 该轮结束（完成或失败）时发 {@code PLAN_EXIT}。子任务推进等细粒度事件
+     * 需要结构化计划，opencode 不提供，不要声称已覆盖。</p>
+     *
+     * @param planHook 规划回调
+     * @return 当前实例
+     */
     @Override
     public OpencodeServerAgent planHook(AgentPlanHook planHook) {
-        if (planHook == null) {
-            return this;
+        this.planHook = planHook;
+        return this;
+    }
+
+    /**
+     * 本机是否具备执行条件。
+     *
+     * <p>只探测已安装的可执行文件，不触发下载、不启动子进程；与 CLI 实现
+     * {@code available()} 的口径一致。已显式注入 provider 凭据与会话时，
+     * 真正的可用性仍由首次执行时的 server 启动结果决定。</p>
+     *
+     * @return true 表示本机已安装 opencode CLI
+     */
+    @Override
+    public boolean available() {
+        try {
+            OpencodeServerProcess current = server;
+            if (current != null) {
+                return current.probeBinary() != null;
+            }
+            // 会话尚未建立时 server 为空，退回静态定位（同样只探测、不下载、不启动）
+            return CliModelRunner.probe(CliModelRunner.opencode()) != null;
+        } catch (RuntimeException e) {
+            return false;
         }
-        throw new UnsupportedOperationException(
-                "Java 规划 Hook 无法在 opencode 进程内执行；请改用 plan(true)/startInPlanMode(true) 走 opencode 原生 plan agent");
+    }
+
+    /**
+     * 不可用原因；可用时返回 {@code null}。
+     *
+     * @return 可操作的原因说明
+     */
+    @Override
+    public String unavailableReason() {
+        if (available()) {
+            return null;
+        }
+        return "未安装 opencode CLI；请安装后确认 PATH，或设置 -Ddeeplearning.cli.opencode.bin 指向可执行文件";
     }
 
     @Override
@@ -1655,6 +1800,7 @@ public class OpencodeServerAgent implements Agent {
         currentSession = null;
         closeRuntimeState();
         closeDecisionToolServer();
+        closeLocalToolServer();
         closeMemoryManager();
     }
 
@@ -1856,6 +2002,7 @@ public class OpencodeServerAgent implements Agent {
                 guard.reset();
             }
             interrupted.set(false);
+            firePlanHook("PLAN_ENTER", "开始一轮规划请求");
             try {
                 if (printConfig) {
                     log.info("[opencode-server] 生效配置: workspace={}, session={}, agent={}, model={}, shell={}, mode={}",
@@ -1868,7 +2015,7 @@ public class OpencodeServerAgent implements Agent {
             } catch (Throwable t) {
                 return Flux.just(errorEvent(messageOf(t)));
             }
-        }).doOnNext(event -> {
+        }).doFinally(signal -> firePlanHook("PLAN_EXIT", "规划请求结束: " + signal)).doOnNext(event -> {
             if (event == null || event.getType() == null) {
                 return;
             }
@@ -1907,6 +2054,30 @@ public class OpencodeServerAgent implements Agent {
      */
     private AgentBudgetTracker newBudgetTracker() {
         return new SimpleAgentBudgetTracker(budget());
+    }
+
+    /**
+     * 回调规划 Hook；未配置或回调异常时静默跳过，不影响主流程。
+     *
+     * @param type    事件类型（PLAN_ENTER / PLAN_EXIT）
+     * @param message 说明
+     */
+    private void firePlanHook(String type, String message) {
+        AgentPlanHook hook = this.planHook;
+        if (hook == null) {
+            return;
+        }
+        try {
+            hook.onPlan(AgentHookEvent.builder()
+                    .type(type)
+                    .agentId(agentId())
+                    .message(message)
+                    .timestamp(System.currentTimeMillis())
+                    .attributes(Map.of("planMaxTask", planMaxTask, "planEnabled", planRequested()))
+                    .build());
+        } catch (Exception e) {
+            log.warn("[opencode-server] 规划 Hook 回调失败: {}", e.getMessage());
+        }
     }
 
     /**
@@ -2781,18 +2952,141 @@ public class OpencodeServerAgent implements Agent {
     }
 
     /**
-     * 在用户选择名单上追加决策服务，避免「只启用所选」把它关掉。
+     * 本地工具桥的 opencode MCP 条目；没有可桥接的工具时返回 {@code null}。
      *
-     * @param names 用户选择
-     * @param add   是否需要追加
+     * <p>把 {@link AgentTool}（含 {@code skill(..)} 注册的技能）、{@link McpManager}
+     * 与 {@link SkillManager} 的工具统一收进一个宿主进程内的 MCP 服务端，再由 opencode
+     * 子进程按 MCP 协议回调。工具表在构造时固定，集合变化后需重建桥。</p>
+     *
+     * @return opencode remote MCP 条目，无可桥接工具时为 null
+     */
+    Map<String, Object> localToolSpec() {
+        Map<String, AgentTool> merged = collectBridgeTools();
+        if (merged.isEmpty()) {
+            closeLocalToolServer();
+            return null;
+        }
+        AgentToolMcpServer server = localToolServer;
+        if (server == null || localToolBridgeDirty) {
+            synchronized (this) {
+                if (localToolServer == null || localToolBridgeDirty) {
+                    closeLocalToolServer();
+                    AgentToolMcpServer created = new AgentToolMcpServer(LOCAL_TOOL_SERVER_NAME,
+                            List.copyOf(merged.values()));
+                    created.start();
+                    localToolServer = created;
+                    localToolBridgeDirty = false;
+                    server = created;
+                } else {
+                    server = localToolServer;
+                }
+            }
+        }
+        return AgentDecisionMcp.opencodeServer(server.endpoint(), server.token());
+    }
+
+    /**
+     * 汇总需要桥接出去的工具：本地注册的、MCP 管理器的、技能管理器的。
+     *
+     * @return 工具表（按注册顺序）
+     */
+    private Map<String, AgentTool> collectBridgeTools() {
+        Map<String, AgentTool> merged = new LinkedHashMap<>();
+        McpManager mcp = this.mcpManager;
+        if (mcp != null) {
+            List<McpToolDescriptor> descriptors = mcp.listAllTools();
+            if (descriptors != null) {
+                for (McpToolDescriptor descriptor : descriptors) {
+                    if (descriptor == null || StringUtils.isBlank(descriptor.getName())) {
+                        continue;
+                    }
+                    String serverName = descriptor.getServerName();
+                    merged.putIfAbsent(descriptor.getName(), AgentTool.builder()
+                            .name(descriptor.getName())
+                            .description(descriptor.getDescription())
+                            .parameters(descriptor.getInputSchema())
+                            .executor(args -> {
+                                McpToolResult result = mcp.callTool(serverName,
+                                        new McpToolCall(descriptor.getName(),
+                                                args == null ? Map.of() : args));
+                                return result != null && result.isSuccess()
+                                        ? String.valueOf(result.getContent())
+                                        : "ERROR: " + (result == null ? "MCP 工具调用未返回结果" : result.getErrorMessage());
+                            })
+                            .build());
+                }
+            }
+        }
+        SkillManager skills = this.skillManager;
+        if (skills != null) {
+            List<Map<String, Object>> descriptors = skills.listAllToolDescriptors();
+            if (descriptors != null) {
+                for (Map<String, Object> descriptor : descriptors) {
+                    String name = descriptor == null ? null : String.valueOf(descriptor.get("name"));
+                    if (StringUtils.isBlank(name) || "null".equals(name)) {
+                        continue;
+                    }
+                    Map<String, Object> schema = descriptor.get("parameters") instanceof Map<?, ?> map
+                            ? castSchema(map) : null;
+                    merged.putIfAbsent(name, AgentTool.builder()
+                            .name(name)
+                            .description(descriptor.get("description") == null ? null
+                                    : String.valueOf(descriptor.get("description")))
+                            .parameters(schema)
+                            .executor(args -> {
+                                SkillResult result = skills.execute(name, args == null ? Map.of() : args);
+                                return result != null && result.isSuccess()
+                                        ? String.valueOf(result.getContent())
+                                        : "ERROR: " + (result == null ? "技能执行未返回结果" : result.getErrorMessage());
+                            })
+                            .build());
+                }
+            }
+        }
+        merged.putAll(localTools);
+        return merged;
+    }
+
+    /**
+     * 把 {@code Map<?,?>} 形态的 Schema 还原成 {@code Map<String,Object>}。
+     *
+     * @param source 原始映射
+     * @return 强类型映射
+     */
+    private static Map<String, Object> castSchema(Map<?, ?> source) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        source.forEach((k, v) -> result.put(String.valueOf(k), v));
+        return result;
+    }
+
+    /**
+     * 释放本地工具桥；未启动时为空操作。
+     */
+    private void closeLocalToolServer() {
+        AgentToolMcpServer server = localToolServer;
+        localToolServer = null;
+        localToolBridgeDirty = true;
+        if (server != null) {
+            server.close();
+        }
+    }
+
+    /**
+     * 在用户选择名单上追加决策服务与本地工具服务，避免「只启用所选」把它们关掉。
+     *
+     * @param names      用户选择
+     * @param addDecision 是否需要追加决策服务
+     * @param addLocal    是否需要追加本地工具服务
      * @return 追加后的名单
      */
-    private static List<String> withDecisionServer(List<String> names, boolean add) {
-        if (!add || names.contains(AgentDecisionMcp.SERVER_NAME)) {
-            return names;
+    private static List<String> withDecisionServer(List<String> names, boolean addDecision, boolean addLocal) {
+        List<String> result = names == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(names);
+        if (addDecision && !result.contains(AgentDecisionMcp.SERVER_NAME)) {
+            result.add(AgentDecisionMcp.SERVER_NAME);
         }
-        List<String> result = new java.util.ArrayList<>(names);
-        result.add(AgentDecisionMcp.SERVER_NAME);
+        if (addLocal && !result.contains(LOCAL_TOOL_SERVER_NAME)) {
+            result.add(LOCAL_TOOL_SERVER_NAME);
+        }
         return result;
     }
 
@@ -2820,8 +3114,9 @@ public class OpencodeServerAgent implements Agent {
                 : (definition == null ? null : definition.getCompressionConfig());
         boolean disableMcp = !mcpEnabled || (definition != null && !definition.isMcp());
         Map<String, Object> decisionMcp = disableMcp ? null : decisionToolSpec();
+        Map<String, Object> localToolMcp = disableMcp ? null : localToolSpec();
         boolean manageMcp = disableMcp || !mcpServerSpecs.isEmpty() || selectedMcpServers != null
-                || decisionMcp != null;
+                || decisionMcp != null || localToolMcp != null;
         boolean managePlan = planRequested();
         boolean hasManaged = !specs.isEmpty() || globalModel != null || hasText(instructions)
                 || manageMcp || managePlan || shellEnabled != null
@@ -2863,8 +3158,11 @@ public class OpencodeServerAgent implements Agent {
             if (decisionMcp != null) {
                 config.mcpServer(AgentDecisionMcp.SERVER_NAME, decisionMcp);
             }
+            if (localToolMcp != null) {
+                config.mcpServer(LOCAL_TOOL_SERVER_NAME, localToolMcp);
+            }
             config.mcpSelection(selectedMcpServers == null ? null
-                    : withDecisionServer(selectedMcpServers, decisionMcp != null));
+                    : withDecisionServer(selectedMcpServers, decisionMcp != null, localToolMcp != null));
         }
         if (compression != null) {
             config.compaction(compression.isEnabled());

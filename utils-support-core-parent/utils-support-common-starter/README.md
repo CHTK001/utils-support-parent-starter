@@ -2209,9 +2209,14 @@ sequenceDiagram
 
 | SPI 名 | 实现 | 能力边界 |
 | --- | --- | --- |
-| `opencode-server` | `OpencodeServerAgent`（deeplearning-starter） | 21 位：完整会话、工具与流式，MCP / 技能 / 记忆 / 规划 / plan-task-limit / 工具轮数 / shell 控制 / 决策（risk+tool）/ 重试 / 压缩 / 预算 / 恢复 / runtime-state / 六种编排模式；`PIPELINE` / `FAN_OUT` 由适配层复用 `AgentTaskOrchestrator` 兑现，仅进程内 `tool()` 不支持 |
-| `agentscope` | `AgentScopeAgent`（agentscope-starter） | 21 位全能力：MCP、技能、记忆、规划（含量上限）、预算、决策、重试、压缩、六种编排模式 |
+| `opencode-server` | `OpencodeServerAgent`（deeplearning-starter） | 21 位：完整会话、工具与流式，MCP / 技能 / 记忆 / 规划 / plan-task-limit / 工具轮数 / shell 控制 / 决策（risk+tool）/ 重试 / 压缩 / 预算 / 恢复 / runtime-state / 六种编排模式；`PIPELINE` / `FAN_OUT` 由适配层复用 `AgentTaskOrchestrator` 兑现。进程内 `tool(..)` / `skill(..)` / `mcpManager(..)` / `skillManager(..)` 经宿主 JVM 内的 `AgentToolMcpServer`（MCP 服务名 `chua_local_tools`）桥接给子进程，执行仍在宿主进程 |
+| `agentscope` | `AgentScopeAgent`（agentscope-starter） | 21 位全能力：MCP、技能、记忆、规划（含量上限，写进 system prompt）、预算、决策、重试、压缩、六种编排模式 |
 | `langchain4j` | `LangChain4jAgent`（langchain4j-starter） | 21 位全能力：同 `agentscope`（含 `runtime-state`：宿主注入的状态租约作为记忆与产物落盘目录） |
+
+> **三者能力位逐项相同，行为仍有边界**（2026-12-05 反射 + 源码实读核对）：
+> `retryConfig(..)` 的 `maxDelayMillis` 三家均生效；`planMaxTask` 三家均为提示级约束（不硬裁剪模型自产计划）；
+> 重试触发口径不同——`opencode-server` 只在「整轮无进展」时重试（已执行工具不重放），另两家按异常重试；
+> `toolSafetyPolicy` / `planConfirmation` / `suspendStore` / `executionContext(capture)` 在 `opencode-server` 沿用接口默认实现（跨进程无宿主审批点与 ThreadLocal），调用前需按 `supportedFeatures()` 判断，不要假设四家完全等价。
 
 > `claude-code` / `codex-cli` 已从 SPI 索引移出（类仍保留在 deeplearning-starter，供直接构造或后续恢复）：它们是原生 CLI 叶子，只支持 `SINGLE` + stream / native-session / native-read-only / shell-control，无法兑现 MCP、技能、记忆、规划、压缩、预算、HITL 恢复，因此不再作为可选运行时；显式配置这两个名字会被能力目录判为未知实现。
 
