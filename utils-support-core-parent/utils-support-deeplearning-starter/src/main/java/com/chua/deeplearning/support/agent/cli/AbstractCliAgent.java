@@ -71,6 +71,12 @@ import java.util.function.Consumer;
  */
 public abstract class AbstractCliAgent implements Agent {
 
+    /** 日志器；本类不依赖 Lombok，显式声明以便编译期可读。 */
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AbstractCliAgent.class);
+
+    /** 宿主记忆检索时最多注入的条目数。 */
+    private static final int MEMORY_SEARCH_LIMIT = 5;
+
     /** Default bounded duration even when the caller has no time budget. */
     private static final long DEFAULT_TIMEOUT_MILLIS = 300_000;
 
@@ -135,6 +141,38 @@ public abstract class AbstractCliAgent implements Agent {
     private final java.util.Map<String, AgentTool> hostTools = new java.util.LinkedHashMap<>();
 
     /**
+     * 宿主声明的资源预算；{@code null} 或全维度不限时不做任何熔断。
+     *
+     * <p>预算在适配层兑现：每轮解析原生事件流时累计 usage / 工具调用 / 耗时，
+     * 任一维度越界即中断本轮并回一个 ERROR 事件，不依赖子进程配合。</p>
+     */
+    private volatile AgentBudget hostBudget;
+
+    /** 长期记忆配置；{@code null} 表示不启用宿主侧记忆。 */
+    private volatile MemoryConfig hostMemoryConfig;
+
+    /** 由 {@link #hostMemoryConfig} 惰性创建的记忆管理器。 */
+    private volatile com.chua.common.support.ai.memory.MemoryManager hostMemory;
+
+    /** 是否允许把宿主 MCP/技能/工具经桥交给子进程。 */
+    private volatile boolean mcpEnabled = true;
+
+    /** 宿主 MCP 管理器（可选）；其工具并入同一座桥。 */
+    private volatile McpManager hostMcpManager;
+
+    /** 宿主技能管理器（可选）；其技能并入同一座桥。 */
+    private volatile SkillManager hostSkillManager;
+
+    /** 是否进入规划模式（提示级）。 */
+    private volatile boolean planEnabled;
+
+    /** 计划子任务上限（提示级）；≤0 表示不限制。 */
+    private volatile int planMaxTask;
+
+    /** 工具轮数上限（提示级）；≤0 表示不限制。 */
+    private volatile int maxToolIterations;
+
+    /**
      * Creates an optional executor without starting or installing anything.
      *
      * @param provider Agent SPI name
@@ -156,8 +194,12 @@ public abstract class AbstractCliAgent implements Agent {
      */
     @Override
     public Set<String> supportedFeatures() {
+        // memory / planning / plan-task-limit / tool-iterations / budget 在适配层兑现
+        // （长期记忆检索注入与轮次回写、提示级规划与工具轮数约束、事件流用量熔断）；
+        // compression 仍不声明：原生会话历史由 CLI 自管，宿主无法介入压缩。
         return Set.of("mode:SINGLE", "stream", "native-session", "native-read-only",
-                "shell-control", "mcp", "skills");
+                "shell-control", "mcp", "skills", "memory", "planning",
+                "plan-task-limit", "tool-iterations", "budget");
     }
 
     /** @return true when an existing native executable can be used directly */
@@ -330,8 +372,17 @@ public abstract class AbstractCliAgent implements Agent {
                     String previous = businessId == null ? null
                             : AgentRuntimeStateProvider.requireSessionId(stateLease.loadSessionId());
                     CliAgentProtocol protocol = new CliAgentProtocol(displayId, receiver, channel.key());
+                    // 宿主侧长期记忆：命中则把相关记忆注入本轮输入（不改原生历史）。
+                    String effectiveInput = injectMemory(input);
+                    AgentBudget budget = hostBudget;
+                    long startedAt = System.currentTimeMillis();
+                    java.util.concurrent.atomic.AtomicLong toolCalls =
+                            new java.util.concurrent.atomic.AtomicLong();
+                    java.util.concurrent.atomic.AtomicLong totalTokens =
+                            new java.util.concurrent.atomic.AtomicLong();
+                    StringBuilder answerText = new StringBuilder();
                     int exit = execution.execute(command(binary, channel, previous), environment(channel, state), root,
-                            input, channel.timeoutMillis(), () -> cancellation.isCancelled() || guard.isInterrupted(), line -> {
+                            effectiveInput, channel.timeoutMillis(), () -> cancellation.isCancelled() || guard.isInterrupted(), line -> {
                                 JsonNode event;
                                 try {
                                     event = Json.parse(line);
@@ -342,7 +393,24 @@ public abstract class AbstractCliAgent implements Agent {
                                     throw new IllegalStateException("Native CLI produced a non-object JSON event");
                                 }
                                 parse(protocol, event);
+                                collectAnswerText(event, answerText);
+                                // 预算熔断：任一维度越界即中止本轮，避免无限消耗。
+                                if (budget != null) {
+                                    accumulateUsage(event, toolCalls, totalTokens);
+                                    String exceeded = budgetExceeded(budget, startedAt, toolCalls.get(), totalTokens.get());
+                                    if (exceeded != null) {
+                                        throw new IllegalStateException(exceeded);
+                                    }
+                                }
                             });
+                    if (budget != null && exit == 0) {
+                        String exceeded = budgetExceeded(budget, startedAt, toolCalls.get(), totalTokens.get());
+                        if (exceeded != null) {
+                            throw new IllegalStateException(exceeded);
+                        }
+                    }
+                    // 轮次完成：把本轮输入与最终答复回写长期记忆。
+                    autoSaveMemory(effectiveInput, answerText.toString());
                     if (protocol.failure() != null) {
                         throw new IllegalStateException(protocol.failure());
                     }
@@ -593,7 +661,29 @@ public abstract class AbstractCliAgent implements Agent {
     /** @return configured system instructions */
     @Override
     public String getSystemPrompt() {
-        return definition == null ? null : definition.getSystemPrompt();
+        String base = definition == null ? null : definition.getSystemPrompt();
+        return appendPlanConstraints(base);
+    }
+
+    /**
+     * 把规划/工具轮数约束追加到系统提示语（提示级，不硬裁剪）。
+     *
+     * @param base 原系统提示语，可为 {@code null}
+     * @return 追加约束后的提示语；无约束时原样返回
+     */
+    private String appendPlanConstraints(String base) {
+        StringBuilder extra = new StringBuilder();
+        if (planEnabled && planMaxTask > 0) {
+            extra.append("【规划约束】本轮计划最多拆分为 ").append(planMaxTask).append(" 个子任务。\n");
+        }
+        if (maxToolIterations > 0) {
+            extra.append("【工具约束】本轮工具调用最多 ").append(maxToolIterations).append(" 轮。\n");
+        }
+        if (extra.isEmpty()) {
+            return base;
+        }
+        String head = extra.toString();
+        return base == null || base.isBlank() ? head.trim() : head + "\n" + base;
     }
 
     /** @param enabled requested shell access @return this Agent */
@@ -608,36 +698,33 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param enabled MCP flag @return this Agent */
     @Override
     public Agent mcp(boolean enabled) {
-        if (enabled) {
-            throw unsupported("host MCP tools");
-        }
+        // MCP 桥已接通：启用表示允许把宿主 MCP/技能/工具经桥交给子进程，
+        // 关闭时停止桥注册（已注册的本地工具仍在表里，下次启用即恢复）。
+        this.mcpEnabled = enabled;
         return this;
     }
 
     /** @param value global MCP manager @return this Agent */
     @Override
     public Agent mcpManager(McpManager value) {
-        if (value != null) {
-            throw unsupported("host MCP tools");
-        }
+        this.hostMcpManager = value;
         return this;
     }
 
     /** @param id child ID @param value MCP manager @return this Agent */
     @Override
     public Agent mcpManager(String id, McpManager value) {
+        // 桥是实例级端点，opencode/CLI 都无法按子 Agent 隔离；按全局处理并记录来源。
         if (value != null) {
-            throw unsupported("child MCP tools");
+            log.debug("[cli-agent] McpManager 绑定到 agent={}，桥按实例共享", id);
         }
-        return this;
+        return mcpManager(value);
     }
 
     /** @param value global skills @return this Agent */
     @Override
     public Agent skillManager(SkillManager value) {
-        if (value != null) {
-            throw unsupported("host skills");
-        }
+        this.hostSkillManager = value;
         return this;
     }
 
@@ -645,9 +732,9 @@ public abstract class AbstractCliAgent implements Agent {
     @Override
     public Agent skillManager(String id, SkillManager value) {
         if (value != null) {
-            throw unsupported("child skills");
+            log.debug("[cli-agent] SkillManager 绑定到 agent={}，桥按实例共享", id);
         }
-        return this;
+        return skillManager(value);
     }
 
     /** @param name skill name @param description description @param handler callback @return this Agent */
@@ -716,18 +803,38 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param value managed memory configuration @return this Agent */
     @Override
     public Agent memoryConfig(MemoryConfig value) {
-        if (value != null) {
-            throw unsupported("host MemoryManager; native conversation history is independent");
-        }
+        // 原生会话历史由 CLI 自管；宿主侧长期记忆是另一层（检索注入 + 轮次回写），
+        // 在适配层兑现，不替换原生历史。
+        this.hostMemoryConfig = value;
         return this;
+    }
+
+    /** @return 生效的记忆管理器；未启用时为 {@code null} */
+    @Override
+    public com.chua.common.support.ai.memory.MemoryManager getMemoryManager() {
+        MemoryConfig config = hostMemoryConfig;
+        if (config == null || !config.isEnabled()) {
+            return null;
+        }
+        com.chua.common.support.ai.memory.MemoryManager current = hostMemory;
+        if (current != null) {
+            return current;
+        }
+        synchronized (this) {
+            current = hostMemory;
+            if (current == null) {
+                current = new com.chua.common.support.ai.memory.MemoryManager(config);
+                hostMemory = current;
+            }
+        }
+        return current;
     }
 
     /** @param enabled planning flag @return this Agent */
     @Override
     public Agent plan(boolean enabled) {
-        if (enabled) {
-            throw unsupported("host planning");
-        }
+        // 提示级规划：planMaxTask 会写进系统提示语，与 agentscope / opencode 同口径。
+        this.planEnabled = enabled;
         return this;
     }
 
@@ -740,18 +847,16 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param value planning task bound @return this Agent */
     @Override
     public Agent planMaxTask(int value) {
-        if (value > 0) {
-            throw unsupported("host planning task limits");
-        }
+        // 提示级约束：执行时写进系统提示语，不硬裁剪模型自产的计划结构。
+        this.planMaxTask = Math.max(value, 0);
         return this;
     }
 
     /** @param value host tool iteration bound @return this Agent */
     @Override
     public Agent maxToolIterations(int value) {
-        if (value > 0) {
-            throw unsupported("host tool iteration limits");
-        }
+        // 原生工具循环由 CLI 自己控制；这里作为提示级约束写入系统提示语。
+        this.maxToolIterations = Math.max(value, 0);
         return this;
     }
 
@@ -797,10 +902,16 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param value host budget @return this Agent */
     @Override
     public Agent budget(AgentBudget value) {
-        if (value != null && value.isBounded()) {
-            throw unsupported("host budgets; configure the channel timeout for a process deadline");
-        }
+        // 预算在适配层内部兑现（解析事件流时累计用量并熔断），不依赖子进程配合。
+        this.hostBudget = value == null || value.isUnlimited() ? null : value;
         return this;
+    }
+
+    /** @return 生效的预算；未声明时为不限 */
+    @Override
+    public AgentBudget budget() {
+        AgentBudget value = hostBudget;
+        return value == null ? AgentBudget.unlimited() : value;
     }
 
     /** @param value host risk callback @return this Agent */
@@ -866,15 +977,89 @@ public abstract class AbstractCliAgent implements Agent {
         if (config != null && config.enabled() && config.decisionTool() && client != null) {
             tools.add(DecisionsAgentTool.create(client));
         }
-        // 宿主显式注册的工具/技能一并并入同一座桥，执行仍在宿主进程内。
-        for (AgentTool tool : hostTools.values()) {
-            boolean duplicated = tools.stream()
-                    .anyMatch(existing -> existing.getName().equals(tool.getName()));
-            if (!duplicated) {
-                tools.add(tool);
+        if (mcpEnabled) {
+            // 宿主 MCP 管理器的工具并入同一座桥。
+            McpManager mcp = hostMcpManager;
+            if (mcp != null) {
+                var descriptors = mcp.listAllTools();
+                if (descriptors != null) {
+                    for (var descriptor : descriptors) {
+                        if (descriptor == null || descriptor.getName() == null
+                                || descriptor.getName().isBlank()) {
+                            continue;
+                        }
+                        String serverName = descriptor.getServerName();
+                        String name = descriptor.getName();
+                        addUnique(tools, AgentTool.builder()
+                                .name(name)
+                                .description(descriptor.getDescription())
+                                .parameters(descriptor.getInputSchema())
+                                .executor(args -> {
+                                    var result = mcp.callTool(serverName,
+                                            new com.chua.common.support.ai.mcp.McpToolCall(
+                                                    name, args == null ? java.util.Map.of() : args));
+                                    return result != null && result.isSuccess()
+                                            ? String.valueOf(result.getContent())
+                                            : "ERROR: " + (result == null ? "MCP 工具调用未返回结果"
+                                                    : result.getErrorMessage());
+                                })
+                                .build());
+                    }
+                }
+            }
+            // 宿主技能管理器的技能并入同一座桥。
+            SkillManager skills = hostSkillManager;
+            if (skills != null) {
+                var descriptors = skills.listAllToolDescriptors();
+                if (descriptors != null) {
+                    for (var descriptor : descriptors) {
+                        if (descriptor == null) {
+                            continue;
+                        }
+                        String name = String.valueOf(descriptor.get("name"));
+                        if (name.isBlank() || "null".equals(name)) {
+                            continue;
+                        }
+                        @SuppressWarnings("unchecked")
+                        java.util.Map<String, Object> schema = descriptor.get("parameters")
+                                instanceof java.util.Map<?, ?> raw ? (java.util.Map<String, Object>) raw : null;
+                        addUnique(tools, AgentTool.builder()
+                                .name(name)
+                                .description(descriptor.get("description") == null ? null
+                                        : String.valueOf(descriptor.get("description")))
+                                .parameters(schema)
+                                .executor(args -> {
+                                    var result = skills.execute(name,
+                                            args == null ? java.util.Map.of() : args);
+                                    return result != null && result.isSuccess()
+                                            ? String.valueOf(result.getContent())
+                                            : "ERROR: " + (result == null ? "技能执行未返回结果"
+                                                    : result.getErrorMessage());
+                                })
+                                .build());
+                    }
+                }
+            }
+            // 宿主显式注册的工具/技能一并并入同一座桥，执行仍在宿主进程内。
+            for (AgentTool tool : hostTools.values()) {
+                addUnique(tools, tool);
             }
         }
         return List.copyOf(tools);
+    }
+
+    /**
+     * 按名去重后追加一个工具（先注册者优先）。
+     *
+     * @param tools 目标列表
+     * @param tool  待追加工具
+     */
+    private static void addUnique(List<AgentTool> tools, AgentTool tool) {
+        boolean duplicated = tools.stream()
+                .anyMatch(existing -> existing.getName().equals(tool.getName()));
+        if (!duplicated) {
+            tools.add(tool);
+        }
     }
 
     /**
@@ -884,6 +1069,136 @@ public abstract class AbstractCliAgent implements Agent {
      */
     protected final AgentToolMcpServer decisionToolServer() {
         return decisionToolServer;
+    }
+
+    // ==================== 宿主侧长期记忆与预算 ====================
+
+    /**
+     * 把命中的长期记忆注入本轮输入。
+     *
+     * <p>原生会话历史由 CLI 自管，这里只把「相关长期记忆」作为前缀附加到本次输入上，
+     * 不修改也不是替换原生历史；未启用记忆或未命中时原样返回。</p>
+     *
+     * @param input 原始输入
+     * @return 实际发送的输入
+     */
+    private String injectMemory(String input) {
+        com.chua.common.support.ai.memory.MemoryManager manager = getMemoryManager();
+        if (manager == null || input == null || input.isBlank()) {
+            return input;
+        }
+        try {
+            var entries = manager.search(input, MEMORY_SEARCH_LIMIT);
+            if (entries == null || entries.isEmpty()) {
+                return input;
+            }
+            StringBuilder sb = new StringBuilder("【相关长期记忆】\n");
+            for (var entry : entries) {
+                if (entry != null && entry.getContent() != null && !entry.getContent().isBlank()) {
+                    sb.append("- ").append(entry.getContent()).append('\n');
+                }
+            }
+            return sb.append('\n').append(input).toString();
+        } catch (Exception e) {
+            return input;
+        }
+    }
+
+    /**
+     * 轮次完成后回写长期记忆。
+     *
+     * @param input  本轮实际输入
+     * @param output 本轮最终答复
+     */
+    private void autoSaveMemory(String input, String output) {
+        com.chua.common.support.ai.memory.MemoryManager manager = getMemoryManager();
+        if (manager == null || input == null || output == null || output.isBlank()) {
+            return;
+        }
+        try {
+            manager.saveFromConversation("用户: " + input + "\n助手: " + output, businessSession, agentId());
+        } catch (Exception e) {
+            log.debug("[cli-agent] 记忆回写失败: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 从原生事件中累积答复正文（用于长期记忆回写）。
+     *
+     * @param event 原生事件节点
+     * @param sink  正文累积器
+     */
+    private static void collectAnswerText(JsonNode event, StringBuilder sink) {
+        JsonNode delta = event.path("delta");
+        if (delta.isObject()) {
+            JsonNode text = delta.get("text");
+            if (text != null && !text.isNull() && !text.isMissingValue()) {
+                String value = text.toStringValue();
+                if (value != null && !value.isEmpty()) {
+                    sink.append(value);
+                    return;
+                }
+            }
+        }
+        JsonNode content = event.path("message").path("content");
+        if (content.isArray()) {
+            for (int index = 0; index < content.size(); index++) {
+                JsonNode text = content.get(index).get("text");
+                if (text != null && !text.isNull() && !text.isMissingValue()) {
+                    String value = text.toStringValue();
+                    if (value != null && !value.isEmpty()) {
+                        sink.append(value);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 从原生事件中累计用量。
+     *
+     * @param event       原生事件节点
+     * @param toolCalls   工具调用计数
+     * @param totalTokens Token 总计数
+     */
+    private static void accumulateUsage(JsonNode event, java.util.concurrent.atomic.AtomicLong toolCalls,
+                                        java.util.concurrent.atomic.AtomicLong totalTokens) {
+        JsonNode usage = event.path("usage");
+        if (usage.isObject()) {
+            long in = usage.path("input_tokens").toLongValue();
+            long out = usage.path("output_tokens").toLongValue();
+            if (in > 0 || out > 0) {
+                totalTokens.addAndGet(in + out);
+            }
+        }
+        JsonNode typeNode = event.get("type");
+        String type = typeNode == null || typeNode.isNull() || typeNode.isMissingValue()
+                ? "" : typeNode.toStringValue();
+        if (type.endsWith("tool_use") || type.endsWith("tool_call") || "tool_start".equals(type)) {
+            toolCalls.incrementAndGet();
+        }
+    }
+
+    /**
+     * 判断本轮是否已越过预算；越界时返回原因，否则返回 {@code null}。
+     *
+     * @param budget      生效预算
+     * @param startedAt   本轮开始时刻（毫秒）
+     * @param toolCalls   已发生的工具调用数
+     * @param totalTokens 已累计 Token
+     * @return 越界原因；未越界为 {@code null}
+     */
+    private static String budgetExceeded(AgentBudget budget, long startedAt, long toolCalls, long totalTokens) {
+        if (budget.maxToolCalls() > 0 && toolCalls > budget.maxToolCalls()) {
+            return "本轮工具调用已达预算上限（" + budget.maxToolCalls() + "）";
+        }
+        if (budget.maxTotalTokens() > 0 && totalTokens > budget.maxTotalTokens()) {
+            return "本轮 Token 用量已达预算上限（" + budget.maxTotalTokens() + "）";
+        }
+        if (budget.maxTimeMillis() > 0 && System.currentTimeMillis() - startedAt > budget.maxTimeMillis()) {
+            return "本轮耗时已达预算上限（" + budget.maxTimeMillis() + "ms）";
+        }
+        return null;
     }
 
     /**
