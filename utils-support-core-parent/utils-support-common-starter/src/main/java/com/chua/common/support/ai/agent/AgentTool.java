@@ -11,8 +11,9 @@ import com.chua.common.support.utils.StringUtils;
  *
  * <p>把「进程内可执行的 Java 能力」以统一形态交给各 Agent 实现：
  * 名称、描述、参数 JSON Schema 与执行器。langchain4j / agentscope 会把它注册进自己的
- * 工具循环；opencode 是独立进程，无法回调本进程的 Java 代码，因此 {@code tool(..)}
- * 会显式失败并提示改用 MCP 服务或 SKILL.md。</p>
+ * 工具循环；opencode 是独立进程，无法直接回调本进程的 Java 代码，由
+ * {@code AgentToolMcpServer} 在宿主 JVM 内暴露为 MCP 工具供子进程调用，
+ * 执行仍在宿主进程内完成，调用方无需改代码。</p>
  *
  * <p>参数 Schema 与 {@code ChatTool} 同形：</p>
  * <pre>{@code

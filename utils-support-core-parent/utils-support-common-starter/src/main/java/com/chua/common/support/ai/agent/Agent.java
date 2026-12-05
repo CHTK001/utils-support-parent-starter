@@ -584,8 +584,10 @@ public interface Agent extends AutoCloseable {
      * 工具是「函数签名 + Schema + 处理器」，模型按 Schema 生成结构化参数调用。
      * 同名工具后注册者覆盖先注册者。</p>
      *
-     * <p>实现类若无法在本进程内执行工具（例如 opencode 这类独立进程后端），
-     * 必须抛 {@link UnsupportedOperationException} 并说明替代做法，不得静默忽略。</p>
+     * <p>实现类应尽可能兑现：无法直接在本进程执行工具的运行时（例如 opencode 这类
+     * 独立进程后端），由适配层经进程内 MCP 桥（宿主 JVM 内的
+     * {@code AgentToolMcpServer}）暴露给子进程，执行仍在本进程完成；仅在确实无法
+     * 桥接时才抛 {@link UnsupportedOperationException} 并说明替代做法。</p>
      *
      * @param tool 工具定义
      * @return 当前 Agent 实例，支持链式调用
