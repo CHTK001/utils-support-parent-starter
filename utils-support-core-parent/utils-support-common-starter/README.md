@@ -2218,7 +2218,7 @@ sequenceDiagram
 > 重试触发口径不同——`opencode-server` 只在「整轮无进展」时重试（已执行工具不重放），另两家按异常重试；
 > `toolSafetyPolicy` / `planConfirmation` / `suspendStore` / `executionContext(capture)` 在 `opencode-server` 沿用接口默认实现（跨进程无宿主审批点与 ThreadLocal），调用前需按 `supportedFeatures()` 判断，不要假设四家完全等价。
 
-> `claude-code` / `codex-cli` 已从 SPI 索引移出（类仍保留在 deeplearning-starter，供直接构造或后续恢复）：它们是原生 CLI 叶子，只支持 `SINGLE` + stream / native-session / native-read-only / shell-control / **mcp** / **skills**，无法兑现子 Agent、记忆、规划、压缩、预算与 HITL 恢复，因此不再作为可选运行时；显式配置这两个名字会被能力目录判为未知实现。宿主经 `tool(..)` / `skill(..)` 注册的进程内工具与技能，会和决策工具一起并入同一座进程内 MCP 桥（`AgentToolMcpServer`）交给子进程，执行仍在宿主 JVM 内。
+> `claude-code` / `codex-cli` 已从 SPI 索引移出（类仍保留在 deeplearning-starter，供直接构造或后续恢复）：它们是原生 CLI 叶子，只支持 `SINGLE` + stream / native-session / native-read-only / shell-control / **mcp** / **skills** / **memory** / **planning** / **plan-task-limit** / **tool-iterations** / **budget**（共 12 位），无法兑现子 Agent、压缩与 HITL 恢复（原生会话历史自管，宿主无法介入压缩），因此不再作为可选运行时；显式配置这两个名字会被能力目录判为未知实现。其中 `tool(..)` / `skill(..)` / `mcpManager(..)` / `skillManager(..)` 的工具与技能经同一座进程内 MCP 桥（`AgentToolMcpServer`）交给子进程，`memory` 为「检索注入 + 轮次回写」（不替换原生历史），`planning` / `plan-task-limit` / `tool-iterations` 为提示级约束，`budget` 在事件流里累计用量并熔断；执行均仍在宿主 JVM 内。
 
 > 旧 `OpencodeAgent` 仍可二进制加载，但已 `@Deprecated(forRemoval = true)` 且不在 SPI 索引中；新代码用 `opencode-server`。需要全能力时选 `agentscope` / `langchain4j`，不要给 CLI 实现补假能力位。
 
