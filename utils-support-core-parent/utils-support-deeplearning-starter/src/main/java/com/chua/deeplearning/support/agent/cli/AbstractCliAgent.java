@@ -31,6 +31,7 @@ import com.chua.common.support.ai.mcp.McpManager;
 import com.chua.deeplearning.support.agent.AgentDecisionMcp;
 import com.chua.common.support.ai.memory.MemoryConfig;
 import com.chua.common.support.ai.skill.SkillHandler;
+import com.chua.common.support.ai.skill.SkillResult;
 import com.chua.common.support.ai.skill.SkillManager;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.lang.json.JsonNode;
@@ -125,6 +126,15 @@ public abstract class AbstractCliAgent implements Agent {
     private volatile AgentToolMcpServer decisionToolServer;
 
     /**
+     * 宿主通过 {@code tool(..)} / {@code skill(..)} 注册的进程内工具。
+     *
+     * <p>原生 CLI 无法回调本进程对象，因此这些工具与决策工具一起并入同一个
+     * {@link AgentToolMcpServer}，子进程按 MCP 协议调用，执行仍在宿主进程内。
+     * 未注册时桥的行为与此前完全一致（只暴露决策工具或不启动）。</p>
+     */
+    private final java.util.Map<String, AgentTool> hostTools = new java.util.LinkedHashMap<>();
+
+    /**
      * Creates an optional executor without starting or installing anything.
      *
      * @param provider Agent SPI name
@@ -138,11 +148,16 @@ public abstract class AbstractCliAgent implements Agent {
     /**
      * Declares only capabilities actually implemented by this adapter.
      *
+     * <p>{@code tool} / {@code skill} 现在经进程内 MCP 桥真实兑现（宿主执行器在
+     * 子进程调用时运行），因此声明 {@code mcp} 与 {@code skills}；子 Agent、
+     * 记忆、规划、压缩、预算、HITL 恢复仍未接线，不声明。</p>
+     *
      * @return immutable capability names
      */
     @Override
     public Set<String> supportedFeatures() {
-        return Set.of("mode:SINGLE", "stream", "native-session", "native-read-only", "shell-control");
+        return Set.of("mode:SINGLE", "stream", "native-session", "native-read-only",
+                "shell-control", "mcp", "skills");
     }
 
     /** @return true when an existing native executable can be used directly */
@@ -552,7 +567,9 @@ public abstract class AbstractCliAgent implements Agent {
     public Agent definition(AgentDefinition value) {
         if (value != null) {
             // The boolean mcp flag is a defaulted metadata field; host MCP is only
-            // enabled through mcpManager()/mcp(true), which still reject explicitly.
+            // enabled through tool(..)/skill(..), which now bridge through the
+            // in-process MCP server. Managed McpManager/SkillManager still reject:
+            // they own their own transport and cannot be re-hosted here.
             if (value.isPlanning() || !value.getAgents().isEmpty()
                     || value.getMcpManager() != null || value.getSkillManager() != null
                     || value.getMemoryConfig() != null || value.getPlanHook() != null || value.getDebugHook() != null) {
@@ -636,7 +653,55 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param name skill name @param description description @param handler callback @return this Agent */
     @Override
     public Agent skill(String name, String description, SkillHandler handler) {
-        throw unsupported("host skill callbacks");
+        if (com.chua.common.support.utils.StringUtils.isBlank(name)) {
+            throw new IllegalArgumentException("技能名称不能为空");
+        }
+        if (handler == null) {
+            throw new IllegalArgumentException("技能 handler 不能为空（skill=" + name + "）");
+        }
+        // 技能 = 带 Schema 的工具；经同一座进程内 MCP 桥交给子进程，handler 在宿主执行。
+        String toolName = name.trim();
+        hostTools.put(toolName, AgentTool.builder()
+                .name(toolName)
+                .description(com.chua.common.support.utils.StringUtils.isBlank(description)
+                        ? "技能: " + toolName : description)
+                .parameters(java.util.Map.of("type", "object",
+                        "properties", java.util.Map.of("args",
+                                java.util.Map.of("type", "object", "description", "技能调用参数")),
+                        "required", java.util.List.of()))
+                .executor(args -> {
+                    java.util.Map<String, Object> callArgs = new java.util.LinkedHashMap<>();
+                    Object nested = args == null ? null : args.get("args");
+                    if (nested instanceof java.util.Map<?, ?> map) {
+                        map.forEach((k, v) -> callArgs.put(String.valueOf(k), v));
+                    } else if (args != null) {
+                        callArgs.putAll(args);
+                    }
+                    SkillResult result = handler.handle(callArgs);
+                    if (result == null) {
+                        return "";
+                    }
+                    return result.isSuccess() ? String.valueOf(result.getContent())
+                            : "ERROR: " + result.getErrorMessage();
+                })
+                .build());
+        return this;
+    }
+
+    /** @param tool host tool definition @return this Agent */
+    @Override
+    public Agent tool(AgentTool tool) {
+        if (tool == null) {
+            return this;
+        }
+        hostTools.put(tool.getName(), tool);
+        return this;
+    }
+
+    /** @return host-registered tools, in registration order */
+    @Override
+    public List<AgentTool> tools() {
+        return List.copyOf(hostTools.values());
     }
 
     /** @param value child definition @return this Agent */
@@ -797,10 +862,19 @@ public abstract class AbstractCliAgent implements Agent {
      * @return 工具列表；空表示本轮不启动桥
      */
     protected List<AgentTool> decisionTools(String agentId, DecisionsClient client, AgentDecisionConfig config) {
-        if (config == null || !config.enabled() || !config.decisionTool() || client == null) {
-            return List.of();
+        List<AgentTool> tools = new java.util.ArrayList<>();
+        if (config != null && config.enabled() && config.decisionTool() && client != null) {
+            tools.add(DecisionsAgentTool.create(client));
         }
-        return List.of(DecisionsAgentTool.create(client));
+        // 宿主显式注册的工具/技能一并并入同一座桥，执行仍在宿主进程内。
+        for (AgentTool tool : hostTools.values()) {
+            boolean duplicated = tools.stream()
+                    .anyMatch(existing -> existing.getName().equals(tool.getName()));
+            if (!duplicated) {
+                tools.add(tool);
+            }
+        }
+        return List.copyOf(tools);
     }
 
     /**
@@ -822,9 +896,7 @@ public abstract class AbstractCliAgent implements Agent {
      */
     void openDecisionToolServer(String agentId) {
         AgentDecisionConfig config = decisionConfig();
-        if (!config.enabled()) {
-            return;
-        }
+        // 只有本地工具、没有决策能力时同样需要启动桥；两处都没有则保持不启动。
         List<AgentTool> tools = decisionTools(agentId, decisionsClient, config);
         if (tools.isEmpty()) {
             return;

@@ -82,8 +82,13 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
         if (bridge != null) {
             // 决策工具属于平台能力，不应再走一次审批（否则每次调用都要多付一次裁决）。
             // --tools 只限制内置工具集，MCP 工具由 --allowedTools 放行。
-            argv.addAll(List.of("--allowedTools",
-                    AgentDecisionMcp.reference(DecisionsAgentTool.NAME)));
+            List<String> allowed = new ArrayList<>();
+            allowed.add(AgentDecisionMcp.reference(DecisionsAgentTool.NAME));
+            // 宿主经 tool(..)/skill(..) 注册的工具同样要放行，否则模型看得见却调不动。
+            for (AgentTool hostTool : tools()) {
+                allowed.add(AgentDecisionMcp.reference(hostTool.getName()));
+            }
+            argv.addAll(List.of("--allowedTools", String.join(",", allowed)));
         }
         if (nativeSession != null) {
             argv.addAll(List.of("--resume", nativeSession));
