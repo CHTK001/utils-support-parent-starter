@@ -167,11 +167,11 @@ byte[] enhanced = pipeline.enhance(imageBytes);                // 单独高清�
 |---|---|
 | `com.chua.deeplearning.support.engine.ModelRegistrar` | `parakeet=com.chua.deeplearning.support.audio.CliAsrModelRegistrar` |
 | `com.chua.common.support.ai.audio.VirtualClient` | `parakeet` / `parakeet-v3` / `nemo-speech` / `nemo-speech-asr` → `CliAsrAudioClient` |
-| `com.chua.common.support.ai.agent.Agent` | `opencode-server=OpencodeServerAgent`、`claude-code=ClaudeCodeAgent`、`codex-cli=CodexCliAgent` |
+| `com.chua.common.support.ai.agent.Agent` | `opencode-server=OpencodeServerAgent`（`claude-code` / `codex-cli` 类仍在模块内，但已从 SPI 索引摘除，不再作为可选运行时） |
 
-### 原生 CLI Agent（claude-code / codex-cli）
+### 原生 CLI Agent（claude-code / codex-cli，已从 SPI 索引摘除）
 
-`ClaudeCodeAgent` 与 `CodexCliAgent` 是**可选**的原生 CLI 适配器：模块本身不安装、不启动 CLI，也不替宿主申请权限；`available()` 只检查本机是否已有可执行的 native 二进制。
+`ClaudeCodeAgent` 与 `CodexCliAgent` 是**可选**的原生 CLI 适配器：模块本身不安装、不启动 CLI，也不替宿主申请权限；`available()` 只检查本机是否已有可执行的 native 二进制。两者只支持 `SINGLE` 叶子能力（`stream` / `native-session` / `native-read-only` / `shell-control`），无法兑现 MCP、技能、记忆、规划、压缩、预算与 HITL 恢复，因此**已从 `com.chua.common.support.ai.agent.Agent` 的 SPI 索引摘除**（类保留，供直接构造或后续恢复）；需要完整 Agent 时用 `opencode-server` / `agentscope` / `langchain4j`。
 
 ```java
 import com.chua.common.support.ai.agent.Agent;
