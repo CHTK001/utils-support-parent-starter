@@ -1180,26 +1180,22 @@ public abstract class AbstractCliAgent implements Agent {
      * @param sink  正文累积器
      */
     private static void collectAnswerText(JsonNode event, StringBuilder sink) {
-        JsonNode delta = event.path("delta");
-        if (delta.isObject()) {
-            JsonNode text = delta.get("text");
-            if (text != null && !text.isNull() && !text.isMissingValue()) {
-                String value = text.toStringValue();
-                if (value != null && !value.isEmpty()) {
-                    sink.append(value);
-                    return;
-                }
+        // 同 accumulateUsage：嵌套字段一律用 get(..)，path(..) 对普通键名恒为 MISSING。
+        JsonNode delta = getNode(event, "delta");
+        if (delta != null && delta.isObject()) {
+            String value = stringValue(getNode(delta, "text"));
+            if (!value.isEmpty()) {
+                sink.append(value);
+                return;
             }
         }
-        JsonNode content = event.path("message").path("content");
-        if (content.isArray()) {
+        JsonNode message = getNode(event, "message");
+        JsonNode content = message == null ? null : getNode(message, "content");
+        if (content != null && content.isArray()) {
             for (int index = 0; index < content.size(); index++) {
-                JsonNode text = content.get(index).get("text");
-                if (text != null && !text.isNull() && !text.isMissingValue()) {
-                    String value = text.toStringValue();
-                    if (value != null && !value.isEmpty()) {
-                        sink.append(value);
-                    }
+                String value = stringValue(getNode(content.get(index), "text"));
+                if (!value.isEmpty()) {
+                    sink.append(value);
                 }
             }
         }
@@ -1214,19 +1210,68 @@ public abstract class AbstractCliAgent implements Agent {
      */
     private static void accumulateUsage(JsonNode event, java.util.concurrent.atomic.AtomicLong toolCalls,
                                         java.util.concurrent.atomic.AtomicLong totalTokens) {
-        JsonNode usage = event.path("usage");
-        if (usage.isObject()) {
-            long in = usage.path("input_tokens").toLongValue();
-            long out = usage.path("output_tokens").toLongValue();
+        // 注意：JsonNode.path(..) 走的是 JSONPath 引擎，对普通键名（如 "usage"）会返回
+        // MISSING；读取嵌套字段必须用 get(..)。这里统一用 get 并逐层判空。
+        JsonNode usage = getNode(event, "usage");
+        if (usage != null && usage.isObject()) {
+            long in = longValue(getNode(usage, "input_tokens"));
+            long out = longValue(getNode(usage, "output_tokens"));
             if (in > 0 || out > 0) {
                 totalTokens.addAndGet(in + out);
             }
         }
-        JsonNode typeNode = event.get("type");
-        String type = typeNode == null || typeNode.isNull() || typeNode.isMissingValue()
-                ? "" : typeNode.toStringValue();
+        String type = stringValue(getNode(event, "type"));
         if (type.endsWith("tool_use") || type.endsWith("tool_call") || "tool_start".equals(type)) {
             toolCalls.incrementAndGet();
+        }
+    }
+
+    /**
+     * 取子节点；不存在或为 null 时返回 {@code null}。
+     *
+     * @param node 父节点，可为 null
+     * @param key  键名
+     * @return 子节点或 null
+     */
+    private static JsonNode getNode(JsonNode node, String key) {
+        if (node == null) {
+            return null;
+        }
+        JsonNode child = node.get(key);
+        return child == null || child.isNull() || child.isMissingValue() ? null : child;
+    }
+
+    /**
+     * 读长整型值；非数字或缺失时返回 0。
+     *
+     * @param node 节点，可为 null
+     * @return 长整型值
+     */
+    private static long longValue(JsonNode node) {
+        if (node == null) {
+            return 0L;
+        }
+        try {
+            return node.toLongValue();
+        } catch (RuntimeException e) {
+            return 0L;
+        }
+    }
+
+    /**
+     * 读字符串值；缺失时返回空串。
+     *
+     * @param node 节点，可为 null
+     * @return 字符串值
+     */
+    private static String stringValue(JsonNode node) {
+        if (node == null) {
+            return "";
+        }
+        try {
+            return node.toStringValue();
+        } catch (RuntimeException e) {
+            return "";
         }
     }
 
