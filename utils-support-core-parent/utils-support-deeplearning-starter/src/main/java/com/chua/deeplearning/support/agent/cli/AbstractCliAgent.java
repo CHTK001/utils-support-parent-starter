@@ -172,6 +172,29 @@ public abstract class AbstractCliAgent implements Agent {
     /** 工具轮数上限（提示级）；≤0 表示不限制。 */
     private volatile int maxToolIterations;
 
+    /** 运行模式；只有 SINGLE / PIPELINE / FAN_OUT 被接受。 */
+    private volatile AgentMode mode = AgentMode.SINGLE;
+
+    /** 重试次数；-1 无限、0 不重试、N 重试 N 次。 */
+    private volatile int maxRetries;
+
+    /** 重试退避策略。 */
+    private volatile AgentRetryConfig.BackoffStrategy retryStrategy =
+            AgentRetryConfig.BackoffStrategy.EXPONENTIAL;
+
+    /** 重试基础延迟（毫秒）。 */
+    private volatile long retryBaseDelay = 1000L;
+
+    /** 重试最大延迟（封顶值，毫秒）。 */
+    private volatile long retryMaxDelay = 30000L;
+
+    /** 子 Agent 定义（供 PIPELINE / FAN_OUT 编排）。 */
+    private final java.util.List<AgentDefinition> subAgents = new java.util.ArrayList<>();
+
+    /** 子 Agent 绑定的 ChatClient，按定义 id 索引。 */
+    private final java.util.Map<String, ChatClient> agentChatClients =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     /**
      * Creates an optional executor without starting or installing anything.
      *
@@ -194,12 +217,16 @@ public abstract class AbstractCliAgent implements Agent {
      */
     @Override
     public Set<String> supportedFeatures() {
-        // memory / planning / plan-task-limit / tool-iterations / budget 在适配层兑现
-        // （长期记忆检索注入与轮次回写、提示级规划与工具轮数约束、事件流用量熔断）；
-        // compression 仍不声明：原生会话历史由 CLI 自管，宿主无法介入压缩。
-        return Set.of("mode:SINGLE", "stream", "native-session", "native-read-only",
+        // memory / planning / plan-task-limit / tool-iterations / budget 与
+        // mode:PIPELINE / mode:FAN_OUT / retry 都在适配层兑现（长期记忆检索注入与轮次回写、
+        // 提示级规划与工具轮数约束、事件流用量熔断、复用 AgentTaskOrchestrator 编排、
+        // 整轮无进展时按退避重跑子进程）；compression 仍不声明——原生会话历史由 CLI 自管，
+        // 宿主无法介入压缩。
+        return Set.of("mode:SINGLE", "mode:PIPELINE", "mode:FAN_OUT",
+                "stream", "native-session", "native-read-only",
                 "shell-control", "mcp", "skills", "memory", "planning",
-                "plan-task-limit", "tool-iterations", "budget");
+                "plan-task-limit", "tool-iterations", "budget", "retry",
+                "runtime-state");
     }
 
     /** @return true when an existing native executable can be used directly */
@@ -273,12 +300,15 @@ public abstract class AbstractCliAgent implements Agent {
      *
      * @param input user prompt
      * @return completed response
-     */
-    @Override
+     */    @Override
     public AgentResponse run(String input) {
+        if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
+            return com.chua.common.support.ai.agent.AgentTaskOrchestrator.run(
+                    this, mode, input, getSubAgents(), agentChatClients);
+        }
         StringBuilder output = new StringBuilder();
         AtomicReference<com.chua.common.support.ai.AiUsage> usage = new AtomicReference<>();
-        execute(input, new CliAgentProcess(), event -> {
+        executeWithRetry(input, event -> {
             if (event.getType() == AgentStreamEvent.Type.REASONING_DELTA) {
                 output.append(event.getDelta());
             } else if (event.getType() == AgentStreamEvent.Type.COMPLETE) {
@@ -299,12 +329,16 @@ public abstract class AbstractCliAgent implements Agent {
      */
     @Override
     public Flux<AgentStreamEvent> runStream(String input) {
+        if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
+            return com.chua.common.support.ai.agent.AgentTaskOrchestrator.runStream(
+                    this, mode, input, getSubAgents(), agentChatClients);
+        }
         return Flux.<AgentStreamEvent>create(sink -> {
             CliAgentProcess execution = new CliAgentProcess();
             sink.onCancel(execution::cancel);
             if (!sink.isCancelled()) {
                 try {
-                    execute(input, execution, event -> {
+                    executeWithRetry(input, event -> {
                         if (!sink.isCancelled()) {
                             sink.next(event);
                         }
@@ -588,9 +622,15 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param value desired mode @return this Agent */
     @Override
     public Agent mode(AgentMode value) {
-        if (value != null && value != AgentMode.SINGLE) {
-            throw unsupported("mode " + value);
+        AgentMode next = value == null ? AgentMode.SINGLE : value;
+        // PIPELINE / FAN_OUT 由适配层复用 AgentTaskOrchestrator 兑现（子 Agent 用各自的
+        // ChatClient，不需要再起 CLI 进程）；ROUTER / PLAN_AND_EXECUTE 需要原生子会话与
+        // 计划审批回调，CLI 无法兑现，不声明也不接受。
+        if (next != AgentMode.SINGLE
+                && !com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(next)) {
+            throw unsupported("mode " + next);
         }
+        this.mode = next;
         return this;
     }
 
@@ -604,7 +644,7 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param agentId child identifier @param value child channel @return this Agent */
     @Override
     public Agent chatClient(String agentId, ChatClient value) {
-        throw unsupported("child Agent channels");
+        return bindSubAgentClient(agentId, value);
     }
 
     /** @param value explicit workspace @return this Agent */
@@ -794,10 +834,7 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param value child definition @return this Agent */
     @Override
     public Agent subAgent(AgentDefinition value) {
-        if (value != null) {
-            throw unsupported("child Agents");
-        }
-        return this;
+        return subAgentRegistration(value);
     }
 
     /** @param value managed memory configuration @return this Agent */
@@ -863,8 +900,17 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param value retry specification @return this Agent */
     @Override
     public Agent retryConfig(AgentRetryConfig value) {
-        if (value != null && value.getMaxRetries() != 0) {
-            throw unsupported("host retries; replay could duplicate native side effects");
+        if (value != null) {
+            this.maxRetries = value.getMaxRetries();
+            if (value.getBackoffStrategy() != null) {
+                this.retryStrategy = value.getBackoffStrategy();
+            }
+            if (value.getBaseDelayMillis() > 0) {
+                this.retryBaseDelay = value.getBaseDelayMillis();
+            }
+            if (value.getMaxDelayMillis() > 0) {
+                this.retryMaxDelay = value.getMaxDelayMillis();
+            }
         }
         return this;
     }
@@ -872,22 +918,27 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param value retry count @return this Agent */
     @Override
     public Agent maxRetries(int value) {
-        if (value != 0) {
-            throw unsupported("host retries");
-        }
+        // -1 无限、0 不重试、N 重试 N 次；与其它实现同口径。
+        this.maxRetries = value;
         return this;
     }
 
     /** @param value retry backoff @return this Agent */
     @Override
     public Agent retryBackoff(AgentRetryConfig.BackoffStrategy value) {
-        throw unsupported("host retry backoff");
+        if (value != null) {
+            this.retryStrategy = value;
+        }
+        return this;
     }
 
     /** @param value retry delay @return this Agent */
     @Override
     public Agent retryBaseDelay(long value) {
-        throw unsupported("host retry delay");
+        if (value > 0) {
+            this.retryBaseDelay = value;
+        }
+        return this;
     }
 
     /** @param value host compression configuration @return this Agent */
@@ -1228,6 +1279,108 @@ public abstract class AbstractCliAgent implements Agent {
         if (server != null) {
             server.close();
         }
+    }
+
+    /**
+     * 按 {@link #maxRetries} / {@link #retryStrategy} / {@link #retryBaseDelay} 重跑整轮。
+     *
+     * <p>只重试「整轮没有任何进展」的失败：一旦已经向调用方发出过正文增量，说明子进程
+     * 可能已经在工作目录里产生了副作用，重放会重复执行，因此那次失败直接抛出。这与
+     * opencode 适配层的口径一致。</p>
+     *
+     * @param input    用户输入
+     * @param receiver 事件消费者
+     */
+    private void executeWithRetry(String input, Consumer<AgentStreamEvent> receiver) {
+        int attempts = maxRetries < 0 ? Integer.MAX_VALUE : Math.max(maxRetries, 0);
+        java.util.concurrent.atomic.AtomicBoolean progressed =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        RuntimeException last = null;
+        for (int attempt = 0; attempt <= attempts; attempt++) {
+            if (attempt > 0) {
+                long delay = retryDelayMillis(attempt - 1);
+                if (delay > 0) {
+                    try {
+                        Thread.sleep(delay);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new CancellationException("Native CLI retry interrupted");
+                    }
+                }
+            }
+            progressed.set(false);
+            try {
+                // 每次重试都用全新的进程句柄，避免复用已关闭的会话。
+                execute(input, new CliAgentProcess(), event -> {
+                    if (event.getType() != null && event.getType() != AgentStreamEvent.Type.ERROR) {
+                        progressed.set(true);
+                    }
+                    receiver.accept(event);
+                });
+                return;
+            } catch (RuntimeException e) {
+                last = e;
+                if (progressed.get() || maxRetries == 0 || attempt >= attempts) {
+                    throw e;
+                }
+            }
+        }
+        throw last == null ? new IllegalStateException("Native CLI invocation failed") : last;
+    }
+
+    /**
+     * 按退避策略计算第 N 次重试前的等待时长，并受上限封顶。
+     *
+     * @param attempt 已重试次数（从 0 开始）
+     * @return 等待毫秒数
+     */
+    private long retryDelayMillis(int attempt) {
+        long delay = switch (retryStrategy) {
+            case FIXED -> retryBaseDelay;
+            case LINEAR -> retryBaseDelay * (attempt + 1L);
+            default -> retryBaseDelay * (1L << Math.min(attempt, 20));
+        };
+        return Math.max(0L, Math.min(delay, retryMaxDelay));
+    }
+
+    /**
+     * 登记子 Agent 定义（供 PIPELINE / FAN_OUT 编排）。
+     *
+     * <p>CLI 只用子定义的 instruction 与已绑定的 ChatClient 做编排，不会为子 Agent
+     * 单独起 CLI 进程；与 opencode 的实现口径一致。</p>
+     *
+     * @param value 子定义
+     * @return 当前实例
+     */
+    private Agent subAgentRegistration(AgentDefinition value) {
+        if (value == null) {
+            return this;
+        }
+        subAgents.add(value);
+        if (value.getChatClient() != null && value.getId() != null && !value.getId().isBlank()) {
+            agentChatClients.put(value.getId(), value.getChatClient());
+        }
+        return this;
+    }
+
+    /** @return 已登记的子 Agent 定义 */
+    @Override
+    public List<AgentDefinition> getSubAgents() {
+        return List.copyOf(subAgents);
+    }
+
+    /**
+     * 绑定子 Agent 的 ChatClient。
+     *
+     * @param agentId 子定义 id
+     * @param value   对话客户端
+     * @return 当前实例
+     */
+    private Agent bindSubAgentClient(String agentId, ChatClient value) {
+        if (agentId != null && !agentId.isBlank() && value != null) {
+            agentChatClients.put(agentId, value);
+        }
+        return this;
     }
 
     /** @param value host tool policy @return this Agent */
