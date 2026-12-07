@@ -735,6 +735,16 @@ public class OpencodeServerAgent implements Agent {
     private volatile AgentOrchestrator orchestrator;
 
     /**
+     * 跨异步线程传播调用方上下文的构造器。
+     *
+     * <p>PIPELINE / FAN_OUT 会把子 Agent 派发到别的线程，宿主需要一个入口把当前线程的
+     * 用户身份与类加载器带过去（见 {@code AgentExecutionConfigurer}）。默认返回
+     * identity，即不传播；由宿主经 {@link #executionContext} 注入。</p>
+     */
+    private java.util.function.Supplier<java.util.function.UnaryOperator<Runnable>> executionContext =
+            java.util.function.UnaryOperator::identity;
+
+    /**
      * 评测 / 回放钩子；null 表示不启用
      */
     private volatile AgentEvalHook evalHook;
@@ -765,6 +775,37 @@ public class OpencodeServerAgent implements Agent {
     public AgentOrchestrator orchestrator() {
         AgentOrchestrator current = orchestrator;
         return current == null ? SimpleAgentOrchestrator.INSTANCE : current;
+    }
+
+    /**
+     * 注入跨线程的调用方上下文构造器。
+     *
+     * <p>与 agentscope / langchain4j 同口径：只保存构造器，真正的包装发生在执行侧——
+     * {@code AgentTaskOrchestrator} 通过 {@link #captureExecutionContext()} 取得
+     * {@code UnaryOperator<Runnable>} 并用于包装每个子任务。参数为 null 时不接受，
+     * 避免把 null 存下来后在编排时静默变成「不传播」。</p>
+     *
+     * @param capture 上下文构造器
+     * @return 当前实例
+     */
+    @Override
+    public Agent executionContext(
+            java.util.function.Supplier<java.util.function.UnaryOperator<Runnable>> capture) {
+        executionContext = java.util.Objects.requireNonNull(capture, "capture");
+        return this;
+    }
+
+    /**
+     * 取当前可用的上下文包装器。
+     *
+     * <p>宿主未注入时返回 identity，编排照常进行、只是不传播调用方上下文；
+     * 这样缺配置不会让 PIPELINE / FAN_OUT 整体失败。</p>
+     *
+     * @return 任务包装器
+     */
+    @Override
+    public java.util.function.UnaryOperator<Runnable> captureExecutionContext() {
+        return executionContext.get();
     }
 
     @Override
