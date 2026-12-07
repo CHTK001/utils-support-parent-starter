@@ -119,6 +119,17 @@ public abstract class AbstractCliAgent implements Agent {
     /** Host-injected providers are borrowed and retain their own lifecycle. */
     private volatile AgentRuntimeStateProvider runtimeState = ownedRuntimeState;
 
+    /**
+     * 跨异步线程传播调用方上下文的构造器。
+     *
+     * <p>PIPELINE / FAN_OUT 走的是进程内的 {@code AgentTaskOrchestrator}，子 Agent 用
+     * {@code ChatClient} 在宿主 JVM 执行——与原生 CLI 子进程无关。因此这里必须支持
+     * 上下文传播，否则编排时子任务会丢失调用方用户身份与类加载器。
+     * 默认 identity：宿主未注入时只是不传播，不影响编排本身。</p>
+     */
+    private volatile java.util.function.Supplier<java.util.function.UnaryOperator<Runnable>>
+            executionContext = java.util.function.UnaryOperator::identity;
+
     /** 决策客户端仅作配置来源，生命周期由宿主持有，本类不关闭。 */
     private volatile DecisionsClient decisionsClient;
 
@@ -668,6 +679,36 @@ public abstract class AbstractCliAgent implements Agent {
         if (closed.get()) throw new IllegalStateException("Native CLI Agent is closed");
         runtimeState = provider == null ? ownedRuntimeState : provider;
         return this;
+    }
+
+    /**
+     * 注入跨线程的调用方上下文构造器。
+     *
+     * <p>编排（PIPELINE / FAN_OUT）由进程内的 {@code AgentTaskOrchestrator} 执行，
+     * 它通过 {@link #captureExecutionContext()} 取包装器来把子任务包进宿主上下文。
+     * 与 agentscope / langchain4j / opencode-server 同口径：只保存构造器，
+     * 真正的包装发生在执行侧。</p>
+     *
+     * @param capture 上下文构造器，不能为 null
+     * @return 当前实例
+     */
+    @Override
+    public Agent executionContext(
+            java.util.function.Supplier<java.util.function.UnaryOperator<Runnable>> capture) {
+        executionContext = java.util.Objects.requireNonNull(capture, "capture");
+        return this;
+    }
+
+    /**
+     * 取当前可用的上下文包装器。
+     *
+     * <p>宿主未注入时返回 identity：编排照常进行，只是不传播调用方上下文。</p>
+     *
+     * @return 任务包装器
+     */
+    @Override
+    public java.util.function.UnaryOperator<Runnable> captureExecutionContext() {
+        return executionContext.get();
     }
 
     /** @param value metadata and supported configuration @return this Agent */

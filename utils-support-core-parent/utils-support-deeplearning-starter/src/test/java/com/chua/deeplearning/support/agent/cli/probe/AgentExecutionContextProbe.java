@@ -27,7 +27,8 @@ public final class AgentExecutionContextProbe {
     public static void main(String[] args) {
         ServiceProvider<Agent> provider = ServiceProvider.of(Agent.class);
 
-        for (String id : new String[]{"opencode-server", "agentscope", "langchain4j"}) {
+        for (String id : new String[]{"opencode-server", "agentscope", "langchain4j",
+                "claude-code", "codex-cli"}) {
             Agent agent = provider.getExtension(id);
             if (agent == null) {
                 System.out.println("SKIP " + id + " 不在 SPI 索引");
