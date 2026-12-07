@@ -39,6 +39,7 @@ import com.chua.common.support.ai.agent.AgentRiskDecision;
 import com.chua.common.support.ai.agent.AgentRiskRequest;
 import com.chua.common.support.ai.agent.AgentSuspendState;
 import com.chua.common.support.ai.agent.AgentSuspendStore;
+import com.chua.common.support.ai.agent.AgentShellTool;
 import com.chua.common.support.ai.agent.AgentToolSafetyPolicy;
 import com.chua.common.support.ai.agent.DecisionsAgentRiskAdjudicator;
 import com.chua.common.support.ai.agent.DecisionsAgentTool;
@@ -177,6 +178,9 @@ public class LangChain4jAgent implements Agent {
      * 默认规划子任务数
      */
     private static final int DEFAULT_PLAN_TASK = 5;
+
+    /** shell 工具单次命令超时上限（毫秒）。 */
+    private static final long SHELL_TIMEOUT_MILLIS = 30_000L;
 
     /**
      * Agent 定义，包含系统提示词、最大工具调用次数等配置
@@ -1044,7 +1048,7 @@ public class LangChain4jAgent implements Agent {
     @Override
     public java.util.Set<String> supportedFeatures() {
         return java.util.Set.of("mode:SINGLE", "mode:AUTO", "mode:ROUTER", "mode:PLAN_AND_EXECUTE", "mode:PIPELINE", "mode:FAN_OUT", "mcp", "skills", "memory",
-                "planning", "plan-task-limit", "tool-iterations", "decision-risk", "decision-tool", "retry", "compression",
+                "planning", "plan-task-limit", "tool-iterations", "shell-control", "decision-risk", "decision-tool", "retry", "compression",
                 "budget", "stream", "resume", "runtime-state");
     }
 
@@ -1075,16 +1079,22 @@ public class LangChain4jAgent implements Agent {
     /**
      * 开关 shell 工具。
      *
-     * <p><b>本实现不提供 shell / 命令执行类工具</b>：装配时只会挂 MCP 工具与显式注册的
-     * 本地 {@code AgentTool}（见 {@code buildToolSpecifications}）。因此这里保存取值仅为
-     * 接口完整性，没有可被关闭的 shell 通道。</p>
+     * <p>开启后，{@link #effectiveLocalTools()} 会向模型注入一个受限的 {@code shell} 工具
+     * （见 {@link AgentShellTool}）；关闭（默认）时模型完全看不到该工具。</p>
      *
-     * <p>正因如此，{@code supportedFeatures()} <b>不声明</b> {@code shell-control}：
-     * 声明它会让能力路由误以为「本实现能关 shell」，把「用户要求关闭命令工具」的请求
-     * 路由过来，实际却什么也没发生。若将来引入真正的 shell 工具，应同时补回能力位，
-     * 并在此处实现关闭语义。</p>
+     * <p>约束按最严格策略：</p>
+     * <ul>
+     *   <li><b>默认禁用</b>——只有显式 {@code shellTool(true)} 才装配，未开启时不注册工具；</li>
+     *   <li><b>限定工作目录</b>——命令在 {@link #resolveWorkspace()} 内执行，拒绝 {@code cd} 越界；</li>
+     *   <li><b>不继承环境变量</b>——避免把宿主凭据带进子进程；</li>
+     *   <li><b>固定超时</b>——单次命令默认 30 秒上限；</li>
+     *   <li><b>输出截断</b>——超长输出保留头尾，防止撑爆上下文；</li>
+     *   <li><b>高危拒绝</b>——经 {@link ToolRiskPolicy} 判为危险级的命令直接拒绝执行。</li>
+     * </ul>
      *
-     * @param enabled 是否启用 shell 能力（当前无实际作用）
+     * <p>这不是操作系统沙箱：shell 本身可访问文件系统，真正的边界靠上述闸门与上游审批链。</p>
+     *
+     * @param enabled true 表示装配 shell 工具；false 表示不装配
      * @return 当前 Agent 实例
      */
     @Override
@@ -3154,6 +3164,15 @@ public class LangChain4jAgent implements Agent {
      */
     private Map<String, AgentTool> effectiveLocalTools() {
         Map<String, AgentTool> tools = DecisionsAgentTool.include(localTools, decisionsClient, decisionConfig());
+        // shell：只有宿主显式开启（shellTool(true)）才注入。默认不挂，
+        // 保证「默认禁用」——未显式开启时模型根本看不到这个工具。
+        if (Boolean.TRUE.equals(shellEnabled) && !tools.containsKey(AgentShellTool.NAME)) {
+            String workspace = resolveWorkspace();
+            if (StringUtils.isNotBlank(workspace)) {
+                tools.put(AgentShellTool.NAME,
+                        AgentShellTool.create(workspace, SHELL_TIMEOUT_MILLIS));
+            }
+        }
         if (mode != AgentMode.AUTO && mode != AgentMode.ROUTER) {
             return tools;
         }
