@@ -1044,7 +1044,7 @@ public class LangChain4jAgent implements Agent {
     @Override
     public java.util.Set<String> supportedFeatures() {
         return java.util.Set.of("mode:SINGLE", "mode:AUTO", "mode:ROUTER", "mode:PLAN_AND_EXECUTE", "mode:PIPELINE", "mode:FAN_OUT", "mcp", "skills", "memory",
-                "planning", "plan-task-limit", "tool-iterations", "shell-control", "decision-risk", "decision-tool", "retry", "compression",
+                "planning", "plan-task-limit", "tool-iterations", "decision-risk", "decision-tool", "retry", "compression",
                 "budget", "stream", "resume", "runtime-state");
     }
 
@@ -1073,14 +1073,18 @@ public class LangChain4jAgent implements Agent {
     }
 
     /**
-     * 是否允许 shell 工具
+     * 开关 shell 工具。
      *
-     * <p>本实现没有内置 shell/命令执行类工具（工具装配只含 MCP、本地与 Skill 工具），
-     * 不存在可兑现的 shell 通道；本开关仅保留以兼容 {@link Agent#shellTool(boolean)} 契约，
-     * 不再抛出异常。这里只保存取值（{@code null} 表示未显式设置，按默认开启语义处理），
-     * 供后续如引入 shell 类工具时在装配阶段判断是否跳过。</p>
+     * <p><b>本实现不提供 shell / 命令执行类工具</b>：装配时只会挂 MCP 工具与显式注册的
+     * 本地 {@code AgentTool}（见 {@code buildToolSpecifications}）。因此这里保存取值仅为
+     * 接口完整性，没有可被关闭的 shell 通道。</p>
      *
-     * @param enabled 是否允许 shell 工具
+     * <p>正因如此，{@code supportedFeatures()} <b>不声明</b> {@code shell-control}：
+     * 声明它会让能力路由误以为「本实现能关 shell」，把「用户要求关闭命令工具」的请求
+     * 路由过来，实际却什么也没发生。若将来引入真正的 shell 工具，应同时补回能力位，
+     * 并在此处实现关闭语义。</p>
+     *
+     * @param enabled 是否启用 shell 能力（当前无实际作用）
      * @return 当前 Agent 实例
      */
     @Override
