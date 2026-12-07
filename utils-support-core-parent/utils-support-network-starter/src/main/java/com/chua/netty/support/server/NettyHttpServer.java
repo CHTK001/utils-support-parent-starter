@@ -1,0 +1,301 @@
+package com.chua.netty.support.server;
+
+import com.chua.common.support.network.ProtocolType;
+import com.chua.common.support.network.server.AbstractServer;
+import com.chua.common.support.network.server.ServerSetting;
+import com.chua.common.support.network.server.io.TransportFamily;
+import com.chua.common.support.spi.annotations.Spi;
+import io.netty.bootstrap.ServerBootstrap;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelOption;
+import io.netty.channel.EventLoopGroup;
+import io.netty.channel.ServerChannel;
+import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.SocketChannel;
+import io.netty.channel.socket.nio.NioServerSocketChannel;
+import io.netty.handler.codec.http.FullHttpRequest;
+import io.netty.handler.codec.http.HttpObjectAggregator;
+import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.util.ReferenceCountUtil;
+import lombok.extern.slf4j.Slf4j;
+
+import java.net.InetSocketAddress;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 基于 Netty 的 HTTP/1.1 服务器实现（无 Vert.x）。
+ *
+ * <p>传输层优先选择 {@code epoll}（Linux 且原生库可用），否则回落到 JDK NIO；
+ * 生命周期、过滤器链、并发闸门、指标全部复用 {@link AbstractServer}。请求处理默认
+ * 投递到虚拟线程，避免阻塞事件循环；设置 {@code inlineDispatch=true} 时在事件循环
+ * 内联执行（适合非阻塞 handler，压测可对齐 raw Netty）。</p>
+ *
+ * @author CH
+ * @since 4.0.0.55
+ */
+@Slf4j
+@Spi({"netty", "netty-http"})
+public class NettyHttpServer extends AbstractServer {
+
+    private EventLoopGroup boss;
+    private EventLoopGroup worker;
+    private Channel serverChannel;
+    private ExecutorService executor;
+    private boolean epoll;
+
+    public NettyHttpServer(ServerSetting setting) {
+        super(setting);
+    }
+
+    @Override
+    protected void doStart() {
+        rejectStreamEncryption("Netty HTTP 当前未接 TLS；请前置 TLS 终止或改用支持 ServerSetting#ssl 的实现");
+        epoll = !isWindows() && epollAvailable();
+        int workers = setting.getEventLoops() > 0
+                ? setting.getEventLoops()
+                : Math.max(2, Runtime.getRuntime().availableProcessors());
+        boss = newEventLoopGroup(1, epoll);
+        worker = newEventLoopGroup(workers, epoll);
+        executor = Executors.newVirtualThreadPerTaskExecutor();
+
+        int aggregatorMax = (int) Math.min(1024L * 1024 * 1024,
+                Math.max(8192L, setting.getMaxRequestSize()));
+        ServerBootstrap bootstrap = new ServerBootstrap()
+                .group(boss, worker)
+                .channel(channelClass(epoll))
+                .option(ChannelOption.SO_BACKLOG, setting.resolveBacklog(65536))
+                .option(ChannelOption.SO_REUSEADDR, setting.isSoReuseAddr())
+                .childOption(ChannelOption.TCP_NODELAY, setting.isTcpNoDelay())
+                .childOption(ChannelOption.SO_KEEPALIVE, true)
+                .childHandler(new ChannelInitializer<SocketChannel>() {
+                    @Override
+                    protected void initChannel(SocketChannel channel) {
+                        if (!tryAcquireConnection()) {
+                            channel.close();
+                            return;
+                        }
+                        channel.closeFuture().addListener(future -> releaseConnection());
+                        channel.pipeline().addLast(new HttpServerCodec());
+                        channel.pipeline().addLast(new HttpObjectAggregator(aggregatorMax));
+                        channel.pipeline().addLast(new NettyHttpHandler());
+                    }
+                });
+
+        try {
+            serverChannel = bootstrap.bind(setting.getHost(), setting.getPort()).sync().channel();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            shutdownGroups();
+            throw new RuntimeException("Netty HTTP 服务启动被中断", e);
+        } catch (RuntimeException e) {
+            shutdownGroups();
+            throw e;
+        }
+        if (serverChannel.localAddress() instanceof InetSocketAddress address) {
+            setting.setPort(address.getPort());
+        }
+        log.info("Netty HttpServer started on {}:{} (epoll={}, workers={}, inlineDispatch={})",
+                setting.getHost(), setting.getPort(), epoll, workers, setting.isInlineDispatch());
+    }
+
+    @Override
+    protected void doStop() {
+        if (serverChannel != null) {
+            serverChannel.close().syncUninterruptibly();
+            serverChannel = null;
+        }
+        shutdownGroups();
+        if (executor != null) {
+            executor.shutdownNow();
+            executor = null;
+        }
+        log.info("Netty HttpServer stopped");
+    }
+
+    @Override
+    protected void doStopAccepting() {
+        if (serverChannel != null) {
+            serverChannel.close();
+        }
+    }
+
+    private void shutdownGroups() {
+        if (boss != null) {
+            boss.shutdownGracefully(0, 1, TimeUnit.SECONDS);
+            boss = null;
+        }
+        if (worker != null) {
+            worker.shutdownGracefully(0, 1, TimeUnit.SECONDS);
+            worker = null;
+        }
+    }
+
+    private static boolean isWindows() {
+        return System.getProperty("os.name", "").toLowerCase().contains("win");
+    }
+
+    /**
+     * 探测 Netty epoll 是否可用（类与原生库都在时返回 true）。
+     *
+     * <p>用反射而非编译期依赖，避免给模块强绑 epoll 版本；缺失时自动回落 JDK NIO。</p>
+     *
+     * @return true 表示可用 epoll
+     */
+    private static boolean epollAvailable() {
+        try {
+            Class<?> epoll = Class.forName("io.netty.channel.epoll.Epoll");
+            return (Boolean) epoll.getMethod("isAvailable").invoke(null);
+        } catch (ReflectiveOperationException | LinkageError e) {
+            return false;
+        }
+    }
+
+    /**
+     * 创建事件循环组；epoll 不可实例化时直接失败，不静默混合传输。
+     *
+     * @param threads 线程数
+     * @param epoll   是否 epoll
+     * @return 事件循环组
+     */
+    private static EventLoopGroup newEventLoopGroup(int threads, boolean epoll) {
+        if (!epoll) {
+            return new NioEventLoopGroup(threads);
+        }
+        try {
+            Class<?> group = Class.forName("io.netty.channel.epoll.EpollEventLoopGroup");
+            return (EventLoopGroup) group.getConstructor(int.class).newInstance(threads);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("epoll 可用但无法实例化 EpollEventLoopGroup", e);
+        }
+    }
+
+    /**
+     * 取服务端 channel 类型。
+     *
+     * @param epoll 是否 epoll
+     * @return channel 类型
+     */
+    @SuppressWarnings("unchecked")
+    private static Class<? extends ServerChannel> channelClass(boolean epoll) {
+        if (!epoll) {
+            return NioServerSocketChannel.class;
+        }
+        try {
+            return (Class<? extends ServerChannel>)
+                    Class.forName("io.netty.channel.epoll.EpollServerSocketChannel");
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException("epoll 可用但缺少 EpollServerSocketChannel", e);
+        }
+    }
+
+    /**
+     * 当前实例是否使用 epoll 传输。
+     *
+     * @return true 表示 epoll
+     */
+    public boolean isEpoll() {
+        return epoll;
+    }
+
+    @Override
+    public ProtocolType getProtocolType() {
+        return ProtocolType.HTTP;
+    }
+
+    @Override
+    protected TransportFamily transportFamily() {
+        return TransportFamily.NETTY;
+    }
+
+    private final class NettyHttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
+        private NettyServerRequest cachedRequest;
+        private NettyServerResponse cachedResponse;
+        private volatile boolean busy;
+
+        @Override
+        protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest request) {
+            if (!ctx.channel().isActive()) {
+                return;
+            }
+            FullHttpRequest retained = request.retain();
+            boolean inline = setting.isInlineDispatch();
+            NettyServerRequest serverRequest;
+            NettyServerResponse serverResponse;
+            // 仅 inline 路径复用对象；vthread 异步派发下复用会与写出/释放竞态。
+            if (inline && !busy && cachedRequest != null) {
+                serverRequest = cachedRequest;
+                serverRequest.reset(retained, ctx.channel());
+                serverResponse = cachedResponse;
+                serverResponse.reset(ctx, retained);
+            } else {
+                serverRequest = new NettyServerRequest(retained, ctx.channel(), setting.getCharset());
+                serverResponse = new NettyServerResponse(ctx, retained);
+                if (inline && !busy) {
+                    cachedRequest = serverRequest;
+                    cachedResponse = serverResponse;
+                }
+            }
+            if (inline) {
+                handle(ctx, retained, serverRequest, serverResponse);
+            } else {
+                busy = true;
+                try {
+                    executor.execute(() -> {
+                        try {
+                            handle(ctx, retained, serverRequest, serverResponse);
+                        } finally {
+                            busy = false;
+                        }
+                    });
+                } catch (RuntimeException rejected) {
+                    busy = false;
+                    release(retained, serverResponse);
+                    ctx.close();
+                }
+            }
+        }
+
+        private void handle(ChannelHandlerContext ctx, FullHttpRequest retained,
+                            NettyServerRequest serverRequest, NettyServerResponse serverResponse) {
+            try {
+                handleRequest(serverRequest, serverResponse);
+            } catch (Throwable failure) {
+                log.warn("Netty HTTP 请求处理异常: {}", failure.getMessage(), failure);
+                if (!serverResponse.isCommitted()) {
+                    serverResponse.sendError(500, "Internal Server Error");
+                }
+            } finally {
+                if (!serverResponse.isEnded()) {
+                    serverResponse.end();
+                }
+                release(retained, serverResponse);
+            }
+        }
+
+        /**
+         * 请求内容可能被响应零拷贝视图引用，必须等写出完成后再释放。
+         *
+         * @param retained       保留的请求
+         * @param serverResponse 当前响应
+         */
+        private void release(FullHttpRequest retained, NettyServerResponse serverResponse) {
+            ChannelFuture write = serverResponse.lastWrite();
+            if (write == null) {
+                ReferenceCountUtil.release(retained);
+            } else {
+                write.addListener(future -> ReferenceCountUtil.release(retained));
+            }
+        }
+
+        @Override
+        public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
+            ctx.close();
+        }
+    }
+}
