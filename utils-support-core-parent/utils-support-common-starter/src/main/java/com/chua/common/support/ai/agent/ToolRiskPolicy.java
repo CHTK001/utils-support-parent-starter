@@ -69,10 +69,16 @@ public final class ToolRiskPolicy {
     };
 
     /**
-     * 高风险动作关键字（非 shell，但影响面大）
+     * 高风险动作关键字（非 shell，但影响面大）。
+     *
+     * <p>删除类（delete/remove/trash/purge/erase）必须在此列：它们与 write 有本质区别——
+     * write 可覆盖、可回滚，删除通常不可逆。此前这些词既不在本表、也不在
+     * {@link #WRITE_ACTIONS}，导致 `delete_file` 落到默认的 MEDIUM，与 `write_file`
+     * 同级，确认强度不足。</p>
      */
     private static final String[] HIGH_IMPACT_ACTIONS = {
-            "install", "uninstall", "publish", "deploy", "migrate", "drop", "grant", "revoke"
+            "install", "uninstall", "publish", "deploy", "migrate", "drop", "grant", "revoke",
+            "delete", "remove", "trash", "purge", "erase"
     };
 
     /**
