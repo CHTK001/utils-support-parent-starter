@@ -1,1 +1,11 @@
+# Agent SPI 索引（本模块部分）。
+#
+# 进程内运行时：opencode-server（本模块）、agentscope 与 langchain4j（各自 starter 的索引）。
+# 原生 CLI 叶子：claude-code / codex-cli，默认 order 为负、排在进程内实现之后。
+# 它们只在对应原生可执行文件已安装时 available()=true（定位顺序见 CliModelRunner：
+# deeplearning.cli.<id>.bin → PATH → downloadUrl），未安装时能力路由会跳过，
+# 不会影响默认装配。给它们负 order 是为了让「自动选择」优先落到进程内实现，
+# 而不是被一个碰巧装了 CLI 的机器改变默认运行时。
 opencode-server=com.chua.deeplearning.support.agent.opencode.OpencodeServerAgent
+claude-code=com.chua.deeplearning.support.agent.cli.ClaudeCodeAgent
+codex-cli=com.chua.deeplearning.support.agent.cli.CodexCliAgent
