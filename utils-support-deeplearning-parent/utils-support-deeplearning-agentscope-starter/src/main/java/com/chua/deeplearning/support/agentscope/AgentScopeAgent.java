@@ -29,6 +29,7 @@ import com.chua.common.support.ai.agent.AgentQuestionAnswer;
 import com.chua.common.support.ai.agent.AgentResponse;
 import com.chua.common.support.ai.agent.AgentRetryConfig;
 import com.chua.common.support.ai.agent.AgentRiskAdjudicator;
+import com.chua.common.support.ai.agent.AgentRuntimeStateProvider;
 import com.chua.common.support.ai.agent.AgentStreamEvent;
 import com.chua.common.support.ai.agent.AgentSuspendState;
 import com.chua.common.support.ai.agent.AgentSuspendStore;
@@ -40,6 +41,7 @@ import com.chua.common.support.ai.agent.ConfirmationDecision;
 import com.chua.common.support.ai.agent.ConfirmationItem;
 import com.chua.common.support.ai.agent.DecisionsAgentRiskAdjudicator;
 import com.chua.common.support.ai.agent.DecisionsAgentTool;
+import com.chua.common.support.ai.agent.EphemeralAgentRuntimeStateProvider;
 import com.chua.common.support.ai.agent.ImageDefinition;
 import com.chua.common.support.ai.agent.SimpleAgentBudgetTracker;
 import com.chua.common.support.ai.agent.SimpleAgentOrchestrator;
@@ -62,6 +64,7 @@ import com.chua.common.support.ai.agent.goal.SessionGoal;
 import com.chua.common.support.ai.skill.SkillManager;
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.utils.StringUtils;
+import com.chua.common.support.utils.DigestUtils;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.*;
 import io.agentscope.core.middleware.MiddlewareBase;
@@ -76,11 +79,22 @@ import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.model.ModelRegistry;
 import io.agentscope.core.state.AgentState;
+import io.agentscope.core.state.AgentStateStore;
+import io.agentscope.core.state.InMemoryAgentStateStore;
+import io.agentscope.core.state.JsonFileAgentStateStore;
 import io.agentscope.harness.agent.HarnessAgent;
+import io.agentscope.harness.agent.filesystem.AbstractFilesystem;
+import io.agentscope.harness.agent.filesystem.OverlayFilesystem;
+import io.agentscope.harness.agent.filesystem.RoutedSandboxFilesystem;
+import io.agentscope.harness.agent.filesystem.remote.store.NamespaceFactory;
+import io.agentscope.harness.agent.filesystem.sandbox.AbstractSandboxFilesystem;
+import io.agentscope.harness.agent.filesystem.spec.LocalFilesystemSpec;
 import io.agentscope.harness.agent.memory.compaction.ToolResultEvictionConfig;
 import io.agentscope.harness.agent.subagent.SubagentDeclaration;
 import io.agentscope.harness.agent.subagent.WorkspaceMode;
 import java.nio.file.Path;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -144,6 +158,19 @@ public class AgentScopeAgent implements Agent {
      * 正在运行的 Harness（中断时关闭它，令阻塞中的调用尽快结束）
     */
     private volatile HarnessAgent runningHarness;
+    /** SDK 原生工具及子 Agent 所需的临时产物；仅当前实例拥有清理权。 */
+    private final EphemeralAgentRuntimeStateProvider ownedRuntimeState = new EphemeralAgentRuntimeStateProvider();
+    /** 宿主显式注入的存储提供者；null 表示仅使用实例内历史与临时产物。 */
+    private AgentRuntimeStateProvider runtimeStateProvider;
+    /** 每个业务范围只借用一个租约，连续构建 Harness 时复用。 */
+    private final Map<String, HarnessRuntimeState> harnessRuntimeStates = new java.util.HashMap<>();
+    /** 运行及装配完成后才释放临时产物，避免关闭时删除仍被 SDK 使用的目录。 */
+    private final java.util.Set<HarnessAgent> activeHarnesses = java.util.Collections.newSetFromMap(
+            new java.util.IdentityHashMap<>());
+    /** 关闭后的 Agent 不得重新分配工具目录或写入宿主状态。 */
+    private boolean closed;
+    /** 多个终态竞争时仅回收一次自有资源。 */
+    private boolean runtimeResourcesClosed;
     /**
      * 聊天客户端映射
     */
@@ -1009,8 +1036,8 @@ public class AgentScopeAgent implements Agent {
      * 把计划子任务上限写进系统提示语（与 langchain4j / opencode 同为提示级约束）。
      *
      * <p>AgentScope 的计划由模型自由产出，宿主拿不到结构化计划做硬裁剪；
-     * 这里把上限作为显式约束加入 system prompt，否则 {@code planMaxTask}
-     * 只是个不会被读取的属性。</p>
+     * 这里把上限作为显式约束加入 system prompt，并保证进入 plan 阶段时一定带约束，
+     * 否则 {@code planMaxTask} 只是个不会被读取的属性。</p>
      *
      * @param systemPrompt 原系统提示语
      * @return 注入约束后的系统提示语
@@ -1153,6 +1180,23 @@ public class AgentScopeAgent implements Agent {
     }
 
     /**
+     * 显式选择 SDK 会话与运行产物的宿主存储；未注入时不使用长期目录。
+     *
+     * @param provider 借用的业务存储提供者，null 恢复实例内默认值
+     * @return 当前 Agent
+     */
+    @Override
+    public synchronized Agent runtimeStateProvider(AgentRuntimeStateProvider provider) {
+        if (closed) throw new IllegalStateException("AgentScope Agent is closed");
+        if (!activeHarnesses.isEmpty()) throw new IllegalStateException("Cannot replace AgentScope state during an active turn");
+        if (runtimeStateProvider != provider) {
+            closeHarnessRuntimeStates();
+            runtimeStateProvider = provider;
+        }
+        return this;
+    }
+
+    /**
      * 决策客户端（会话配置的决策模型）
      */
     @Override
@@ -1180,8 +1224,8 @@ public class AgentScopeAgent implements Agent {
     @Override
     public java.util.Set<String> supportedFeatures() {
         return java.util.Set.of("mode:SINGLE", "mode:AUTO", "mode:ROUTER", "mode:PLAN_AND_EXECUTE", "mode:PIPELINE", "mode:FAN_OUT", "mcp", "skills", "memory",
-                "planning", "shell-control", "decision-risk", "decision-tool", "retry", "compression",
-                "budget", "stream", "resume");
+                "planning", "plan-task-limit", "tool-iterations", "shell-control", "decision-risk", "decision-tool", "retry", "compression",
+                "budget", "stream", "resume", "runtime-state");
     }
 
     /**
@@ -1514,6 +1558,8 @@ public class AgentScopeAgent implements Agent {
                         harnessAgent.close();
                     } catch (Exception ignored) {
                         log.debug("[AgentScope] HarnessAgent关闭异常: agentId={}", plan.agentId, ignored);
+                    } finally {
+                        releaseHarness(harnessAgent);
                     }
                 }
             }
@@ -2324,9 +2370,6 @@ public class AgentScopeAgent implements Agent {
 
             // 复用同一个 RuntimeContext：Plan 模式在订阅流前预先进入，首轮即只读
             RuntimeContext ctx = buildRuntimeContext();
-            if (initialRun && plan.planStartActive) {
-                harnessAgent.enterPlanMode(ctx);
-            }
 
             // 用户「需要修改」的意见由 AgentDebugMiddleware.onReasoning 在状态激活后、
             // 模型调用前注入（activateSlotForContext 会从存储重新加载状态并覆盖此前的预注入，
@@ -2344,7 +2387,13 @@ public class AgentScopeAgent implements Agent {
             final java.util.Map<String, String> spanToolName = Wraps.map();
             final int[] spanSeq = {0};
 
-            return harnessAgent.streamEvents(plan.userMsg, ctx)
+            return Flux.defer(() -> {
+                        synchronized (this) {
+                            if (closed) return Flux.error(new IllegalStateException("AgentScope Agent is closed"));
+                        }
+                        if (initialRun && plan.planStartActive) harnessAgent.enterPlanMode(ctx);
+                        return harnessAgent.streamEvents(plan.userMsg, ctx);
+                    })
                     /*
                      * 必须用 concatMap 而不是 handle：
                      * handle 的 SynchronousSink 每次调用只允许发射一个信号，第二次
@@ -2631,6 +2680,8 @@ public class AgentScopeAgent implements Agent {
                             harnessAgent.close();
                         } catch (Exception ignored) {
                             log.debug("[AgentScope] 流式HarnessAgent关闭异常: agentId={}", plan.agentId, ignored);
+                        } finally {
+                            releaseHarness(harnessAgent);
                         }
                         cleanupModelRegistrations();
                         // 评测收尾（恰好一次）：正常 COMPLETE=成功；ERROR 事件（取消 / 熔断）
@@ -3025,10 +3076,26 @@ public class AgentScopeAgent implements Agent {
     */
     @Override
     public void close() {
+        List<HarnessAgent> active;
+        synchronized (this) {
+            if (closed) return;
+            closed = true;
+            active = List.copyOf(activeHarnesses);
+        }
         // 先中断：不留下一个还在跑的循环（中断会关掉当前 Harness）
         interrupt();
+        for (HarnessAgent harness : active) {
+            try {
+                harness.close();
+            } catch (Exception failure) {
+                log.debug("[AgentScope] 关闭活动 Harness 失败（{}）", failure.getClass().getSimpleName());
+            }
+        }
         cleanupModelRegistrations();
         closeMemoryManager();
+        synchronized (this) {
+            if (activeHarnesses.isEmpty()) closeRuntimeResources();
+        }
         for (ChatClient client : chatClients.values()) {
             try {
                 client.close();
@@ -3066,47 +3133,38 @@ public class AgentScopeAgent implements Agent {
         return builder.build();
     }
 
-    private HarnessAgent buildHarness(String agentId, String sysPrompt,
+    private synchronized HarnessAgent buildHarness(String agentId, String sysPrompt,
                                       String primaryModelId, List<SubagentDeclaration> declarations,
                                       boolean effectivePlan, int effectivePlanMaxTask,
                                       AgentDebugHook effectiveDebugHook,
                                       AgentPlanHook effectivePlanHook, int effectiveMaxIters,
                                       String feedback, AgentBudgetTracker tracker,
                                       Queue<AgentTrace> gateTraces) {
+        HarnessRuntimeState runtimeState = harnessRuntimeState(agentId);
         HarnessAgent.Builder builder = HarnessAgent.builder()
                 .name(agentId)
                 .description(definition != null ? definition.getName() : "Agent")
                 .sysPrompt(sysPrompt)
                 .model(ModelRegistry.resolve(primaryModelId))
                 .maxIters(effectiveMaxIters)
-                .modelResolver(ModelRegistry::resolve);
+                .modelResolver(ModelRegistry::resolve)
+                .stateStore(runtimeState.stateStore())
+                .workspace(runtimeState.directory().toString())
+                // 平台已通过 MemoryManager / MemoryStore 管理记忆，不启用 SDK 的重复文件记忆。
+                .disableMemoryHooks()
+                .disableMemoryTools()
+                .disableTranscript();
 
         // 设置默认会话标识：进入 Plan / 读取 AgentState 时按 sessionId 定位，缺失会抛 NPE
         if (StringUtils.isNotBlank(this.defaultSessionId)) {
             builder.defaultSessionId(this.defaultSessionId);
         }
 
-        // 设置工作目录：文件类工具 / shell 工具以此为根，相对路径在此目录下解析
-        if (StringUtils.isNotBlank(this.workspacePath)) {
-            Path ws = Path.of(this.workspacePath).toAbsolutePath().normalize();
-            builder.workspace(ws.toString());
-
-            /*
-             * 【2026-10-23】project 必须与 workspace **同一个值**（账号级根）。
-             *
-             * 试过把 project 设成"workspace + 会话id"（想让 shell 也进会话目录），
-             * 实测不行：harness 会用 project 覆盖 workspace，随后它的会话目录
-             * （WorkspaceManager#getSessionDir = workspace.resolve("<sessionId>/")）
-             * 就变成 `<root>/agent/147/147/`，双嵌套（实测 acc-check.txt 落在这一层）。
-             *
-             * harness 的 shellCwd 是**固定值**（LocalFilesystemWithShell#resolveExecuteCwd
-             * 里非空即原样返回），没有按会话解析的入口，所以 shell 只能停在账号级根；
-             * 会话级隔离由 harness 自己做（文件、memory、事件都落在 `<root>/<会话id>/`）。
-             */
-            builder.filesystem(new ContainedLocalFilesystemSpec()
-                    .project(ws)
-                    .projectWritable(true));
-        }
+        // 工具项目根与 SDK 运行产物分开；普通项目文件和 shell 仍按显式工作目录执行。
+        Path project = StringUtils.isNotBlank(workspacePath)
+                ? Path.of(workspacePath).toAbsolutePath().normalize() : runtimeState.directory();
+        builder.abstractFilesystem(new RuntimeFilesystemSpec().project(project).projectWritable(true)
+                .toFilesystem(runtimeState.directory(), io.agentscope.harness.agent.IsolationScope.USER.toNamespaceFactory()));
 
         // 禁用 shell 通道：文件工具由路径白名单（PathPolicy，默认 ROOTED）挡住越界，
         // 但 shell 是一条命令字符串，绝对路径读取与外部调用都绕得过去，
@@ -3118,7 +3176,7 @@ public class AgentScopeAgent implements Agent {
 
         // 工具结果截断：超大目录/文件清单（如 list_files 返回数百文件、多 MB）会撑爆
         // 下一轮模型调用的 prompt 并导致卡死。阈值可经 toolResultEviction(..) 覆盖，
-        // 完整内容由底层落盘到 large_tool_results，避免无界清单进入下一轮上下文。
+        // 完整内容仅写入当前临时/宿主显式注入的运行目录，避免无界清单进入下一轮上下文。
         builder.toolResultEviction(ToolResultEvictionConfig.builder()
                 .maxResultChars(this.toolResultMaxChars)
                 .previewChars(this.toolResultHeadChars)
@@ -3186,7 +3244,107 @@ public class AgentScopeAgent implements Agent {
             }
         }
 
-        return builder.build();
+        HarnessAgent harness = builder.build();
+        activeHarnesses.add(harness);
+        return harness;
+    }
+
+    /**
+     * 调用已结束后释放 Harness 的运行引用；关闭 Agent 时延迟到最后一个调用收尾再清理。
+     *
+     * @param harness 已结束的 SDK Harness
+     */
+    private synchronized void releaseHarness(HarnessAgent harness) {
+        activeHarnesses.remove(harness);
+        if (closed && activeHarnesses.isEmpty()) closeRuntimeResources();
+    }
+
+    /** 只清理当前 Agent 自有的临时存储，不关闭宿主 provider 或删除宿主目录。 */
+    private synchronized void closeRuntimeResources() {
+        if (runtimeResourcesClosed) return;
+        runtimeResourcesClosed = true;
+        closeHarnessRuntimeStates();
+        try {
+            ownedRuntimeState.close();
+        } catch (IOException failure) {
+            log.warn("[AgentScope] 临时运行产物清理失败（{}）", failure.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * 复用当前业务范围的 SDK 存储；宿主未显式注入时绝不创建用户目录状态。
+     *
+     * @param agentId 当前 Agent 标识
+     * @return SDK 会话存储与私有运行目录
+     */
+    private synchronized HarnessRuntimeState harnessRuntimeState(String agentId) {
+        if (closed) throw new IllegalStateException("AgentScope Agent is closed");
+        ChatClient primary = chatClients.get(null);
+        var setting = primary != null ? primary.getSetting() : null;
+        List<String> identity = new ArrayList<>();
+        identity.add("agentscope");
+        identity.add(agentId != null ? agentId : "");
+        identity.add(defaultSessionId != null ? defaultSessionId : "");
+        identity.add(StringUtils.isNotBlank(workspacePath)
+                ? Path.of(workspacePath).toAbsolutePath().normalize().toString() : "");
+        identity.add(setting != null ? StringUtils.defaultString(setting.getProvider(), "") : "");
+        identity.add(primary != null ? StringUtils.defaultString(primary.getModel(), "") : "");
+        identity.add(primary != null ? StringUtils.defaultString(primary.getBaseUrl(), "") : "");
+        identity.add(DigestUtils.sha256(primary != null ? StringUtils.defaultString(primary.getApiKey(), "") : ""));
+        StringBuilder encodedIdentity = new StringBuilder();
+        for (String field : identity) encodedIdentity.append(field.length()).append(':').append(field);
+        String namespace = DigestUtils.sha256(encodedIdentity.toString());
+        HarnessRuntimeState current = harnessRuntimeStates.get(namespace);
+        if (current != null) return current;
+        AgentRuntimeStateProvider.State lease = null;
+        try {
+            lease = (runtimeStateProvider != null ? runtimeStateProvider : ownedRuntimeState).open(namespace);
+            Path directory = lease.directory().toAbsolutePath().normalize();
+            AgentStateStore stateStore = runtimeStateProvider != null
+                    ? new JsonFileAgentStateStore(directory.resolve("state")) : new InMemoryAgentStateStore();
+            HarnessRuntimeState created = new HarnessRuntimeState(directory, stateStore, lease);
+            harnessRuntimeStates.put(namespace, created);
+            return created;
+        } catch (IOException | RuntimeException failure) {
+            if (lease != null) {
+                try {
+                    lease.close();
+                } catch (IOException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+            }
+            if (failure instanceof IOException ioFailure) throw new UncheckedIOException(ioFailure);
+            throw (RuntimeException) failure;
+        }
+    }
+
+    /** 只释放借用的范围租约；provider 的保留策略和关闭权仍归宿主。 */
+    private synchronized void closeHarnessRuntimeStates() {
+        for (HarnessRuntimeState state : harnessRuntimeStates.values()) {
+            if (state.stateStore() instanceof InMemoryAgentStateStore memoryState) memoryState.clearAll();
+            try {
+                state.lease().close();
+            } catch (IOException failure) {
+                log.warn("[AgentScope] 运行状态租约关闭失败（{}）", failure.getClass().getSimpleName());
+            }
+        }
+        harnessRuntimeStates.clear();
+    }
+
+    /** SDK 存储与工作产物的同一范围，生命周期由外部 Agent 持有。 */
+    private record HarnessRuntimeState(Path directory, AgentStateStore stateStore,
+                                       AgentRuntimeStateProvider.State lease) {
+    }
+
+    /** SDK 内部元数据必须留在运行根；普通项目写入和 shell 继续走既有真实路径校验。 */
+    private static final class RuntimeFilesystemSpec extends LocalFilesystemSpec {
+        @Override
+        public AbstractFilesystem toFilesystem(Path workspace, NamespaceFactory namespaceFactory) {
+            OverlayFilesystem project = (OverlayFilesystem) new ContainedLocalFilesystemSpec()
+                    .project(getProject()).projectWritable(isProjectWritable()).toFilesystem(workspace, namespaceFactory);
+            return new RoutedSandboxFilesystem((AbstractSandboxFilesystem) project,
+                    Map.of("/.agentscope/", project.upper(), "/default/", project.upper()));
+        }
     }
 
     /**

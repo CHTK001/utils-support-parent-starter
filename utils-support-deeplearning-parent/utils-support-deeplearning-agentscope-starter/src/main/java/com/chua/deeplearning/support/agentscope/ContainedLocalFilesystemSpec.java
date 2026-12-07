@@ -39,7 +39,11 @@ final class ContainedLocalFilesystemSpec extends LocalFilesystemSpec {
         if (isProjectWritable()) {
             Path project = getProject() != null ? getProject() : Path.of(System.getProperty("user.dir"));
             var projectSource = new LocalFilesystem(project, getMode(), source.getPathPolicy(), 10, namespace);
-            return new ProjectAwareOverlay(upper, lower, new ContainedLocalFilesystem(projectSource, namespace),
+            var projectFiles = new ContainedLocalFilesystem(projectSource, namespace);
+            // 项目写入带会话命名空间；读取先查同一范围，再回落到共享项目源文件。
+            // 运行目录与项目目录分开时也必须能读回刚由文件工具写入的内容。
+            var projectReads = OverlayFilesystem.of(projectFiles, lower);
+            return new ProjectAwareOverlay(upper, projectReads, projectFiles,
                     workspace, namespace);
         }
         return OverlayFilesystem.of(upper, lower);

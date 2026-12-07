@@ -229,10 +229,10 @@ agentscope=com.chua.deeplearning.support.agentscope.AgentScopeAgent
 | 依赖 | 版本 | 说明 |
 |---|---|---|
 | `io.agentscope:agentscope-harness` | `2.0.4` | AgentScope 运行时。选 2.0.4 是因其提供 shell 工作目录能力（`LocalFilesystemWithShell` 的 `shellCwd` / `resolveExecuteCwd`）与 `ShellExecuteTool` 注入点 |
-| `com.openai:openai-java` / `openai-java-core` / `openai-java-client-okhttp` | 根 pom 托管 `4.76.0` | 工具路径的 OpenAI 流式 function calling；顶层 `openai-java` 为聚合 stub，实际类在 core / client-okhttp |
+| `com.openai:openai-java-core` / `openai-java-client-okhttp` | 根 dependencyManagement 托管 `4.76.0`，本模块直接声明 | 工具路径的 OpenAI 流式 function calling 与 HTTP 客户端；不再重复声明无 class 的顶层聚合制品 |
 | `com.chua:utils-support-common-starter` | 同仓 | `Agent`/`ChatClient` 等契约与工具 |
 
-另：本模块 `dependencyManagement` 将 `com.squareup.okhttp3:okhttp` 锁定为 `4.12.0`（agentscope 会同时传递 okhttp 4.x 与 5.x，需统一）。
+另：本模块 `dependencyManagement` 通过根属性 `okhttp.version` 将 `com.squareup.okhttp3:okhttp` 统一为 `5.5.1`；实际 JVM 类由传递的 `okhttp-jvm` 提供。
 
 ```bash
 # 在仓库根编译（离线）
@@ -261,7 +261,7 @@ mvn -o -q -pl utils-support-deeplearning-parent/utils-support-deeplearning-agent
 ## 9. 能力位声明与实现的对账（2026-12-07）
 
 `AgentScopeAgent.supportedFeatures()` 声明的能力位必须与真实实现一致，否则能力路由
-（`CapabilityAgentRouter`）会按声明筛选实现——声明缺项会让需要该能力的请求绕过本模块。
+（`CapabilityAgentRouter`）会按声明筛选实现——**声明缺项会让需要该能力的请求绕过本模块**。
 
 当前已确认的两处不一致（均已实现但未声明）：
 

@@ -12,6 +12,7 @@
     <name>AgentScope Agent Starter</name>
     <description>AgentScope 实现，将项目通用 Agent 接入到 AgentScope Harness</description>
     <dependencies>
+        <!-- AgentScope 执行框架：提供 Agent 编排、文件系统与工具运行能力。 -->
         <dependency>
             <groupId>io.agentscope</groupId>
             <artifactId>agentscope-harness</artifactId>
@@ -23,24 +24,18 @@
               2.0.4 的 jar 已在本地仓库（D:\maven-repo\io\agentscope），离线可构建。
             -->
         </dependency>
-        <!-- OpenAI Java SDK：ChatClientModelAdapter 使用 com.openai.* API（版本对齐根 pom dependencyManagement 4.63.1） -->
-        <dependency>
-            <groupId>com.openai</groupId>
-            <artifactId>openai-java</artifactId>
-        </dependency>
-        <!-- openai-java 4.x 顶层 jar 为聚合 stub，实际类位于 openai-java-core / openai-java-client-okhttp，显式声明保证编译类路径完整 -->
+        <!-- OpenAI 模型与流式工具调用 API：实际类由 core 提供，版本统一取根 dependencyManagement -->
         <dependency>
             <groupId>com.openai</groupId>
             <artifactId>openai-java-core</artifactId>
         </dependency>
+        <!-- OpenAI HTTP 客户端实现：提供 OpenAIOkHttpClient，版本统一取根 dependencyManagement -->
         <dependency>
             <groupId>com.openai</groupId>
             <artifactId>openai-java-client-okhttp</artifactId>
         </dependency>
-        <!-- AgentSubAgentRoutingTest 使用 JUnit 5 注解（@Test / @BeforeEach / @AfterEach），
-             本模块原先未声明 junit，导致 testCompile 报「package org.junit.jupiter.api does not exist」。
-             版本取全仓 junit-jupiter 主流值 5.13.0-M3（25 处），避免再引入新变体。 -->
-<dependency>
+        <!-- 通用 Agent、ChatClient、SPI 与基础工具契约 -->
+        <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
