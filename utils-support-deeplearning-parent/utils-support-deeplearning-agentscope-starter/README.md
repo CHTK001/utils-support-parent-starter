@@ -255,3 +255,26 @@ mvn -o -q -pl utils-support-deeplearning-parent/utils-support-deeplearning-agent
 | AgentScope 运行时本体（状态持久化、沙箱文件系统、子代理调度、事件总线） | `io.agentscope:agentscope-harness:2.0.4` 及其传递依赖 |
 | 其他 Agent 运行时实现（ONNX、sherpa-onnx、LangChain4j、Llama.cpp 等） | `utils-support-deeplearning-parent` 下的兄弟模块 |
 | Spring Boot 自动装配 | 无——本模块是纯 Java SPI 库，引入即用，无配置文件 |
+
+---
+
+## 9. 能力位声明与实现的对账（2026-12-07）
+
+`AgentScopeAgent.supportedFeatures()` 声明的能力位必须与真实实现一致，否则能力路由
+（`CapabilityAgentRouter`）会按声明筛选实现——声明缺项会让需要该能力的请求绕过本模块。
+
+当前已确认的两处不一致（均已实现但未声明）：
+
+| 能力位 | 实现证据 | 状态 |
+|---|---|---|
+| `plan-task-limit` | `injectPlanLimit(..)` 把上限写进 system prompt；注释明示「与 langchain4j / opencode 同为提示级约束」 | 已实现，`supportedFeatures()` 缺声明 |
+| `tool-iterations` | `resolveMaxIters(this.maxToolIterations, definition.getMaxToolIterations())` 参与每轮工具循环次数解析 | 已实现，`supportedFeatures()` 缺声明 |
+
+另有一项是**真缺**，不是漏声明：
+
+| 能力位 | 状态 |
+|---|---|
+| `runtime-state` | HEAD 中 `AgentRuntimeStateProvider` 零引用，未接入宿主状态租约；补实现后才可声明 |
+
+修改 `supportedFeatures()` 时请同步本表。新增能力位同样先确认有实现代码再声明——
+宁可缺声明，也不要声明一个没有兑现路径的能力位（那会让路由选中后运行期失败）。
