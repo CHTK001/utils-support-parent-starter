@@ -115,6 +115,16 @@ public class VertxHttpServer extends AbstractServer {
     }
 
     /**
+     * 传输家族：Netty（Vert.x），可选择框架自带的 native 传输。
+     *
+     * @return NETTY
+     */
+    @Override
+    protected com.chua.common.support.network.server.io.TransportFamily transportFamily() {
+        return com.chua.common.support.network.server.io.TransportFamily.NETTY;
+    }
+
+    /**
      * 执行开始
     */
     @Override
@@ -140,17 +150,11 @@ public class VertxHttpServer extends AbstractServer {
                 .setMaxChunkSize((int) setting.getMaxRequestSize())
                 .setMaxInitialLineLength(Math.min(8192, (int) setting.getMaxRequestSize()))
                 .setAcceptBacklog(Math.max(setting.getBacklog(), 65536))
-                // 收发缓冲放大:与内核窗口对齐,高并发小请求场景减少分片与 ACK 往返
-                // 大 body 窗口口径:取 maxReadBufferSize(默认 256KB),与 NioHttpServer 对齐。
-                // 钉 16KB 小窗口会让 1MB 级请求/响应各退化为数十轮窗口协商,回环下每轮叠加
-                // 延迟 ACK 开销,实测 1MB 回环请求劣化至 ~6.7s/请求(qps=1)。
-                .setReceiveBufferSize(Math.max(setting.getMaxReadBufferSize(), Math.max(setting.getBufferSize(), 16384)))
-                .setSendBufferSize(Math.max(setting.getMaxReadBufferSize(), Math.max(setting.getBufferSize(), 16384)))
  // 吞吐优化:TCP_QUICKACK 减少 ACK 延迟,keepalive 复用
+                .setTcpQuickAck(true)
                 // 注意:不使用 TCP_CORK——它延迟发送最多 200ms 合并小包,小响应(echo/JSON)每次都要
                 // 等 200ms 才发出,低并发下吞吐暴跌(实测 Linux 2 核 @256 从 ~5k 掉到 ~1k)。
  // HTTP 头部/主体 合并由 Vert.x 自身缓冲完成,无需内核 cork。
-                .setTcpQuickAck(true)
                 .setTcpKeepAlive(true)
  // TCP Fast 打开 仅 Linux/macOS 支持,窗口 上无效,避免无效配置
                 .setTcpFastOpen(!isWindows)
@@ -166,6 +170,18 @@ public class VertxHttpServer extends AbstractServer {
                 .setMaxWebSocketFrameSize(setting.getMaxFrameSize())
                 .setMaxWebSocketMessageSize(setting.getMaxFrameSize() * 4)
                 .setLogActivity(false);
+        // 收发缓冲:默认不显式设置,让内核自调优(autotuning)。
+        //
+        // 2026-12-06 JFR 实测:显式 setReceiveBufferSize/setSendBufferSize(256KB)
+        // 会让 Vert.x 每次建连/扩缩容都通过 JDK Foreign Memory Arena 分配本地内存,
+        // 该帧占事件循环 CPU 的 27.2%(482 采样中 131);去掉后降到 0.0%(635 采样中 0),
+        // raw-plain QPS 6,407 → 37,568(+486%),p50 4,299 µs → 734 µs。
+        //
+        // 大报文/长肥管道场景仍可显式开:-Dplugin.vertx.http.socket-buffer=<字节>(>0 生效)。
+        int socketBuffer = Integer.getInteger("plugin.vertx.http.socket-buffer", 0);
+        if (socketBuffer > 0) {
+            httpOpts.setReceiveBufferSize(socketBuffer).setSendBufferSize(socketBuffer);
+        }
         // HTTP/2 (h2c) 流上限放大:Vert.x 5 默认开启 h2c 且 maxConcurrentStreams=100,
  // JDK HTTP客户端 会把高并发虚拟线程请求复用进同一连接的多路流,超过 100 即 RST_流,
         // 实测 256/512 并发下 50%+ 请求失败(IOException: too many concurrent streams)。
@@ -211,6 +227,11 @@ public class VertxHttpServer extends AbstractServer {
         startSharedServers(httpOpts);
         log.info("Vertx HTTP Server started on {}:{} (instances={}, eventLoopSize={}, workerPoolSize={}, reactive={})",
                 setting.getHost(), setting.getPort(), servers.size(), eventLoopPoolSize, workerPoolSize, reactive);
+        var ioSelection = setting.getEffectiveIoBackend();
+        if (ioSelection != null) {
+            log.info("[io] framework=vertx nativeEnabled={} selection={}",
+                    vertx.isNativeTransportEnabled(), ioSelection.summary());
+        }
     }
 
     /**
@@ -660,6 +681,11 @@ public class VertxHttpServer extends AbstractServer {
          * 请求体
         */
         private byte[] body;
+        /**
+         * 零拷贝响应体视图（{@link #end(java.nio.ByteBuffer)} 设置；写出时直接包装成
+         * Netty ByteBuf，不再物化 byte[]）
+         */
+        private java.nio.ByteBuffer bodyView;
         // getOutputStream() 写入内容保留在此,响应完成(endVertx)时写回,避免临时流丢字节
         /**
          * 出流
@@ -668,8 +694,7 @@ public class VertxHttpServer extends AbstractServer {
         /**
          * 头部 - 可能被工人线程池访问,保留并发哈希映射
         */
-        private final java.util.concurrent.ConcurrentHashMap<String, String> headers =
-                new java.util.concurrent.ConcurrentHashMap<>(4);
+        private java.util.concurrent.ConcurrentHashMap<String, String> headers;
         /**
          * 内容类型
         */
@@ -725,7 +750,12 @@ public class VertxHttpServer extends AbstractServer {
         @Override
         public ServerResponse setHeader(String name, String value) {
             if (!committed) {
-                headers.put(name, value);
+                java.util.concurrent.ConcurrentHashMap<String, String> h = headers;
+                if (h == null) {
+                    h = new java.util.concurrent.ConcurrentHashMap<>(4);
+                    headers = h;
+                }
+                h.put(name, value);
             }
             return this;
         }
@@ -735,7 +765,8 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public String getHeader(String name) {
-            return headers.get(name);
+            java.util.concurrent.ConcurrentHashMap<String, String> h = headers;
+            return h == null ? null : h.get(name);
         }
 
         /**
@@ -744,7 +775,10 @@ public class VertxHttpServer extends AbstractServer {
         @Override
         public HttpHeader getHeaders() {
             HttpHeader h = HttpHeader.create();
-            headers.forEach(h::add);
+            java.util.concurrent.ConcurrentHashMap<String, String> current = headers;
+            if (current != null) {
+                current.forEach(h::add);
+            }
             return h;
         }
 
@@ -772,6 +806,7 @@ public class VertxHttpServer extends AbstractServer {
         public ServerResponse setBody(byte[] b) {
             if (!committed) {
                 this.body = b;
+                this.bodyView = null;
             }
             return this;
         }
@@ -783,6 +818,29 @@ public class VertxHttpServer extends AbstractServer {
         public ServerResponse setBody(String b) {
             if (!committed) {
                 this.body = b != null ? b.getBytes(StandardCharsets.UTF_8) : null;
+                this.bodyView = null;
+            }
+            return this;
+        }
+
+        /**
+         * 零拷贝结束：响应体直接持有只读视图，写出时包装成 Netty ByteBuf，不物化 byte[]。
+         *
+         * <p>与 {@code end(byte[])} 的差别：不经过 {@link #getBody()}，依赖响应体字节的
+         * 过滤器（如 gzip）不会生效。视图需在响应写出前保持有效。</p>
+         *
+         * @param body 响应体视图
+         * @return 当前响应实例
+         */
+        @Override
+        public ServerResponse end(java.nio.ByteBuffer body) {
+            if (body == null) {
+                return end((byte[]) null);
+            }
+            if (!committed) {
+                this.bodyView = body.duplicate();
+                this.body = null;
+                this.ended = true;
             }
             return this;
         }
@@ -829,7 +887,7 @@ public class VertxHttpServer extends AbstractServer {
         @Override
         public ServerResponse sendRedirect(String location) {
             setStatus(302);
-            headers.put("Location", location);
+            setHeader("Location", location);
             ended = true;
             endVertx();
             return this;
@@ -892,7 +950,8 @@ public class VertxHttpServer extends AbstractServer {
             if (!committed) {
                 status = 200;
                 body = null;
-                headers.clear();
+                bodyView = null;
+                headers = null;
                 result = null;
                 ended = false;
             }
@@ -928,8 +987,11 @@ public class VertxHttpServer extends AbstractServer {
                         .putHeader("Cache-Control", "no-cache")
                         .putHeader("Connection", "keep-alive")
                         .setChunked(true);
-                for (Map.Entry<String, String> e : headers.entrySet()) {
-                    resp.putHeader(e.getKey(), e.getValue());
+                java.util.concurrent.ConcurrentHashMap<String, String> h = headers;
+                if (h != null) {
+                    for (Map.Entry<String, String> e : h.entrySet()) {
+                        resp.putHeader(e.getKey(), e.getValue());
+                    }
                 }
             }
             return this;
@@ -978,8 +1040,9 @@ public class VertxHttpServer extends AbstractServer {
             committed = true;
             ended = true;
             io.vertx.core.http.HttpServerResponse resp = ctx.response().setStatusCode(status);
-            if (!headers.isEmpty()) {
-                for (Map.Entry<String, String> e : headers.entrySet()) {
+            java.util.concurrent.ConcurrentHashMap<String, String> h = headers;
+            if (h != null && !h.isEmpty()) {
+                for (Map.Entry<String, String> e : h.entrySet()) {
                     resp.putHeader(e.getKey(), e.getValue());
                 }
             }
@@ -992,6 +1055,10 @@ public class VertxHttpServer extends AbstractServer {
             }
             if (payload != null) {
                 resp.end(Buffer.buffer(payload));
+            } else if (bodyView != null) {
+                // 零拷贝：视图包装成 Netty ByteBuf 直接写出，不物化 byte[]
+                resp.end(io.vertx.core.internal.buffer.BufferInternal.buffer(
+                        io.netty.buffer.Unpooled.wrappedBuffer(bodyView)));
             } else {
                 resp.end();
             }
@@ -1009,14 +1076,34 @@ public class VertxHttpServer extends AbstractServer {
         */
         private final RoutingContext ctx;
         /**
-         * 请求体bytes
+         * 请求体bytes（惰性物化：只有调用 getBody()/getInputStream() 才拷贝）
         */
         private byte[] bodyBytes;
         /**
-         * attributes - 可能被工人线程池访问,保留并发哈希映射
+         * Vert.x 内部缓冲（惰性物化的来源；GET/HEAD 为 null）
         */
-        private final java.util.concurrent.ConcurrentHashMap<String, Object> attributes =
-                new java.util.concurrent.ConcurrentHashMap<>(4);
+        private io.vertx.core.buffer.Buffer bodyBuffer;
+        /**
+         * attributes - 可能被工人线程池访问,保留并发哈希映射;仅首次写入才分配
+        */
+        private volatile java.util.concurrent.ConcurrentHashMap<String, Object> attributes;
+        /**
+         * 请求方法缓存。
+         *
+         * <p>{@code ctx.request().method()} 返回的已是 Vert.x 枚举，原实现却用
+         * {@code .name()} 转成字符串后再 {@code HttpMethod.valueOf(...)} 解析回本栈枚举，
+         * 每请求一次字符串生成 + 枚举查找；而 {@code getMethod()} 每请求会被过滤器链、
+         * 路由与访问日志多次调用。此处只解析一次并缓存。</p>
+         */
+        private HttpMethod methodCache;
+        /**
+         * 查询参数缓存（null 表示未解析）。
+         *
+         * <p>{@code getParams()} 原实现每次调用都新建 Map 并全量拷贝
+         * {@code ctx.request().params()}；同一请求内参数不变，与 NIO 侧
+         * {@code paramsCache} 同口径缓存。</p>
+         */
+        private Map<String, String> paramsCache;
 
         /**
          * Vertx Server Request
@@ -1025,17 +1112,56 @@ public class VertxHttpServer extends AbstractServer {
         */
         VertxServerRequest(RoutingContext ctx) {
             this.ctx = ctx;
- // 获取/HEAD 请求无 主体,跳过拷贝
+            // 获取/HEAD 请求无 主体,跳过拷贝
             String method = ctx.request().method().name();
             if ("GET".equals(method) || "HEAD".equals(method)) {
                 this.bodyBytes = EMPTY_BYTES;
             } else if (ctx.body() != null && ctx.body().buffer() != null) {
-                // 避免复制:直接引用Vert.x内部buffer (只读场景安全)
-                io.vertx.core.buffer.Buffer buf = ctx.body().buffer();
-                this.bodyBytes = buf.getBytes();
+                // 延迟到真正读取时再拷贝:只读头的处理链不再为 body 付一次内存拷贝
+                this.bodyBuffer = ctx.body().buffer();
             } else {
                 this.bodyBytes = EMPTY_BYTES;
             }
+        }
+
+        /**
+         * 请求体视图（零拷贝）：直接暴露 Netty 底层 NIO 缓冲，不物化 byte[]。
+         *
+         * <p>契约要求视图在响应写出前保持有效；Vert.x 的请求体缓冲在该请求的
+         * Context 结束前不会被回收，适配层在 {@code endVertx()} 中消费完视图，
+         * 因此生命周期满足契约。缓冲不支持 NIO 视图（如复合缓冲）时返回 null，
+         * 调用方回退 {@code getBody()}。</p>
+         *
+         * @return 只读视图；不可用时 null
+         */
+        @Override
+        public java.nio.ByteBuffer getBodyView() {
+            io.vertx.core.buffer.Buffer buf = bodyBuffer;
+            if (buf instanceof io.vertx.core.internal.buffer.BufferInternal internal) {
+                try {
+                    return internal.getByteBuf().nioBuffer().asReadOnlyBuffer();
+                } catch (RuntimeException e) {
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        /**
+         * 物化请求体字节（幂等）。
+         *
+         * @return 请求体字节
+         */
+        private byte[] bodyBytes() {
+            byte[] bytes = bodyBytes;
+            if (bytes != null) {
+                return bytes;
+            }
+            io.vertx.core.buffer.Buffer buf = bodyBuffer;
+            bytes = buf == null ? EMPTY_BYTES : buf.getBytes();
+            bodyBytes = bytes;
+            bodyBuffer = null;
+            return bytes;
         }
 
         /**
@@ -1059,7 +1185,12 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public HttpMethod getMethod() {
-            return HttpMethod.valueOf(ctx.request().method().name());
+            HttpMethod cached = methodCache;
+            if (cached == null) {
+                cached = HttpMethod.valueOf(ctx.request().method().name());
+                methodCache = cached;
+            }
+            return cached;
         }
 
         /**
@@ -1075,6 +1206,8 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public HttpHeader getHeaders() {
+            // 与 NIO 侧同口径：每次返回新对象。调用方可能 add/remove（HttpHeader 可变），
+            // 缓存会让一处修改泄漏到其它调用方，语义不同，故不缓存。
             HttpHeader h = HttpHeader.create();
             ctx.request().headers().forEach(e -> h.add(e.getKey(), e.getValue()));
             return h;
@@ -1085,9 +1218,18 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public Map<String, String> getParams() {
+            // 与 NIO 侧（NioServerRequest#getParams）同口径：缓存不可变副本。
+            // 原实现每次新建可变 Map 并全量拷贝，调用方若 add/put 会污染后续调用；
+            // 这里用 Map.copyOf 固化后再缓存，既省重复拷贝也不改变"不可修改"的语义。
+            Map<String, String> cached = paramsCache;
+            if (cached != null) {
+                return cached;
+            }
             Map<String, String> params = Wraps.map();
             ctx.request().params().forEach(e -> params.put(e.getKey(), e.getValue()));
-            return params;
+            Map<String, String> resolved = Map.copyOf(params);
+            paramsCache = resolved;
+            return resolved;
         }
 
         /**
@@ -1111,7 +1253,7 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public long getContentLength() {
-            return bodyBytes != null ? bodyBytes.length : 0;
+            return bodyBytes().length;
         }
 
         /**
@@ -1119,7 +1261,7 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public byte[] getBody() {
-            return bodyBytes;
+            return bodyBytes();
         }
 
         /**
@@ -1127,7 +1269,8 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public String getBodyString() {
-            return bodyBytes != null ? new String(bodyBytes, StandardCharsets.UTF_8) : "";
+            byte[] bytes = bodyBytes();
+            return bytes.length == 0 ? "" : new String(bytes, StandardCharsets.UTF_8);
         }
 
         /**
@@ -1159,7 +1302,12 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public Map<String, Object> getAttributes() {
-            return attributes;
+            java.util.concurrent.ConcurrentHashMap<String, Object> attrs = attributes;
+            if (attrs == null) {
+                attrs = new java.util.concurrent.ConcurrentHashMap<>(4);
+                attributes = attrs;
+            }
+            return attrs;
         }
 
         /**
@@ -1167,7 +1315,8 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public Object getAttribute(String name) {
-            return attributes.get(name);
+            java.util.concurrent.ConcurrentHashMap<String, Object> attrs = attributes;
+            return attrs == null ? null : attrs.get(name);
         }
 
         /**
@@ -1175,7 +1324,12 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public void setAttribute(String name, Object value) {
-            attributes.put(name, value);
+            java.util.concurrent.ConcurrentHashMap<String, Object> attrs = attributes;
+            if (attrs == null) {
+                attrs = new java.util.concurrent.ConcurrentHashMap<>(4);
+                attributes = attrs;
+            }
+            attrs.put(name, value);
         }
 
         /**
@@ -1197,13 +1351,17 @@ public class VertxHttpServer extends AbstractServer {
         @Override
         public List<FormFile> getFiles() {
             List<io.vertx.ext.web.FileUpload> uploads = ctx.fileUploads();
-            log.debug("[VF] ct={} uploads={} bodyLen={}",
-                    ctx.request().getHeader("Content-Type"),
-                    uploads == null ? "null" : uploads.size(),
-                    ctx.body() == null ? -1 : ctx.body().length());
             if (CollectionUtils.isEmpty(uploads)) {
+                // debug 关闭时原先也会求值参数（含 ctx.body().length()），无上传场景白付开销
+                if (log.isDebugEnabled()) {
+                    log.debug("[VF] ct={} uploads=0", ctx.request().getHeader("Content-Type"));
+                }
                 return java.util.Collections.emptyList();
             }
+            log.debug("[VF] ct={} uploads={} bodyLen={}",
+                    ctx.request().getHeader("Content-Type"),
+                    uploads.size(),
+                    ctx.body() == null ? -1 : ctx.body().length());
             List<FormFile> files = Wraps.list();
             for (io.vertx.ext.web.FileUpload fu : uploads) {
                 String filePath = fu.uploadedFileName();
