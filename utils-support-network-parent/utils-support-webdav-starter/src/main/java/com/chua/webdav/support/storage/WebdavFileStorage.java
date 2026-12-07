@@ -35,8 +35,7 @@ import java.util.List;
  *     .bucket("remote-path")
  *     .build();
  *
- * FileStorage storage = new SWebdavFileStorage(setting);
- * }</pre> = new SWebdavFileStorage(setting);
+ * FileStorage storage = new WebdavFileStorage(setting);
  * }</pre>
  *
  * @author CH
@@ -81,13 +80,37 @@ public class WebdavFileStorage extends AbstractFileStorage {
     */
     @Override
     public PutObjectResult putObject(PutObjectRequest request) {
+        String key = request.getKey();
+        if (key == null) {
+            return PutObjectResult.builder()
+                    .resultCode(ObjectResult.ResultCode.FAILURE)
+                    .message("无法解析对象键")
+                    .build();
+        }
+        // 先判定是否有内容，再建父目录，避免空请求白建目录
+        boolean hasSource = request.getFile() != null || request.getInputStream() != null
+                || request.getContent() != null;
+        if (!hasSource) {
+            return PutObjectResult.builder()
+                    .resultCode(ObjectResult.ResultCode.FAILURE)
+                    .message("文件内容为空")
+                    .build();
+        }
         try {
-            String key = request.getKey();
             String url = fullUrl(key);
-            // 确保父目录存在
+            String ct = request.getMetadata() != null
+                    ? request.getMetadata().getContentType() : "application/octet-stream";
             ensureParentPath(key);
-            sardine.put(url, request.getContent(), request.getMetadata() != null ?
-                    request.getMetadata().getContentType() : "application/octet-stream");
+            // 大文件 OOM 规避：file 走 FileInputStream 流式 put，inputStream 直接流式，不再整块入内存
+            if (request.getFile() != null) {
+                try (java.io.InputStream fis = new java.io.FileInputStream(request.getFile())) {
+                    sardine.put(url, fis, ct);
+                }
+            } else if (request.getInputStream() != null) {
+                sardine.put(url, request.getInputStream(), ct);
+            } else {
+                sardine.put(url, request.getContent(), ct);
+            }
 
             return PutObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
@@ -130,6 +153,7 @@ public class WebdavFileStorage extends AbstractFileStorage {
     public GetObjectResult getObject(GetObjectRequest request) {
         try {
             String key = request.getKey();
+            // ④ Range 未下推：sardine 5.13 无 Range 读取支持（无 Range 类），WebDAV 整读；后续引入支持 Range 的 sardine 版本再切换区间读
             InputStream is = sardine.get(fullUrl(key));
 
             return GetObjectResult.builder()
@@ -234,10 +258,22 @@ public class WebdavFileStorage extends AbstractFileStorage {
     }
 
     /**
-     * 关闭
+     
     */
+    /**
+     * ④ Range：sardine 5.13 无 Range 读取支持（无 Range 类），WebDAV 整读，不支持区间读
+     */
     @Override
+    public boolean supportsRange() {
+        return false;
+    }
+
+    @Override
+    /**
+     * 关闭
+     */
     public void close() {
+        super.close();
         try {
             sardine.shutdown();
         } catch (Exception e) {

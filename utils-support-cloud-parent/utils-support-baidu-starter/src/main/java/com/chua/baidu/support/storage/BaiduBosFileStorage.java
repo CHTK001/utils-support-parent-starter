@@ -16,6 +16,7 @@ import com.chua.common.support.storage.result.*;
 import com.chua.common.support.storage.setting.BucketSetting;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.util.List;
 
 /**
@@ -51,12 +52,31 @@ public class BaiduBosFileStorage extends AbstractFileStorage {
     */
     @Override
     public PutObjectResult putObject(PutObjectRequest request) {
+        String key = request.getKey();
+        if (key == null) {
+            return PutObjectResult.builder()
+                    .resultCode(ObjectResult.ResultCode.FAILURE)
+                    .message("无法解析对象键")
+                    .build();
+        }
         try {
-            String key = request.getKey();
-            com.baidubce.services.bos.model.PutObjectRequest putRequest =
-                    new com.baidubce.services.bos.model.PutObjectRequest(
-                            bucket, key, new ByteArrayInputStream(request.getContent())
-                    );
+            // 大文件 OOM 规避：file 走 BOS PutObjectRequest(File) 流式，inputStream 走流式，不再整块入内存
+            com.baidubce.services.bos.model.PutObjectRequest putRequest;
+            if (request.getFile() != null) {
+                putRequest = new com.baidubce.services.bos.model.PutObjectRequest(
+                        bucket, key, request.getFile());
+            } else if (request.getInputStream() != null) {
+                putRequest = new com.baidubce.services.bos.model.PutObjectRequest(
+                        bucket, key, request.getInputStream());
+            } else if (request.getContent() != null) {
+                putRequest = new com.baidubce.services.bos.model.PutObjectRequest(
+                        bucket, key, new ByteArrayInputStream(request.getContent()));
+            } else {
+                return PutObjectResult.builder()
+                        .resultCode(ObjectResult.ResultCode.FAILURE)
+                        .message("文件内容为空")
+                        .build();
+            }
             bosClient.putObject(putRequest);
 
             return PutObjectResult.builder()
@@ -78,17 +98,36 @@ public class BaiduBosFileStorage extends AbstractFileStorage {
     public GetObjectResult getObject(GetObjectRequest request) {
         try {
             String key = request.getKey();
-            BosObject bosObject = bosClient.getObject(bucket, key);
+            // ④ Range 下推：BOS 的 Range 头恒为 bytes=start-end（end 不可为 -1），
+            // 只有闭区间（length>0）可下推；开区间（读到末尾）只能整读后本地 skip 前缀
+            com.baidubce.services.bos.model.GetObjectRequest getReq =
+                    new com.baidubce.services.bos.model.GetObjectRequest(bucket, key);
+            boolean openEndedSkip = false;
+            if (request.getOffset() > 0 || request.getLength() > 0) {
+                long start = request.getOffset();
+                long len = request.getLength();
+                if (len > 0) {
+                    getReq.withRange(start, start + len - 1);
+                } else if (start > 0) {
+                    openEndedSkip = true;
+                }
+            }
+            BosObject bosObject = bosClient.getObject(getReq);
             ObjectMetadata metadata = bosObject.getObjectMetadata();
+            InputStream stream = bosObject.getObjectContent();
+            if (openEndedSkip) {
+                stream = applyRange(stream, request.getOffset(), -1);
+            }
 
             return GetObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
-                    .inputStream(bosObject.getObjectContent())
+                    .inputStream(stream)
                     .metadata(Metadata.builder()
                             .name(request.getFileName())
                             .size(metadata.getContentLength())
                             .contentType(metadata.getContentType())
-                            .lastModified(metadata.getLastModified().getTime())
+                            .lastModified(metadata.getLastModified() != null
+                                    ? metadata.getLastModified().getTime() : 0L)
                             .build())
                     .build();
         } catch (Exception e) {
@@ -154,7 +193,7 @@ public class BaiduBosFileStorage extends AbstractFileStorage {
         try {
             ListObjectsRequest listReq = new ListObjectsRequest(bucket);
             listReq.withPrefix(request.getFilePath());
-            listReq.withMaxKeys(request.getLimit());
+            listReq.withMaxKeys(Math.max(1, Math.min(request.getLimit(), 1000)));
  // 设置分页 记号笔
             if (request.getMarker() != null) {
                 listReq.withMarker(request.getMarker());
@@ -166,7 +205,8 @@ public class BaiduBosFileStorage extends AbstractFileStorage {
                 metadataList.add(Metadata.builder()
                         .name(summary.getKey())
                         .size(summary.getSize())
-                        .lastModified(summary.getLastModified().getTime())
+                        .lastModified(summary.getLastModified() != null
+                                ? summary.getLastModified().getTime() : 0L)
                         .build());
             }
 
@@ -188,10 +228,19 @@ public class BaiduBosFileStorage extends AbstractFileStorage {
     }
 
     /**
+     * ④ Range 下推：BOS withRange 只支持闭区间，开区间整读后本地跳前缀
+     */
+    @Override
+    public boolean supportsRange() {
+        return true;
+    }
+
+    /**
      * 关闭
-    */
+     */
     @Override
     public void close() {
+        super.close();
         if (bosClient != null) {
             bosClient.shutdown();
         }

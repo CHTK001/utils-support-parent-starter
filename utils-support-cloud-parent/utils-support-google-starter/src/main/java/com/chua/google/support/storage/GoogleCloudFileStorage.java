@@ -56,7 +56,6 @@ public class GoogleCloudFileStorage extends AbstractFileStorage {
         Credentials credentials = resolveCredentials(accessKeySecret);
         this.storage = StorageOptions.newBuilder()
                 .setCredentials(credentials)
-                .setProjectId(bucket)
                 .build()
                 .getService();
     }
@@ -111,13 +110,31 @@ public class GoogleCloudFileStorage extends AbstractFileStorage {
      */
     @Override
     public PutObjectResult putObject(PutObjectRequest request) {
+        String key = request.getKey();
+        if (key == null) {
+            return PutObjectResult.builder()
+                    .resultCode(ObjectResult.ResultCode.FAILURE)
+                    .message("无法解析对象键")
+                    .build();
+        }
         try {
-            String key = request.getKey();
+            // 大文件 OOM 规避：file 走 GCS createFrom(File) 流式上传，不再经 getContentBytes() 整块入内存
             BlobId blobId = BlobId.of(bucket, key);
             BlobInfo blobInfo = BlobInfo.newBuilder(blobId)
                     .setContentType(request.getMetadata() != null ? request.getMetadata().getContentType() : null)
                     .build();
-            storage.create(blobInfo, request.getContent());
+            if (request.getFile() != null) {
+                storage.createFrom(blobInfo, request.getFile().toPath());
+            } else {
+                byte[] content = request.getContentBytes();
+                if (content == null) {
+                    return PutObjectResult.builder()
+                            .resultCode(ObjectResult.ResultCode.FAILURE)
+                            .message("文件内容为空")
+                            .build();
+                }
+                storage.create(blobInfo, content);
+            }
 
             return PutObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
@@ -147,14 +164,25 @@ public class GoogleCloudFileStorage extends AbstractFileStorage {
                         .build();
             }
 
+            // ④ Range 下推 + 流式读：经 GCS ReadChannel（seek/limit）只取请求区间，避免 getContent() 整块入内存
+            com.google.cloud.ReadChannel channel = blob.reader();
+            long offset = request.getOffset();
+            long len = request.getLength();
+            if (offset > 0) {
+                channel.seek(offset);
+            }
+            if (len > 0) {
+                channel.limit(len);
+            }
+            java.io.InputStream in = java.nio.channels.Channels.newInputStream(channel);
             return GetObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
-                    .inputStream(new java.io.ByteArrayInputStream(blob.getContent()))
+                    .inputStream(in)
                     .metadata(Metadata.builder()
                             .name(request.getFileName())
-                            .size(blob.getSize())
+                            .size(blob.getSize() != null ? blob.getSize() : 0L)
                             .contentType(blob.getContentType())
-                            .lastModified(blob.getUpdateTime())
+                            .lastModified(blob.getUpdateTime() != null ? blob.getUpdateTime() : 0L)
                             .build())
                     .build();
         } catch (Exception e) {
@@ -225,16 +253,18 @@ public class GoogleCloudFileStorage extends AbstractFileStorage {
             // 构建 GCS 列表选项：前缀 + 页大小
             Storage.BlobListOption[] options;
             String marker = request.getMarker();
+            // 将 limit 收敛到 1~1000（GCS 页大小上限），避免 0/负数/超大值被拒
+            int pageSize = Math.max(1, Math.min(request.getLimit(), 1000));
             if (StringUtils.isNotEmpty(marker)) {
                 options = new Storage.BlobListOption[]{
                         Storage.BlobListOption.prefix(request.getFilePath()),
-                        Storage.BlobListOption.pageSize(request.getLimit()),
+                        Storage.BlobListOption.pageSize(pageSize),
                         Storage.BlobListOption.pageToken(marker)
                 };
             } else {
                 options = new Storage.BlobListOption[]{
                         Storage.BlobListOption.prefix(request.getFilePath()),
-                        Storage.BlobListOption.pageSize(request.getLimit())
+                        Storage.BlobListOption.pageSize(pageSize)
                 };
             }
 
@@ -243,9 +273,9 @@ public class GoogleCloudFileStorage extends AbstractFileStorage {
             for (Blob blob : result.getValues()) {
                 metadataList.add(Metadata.builder()
                         .name(blob.getName())
-                        .size(blob.getSize())
+                        .size(blob.getSize() != null ? blob.getSize() : 0L)
                         .contentType(blob.getContentType())
-                        .lastModified(blob.getUpdateTime())
+                        .lastModified(blob.getUpdateTime() != null ? blob.getUpdateTime() : 0L)
                         .build());
             }
 
@@ -266,10 +296,19 @@ public class GoogleCloudFileStorage extends AbstractFileStorage {
     }
 
     /**
-     * 关闭
+     * ④ Range 下推：GCS ReadChannel 的 seek/limit 支持区间读
     */
     @Override
+    public boolean supportsRange() {
+        return true;
+    }
+
+    /**
+     * 关闭
+     */
+    @Override
     public void close() {
-        // Google Cloud Storage 客户端由 SDK 内部管理连接池
+        // Google Cloud Storage 客户端由 SDK 内部管理连接池；仍须清理本实例的默认分片临时目录
+        super.close();
     }
 }

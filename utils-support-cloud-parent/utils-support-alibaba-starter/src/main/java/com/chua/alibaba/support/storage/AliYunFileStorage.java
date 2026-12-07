@@ -53,10 +53,29 @@ public class AliYunFileStorage extends AbstractFileStorage {
     */
     @Override
     public PutObjectResult putObject(PutObjectRequest request) {
+        String key = request.getKey();
+        if (key == null) {
+            return PutObjectResult.builder()
+                    .resultCode(ObjectResult.ResultCode.FAILURE)
+                    .message("无法解析对象键")
+                    .build();
+        }
         try {
-            String key = request.getKey();
-            com.aliyun.oss.model.PutObjectRequest putReq = new com.aliyun.oss.model.PutObjectRequest(bucket, key,
-                    new ByteArrayInputStream(request.getContent()));
+            // 大文件 OOM 规避：file/inputStream 走 OSS 流式/文件通道，不再经 getContentBytes() 整块入内存
+            com.aliyun.oss.model.PutObjectRequest putReq;
+            if (request.getFile() != null) {
+                putReq = new com.aliyun.oss.model.PutObjectRequest(bucket, key, request.getFile());
+            } else if (request.getInputStream() != null) {
+                putReq = new com.aliyun.oss.model.PutObjectRequest(bucket, key, request.getInputStream());
+            } else if (request.getContent() != null) {
+                putReq = new com.aliyun.oss.model.PutObjectRequest(bucket, key,
+                        new ByteArrayInputStream(request.getContent()));
+            } else {
+                return PutObjectResult.builder()
+                        .resultCode(ObjectResult.ResultCode.FAILURE)
+                        .message("文件内容为空")
+                        .build();
+            }
             ossClient.putObject(putReq);
 
             return PutObjectResult.builder()
@@ -80,17 +99,27 @@ public class AliYunFileStorage extends AbstractFileStorage {
         try {
             String key = request.getKey();
             com.aliyun.oss.model.GetObjectRequest getReq = new com.aliyun.oss.model.GetObjectRequest(bucket, key);
+            // ④ Range 下推：offset/length 生效时按区间读，end=-1 表示读到末尾
+            if (request.getOffset() > 0 || request.getLength() > 0) {
+                long start = request.getOffset();
+                long len = request.getLength();
+                getReq.setRange(start, len > 0 ? start + len - 1 : -1);
+            }
             OSSObject ossObject = ossClient.getObject(getReq);
-
-            return GetObjectResult.builder()
-                    .resultCode(ObjectResult.ResultCode.SUCCESS)
-                    .inputStream(ossObject.getObjectContent())
-                    .metadata(Metadata.builder()
-                            .name(request.getFileName())
-                            .size(ossObject.getObjectMetadata().getContentLength())
-                            .contentType(ossObject.getObjectMetadata().getContentType())
-                            .build())
-                    .build();
+            try {
+                return GetObjectResult.builder()
+                        .resultCode(ObjectResult.ResultCode.SUCCESS)
+                        .inputStream(ossObject.getObjectContent())
+                        .metadata(Metadata.builder()
+                                .name(request.getFileName())
+                                .size(ossObject.getObjectMetadata().getContentLength())
+                                .contentType(ossObject.getObjectMetadata().getContentType())
+                                .build())
+                        .build();
+            } catch (Exception e) {
+                closeQuietly(ossObject);
+                throw e;
+            }
         } catch (Exception e) {
             return GetObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.FAILURE)
@@ -154,7 +183,8 @@ public class AliYunFileStorage extends AbstractFileStorage {
         try {
             ListObjectsRequest listReq = new ListObjectsRequest(bucket);
             listReq.setPrefix(request.getFilePath());
-            listReq.setMaxKeys(request.getLimit());
+            // 将 limit 收敛到 1~1000 合法区间（OSS 服务端约束），避免 0/负数/超大值被 SDK 或服务端拒绝
+            listReq.setMaxKeys(Math.max(1, Math.min(request.getLimit(), 1000)));
             if (request.getMarker() != null) {
                 listReq.setMarker(request.getMarker());
             }
@@ -187,10 +217,31 @@ public class AliYunFileStorage extends AbstractFileStorage {
     }
 
     /**
+     * 尽力关闭对象流（失败路径兜底，避免连接泄漏）
+     */
+    private static void closeQuietly(AutoCloseable closeable) {
+        if (closeable != null) {
+            try {
+                closeable.close();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
+     * ④ Range 下推：OSS GetObjectRequest.setRange 支持区间读
+     */
+    @Override
+    public boolean supportsRange() {
+        return true;
+    }
+
+    /**
      * 关闭
-    */
+     */
     @Override
     public void close() {
+        super.close();
         if (ossClient != null) {
             ossClient.shutdown();
         }

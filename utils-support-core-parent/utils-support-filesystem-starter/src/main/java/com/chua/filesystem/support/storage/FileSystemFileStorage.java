@@ -48,8 +48,6 @@ import com.chua.common.support.utils.StringUtils;
  *
  * // 下载文件
  * GetObjectResult result = storage.getObject("docs/test.txt");
- * }</pre>件
- * GetObjectResult result = storage.getObject("docs/test.txt");
  * }</pre>
  *
  * @author CH
@@ -157,7 +155,21 @@ public class FileSystemFileStorage extends AbstractFileStorage {
                 Files.createDirectories(target.getParent());
             }
 
-            Files.write(target, request.getContentBytes());
+            // 大文件 OOM 规避：file/inputStream 走 Files.copy 流式，仅 content 分支整块写；空内容显式拒绝
+            if (request.getFile() != null) {
+                Files.copy(request.getFile().toPath(), target,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } else if (request.getInputStream() != null) {
+                Files.copy(request.getInputStream(), target,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } else if (request.getContent() != null) {
+                Files.write(target, request.getContent());
+            } else {
+                return PutObjectResult.builder()
+                        .resultCode(ObjectResult.ResultCode.FAILURE)
+                        .message("文件内容为空")
+                        .build();
+            }
 
             return PutObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
@@ -276,10 +288,17 @@ public class FileSystemFileStorage extends AbstractFileStorage {
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
                     .exists(Files.exists(target))
                     .build();
-        } catch (Exception e) {
+        } catch (IllegalArgumentException e) {
+            // 键越出存储根目录（目录穿越）：该键对本存储无效，判「不存在」而非报错
             return ExistObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
                     .exists(false)
+                    .build();
+        } catch (Exception e) {
+            // 其它异常（IO 故障等）不得吞成「不存在」
+            return ExistObjectResult.builder()
+                    .resultCode(ObjectResult.ResultCode.FAILURE)
+                    .message(e.getMessage())
                     .build();
         }
     }
@@ -301,7 +320,8 @@ public class FileSystemFileStorage extends AbstractFileStorage {
             }
 
             List<Metadata> metadataList = Wraps.list();
-            int limit = request.getLimit();
+            // limit 收敛到 1~1000，负值会使 Stream.limit 抛 IllegalArgumentException
+            int limit = Math.max(1, Math.min(request.getLimit(), 1000));
             String marker = request.getMarker();
 
             try (Stream<Path> stream = Files.list(dir)) {

@@ -15,6 +15,7 @@ import com.chua.common.support.storage.result.ListObjectResult;
 import com.chua.common.support.storage.result.PutObjectResult;
 import com.chua.common.support.storage.result.ObjectResult;
 import com.chua.common.support.storage.setting.BucketSetting;
+import com.chua.common.support.utils.StringUtils;
 import com.obs.services.ObsClient;
 import com.obs.services.model.ListObjectsRequest;
 import com.obs.services.model.ObjectListing;
@@ -48,6 +49,9 @@ public class HuaweiObsFileStorage extends AbstractFileStorage {
      */
     public HuaweiObsFileStorage(BucketSetting bucketSetting) {
         super(bucketSetting);
+        if (StringUtils.isBlank(endpoint)) {
+            throw new IllegalArgumentException("OBS endpoint 不能为空，示例: obs.cn-north-4.myhuaweicloud.com");
+        }
         this.obsClient = new ObsClient(accessKeyId, accessKeySecret, endpoint);
     }
 
@@ -56,10 +60,27 @@ public class HuaweiObsFileStorage extends AbstractFileStorage {
     */
     @Override
     public PutObjectResult putObject(PutObjectRequest request) {
+        String key = request.getKey();
+        if (key == null) {
+            return PutObjectResult.builder()
+                    .resultCode(ObjectResult.ResultCode.FAILURE)
+                    .message("无法解析对象键")
+                    .build();
+        }
         try {
-            String key = request.getKey();
-            obsClient.putObject(bucket, key,
-                    new ByteArrayInputStream(request.getContent()));
+            // 大文件 OOM 规避：file/inputStream 走 OBS 流式/文件通道，不再经 getContentBytes() 整块入内存
+            if (request.getFile() != null) {
+                obsClient.putObject(bucket, key, request.getFile());
+            } else if (request.getInputStream() != null) {
+                obsClient.putObject(bucket, key, request.getInputStream());
+            } else if (request.getContent() != null) {
+                obsClient.putObject(bucket, key, new ByteArrayInputStream(request.getContent()));
+            } else {
+                return PutObjectResult.builder()
+                        .resultCode(ObjectResult.ResultCode.FAILURE)
+                        .message("文件内容为空")
+                        .build();
+            }
 
             return PutObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
@@ -80,18 +101,34 @@ public class HuaweiObsFileStorage extends AbstractFileStorage {
     public GetObjectResult getObject(GetObjectRequest request) {
         try {
             String key = request.getKey();
-            ObsObject obsObject = obsClient.getObject(bucket, key);
-            ObjectMetadata meta = obsObject.getMetadata();
+            // ④ Range 下推：offset/length 生效时按区间读（OBS GetObjectRequest 的 rangeStart/rangeEnd 均非负；不写 end 即 bytes=start- 读到末尾）
+            com.obs.services.model.GetObjectRequest obsGetReq =
+                    new com.obs.services.model.GetObjectRequest(bucket, key);
+            if (request.getOffset() > 0 || request.getLength() > 0) {
+                long start = request.getOffset();
+                long len = request.getLength();
+                obsGetReq.setRangeStart(start);
+                if (len > 0) {
+                    obsGetReq.setRangeEnd(start + len - 1);
+                }
+            }
+            ObsObject obsObject = obsClient.getObject(obsGetReq);
+            try {
+                ObjectMetadata meta = obsObject.getMetadata();
 
-            return GetObjectResult.builder()
-                    .resultCode(ObjectResult.ResultCode.SUCCESS)
-                    .inputStream(obsObject.getObjectContent())
-                    .metadata(Metadata.builder()
-                            .name(request.getFileName())
-                            .size(meta.getContentLength())
-                            .contentType(meta.getContentType())
-                            .build())
-                    .build();
+                return GetObjectResult.builder()
+                        .resultCode(ObjectResult.ResultCode.SUCCESS)
+                        .inputStream(obsObject.getObjectContent())
+                        .metadata(Metadata.builder()
+                                .name(request.getFileName())
+                                .size(meta.getContentLength())
+                                .contentType(meta.getContentType())
+                                .build())
+                        .build();
+            } catch (Exception e) {
+                closeQuietly(obsObject);
+                throw e;
+            }
         } catch (Exception e) {
             return GetObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.FAILURE)
@@ -103,6 +140,22 @@ public class HuaweiObsFileStorage extends AbstractFileStorage {
     /**
      * 获取对象
     */
+    /**
+     * 尽力关闭对象流（失败路径兜底，避免连接泄漏）
+     */
+    private static void closeQuietly(com.obs.services.model.ObsObject obsObject) {
+        if (obsObject != null) {
+            try {
+                java.io.InputStream in = obsObject.getObjectContent();
+                if (in != null) {
+                    in.close();
+                }
+            } catch (Exception ignored) {
+                // 忽略关闭时的异常
+            }
+        }
+    }
+
     @Override
     public GetObjectResult getObject(String key) {
         String name = key.contains("/") ? key.substring(key.lastIndexOf('/') + 1) : key;
@@ -155,7 +208,7 @@ public class HuaweiObsFileStorage extends AbstractFileStorage {
         try {
             var listReq = new ListObjectsRequest(bucket);
             listReq.setPrefix(request.getFilePath());
-            listReq.setMaxKeys(request.getLimit());
+            listReq.setMaxKeys(Math.max(1, Math.min(request.getLimit(), 1000)));
  // 设置分页 记号笔
             if (request.getMarker() != null) {
                 listReq.setMarker(request.getMarker());
@@ -167,7 +220,8 @@ public class HuaweiObsFileStorage extends AbstractFileStorage {
                 metadataList.add(Metadata.builder()
                         .name(obj.getObjectKey())
                         .size(obj.getMetadata().getContentLength())
-                        .lastModified(obj.getMetadata().getLastModified().getTime())
+                        .lastModified(obj.getMetadata().getLastModified() != null
+                                ? obj.getMetadata().getLastModified().getTime() : 0L)
                         .build());
             }
 
@@ -189,10 +243,19 @@ public class HuaweiObsFileStorage extends AbstractFileStorage {
     }
 
     /**
+     * ④ Range 下推：OBS GetObjectRequest.setRangeStart/End 支持区间读（end 缺省=读到末尾）
+     */
+    @Override
+    public boolean supportsRange() {
+        return true;
+    }
+
+    /**
      * 关闭
-    */
+     */
     @Override
     public void close() {
+        super.close();
         if (obsClient != null) {
             try {
                 obsClient.close();

@@ -62,12 +62,29 @@ public class QiniuKodoFileStorage extends AbstractFileStorage {
     */
     @Override
     public PutObjectResult putObject(PutObjectRequest request) {
+        String key = request.getKey();
+        if (key == null) {
+            return PutObjectResult.builder()
+                    .resultCode(ObjectResult.ResultCode.FAILURE)
+                    .message("无法解析对象键")
+                    .build();
+        }
         try {
-            String key = request.getKey();
+            // 大文件 OOM 规避：file 走七牛 put(File) 分片直传，inputStream 走流式 put，不再整块入内存
             String upToken = auth.uploadToken(bucket);
-            com.qiniu.http.Response response = uploadManager.put(
-                    request.getContent(), key, upToken);
-
+            com.qiniu.http.Response response;
+            if (request.getFile() != null) {
+                response = uploadManager.put(request.getFile(), key, upToken);
+            } else if (request.getInputStream() != null) {
+                response = uploadManager.put(request.getInputStream(), key, upToken, null, null);
+            } else if (request.getContent() != null) {
+                response = uploadManager.put(request.getContent(), key, upToken);
+            } else {
+                return PutObjectResult.builder()
+                        .resultCode(ObjectResult.ResultCode.FAILURE)
+                        .message("文件内容为空")
+                        .build();
+            }
             if (response.isOK()) {
                 return PutObjectResult.builder()
                         .resultCode(ObjectResult.ResultCode.SUCCESS)
@@ -95,18 +112,28 @@ public class QiniuKodoFileStorage extends AbstractFileStorage {
             String key = request.getKey();
             String downloadUrl = auth.privateDownloadUrl(
                     endpoint + "/" + key, 3600);
-            java.net.URL url = new java.net.URL(downloadUrl);
-            // 用 HEAD 连接取 Content-Type 后显式断开，不再遗留未关闭的 URLConnection
-            java.net.HttpURLConnection contentTypeConnection = (java.net.HttpURLConnection) url.openConnection();
-            contentTypeConnection.setRequestMethod("HEAD");
-            String contentType = contentTypeConnection.getContentType();
-            contentTypeConnection.disconnect();
+            // 单次 GET：从响应头取 content-type / size，避免额外 HEAD 请求 + 未关闭连接
+            java.net.HttpURLConnection con =
+                    (java.net.HttpURLConnection) new java.net.URL(downloadUrl).openConnection();
+            con.setRequestMethod("GET");
+            con.connect();
+            int code = con.getResponseCode();
+            if (code != 200) {
+                con.disconnect();
+                return GetObjectResult.builder()
+                        .resultCode(ObjectResult.ResultCode.FAILURE)
+                        .message("获取对象失败 HTTP " + code + ": " + key)
+                        .build();
+            }
+            String contentType = con.getContentType();
+            long len = con.getContentLengthLong();
 
             return GetObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
-                    .inputStream(url.openStream())
+                    .inputStream(con.getInputStream())
                     .metadata(Metadata.builder()
                             .name(request.getFileName())
+                            .size(len > 0 ? len : 0L)
                             .contentType(contentType)
                             .build())
                     .build();
@@ -181,8 +208,9 @@ public class QiniuKodoFileStorage extends AbstractFileStorage {
  // 使用 记号笔 作为分页起始（七牛用空字符串表示从头开始）
             String marker = request.getMarker() != null ? request.getMarker() : "";
             BucketManager.FileListIterator iterator = bucketManager.createFileListIterator(
-                    bucket, request.getFilePath(), request.getLimit(), marker);
+                    bucket, request.getFilePath(), Math.max(1, Math.min(request.getLimit(), 1000)), marker);
             List<Metadata> metadataList = Wraps.list();
+            String nextMarker = null;
 
  // 只获取一页数据（不循环所有页），以支持 记号笔 分页
             if (iterator.hasNext()) {
@@ -195,16 +223,17 @@ public class QiniuKodoFileStorage extends AbstractFileStorage {
                                 .lastModified(item.putTime / 10000)
                                 .build());
                     }
-                }
- // 记录最后一个文件的 键 作为下一页的 记号笔
-                if (!metadataList.isEmpty()) {
-                    marker = metadataList.get(metadataList.size() - 1).getName();
+                    // 取满一页（条数 >= limit）才可能还有下一页，以最后一条键作为记号笔；
+                    // 取不满（含空页）即最后一页，记号笔为 null，消费方据此终止翻页
+                    if (items.length >= request.getLimit()) {
+                        nextMarker = metadataList.get(metadataList.size() - 1).getName();
+                    }
                 }
             }
 
             return ListObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
-                    .marker(marker)
+                    .marker(nextMarker)
                     .metadata(metadataList)
                     .build();
         } catch (Exception e) {
@@ -220,6 +249,7 @@ public class QiniuKodoFileStorage extends AbstractFileStorage {
     */
     @Override
     public void close() {
-        // 七牛云客户端无需显式关闭
+        // 七牛云客户端无需显式关闭；仍须清理本实例的默认分片临时目录
+        super.close();
     }
 }

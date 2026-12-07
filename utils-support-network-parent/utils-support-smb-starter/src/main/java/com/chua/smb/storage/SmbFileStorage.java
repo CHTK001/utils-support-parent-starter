@@ -39,7 +39,6 @@ import java.util.List;
  *     .build();
  *
  * FileStorage storage = FileStorage.createStorage("smb", setting);
- * }</pre>Storage("smb", setting);
  * }</pre>
  *
  * @author CH
@@ -65,6 +64,12 @@ public class SmbFileStorage extends AbstractFileStorage {
         String shareName = bucket != null ? bucket : "smbshare";
         String user = accessKeyId != null ? accessKeyId : "guest";
         String pass = accessKeySecret != null ? accessKeySecret : "";
+        // 凭据拼进 smb://user:pass@host 后，若含 URI 保留字符（@ : 斜杠）解析即歧义，
+        // 直接快速失败而不是拼出错误的连接串
+        if (user.contains("@") || user.contains(":") || pass.contains("@") || pass.contains(":")) {
+            throw new IllegalArgumentException(
+                    "SMB 用户名/密码含 URI 保留字符（@ 或 :），无法拼入 smb:// 连接串: " + user + " / " + pass);
+        }
 
         int port = 445;
         int slash = host.indexOf('/');
@@ -99,14 +104,21 @@ public class SmbFileStorage extends AbstractFileStorage {
         try {
             String key = normalizeKey(request.getKey());
             ensureConnected();
-            byte[] bytes = request.getContentBytes();
-            if (bytes == null) {
+            // 大文件 OOM 规避：file 走 FileInputStream 流式上传，inputStream 直传，不再整块入内存
+            if (request.getFile() != null) {
+                try (java.io.InputStream fis = new java.io.FileInputStream(request.getFile())) {
+                    smbClient.upload(fis, key);
+                }
+            } else if (request.getInputStream() != null) {
+                smbClient.upload(request.getInputStream(), key);
+            } else if (request.getContent() != null) {
+                smbClient.upload(new java.io.ByteArrayInputStream(request.getContent()), key);
+            } else {
                 return PutObjectResult.builder()
                         .resultCode(ObjectResult.ResultCode.FAILURE)
                         .message("文件内容为空")
                         .build();
             }
-            smbClient.upload(new java.io.ByteArrayInputStream(bytes), key);
             return PutObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
                     .key(key)
@@ -179,16 +191,20 @@ public class SmbFileStorage extends AbstractFileStorage {
         try {
             ensureConnected();
             String key = normalizeKey(request.getKey());
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            smbClient.download(key, baos);
+            String dir = extractPath(key);
+            String name = extractName(key);
+            // 列父目录按名匹配，不再为了判存在而整对象下载
+            List<SmbClient.SmbFileEntry> entries = smbClient.listFiles(dir);
+            boolean exists = entries.stream().anyMatch(en -> en.name().equals(name));
             return ExistObjectResult.builder()
                     .resultCode(ObjectResult.ResultCode.SUCCESS)
-                    .exists(true)
+                    .exists(exists)
                     .build();
         } catch (Exception e) {
+            // 列目录失败（断连/权限/父目录缺失）不得吞成「不存在」，回 FAILURE 让调用方判读
             return ExistObjectResult.builder()
-                    .resultCode(ObjectResult.ResultCode.SUCCESS)
-                    .exists(false)
+                    .resultCode(ObjectResult.ResultCode.FAILURE)
+                    .message(e.getMessage())
                     .build();
         }
     }
@@ -229,6 +245,7 @@ public class SmbFileStorage extends AbstractFileStorage {
     */
     @Override
     public void close() {
+        super.close();
         try {
             if (smbClient != null) {
                 smbClient.close();
