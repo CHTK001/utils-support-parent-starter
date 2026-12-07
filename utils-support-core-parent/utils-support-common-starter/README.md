@@ -2218,9 +2218,11 @@ sequenceDiagram
 > 重试触发口径不同——`opencode-server` 只在「整轮无进展」时重试（已执行工具不重放），另两家按异常重试；
 > `toolSafetyPolicy` / `planConfirmation` / `suspendStore` / `executionContext(capture)` 在 `opencode-server` 沿用接口默认实现（跨进程无宿主审批点与 ThreadLocal），调用前需按 `supportedFeatures()` 判断，不要假设四家完全等价。
 
-> `claude-code` / `codex-cli` 已从 SPI 索引移出（类仍保留在 deeplearning-starter，供直接构造或后续恢复）：它们是原生 CLI 叶子，支持 `SINGLE` / `PIPELINE` / `FAN_OUT`、stream、native-session、native-read-only、shell-control、**mcp**、**skills**、**memory**、**planning**、**plan-task-limit**、**tool-iterations**、**budget**、**retry**、**runtime-state**（共 17 位），无法兑现 `ROUTER` / `PLAN_AND_EXECUTE`（需要原生子会话与计划审批回调）、`compression`（原生会话历史自管，宿主无法介入压缩）、`decision-risk`（仅 claude 有原生审批回调通道）与 HITL `resume`，因此不再作为可选运行时。
+> `claude-code` / `codex-cli` 已从 SPI 索引移出（类仍保留在 deeplearning-starter，供直接构造或后续恢复）：它们是原生 CLI 叶子，支持 `SINGLE` / `PIPELINE` / `FAN_OUT`、stream、native-session、native-read-only、shell-control、**mcp**、**skills**、**memory**、**planning**、**plan-task-limit**、**tool-iterations**、**budget**、**retry**、**runtime-state**（共 17 位公共位），外加决策能力：`claude-code` 另有 **`decision-tool`** 与 **`decision-risk`**（共 19 位，后者经 `--permission-prompt-tool` 回调真实审批链），`codex-cli` 另有 **`decision-tool`**（共 18 位）。两者都无法兑现 `ROUTER` / `PLAN_AND_EXECUTE`（需要原生子会话与计划审批回调）、`compression`（原生会话历史自管，宿主无法介入压缩）与 HITL `resume`；`codex-cli` 的 `decision-risk` 也不声明——`codex exec` 非交互，没有宿主审批回调通道，改成 `--ask-for-approval` 会破坏现有非交互语义。因此它们不再作为可选运行时。
 
 > 旧 `OpencodeAgent` 仍可二进制加载，但已 `@Deprecated(forRemoval = true)` 且不在 SPI 索引中；新代码用 `opencode-server`。需要全能力时选 `agentscope` / `langchain4j`，不要给 CLI 实现补假能力位。
+
+> **原生 CLI 的 `--allowedTools` 必须以桥实际暴露的工具为准**（2026-12-07）：Claude Code 用 `--permission-mode dontAsk` 时，MCP 桥里的工具即使 `tools/list` 可见，不在 `--allowedTools` 白名单里调用也会被拒。白名单只能取 `AgentToolMcpServer#toolNames()`（桥里同时含 `tool(..)`/`skill(..)` 注册的宿主工具、`McpManager` 与 `SkillManager` 的工具），**不能只遍历 `Agent#tools()`**，否则后两类工具静默失效；也不能无条件放行 `ai_decision`，决策工具未启用时它不在桥上。Codex 侧配置的是整个 MCP 服务端（`mcp_servers.<name>.url`），桥内工具自动可见，不需要逐个放行。探针 `CliAllowedToolsProbe` 直接断言真实 argv。
 
 #### 能力路由（`AgentRouter`）
 
@@ -2246,6 +2248,12 @@ String selected = router.select(
 - 自动模式或允许回退 → 按候选顺序取第一个 `available` 且覆盖全部必需能力的实现；没有可用候选返回 `null`。
 - `id` 大小写不敏感；`features` 构造时做不可变拷贝；候选顺序即自动模式优先级。
 - 该契约与 `AgentMode.ROUTER` 无关：后者是主 Agent 对子 Agent 的任务委派，前者是宿主对运行时实现的能力选择。
+
+**能力位的前端展示与数据前提**（2026-12-07 核查，避免把「前端没画」误判成实现遗漏）：
+
+- **已兑现的展示**：Agent 列表显示所选引擎与能力计数/明细（读 `GET /api/agents/runtime/providers`，与配置页同源）；设置页显示引擎能力位并做保存前校验；会话底部状态条显示预算消耗（`turn_end` 的 `budget={limitTokens,usedTokens,remainingTokens,exceeded}`）与重试进度（`retry` 事件的 `retryInfo`）；设置页显示降级提示（`GET /api/agents/engine` 的 `degraded/fallback/reason`）。
+- **会话级引擎能力目前无从判定**：`sys_ai_session` 只有 `character_id` / `model_id` / `settings`，没有 agent 或 runtime_provider 绑定；角色侧 `settings.agent.runtime_provider` 是笼统值，`/api/agents/runtime/providers` 返回的是引擎目录。要在会话面板展示「本会话用的是哪个引擎、点亮几位能力」，必须先有「会话 → Agent → 引擎」的后端解析端点，前端无法自行推断。
+- **编排拓扑画不出**：`sys_ai_session_trace` 的 `kind` 虽在 DDL 注释里列了 `agent_start` / `agent_end` / `edge`，但后端只写 `turn` / `thinking` / `text` / `tool_*` / `usage` / `hint`，**这三类 agent/edge 事件从未落库**（`buildTraceFlowTree` 正是因此在点事件分支里直接过滤它们）。且 `ChatStreamOrchestrator` 是主聊天链路，`PIPELINE` / `FAN_OUT` 走 `AgentTaskOrchestrator`，不经过该 trace 上报点。要画编排拓扑，得先在后端补写 agent/edge trace，属于新增后端能力。
 
 目标循环与人工确认：
 
