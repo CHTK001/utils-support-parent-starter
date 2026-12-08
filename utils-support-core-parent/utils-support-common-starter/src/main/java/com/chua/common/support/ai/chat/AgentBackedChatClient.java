@@ -2,6 +2,7 @@ package com.chua.common.support.ai.chat;
 
 import com.chua.common.support.ai.agent.Agent;
 import com.chua.common.support.ai.agent.AgentResponse;
+import com.chua.common.support.ai.agent.AgentRuntimeStateProvider;
 import com.chua.common.support.ai.agent.AgentStreamEvent;
 import com.chua.common.support.utils.StringUtils;
 
@@ -65,6 +66,44 @@ public final class AgentBackedChatClient implements ChatClient {
     public static AgentBackedChatClient of(Agent agent, String model) {
         Objects.requireNonNull(agent, "agent");
         return new AgentBackedChatClient(() -> agent, model);
+    }
+
+    /**
+     * 构造一个<b>多轮会话连续</b>的适配器。
+     *
+     * <p>每轮仍新建 Agent（避开单活回合限制），但两件事保证原生会话续得上：</p>
+     * <ol>
+     *   <li>固定 {@code businessSession}：CLI 侧的状态命名空间由
+     *       {@code (provider, workspace, agentId, businessSession, model, endpoint, keyHash)}
+     *       推导，businessSession 为空时会退化成每次随机 UUID，会话必断；</li>
+     *   <li>共享 {@code stateProvider}：原生会话 ID 存在该 provider 的租约里，
+     *       同一 provider + 同一 businessSession 才能在下轮 {@code loadSessionId()} 读回。</li>
+     * </ol>
+     *
+     * <p>两者缺一不可——只给 businessSession 而每轮换新 provider，租约目录不同，
+     * 仍然读不到上轮的会话 ID。</p>
+     *
+     * @param factory        每轮新建 Agent 的工厂，需自行设置 workspace 等不变配置
+     * @param stateProvider  由调用方持有并跨轮复用，不能为 null
+     * @param businessSession 业务会话标识，不能为空
+     * @param model          展示用模型名
+     * @return 适配器
+     */
+    public static AgentBackedChatClient sessionScoped(Supplier<Agent> factory,
+                                                     AgentRuntimeStateProvider stateProvider,
+                                                     String businessSession, String model) {
+        Objects.requireNonNull(factory, "factory");
+        Objects.requireNonNull(stateProvider, "stateProvider");
+        if (StringUtils.isBlank(businessSession)) {
+            throw new IllegalArgumentException("sessionScoped 需要非空 businessSession，"
+                    + "否则每轮会退化成随机命名空间、会话无法延续");
+        }
+        return new AgentBackedChatClient(() -> {
+            Agent agent = factory.get();
+            agent.sessionId(businessSession);
+            agent.runtimeStateProvider(stateProvider);
+            return agent;
+        }, model);
     }
 
     /**
