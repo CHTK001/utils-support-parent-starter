@@ -21,6 +21,14 @@
             <groupId>commons-net</groupId>
             <artifactId>commons-net</artifactId>
         </dependency>
+
+        <!--
+            单元测试：JUnit 5。版本由根 POM 导入的 spring-boot-dependencies BOM 托管，不写 inline 版本。
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
-
