@@ -14,6 +14,9 @@
     <description>核心基础包：工具类、接口、SPI</description>
     <properties>
         <maven.compiler.parameters>true</maven.compiler.parameters>
+        <!-- 根 POM 默认 skipTests=true，本模块需要执行单元测试，必须显式关闭跳过 -->
+        <maven.test.skip>false</maven.test.skip>
+        <skipTests>false</skipTests>
     </properties>
     <build>
         <plugins>
@@ -63,17 +66,21 @@
                     </annotationProcessorPaths>
                 </configuration>
             </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- 根 POM 默认 skipTests=true，本模块需要执行单元测试，必须显式关闭跳过 -->
+                    <skipTests>false</skipTests>
+                    <skipExec>false</skipExec>
+                    <!-- 客户端库存在非守护线程，测试完成后强制回收 fork 进程 -->
+                    <forkedProcessExitTimeoutInSeconds>15</forkedProcessExitTimeoutInSeconds>
+                    <surefire.timeout>120</surefire.timeout>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
     <dependencies>
-        <!-- OSGi 插件契约（BundleApplication / BundleContext / OsgiLauncher 等）位于
-             utils-support-osgi-bundle-starter（零依赖契约模块，本模块经 OsgiServiceResolver
-             等引用这些契约，依赖方向 common -> osgi-bundle，不构成环） -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-osgi-bundle-starter</artifactId>
-            <version>${project.version}</version>
-        </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
@@ -110,6 +117,15 @@
         <dependency>
             <groupId>net.lingala.zip4j</groupId>
             <artifactId>zip4j</artifactId>
+        </dependency>
+
+        <!--
+            单元测试：JUnit 5。版本由根 POM 导入的 spring-boot-dependencies BOM 托管，不写 inline 版本。
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

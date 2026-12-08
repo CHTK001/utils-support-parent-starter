@@ -1,0 +1,3 @@
+# 测试专用 SPI 采集器：仅 src/test classpath 可见，不进生产 jar。
+static-test=com.chua.common.support.network.ip.pool.TestStaticIpCollector
+broken-test=com.chua.common.support.network.ip.pool.TestBrokenIpCollector
