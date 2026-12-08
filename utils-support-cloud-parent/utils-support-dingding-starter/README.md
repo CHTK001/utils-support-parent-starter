@@ -114,12 +114,12 @@ client.model("dingtalk-ai").system("你是一个简洁的助手");
 
 client.chat("介绍一下你自己", resp -> {
     if (resp.getState() == ChatResponse.State.STOP) {
-        System.out.println(resp.getFullContent());      // 钉钉返回的完整响应体
+        System.out.println(resp.getFullContent());      // choices[0].message.content（解析失败回落原始响应体）
     }
 });
 ```
 
-> 注意：本实现的完整内容放在 `STOP` 帧而不是 `STREAMING` 分片；`chatSync(prompt)` 只收集 `STREAMING` 片段，因此对本实现会得到空串，请用 `chat(prompt, consumer)` 读 `STOP` 帧。
+> 注意：本实现的完整内容放在 `STOP` 帧，`STOP` 的 `content` / `fullContent` 为 `choices[0].message.content`（解析失败回落原始响应体）；`chatSync(prompt)` 同时聚合 `STREAMING` 片段与 `STOP` 完整回复，可正常拿到结果。
 
 ### 3.3 自定义机器人 Webhook 推送
 
@@ -218,9 +218,7 @@ BotClient   bot  = BotClient.auto("dingtalk");                     // 或 BotCli
 
 | 依赖 | 版本 | 用途 |
 | --- | --- | --- |
-| `com.chua:utils-support-common-starter` | `${project.version}` | SPI 契约、HTTP 客户端、JSON、集合工具 |
-| `com.aliyun:dingtalk` | `2.2.65` | 钉钉官方 SDK |
-| `com.alibaba.fastjson2:fastjson2` | `2.0.65` | JSON 处理 |
+| `com.chua:utils-support-common-starter` | `${project.version}` | SPI 契约、HTTP 客户端、JSON、集合工具（钉钉调用直接走 HTTP，不引入官方 SDK 与 fastjson2） |
 | `org.slf4j:slf4j-api` | 父 pom 管理 | 日志门面 |
 | `org.projectlombok:lombok` | provided | 编译期代码生成 |
 
@@ -236,7 +234,7 @@ BotClient   bot  = BotClient.auto("dingtalk");                     // 或 BotCli
 | 语音、视频消息发送 | `sendVoice` / `sendVideo` 直接返回失败：钉钉模板要求音频时长 / 封面素材，客户端不推导、不生成 |
 | AI 对话的文件附件 | `addAttachment` / `addAttachmentUrl` 抛 `UnsupportedOperationException` |
 | `addImage(imageUrl)` | 仅在客户端内记录，当前请求体不携带图片 |
-| `chatSync(prompt)` | 只收集 `STREAMING` 片段，本实现内容在 `STOP` 帧，故返回空串；请用 `chat(...)` |
+| `chatSync(prompt)` | 聚合 `STREAMING` 片段与 `STOP` 完整回复（`choices[0].message.content`），可正常返回文本 |
 | 群列表 | 钉钉未提供群列表接口；`listGroups()` 只返回长连接期间观测到的群 |
 | 模板持久化 | `DingdingMessagePush` 的模板表在内存中，需自行 `registerTemplate`；`sendTemplate` 仅组装请求后走 `send` |
 | 通讯录、审批、日程等其它钉钉开放平台接口 | 未封装；需要时按同一模式扩展 |

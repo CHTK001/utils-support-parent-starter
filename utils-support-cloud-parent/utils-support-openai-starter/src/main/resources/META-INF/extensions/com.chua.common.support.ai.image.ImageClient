@@ -1,1 +1,5 @@
 openai=com.chua.openai.support.image.OpenAiImageClient
+siliconflow=com.chua.openai.support.image.OpenAiImageClient
+sensetime=com.chua.openai.support.image.OpenAiImageClient
+github=com.chua.openai.support.image.OpenAiImageClient
+gitee=com.chua.openai.support.image.OpenAiImageClient

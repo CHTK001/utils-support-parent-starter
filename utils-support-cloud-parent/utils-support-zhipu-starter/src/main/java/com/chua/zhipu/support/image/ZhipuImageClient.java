@@ -170,6 +170,9 @@ public BufferedImage generate(String prompt) {
         if (StringUtils.isBlank(actualPrompt)) {
             throw new IllegalArgumentException("提示词不能为空");
         }
+        if (StringUtils.isBlank(setting.getAppKey())) {
+            throw new IllegalStateException("智谱 CogView 需要 appKey 凭据");
+        }
         String actualModel = model != null ? model : "cogview-3";
         String sizeStr = buildSize();
         var bodyBuilder = new StringBuilder();
@@ -234,7 +237,11 @@ public BufferedImage generate(String prompt) {
             throw new IOException("下载智谱图片失败: 响应体为空");
         }
         try (InputStream in = new ByteArrayInputStream(bytes)) {
-            return ImageIO.read(in);
+            BufferedImage image = ImageIO.read(in);
+            if (image == null) {
+                throw new IOException("解析智谱图片失败: 响应内容不是可识别的图片格式");
+            }
+            return image;
         }
     }
 

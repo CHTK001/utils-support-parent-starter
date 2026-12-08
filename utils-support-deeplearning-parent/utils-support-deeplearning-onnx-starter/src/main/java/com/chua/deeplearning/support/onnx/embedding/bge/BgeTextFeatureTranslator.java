@@ -22,7 +22,7 @@ import com.chua.deeplearning.support.engine.ModelRegistry;
  * @since 4.0.0.42
  */
 @Slf4j
-public class BgeTextFeatureTranslator implements ITranslator<String, float[]> {
+public class BgeTextFeatureTranslator implements ITranslator<String, float[]>, AutoCloseable {
 
     /**
      * 默认最大长度
@@ -189,7 +189,10 @@ public class BgeTextFeatureTranslator implements ITranslator<String, float[]> {
      */
     public synchronized void close() {
         translator.close();
-        tokenizer = null;
+        if (tokenizer != null) {
+            tokenizer.close();
+            tokenizer = null;
+        }
         loaded = false;
     }
 }

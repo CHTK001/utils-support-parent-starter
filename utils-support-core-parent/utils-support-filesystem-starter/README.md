@@ -55,7 +55,7 @@
 ### 1.3 规模
 
 - `src/main/java` 下 **43** 个 `.java` 源文件，顶层包 `com.chua.filesystem.support`。
-- SPI 扩展注册文件 **5** 个（`src/main/resources/META-INF/extensions/`），另有 `stream` 包内 **16** 个类以 `@Spi` 注解声明（无对应注册文件）。
+- SPI 扩展注册文件 **4** 个（`src/main/resources/META-INF/extensions/`：`Serialization`、`ConfigParser`、`FileSystem`、`FileStorage`），另有 `stream` 包内 **16** 个类以 `@Spi` 注解声明（无对应注册文件）；`Extractor` 已下沉到 common-starter，本模块无注册文件。
 - 附带 GraalVM `native-image` 配置（`META-INF/native-image/com.chua/utils-support-filesystem-starter/` 下的 `reflect-config.json`、`resource-config.json`）。
 - 仓库内未见 `src/test` 测试源码（`src/test/**` 无文件）。
 

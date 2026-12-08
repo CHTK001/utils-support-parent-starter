@@ -33,7 +33,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-deeplearning-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
 
         <!-- 1. JVM 核心 API（com.k2fsa.sherpa.onnx.*，纯 Java 声明 + native 方法） -->
@@ -55,7 +54,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-deeplearning-onnx-starter</artifactId>
-            <version>${project.version}</version>
             <optional>true</optional>
         </dependency>
 

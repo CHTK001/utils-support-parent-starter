@@ -15,7 +15,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- 数据源核心契约（Engine/DataSource/SPI 索引）：由宿主或上层提供，故 provided -->
         <dependency>

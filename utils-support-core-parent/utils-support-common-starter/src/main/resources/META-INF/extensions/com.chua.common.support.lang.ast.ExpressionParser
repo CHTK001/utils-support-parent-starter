@@ -1,0 +1,4 @@
+expr=com.chua.common.support.lang.ast.parser.DefaultExpressionParser
+cypher=com.chua.common.support.lang.ast.parser.CypherExpressionParser
+sql=com.chua.common.support.lang.ast.parser.SqlExpressionParser
+lucene=com.chua.common.support.lang.ast.parser.LuceneExpressionParser

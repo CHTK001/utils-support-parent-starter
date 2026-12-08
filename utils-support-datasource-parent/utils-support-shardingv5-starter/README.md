@@ -40,8 +40,7 @@
 
 ### 1.3 规模
 
-- Java 源文件 **7** 个，全部位于唯一包 `com.chua.shardingv5.support.conversion`：
-  `ShardingV5Conversion`、`AlgorithmHolder`、`CacheEntry`、`DbConfig`、`TableConfig`、`TimeRangeConfig`、`TableCache`。
+- Java 源文件 **9** 个：`conversion` 包 8 个（`ShardingV5Conversion`、`AlgorithmHolder`、`CacheEntry`、`DbConfig`、`TableConfig`、`TimeRangeConfig`、`TableCache`、`ManualModShardingAlgorithm`）+ `builder` 包 1 个（`ShardingDataSourceBuilder`，当前是骨架，见第 7 节）。
 - SPI 声明文件 **1** 个（`META-INF/extensions/com.chua.datasource.support.engine.DataSourceConversion`）。
 - 内置 GraalVM `native-image` 描述文件 2 个：`reflect-config.json`（全量反射注册 `ShardingV5Conversion`）、`resource-config.json`（包含 `META-INF/extensions/.*`）。
 
@@ -90,6 +89,8 @@
 | `AlgorithmHolder` | 算法配置持有者：算法类型 + 属性表 |
 | `TableCache` | 表结构缓存：按前缀扫描并按 TTL 缓存，`getTables(prefix)` 取表清单（数字后缀降序，新表在前），`clear()` 清空 |
 | `CacheEntry` | 缓存条目：表名清单 + 过期时间戳 |
+| `ManualModShardingAlgorithm` | 手动 `actualDataNodes` 场景的取模算法：ShardingSphere 5.5.2 禁止手动 tables 使用自动分片算法（`MOD`/`HASH_MOD` 实现 `ShardingAutoTableAlgorithm`，初始化即抛异常），本类不实现该接口，可同时用于表/库策略；按 CLASS_BASED 注册，属性 `sharding-count`、`hash-mode` |
+| `ShardingDataSourceBuilder` | 分片数据源构建器骨架：`build()` 当前返回 `null`，`shardingDatabase` / `shardByYear` 等方法为空操作；不要用它构建 DataSource，实际入口是 `ShardingV5Conversion.convert(...)` |
 
 ### 2.4 convert() 行为细节（均与源码一致）
 
@@ -99,6 +100,7 @@
 - **分库 + 分表**：`db()` 与 `table()` 使用相同前缀时，同时设置库分片策略与表分片策略；仅 `table()` 时只设表策略。
 - **时间范围分片**：第 `i` 个配置生成逻辑表名 `tr_<i>_<分片列>`、算法名 `tr_algo_<i>`（类型 `INTERVAL`，参数 `datetime-lower`/`datetime-upper`/`datetime-partition-pattern=yyyy-MM-dd`）。
 - **算法兜底**：`table()`/`db()` 引用了未注册的算法名时自动补注册；不是内置算法名的按 `MOD` 处理并告警。内置算法名清单：`MOD`、`HASH_MOD`、`INTERVAL`、`CLASS_BASED`、`STANDARD`、`INLINE`、`COMPLEX_INLINE`、`HINT_INLINE`、`COSID`、`SNOWFLAKE`、`UUID`、`NANOID`。
+- **MOD/HASH_MOD 自动改写**：本模块统一走手动 `actualDataNodes`，而 ShardingSphere 5.5.2 禁止该模式使用 `MOD`/`HASH_MOD`（它们实现 `ShardingAutoTableAlgorithm`）。`toAlgorithmConfiguration` 会把两者改写为 `CLASS_BASED` + `ManualModShardingAlgorithm`，`strategy=STANDARD`，`HASH_MOD` 追加 `hash-mode=true`；对外仍可继续用 `.algo("mod", "MOD")` 这样的写法。
 - **sharding-count**：自动补注册的 `MOD`/`HASH_MOD` 使用对应表/库分片数；显式 `.algo(name, "MOD")` 未给 `sharding-count` 时按 `2` 处理。
 - **缓存模式**（`cache(seconds) > 0`）：分片表匹配走 `TableCache`（TTL 内复用扫描结果）；`convert()` 时仍做一次全量扫描用于注册非分片表。
 - **autoDiscover(false)**：跳过物理表发现；此时 `table()` 注册的分片表匹配不到物理表（告警跳过），仅 `tableTimeRange()` 的显式真实表清单仍会注册。
@@ -226,4 +228,5 @@ mvn -o -q compile -DskipTests
 | 读写分离、加密、脱敏、影子库等 ShardingSphere 规则 | 未装配；本模块只构建 `ShardingRuleConfiguration` 分片规则 |
 | SQL 解析、路由、改写、结果归并 | 由 ShardingSphere JDBC 内核完成，本模块不解析 SQL |
 | 跨库 JOIN / 联邦查询 | 不在本模块；同一父模块下的 `utils-support-calcite-starter` 面向 Calcite 联邦查询 |
-| 分片算法本体 | 本模块只做注册与装配；算法实现来自 ShardingSphere 内置算法或调用方自定义类 |
+| 分片算法本体 | 本模块只做注册与装配；算法实现来自 ShardingSphere 内置算法或调用方自定义类；`ManualModShardingAlgorithm` 是模块自带的算法实现，由 `MOD`/`HASH_MOD` 自动改写时使用，专门解决手动 `actualDataNodes` 不能用自动算法的限制 |
+| `ShardingDataSourceBuilder.build()` | 当前返回 `null`，属于未完成的骨架；时间分片 `TableShardingBuilder` 的方法也都是空操作。需要数据源请用 `ShardingV5Conversion.convert(...)` |

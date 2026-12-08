@@ -104,7 +104,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-deeplearning-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>ai.djl</groupId>
@@ -170,7 +169,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-image-starter</artifactId>
-            <version>${project.version}</version>
             <scope>provided</scope>
         </dependency>
 

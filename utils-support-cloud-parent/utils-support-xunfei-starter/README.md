@@ -43,6 +43,7 @@
 - 源码仅一个类：`com.chua.xunfei.support.XunfeiChatClient`，类上标注 `@Spi({"xunfei", "spark"})`，`@since 4.0.0.42`。
 - SPI 登记：`src/main/resources/META-INF/extensions/com.chua.common.support.ai.chat.ChatClient`，内容为 `xunfei=com.chua.xunfei.support.XunfeiChatClient`。
 - 内置 GraalVM `native-image` 配置：`reflect-config.json` 注册 `XunfeiChatClient` 的全部构造器/方法/字段；`resource-config.json` 包含 `META-INF/extensions/.*`。
+- **验证边界**：本模块只做源码级核对与离线编译，未调用真实星火服务，上游连通性、配额、模型可用性与计费均未实测。
 
 ---
 
@@ -53,9 +54,9 @@
 | 需求 | 入口 | 说明 |
 | --- | --- | --- |
 | 创建客户端 | `ChatClient.create(ChatClientSetting)` | `provider` 传 `xunfei`（SPI 清单登记名） |
-| 同步问答 | `chatSync(prompt)` | 阻塞至完成并返回完整文本；内部等待上限 90 秒（`DEFAULT_TIMEOUT_SECONDS`） |
+| 同步问答 | `chatSync(prompt)` | 阻塞至完成并返回完整文本；内部等待上限 90 秒（`DEFAULT_TIMEOUT_SECONDS`），超时抛 `RuntimeException` 而不是返回半截文本 |
 | 流式输出 | `chat(prompt, consumer)` | 按事件回调 `START` / `STREAMING` / `STOP` / `ERROR` |
-| 流式 + 完成/错误回调 | `chat(prompt, consumer, onComplete, onError)` | 出错经 `onError` 传递；两参重载则直接抛 `RuntimeException` |
+| 流式 + 完成/错误回调 | `chat(prompt, consumer, onComplete, onError)` | 出错经 `onError` 传递；两参重载则直接抛 `RuntimeException`；90 秒内未收到结束回调会补发 `ERROR` 事件并调用 `onError` |
 | 多轮上下文 | `addUserHistory` / `addAssistantHistory` / `history(List<ChatMessage>)` | `newChat()` 清空内部历史与图片状态 |
 | 系统提示词 / 技能注入 | `system(String)` / `skill(SkillManager)` | 技能经 `SkillPrompt.inject(system, skillManager)` 拼入系统提示词 |
 | 选模型版本 | `model(String)` | 决定 API 地址与 `domain` 参数，见 4.2 |
@@ -76,7 +77,7 @@ import com.chua.common.support.ai.chat.ChatClientSetting;
 
 ChatClient client = ChatClient.create(ChatClientSetting.builder()
         .provider("xunfei")
-        .appKey("你的APPID或APIKey")     // 当前实现中 appid 与 apiKey 共用此值
+        .appKey("你的APPID或APIKey")     // 缺省同时作为 appid 与 apiKey，差异值经 extraHeaders 覆盖
         .appSecret("你的APISecret")
         .model("spark-3.5")              // 缺省模型；地址映射见 4.2
         .build());
@@ -125,8 +126,9 @@ String reply = client.chatSync("我的项目代号是什么？");
 | 字段 | 说明 | 本模块行为 |
 | --- | --- | --- |
 | `provider` | SPI 名称 | 传 `xunfei`（清单登记名；注解另声明别名 `spark`） |
-| `appKey` | API 密钥 | 同时作为星火的 `appid` 与 `apiKey` 传入 `SparkDeskClient` |
-| `appSecret` | API 密钥（备用） | 作为星火的 `apiSecret` |
+| `appKey` | API 密钥 | 缺省同时作为星火的 `appid` 与 `apiKey` 传入 `SparkDeskClient` |
+| `appSecret` | API 密钥（备用） | 作为星火的 `apiSecret`，必填 |
+| `extraHeaders` | 额外请求头 | 本模块读取其中 `X-App-Id` / `X-Api-Key`（大小写不敏感）覆盖 `appid` / `apiKey`；其余头不参与鉴权 |
 | `baseUrl` | 自定义 API 地址 | 非空时**覆盖**按模型推导的全部地址 |
 | `model` | 模型名 | 决定 API 地址与 `domain`；为空时按 `spark-3.5` 处理 |
 | `temperature` | 温度参数 | 为空时默认 `0.3` |
@@ -176,7 +178,7 @@ ChatClient client = ServiceProvider.of(ChatClient.class)
 | --- | --- |
 | `com.chua:utils-support-common-starter` | `ChatClient`、`ChatClientSetting`、`ChatResponse`、`SkillPrompt`、`ServiceProvider` 等契约与 SPI 设施，随本模块传递引入 |
 | `com.unfbx:SparkDesk-Java` | 星火对话 SDK（含 OkHttp）；本模块 pom 未指定版本，由父 POM 统一管理 |
-| `org.slf4j:slf4j-api` | 日志门面 |
+| `org.slf4j:slf4j-api` | 日志门面；经 `utils-support-common-starter` 传递（版本由根 pom `slf4j.version` 管理） |
 | `org.projectlombok:lombok` | `provided`，仅编译期 |
 
 构建：JDK 25（`maven.compiler.release=25`）。在本仓库根目录执行 `mvn -o -q compile -DskipTests` 即可编译本模块。

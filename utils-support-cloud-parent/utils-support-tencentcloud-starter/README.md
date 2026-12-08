@@ -192,7 +192,7 @@ com.chua:utils-support-tencentcloud-starter:4.0.0.51
 |------|------|------|
 | `com.chua:utils-support-common-starter` | `${project.version}`（当前 4.0.0.51） | 提供 `MessagePush` 契约、`MessageEnvironment`、SPI 注解与加载器 |
 | `com.tencentcloudapi:tencentcloud-sdk-java-sms` | `3.1.1281` | 腾讯云短信 SDK，版本由根 pom `dependencyManagement` 统一管理；含 `v20190711` 发送与 `v20210111` 模板查询；其公共包 `tencentcloud-sdk-java-common`（`3.2.32`，同样由根 pom 管理）经传递依赖提供 |
-| `org.slf4j:slf4j-api` | 由父 pom 管理 | 日志门面 |
+| `org.slf4j:slf4j-api` | 经 `utils-support-common-starter` 传递（版本由根 pom `slf4j.version` 管理） | 日志门面 |
 | `org.projectlombok:lombok` | `provided` | 仅编译期 |
 
 编译（在 `utils-support-parent-starter` 根目录执行）：
@@ -208,7 +208,7 @@ mvn compile -DskipTests
 | 能力 | 去哪找 |
 |------|--------|
 | 腾讯云混元大模型 | 不在本模块（pom 描述明确排除）；仓库同目录另有 `utils-support-hunyuan-starter`（模块清单见 `utils-support-cloud-parent/pom.xml`） |
-| 微信支付 | 不在本模块（pom 描述明确排除）；相关能力见 `utils-support-wechat-starter` / `utils-support-payment-starter` 等兄弟模块 |
+| 微信支付 | 不在本模块（pom 描述明确排除）；微信侧能力见 `utils-support-wechat-starter`，支付渠道实现归 `spring-api-support-common-payment-starter` 的 `com.chua.payment.spi` |
 | 腾讯云其它产品（对象存储、CVM、OCR 等） | 本模块源码未提供；当前仅实现了短信推送 |
 | 邮件、飞书、钉钉、桌面通知等其它消息渠道 | 属于 `MessagePush` 的其它实现，不在本模块 |
 | Spring Boot 自动装配 / 配置属性绑定 | 本模块无 Spring 依赖，配置一律经 `MessageEnvironment` 构造注入 |

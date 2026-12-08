@@ -1,1 +1,4 @@
 memory=com.chua.common.support.ai.chat.MemoryChatClient
+doubao-proxy=com.chua.common.support.browser.chat.DoubaoProxyChatClient
+qwen-proxy=com.chua.common.support.browser.chat.QwenProxyChatClient
+vidu-proxy=com.chua.common.support.browser.chat.ViduProxyChatClient

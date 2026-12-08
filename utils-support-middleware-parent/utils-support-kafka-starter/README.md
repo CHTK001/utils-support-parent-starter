@@ -162,9 +162,9 @@ try (KafkaClient client = KafkaClient.builder()
 
 ```text
 utils-support-kafka-starter
-├── com.chua:utils-support-common-starter          # 基础工具与 SPI 设施
-├── org.apache.kafka:kafka-clients                  # 版本由 middleware 父 pom 管理：3.9.0
-└── com.chua:utils-support-datasource-starter       # 仅引 MiddlewareClientProvider SPI 契约，不引宿主
+├── org.apache.kafka:kafka-clients                 # 版本由根 dependencyManagement 管理：3.9.0
+└── com.chua:utils-support-datasource-starter       # MiddlewareClientProvider SPI 契约
+    └── com.chua:utils-support-common-starter      # 经 datasource compile 传递的基础工具与 SPI
 ```
 
 - 父模块：`com.chua:utils-support-middleware-parent:4.0.0.51`，再上层为 `com.chua:utils-support-parent-starter`。

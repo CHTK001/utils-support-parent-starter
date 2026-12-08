@@ -33,7 +33,7 @@ import java.util.Map;
  * @since 4.0.0.42
  */
 @Slf4j
-public class TextBsrTranslator implements ITranslator<byte[], BufferedImage> {
+public class TextBsrTranslator implements ITranslator<byte[], BufferedImage>, AutoCloseable {
 
     /**
      * 最小输入高度（保底：即使原图很矮，也保证输入不小于该高度，输出至少 4 倍于它，

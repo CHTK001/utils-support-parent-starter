@@ -1,6 +1,6 @@
 # utils-support-alibaba-starter
 
-阿里云官方 SDK 的 SPI 实现集合：通义千问对话、通义万相生图、OSS 对象存储、短信、语音电话、支付宝支付，以及 ACME/CAS 数字证书。业务代码从公共契约进入，不直接依赖实现类。
+阿里云官方 SDK 的 SPI 实现集合：通义千问对话、通义万相生图、OSS 对象存储、短信、语音电话，以及 ACME/CAS 数字证书。业务代码从公共契约进入，不直接依赖实现类。支付宝支付已并入 API 层 `spring-api-support-common-payment-starter`，本模块不再提供支付通道。
 
 ## 安装
 
@@ -21,7 +21,6 @@
 | `FileStorage` | `oss` | `AliYunFileStorage` | OSS AccessKey/Secret、Bucket、Endpoint |
 | `MessagePush` | `alibaba-sms` | `AlibabaSmsMessagePush` | `sms.accessKey` / `sms.secretKey` / `sms.signName` / `sms.templateCode` |
 | `VoiceCall` | `alibaba-voice` | `AlibabaVoiceCall` | 阿里云语音服务参数 |
-| `PaymentChannel` | `alipay` | `AlipayProvider` | `AlipayConfig`（AppId、应用私钥、支付宝公钥等） |
 | `AcmeProvider` | `cas` | `AlibabaCasProvider` | CAS SDK（provided，见下文） |
 
 先枚举当前 classpath 的实现，再按名称创建：
@@ -112,24 +111,9 @@ VoiceCall voice = ServiceProvider.of(VoiceCall.class)
 
 `MessagePush.send(MessageRequest)`、`VoiceCall.call(CallRequest)` 的具体参数以契约与阿里云控制台配置为准；未开通短信/语音服务时，SDK 会返回对应业务错误。
 
-### 支付宝
+### 支付宝支付
 
-`PaymentChannel` 的 `getChannel("alipay")` 只能拿到无参实例，无法携带商户配置；实际支付使用 `AlipayProvider(AlipayConfig)`：
-
-```java
-import com.chua.alibaba.support.payment.AlipayConfig;
-import com.chua.alibaba.support.payment.AlipayProvider;
-import com.chua.payment.spi.PaymentChannel;
-
-PaymentChannel alipay = new AlipayProvider(AlipayConfig.builder()
-        .appId(System.getenv("ALIPAY_APP_ID"))
-        .privateKey(System.getenv("ALIPAY_PRIVATE_KEY"))
-        .alipayPublicKey(System.getenv("ALIPAY_PUBLIC_KEY"))
-        .notifyUrl(System.getenv("ALIPAY_NOTIFY_URL"))
-        .build());
-```
-
-本实现只覆写 `pay()`；退款、查单、关单等能力未实现，调用会落到契约默认的 `UnsupportedOperationException`。
+支付宝支付通道已从本模块移除：`PaymentChannel` 契约与 `AlipayProvider` / `AlipayConfig` 一并并入 API 层 `spring-api-support-common-payment-starter`。本模块只保留阿里云 SDK 的对话、生图、存储、短信、语音与 CAS 证书能力。
 
 ---
 
@@ -250,6 +234,5 @@ GetCertificateDetail(certificateId) ← 拿证书链 + certIdentifier(PEM) + not
 utils-support-alibaba-starter
 ├── utils-support-common-starter
 ├── utils-support-network-starter
-├── utils-support-payment-starter
 ├── utils-support-auth-starter
 ```

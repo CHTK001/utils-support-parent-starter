@@ -58,6 +58,22 @@ public class BackupResult {
     private String errorMessage;
 
     /**
+     * 实际执行模式：native / jdbc / file（由调度器或提供者填写）
+     */
+    private String mode;
+
+    /**
+     * 是否由 JDBC 兜底完成（原生工具不可用或原生执行失败）
+     */
+    @Builder.Default
+    private boolean fallback = false;
+
+    /**
+     * 兜底原因（原生工具缺失、命令失败等）
+     */
+    private String fallbackReason;
+
+    /**
      * 备份清单文件（{@link BackupManifest#MANIFEST_FILE_NAME}，含各 SQL 脚本 SHA-256 校验和）；
      * 未开启 {@code writeManifest} 时为 null
      */

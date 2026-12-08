@@ -36,15 +36,6 @@
     "allPublicFields": true
   },
   {
-    "name": "com.chua.alibaba.support.payment.AlipayProvider",
-    "allDeclaredConstructors": true,
-    "allPublicConstructors": true,
-    "allDeclaredMethods": true,
-    "allPublicMethods": true,
-    "allDeclaredFields": true,
-    "allPublicFields": true
-  },
-  {
     "name": "com.chua.alibaba.support.storage.AliYunFileStorage",
     "allDeclaredConstructors": true,
     "allPublicConstructors": true,

@@ -86,10 +86,14 @@ try (EmbeddingClient embedding = EmbeddingClient.create("safetensors", "")) {
 | --- | --- | --- | --- |
 | `ChatClient` | `safetensors` | `llm`、`vlm` | `qwen2.5-0.5b`、`minimind-3v` |
 | `EmbeddingClient` | `safetensors` | `text_embedding` | `qwen3-embedding-8b`、`gte-large` |
+| `FeatureClient` | `safetensors` | `text_embedding`、`image_recognition` | 文本向量与图像识别特征 |
 | `ImageClient` | `safetensors` | `image_gen` | `tiny-sd`、`sd1.5`、`flux1-schn` |
-| `VirtualClient` | `safetensors` | `asr` | `whisper-large-v3`、`sensevoice` |
+| `AudioClient` / `VirtualClient` | `safetensors` | `asr` | `whisper-large-v3`、`sensevoice` |
 | `TextToAudioClient` | `safetensors` | `tts` | `kokoro`、`facade-tts` |
 | `LayoutDetector` | 模型注册 | — | `indra-layout`、`oxr-layout`、`oxr-layout-detect` |
+| `ModelRegistrar` | `SafeTensorModelRegistrar` | — | 把 `indra-layout` / `oxr-layout` / `oxr-layout-detect` 注册进 `ModelRegistry`（能力接口 `LayoutDetector`） |
+
+`AudioClient` 与 `VirtualClient` 由同一个 `SafeTensorAudioClient` 实现，两个接口都注册为 `safetensors`；按能力接口取用即可，不要假设存在两个独立客户端。
 
 `SafeTensorModelRegistry` 提供模型发现：`allModels()`、`byType("llm")`、`byId("qwen2.5-0.5b")`、`allTypes()`、`resolveType(modelId)`。注册表是 Python 服务 `MODEL_REGISTRY` 的 Java 镜像，**登记不等于权重已下载**；服务端实际能否加载由 `/models` 与本地模型目录决定。
 

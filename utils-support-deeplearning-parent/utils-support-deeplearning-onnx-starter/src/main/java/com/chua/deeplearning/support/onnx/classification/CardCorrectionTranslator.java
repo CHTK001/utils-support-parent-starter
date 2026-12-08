@@ -36,7 +36,7 @@ import org.opencv.core.Point;
  * @since 4.0.0.42
  */
 @Slf4j
-public class CardCorrectionTranslator implements ITranslator<byte[], List<DetectionInfo>> {
+public class CardCorrectionTranslator implements ITranslator<byte[], List<DetectionInfo>>, AutoCloseable {
 
     /**
      * 输入尺寸

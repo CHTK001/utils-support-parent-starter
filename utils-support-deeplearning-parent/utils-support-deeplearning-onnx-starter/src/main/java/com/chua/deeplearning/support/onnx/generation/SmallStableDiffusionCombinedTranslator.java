@@ -1003,6 +1003,14 @@ public class SmallStableDiffusionCombinedTranslator implements ITranslator<Objec
         textEncoderSession = null;
         unetSession = null;
         vaeSession = null;
+        if (tokenizer != null) {
+            try {
+                tokenizer.close();
+            } catch (Exception ignored) {
+                // 忽略
+            }
+            tokenizer = null;
+        }
         initialized = false;
     }
 }

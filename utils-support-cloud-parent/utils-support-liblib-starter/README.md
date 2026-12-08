@@ -53,6 +53,7 @@ ImageClient client = ImageClient.create(setting);
 - `generate(prompt)` 提交后每 3 秒查询一次，最多等待 900 秒，成功后下载首张图片并解码。
 - `createTask(prompt)` 只提交并返回任务号；调用方持久化任务号，再用 `queryTask(taskId)` 查询，不需要把 Web 请求阻塞到出图。
 - 提交使用 `/api/generate/webui/text2img/ultra`，查询使用 `/api/generate/webui/status`。请求 query 自动带 AccessKey、时间戳、随机串与 HMAC-SHA1 签名。
+- 下载的图片内容若无法被 `ImageIO` 解码将抛 `RuntimeException`（不会静默返回 null）；结果 `imageUrl` 按上游口径 7 天内有效（未验证），需要持久化时应在 `queryTask` 返回 `SUCCESS` 后尽快下载。
 - 宽高钳制到每边 512–2048，默认 `1024x1024`；提示词不能为空且不超过 2000 字符，按上游要求使用英文。
 - `steps` 默认 30；`imgCount` 固定 1。
 - `model(...)` 仅用于标识，实际提交使用实现内置的 ultra 模板（`templateUuid`）；不会据模型名自动切换到其它 API。

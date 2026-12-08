@@ -55,7 +55,7 @@
 | 需求 | 入口 | 说明 |
 | --- | --- | --- |
 | 创建盘古对话客户端 | `ChatClient.create(setting)` | `setting.provider = "huawei"` 或 `"pangu"`；也可直接 `new HuaweiChatClient(setting)` |
-| 一次性对话（回调式） | `client.chat(prompt, consumer)` | 回调依次收到 `START` → 成功 `STOP` / 失败 `ERROR`；`STOP` 事件携带完整响应体与 `AiUsage` 用量 |
+| 一次性对话（回调式） | `client.chat(prompt, consumer)` | 回调依次收到 `START` → 成功 `STOP` / 失败 `ERROR`；`STOP` 事件携带 `choices[0].message.content`（解析失败回落原始响应体）与 `AiUsage` 用量 |
 | 一次性对话（同步取结果） | `client.chatSync(prompt)` | 内部调用 `chat`，拼接回调中 `STREAMING` 状态的内容返回 |
 | 深度思考 / 联网搜索 | `client.thinking(true)` / `client.smartSearch(true)` | 分别向请求体追加 `"thinking":true` / `"enable_search":true` |
 | 多轮会话 | `addUserHistory` / `addAssistantHistory` / `history(List<ChatMessage>)` / `newChat()` | 追加历史、外部整段历史、清空重开 |
@@ -107,7 +107,7 @@ try (ChatClient client = ChatClient.create(setting)) {
 }
 ```
 
-> ⚠️ 注意：当前 `HuaweiChatClient` 的 `chat` 只回调 `START`/`STOP`/`ERROR`，不产生 `STREAMING` 中间事件，而 `chatSync` 只拼接 `STREAMING` 状态的内容，因此上面 `chatSync` 实际返回空串。要拿到模型回复，请使用下方回调式写法，从 `STOP` 事件的 `getContent()` / `getFullContent()` 读取完整响应体。
+> 注意：当前 `HuaweiChatClient` 的 `chat` 只回调 `START`/`STOP`/`ERROR`，不产生 `STREAMING` 中间事件，而 `chatSync` 聚合 `STREAMING` 片段与 `STOP` 的完整回复，因此上面 `chatSync` 能正常拿到模型回复。回调式写法可从 `STOP` 事件的 `getContent()` / `getFullContent()` 读取同一内容并拿到用量统计。
 
 回调式（可拿到用量统计）：
 
@@ -248,7 +248,7 @@ utils-support-huawei-starter (4.0.0.51)
 
 | 能力 | 去哪了 / 说明 |
 | --- | --- |
-| 流式（SSE）增量输出 | 本实现不产生 `STREAMING` 中间事件；`chat` 以 `START`/`STOP`/`ERROR` 一次性回调，完整响应体在 `STOP` 事件中 |
+| 流式（SSE）增量输出 | 本实现不产生 `STREAMING` 中间事件；`chat` 以 `START`/`STOP`/`ERROR` 一次性回调，`STOP` 携带 `choices[0].message.content`（解析失败回落原始响应体） |
 | 文件/远程附件对话 | `addAttachment` / `addAttachmentUrl` 直接抛 `UnsupportedOperationException` |
 | 图片输入、`thinkingEffort`、`session` | 链式方法存在，但当前实现的请求体未使用这些参数 |
 | 盘古之外的大模型、OBS 之外的华为云服务 | 分别由同仓其它云服务 starter 或自行实现 `ChatClient` / `FileStorage` SPI |

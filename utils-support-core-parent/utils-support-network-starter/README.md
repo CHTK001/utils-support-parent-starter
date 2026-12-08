@@ -159,6 +159,7 @@ try (ClusterServer server = ClusterServer.builder()
 | `-Dserver.accesslog.enabled=true` | 布尔 | 开启访问日志过滤器（`AccessLogServerFilter`，默认不注册——有请求级开销） |
 | `-Dserver.tracing.enabled=true` | 布尔 | 开启链路追踪过滤器（`TracingServerFilter`，默认不注册） |
 | `-Dbench.fast=true` | 布尔 | `VertxHttpServer` 基准测试模式：跳过虚拟线程，直接在事件循环执行过滤器链 |
+| `-Dplugin.vertx.http.instances=N` | 整数 | 同端口共享监听的 Vert.x HTTP 实例数；默认 `min(核数, 8)`，`0` 表示用默认值。每个实例必须在独立线程里 `runOnContext` 后创建，避免同一 event loop 被连接打满 |
 
 除上述外，网络参数统一走 `utils-support-common-starter` 的 `com.chua.common.support.network.server.ServerSetting`（构造/构建器传入，非配置文件）。源码中实际使用到的取值（在 `VertxHttpServer` / `VertxTcpServer` / `VertxWebSocketServer` 等处逐字出现）：`getHost()`、`getPort()`、`getMaxRequestSize()`、`getMaxHeaderSize` 相关的 `maxRequestSize`、`getBacklog()`、`getBufferSize()`、`isTcpNoDelay()`、`isSoReuseAddr()`、`getReadTimeout()`、`isGzipEnabled()` / `getGzipLevel()` / `getGzipMinSize()`、`getMaxFrameSize()`、`getMaxConnections()`、`getWorkerThreads()`、`getCharset()`、`isReactor()`、`getContextPath()`、`getCors()`（`CorsConfig`：`isAllowOrigin()` / `getAllowedOrigins()` / `getAllowedMethods()` / `getAllowedHeaders()`）、`getSsl()`（`SslConfig`：`isEnabled()` / `isSelfSignedAuto()` / `getKeyStorePath()` / `getKeyStorePassword()` / `getCertPath()` / `getKeyPath()` / `isSelfSigned()`）、以及 TCP 加密的 `isEncrypt()`（配合 `encryptKey` / `encryptType`）。`ServerSetting` 的完整字段清单以 common-starter 源码为准（**源码未提供**完整枚举）。
 

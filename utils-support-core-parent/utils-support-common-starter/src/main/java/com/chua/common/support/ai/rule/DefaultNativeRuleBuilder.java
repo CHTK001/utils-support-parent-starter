@@ -55,12 +55,12 @@ public final class DefaultNativeRuleBuilder implements NativeRuleBuilder {
     /**
      * 顶层条件，OR 关系
      */
-    private final List<Predicate<RuleContext>> conditions = Wraps.list();
+    private final List<Predicate<AiRuleContext>> conditions = Wraps.list();
 
     /**
      * 命中后按序执行的动作
      */
-    private final List<Consumer<RuleContext>> actions = Wraps.list();
+    private final List<Consumer<AiRuleContext>> actions = Wraps.list();
 
     /**
      * 下一条规则的标识
@@ -165,14 +165,14 @@ public final class DefaultNativeRuleBuilder implements NativeRuleBuilder {
     }
 
     @Override
-    public NativeRuleBuilder when(Predicate<RuleContext> condition) {
+    public NativeRuleBuilder when(Predicate<AiRuleContext> condition) {
         requireUsable();
         conditions.add(Objects.requireNonNull(condition, "condition 不能为 null"));
         return this;
     }
 
     @Override
-    public NativeRuleBuilder then(Consumer<RuleContext> action) {
+    public NativeRuleBuilder then(Consumer<AiRuleContext> action) {
         requireUsable();
         actions.add(Objects.requireNonNull(action, "action 不能为 null"));
         return this;

@@ -236,7 +236,7 @@ JDK：`25`（根 pom `maven.compiler.release=25`，编译参数含 `--enable-pre
 
 ### 8.3 GraalVM native-image
 
-- `reflect-config.json`：注册本模块全部 21 个类（`Oshi` + 20 个模型）的构造器/方法/字段，以及 OSHI 的 7 个类型（`oshi.SystemInfo`、`oshi.hardware.CentralProcessor`、`oshi.hardware.GlobalMemory`、`oshi.hardware.HardwareAbstractionLayer`、`oshi.hardware.NetworkIF`、`oshi.software.os.OSFileStore`、`oshi.software.os.OperatingSystem`）。
+- `reflect-config.json`：注册根包 21 个类（`Oshi` + 20 个模型）的构造器/方法/字段（`cli` 包的 9 个类未登记），以及 OSHI 的 7 个类型（`oshi.SystemInfo`、`oshi.hardware.CentralProcessor`、`oshi.hardware.GlobalMemory`、`oshi.hardware.HardwareAbstractionLayer`、`oshi.hardware.NetworkIF`、`oshi.software.os.OSFileStore`、`oshi.software.os.OperatingSystem`）。
 - `resource-config.json`：包含 `META-INF/services/.*`。
 
 ### 8.4 仓库内被依赖情况

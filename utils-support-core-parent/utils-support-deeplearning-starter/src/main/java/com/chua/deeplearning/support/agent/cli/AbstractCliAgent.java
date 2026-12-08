@@ -1,5 +1,6 @@
 package com.chua.deeplearning.support.agent.cli;
 
+import com.chua.common.support.ai.AiUsage;
 import com.chua.common.support.ai.agent.Agent;
 import com.chua.common.support.ai.agent.AgentBudget;
 import com.chua.common.support.ai.agent.AgentCancellationToken;
@@ -25,6 +26,7 @@ import com.chua.common.support.ai.agent.DecisionsAgentRiskAdjudicator;
 import com.chua.common.support.ai.agent.DecisionsAgentTool;
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ChatClientSetting;
+import com.chua.common.support.ai.chat.ChatSyncResponse;
 import com.chua.common.support.ai.chat.DecisionsClient;
 import com.chua.common.support.ai.mcp.AgentToolMcpServer;
 import com.chua.common.support.ai.mcp.McpManager;
@@ -183,7 +185,10 @@ public abstract class AbstractCliAgent implements Agent {
     /** 工具轮数上限（提示级）；≤0 表示不限制。 */
     private volatile int maxToolIterations;
 
-    /** 运行模式；只有 SINGLE / PIPELINE / FAN_OUT 被接受。 */
+    /**
+     * 运行模式；SINGLE / PIPELINE / FAN_OUT 复用共享编排器，
+     * AUTO / ROUTER / PLAN_AND_EXECUTE 由 CLI 本地编排兑现。
+     */
     private volatile AgentMode mode = AgentMode.SINGLE;
 
     /** 重试次数；-1 无限、0 不重试、N 重试 N 次。 */
@@ -229,11 +234,13 @@ public abstract class AbstractCliAgent implements Agent {
     @Override
     public Set<String> supportedFeatures() {
         // memory / planning / plan-task-limit / tool-iterations / budget 与
-        // mode:PIPELINE / mode:FAN_OUT / retry 都在适配层兑现（长期记忆检索注入与轮次回写、
-        // 提示级规划与工具轮数约束、事件流用量熔断、复用 AgentTaskOrchestrator 编排、
-        // 整轮无进展时按退避重跑子进程）；compression 仍不声明——原生会话历史由 CLI 自管，
+        // mode:PIPELINE / mode:FAN_OUT / mode:AUTO / mode:ROUTER / mode:PLAN_AND_EXECUTE / retry
+        // 都在适配层兑现（长期记忆检索注入与轮次回写、提示级规划与工具轮数约束、
+        // 事件流用量熔断、AUTO/ROUTER 委派标记代执行与 PLAN 两阶段编排、整轮无进展时
+        // 按退避重跑子进程）；compression 仍不声明——原生会话历史由 CLI 自管，
         // 宿主无法介入压缩。
-        return Set.of("mode:SINGLE", "mode:PIPELINE", "mode:FAN_OUT",
+        return Set.of("mode:SINGLE", "mode:PIPELINE", "mode:FAN_OUT", "mode:AUTO",
+                "mode:ROUTER", "mode:PLAN_AND_EXECUTE",
                 "stream", "native-session", "native-read-only",
                 "shell-control", "mcp", "skills", "memory", "planning",
                 "plan-task-limit", "tool-iterations", "budget", "retry",
@@ -313,6 +320,9 @@ public abstract class AbstractCliAgent implements Agent {
      * @return completed response
      */    @Override
     public AgentResponse run(String input) {
+        if (mode == AgentMode.AUTO || mode == AgentMode.ROUTER || mode == AgentMode.PLAN_AND_EXECUTE) {
+            return runLocalOrchestration(input, event -> { });
+        }
         if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
             return com.chua.common.support.ai.agent.AgentTaskOrchestrator.run(
                     this, mode, input, getSubAgents(), agentChatClients);
@@ -340,6 +350,18 @@ public abstract class AbstractCliAgent implements Agent {
      */
     @Override
     public Flux<AgentStreamEvent> runStream(String input) {
+        if (mode == AgentMode.AUTO || mode == AgentMode.ROUTER || mode == AgentMode.PLAN_AND_EXECUTE) {
+            return Flux.<AgentStreamEvent>create(sink -> {
+                runLocalOrchestration(input, event -> {
+                    if (!sink.isCancelled()) {
+                        sink.next(event);
+                    }
+                });
+                if (!sink.isCancelled()) {
+                    sink.complete();
+                }
+            }).subscribeOn(Schedulers.boundedElastic());
+        }
         if (com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(mode)) {
             return com.chua.common.support.ai.agent.AgentTaskOrchestrator.runStream(
                     this, mode, input, getSubAgents(), agentChatClients);
@@ -365,6 +387,228 @@ public abstract class AbstractCliAgent implements Agent {
                 }
             }
         }).subscribeOn(Schedulers.boundedElastic());
+    }
+
+    /** 委派标记：主 Agent 回合正文里 {@code [[DELEGATE:<id>]]} 即委派给该子 Agent。 */
+    private static final java.util.regex.Pattern DELEGATION_MARKER =
+            java.util.regex.Pattern.compile("\\[\\[DELEGATE:([A-Za-z0-9_-]+)\\]\\]");
+
+    /** 计划子任务上限缺省值（与 langchain4j 同口径）。 */
+    private static final int DEFAULT_PLAN_TASK = 5;
+
+    /**
+     * CLI 本地编排入口：AUTO / ROUTER / PLAN_AND_EXECUTE。
+     *
+     * <p>这三种模式不走共享 {@link com.chua.common.support.ai.agent.AgentTaskOrchestrator}
+     * （{@code supports()} 只认 PIPELINE / FAN_OUT，改它会劫持进程内引擎的原生 AUTO/ROUTER/
+     * PLAN 路径），由本类在适配层兑现，语义与进程内引擎一致：</p>
+     * <ul>
+     *   <li><b>ROUTER / AUTO</b> — 主 Agent 回合先产出路由判定：正文里输出可解析的
+     *       {@code [[DELEGATE:<子Agent id>]]} 标记即视为委派，宿主代执行对应子 Agent 的
+     *       ChatClient（与 AgentTaskOrchestrator 的委派同口径，委派输入是原始用户输入）；
+     *       未输出标记时按主 Agent 自身答复交付（AUTO 即「LLM 自主决定是否委派」）。</li>
+     *   <li><b>PLAN_AND_EXECUTE</b> — 两个真实 CLI 回合：先以规划约束提示产出计划，
+     *       再把计划注入第二轮提示执行；计划经 REASONING_DELTA 事件透出。</li>
+     * </ul>
+     *
+     * <p>取消与预算口径：每个回合各自过取消令牌与预算熔断（多回合模式按回合计界，
+     * 不跨回合累计）；委派子调用的用量并入最终 COMPLETE 的聚合用量。</p>
+     *
+     * @param input    用户输入
+     * @param receiver 事件消费者（阻塞调用传空消费者）
+     * @return 编排结果
+     */
+    private AgentResponse runLocalOrchestration(String input, Consumer<AgentStreamEvent> receiver) {
+        if (mode == AgentMode.PLAN_AND_EXECUTE) {
+            return runPlanAndExecute(input, receiver);
+        }
+        return runRouterOrAuto(input, receiver);
+    }
+
+    /**
+     * AUTO / ROUTER：主回合路由 → 命中委派标记则宿主代执行子 Agent。
+     *
+     * @param input    用户输入
+     * @param receiver 事件消费者
+     * @return 编排结果
+     */
+    private AgentResponse runRouterOrAuto(String input, Consumer<AgentStreamEvent> receiver) {
+        requireBoundSubClients();
+        StringBuilder mainText = new StringBuilder();
+        AtomicReference<AiUsage> mainUsage = new AtomicReference<>();
+        executeWithRetry(delegationPrompt(input), event ->
+                collectOrchestratedTurn(event, mainText, mainUsage, receiver));
+        String answer = mainText.toString();
+        java.util.regex.Matcher matcher = DELEGATION_MARKER.matcher(answer);
+        if (!matcher.find()) {
+            // AUTO：主 Agent 自主决定不委派；ROUTER 未给出标记时同样按主答复交付。
+            AiUsage usage = mainUsage.get();
+            receiver.accept(completeEvent(usage));
+            return AgentResponse.builder().output(answer).mode(mode.name()).selectedAgent(agentId())
+                    .usage(usage)
+                    .metadata(Map.of("provider", provider, "permissions", "native-read-only")).build();
+        }
+        String target = matcher.group(1);
+        ChatClient child = agentChatClients.get(target);
+        if (child == null) {
+            throw new IllegalStateException("委派目标子 Agent 未绑定 ChatClient: " + target);
+        }
+        receiver.accept(AgentStreamEvent.builder().type(AgentStreamEvent.Type.TOOL_START)
+                .agentId(agentId()).toolName("delegate_" + target).toolInput(input)
+                .timestamp(System.currentTimeMillis()).build());
+        ChatSyncResponse sub = child.chatSyncWithResponse(input);
+        String subText = sub == null ? "" : sub.getText();
+        AiUsage subUsage = sub == null ? null : sub.getUsage();
+        receiver.accept(AgentStreamEvent.builder().type(AgentStreamEvent.Type.TOOL_RESULT)
+                .agentId(agentId()).toolName("delegate_" + target).toolOutput(subText)
+                .usage(subUsage).timestamp(System.currentTimeMillis()).build());
+        AiUsage usage = mergeUsage(mainUsage.get(), subUsage);
+        receiver.accept(completeEvent(usage));
+        return AgentResponse.builder().output(subText).mode(mode.name()).selectedAgent(target)
+                .usage(usage)
+                .metadata(Map.of("provider", provider, "permissions", "native-read-only",
+                        "delegated", target)).build();
+    }
+
+    /**
+     * PLAN_AND_EXECUTE：规划回合产出计划 → 执行回合按计划跑。
+     *
+     * @param input    用户输入
+     * @param receiver 事件消费者
+     * @return 编排结果
+     */
+    private AgentResponse runPlanAndExecute(String input, Consumer<AgentStreamEvent> receiver) {
+        int bound = planMaxTask > 0 ? planMaxTask : DEFAULT_PLAN_TASK;
+        StringBuilder planText = new StringBuilder();
+        AtomicReference<AiUsage> planUsage = new AtomicReference<>();
+        executeWithRetry("【规划阶段】请先为以下任务输出执行计划：最多 " + bound
+                + " 个编号子任务，只输出计划清单，不要执行任务。\n任务：" + input,
+                event -> collectOrchestratedTurn(event, planText, planUsage, receiver));
+        // 计划作为 reasoning 事件透出，消费者可见「先规划」的过程证据。
+        receiver.accept(AgentStreamEvent.builder()
+                .type(AgentStreamEvent.Type.REASONING_DELTA).agentId("plan")
+                .delta(planText.toString()).timestamp(System.currentTimeMillis()).build());
+        StringBuilder answer = new StringBuilder();
+        AtomicReference<AiUsage> execUsage = new AtomicReference<>();
+        executeWithRetry("【执行阶段】请按以下计划执行任务：\n" + planText + "\n\n原始任务：" + input,
+                event -> collectOrchestratedTurn(event, answer, execUsage, receiver));
+        AiUsage usage = mergeUsage(planUsage.get(), execUsage.get());
+        receiver.accept(completeEvent(usage));
+        return AgentResponse.builder().output(answer.toString())
+                .mode(AgentMode.PLAN_AND_EXECUTE.name()).selectedAgent(agentId())
+                .usage(usage)
+                .metadata(Map.of("provider", provider, "permissions", "native-read-only",
+                        "plan", planText.toString())).build();
+    }
+
+    /**
+     * 编排回合的事件收集：正文增量累计、副作用用量记录；编排模式下不透出单回合
+     * COMPLETE（最终聚合用量由编排器统一发一次）。
+     *
+     * @param event    回合事件
+     * @param text     正文累加器
+     * @param usage    回合用量累加器
+     * @param receiver 对外事件消费者
+     */
+    private void collectOrchestratedTurn(AgentStreamEvent event, StringBuilder text,
+            AtomicReference<AiUsage> usage, Consumer<AgentStreamEvent> receiver) {
+        if (event == null || event.getType() == null) {
+            return;
+        }
+        if (event.getType() == AgentStreamEvent.Type.REASONING_DELTA) {
+            String delta = event.getDelta();
+            if (delta != null) {
+                text.append(delta);
+            }
+        } else if (event.getType() == AgentStreamEvent.Type.COMPLETE) {
+            usage.set(event.getUsage());
+            return;
+        }
+        receiver.accept(event);
+    }
+
+    /**
+     * 构造编排终态完成事件。
+     *
+     * @param usage 聚合用量，可为 null
+     * @return COMPLETE 事件
+     */
+    private AgentStreamEvent completeEvent(AiUsage usage) {
+        return AgentStreamEvent.builder().type(AgentStreamEvent.Type.COMPLETE)
+                .agentId(agentId()).usage(usage).timestamp(System.currentTimeMillis()).build();
+    }
+
+    /**
+     * 主回合提示：注入委派协议与可用子 Agent 清单，让主 Agent 的路由判定可解析。
+     *
+     * @param input 用户输入
+     * @return 带委派协议的主回合提示
+     */
+    private String delegationPrompt(String input) {
+        String ids = String.join(", ", agentChatClients.keySet());
+        return "【委派协议】如需把任务交给子 Agent 处理，请在答复开头输出 [[DELEGATE:<子Agent标识>]]"
+                + "（可用子 Agent：" + ids + "）；不需要委派就直接作答。\n" + input;
+    }
+
+    /**
+     * AUTO / ROUTER 要求至少绑定一个子 Agent 客户端，否则无从委派。
+     */
+    private void requireBoundSubClients() {
+        if (agentChatClients.isEmpty()) {
+            throw new IllegalStateException("mode " + mode
+                    + " requires at least one bound sub-agent ChatClient");
+        }
+    }
+
+    /**
+     * 合并主回合与委派子调用的用量（缺失维度按 0 计，费用求和）。
+     *
+     * @param primary 主回合用量，可为 null
+     * @param child   子调用用量，可为 null
+     * @return 合并用量；两者皆空时 null
+     */
+    private static AiUsage mergeUsage(AiUsage primary, AiUsage child) {
+        if (primary == null && child == null) {
+            return null;
+        }
+        long input = sum(primary == null ? null : primary.getInputTokens(),
+                child == null ? null : child.getInputTokens());
+        long output = sum(primary == null ? null : primary.getOutputTokens(),
+                child == null ? null : child.getOutputTokens());
+        long total = sum(primary == null ? null : primary.getTotalTokens(),
+                child == null ? null : child.getTotalTokens());
+        java.math.BigDecimal cost = sumCost(primary == null ? null : primary.getTotalCost(),
+                child == null ? null : child.getTotalCost());
+        AiUsage.AiUsageBuilder builder = AiUsage.builder();
+        builder.inputTokens(primary == null || primary.getInputTokens() == null
+                ? (child == null || child.getInputTokens() == null ? null : child.getInputTokens())
+                : primary.getInputTokens() + (child == null ? 0 : child.getInputTokens()));
+        builder.outputTokens(primary == null || primary.getOutputTokens() == null
+                ? (child == null || child.getOutputTokens() == null ? null : child.getOutputTokens())
+                : primary.getOutputTokens() + (child == null ? 0 : child.getOutputTokens()));
+        builder.totalTokens(total == 0 ? null : (int) Math.min(total, Integer.MAX_VALUE));
+        builder.totalCost(cost);
+        return builder.build();
+    }
+
+    /** @param left 左值 @param right 右值 @return 求和（任一为 null 按 0） */
+    private static long sum(Integer left, Integer right) {
+        return (left == null ? 0 : left) + (right == null ? 0 : right);
+    }
+
+    /**
+     * 费用求和（缺失按 0）。
+     *
+     * @param left  左值
+     * @param right 右值
+     * @return 求和；两者皆空时 null
+     */
+    private static java.math.BigDecimal sumCost(java.math.BigDecimal left, java.math.BigDecimal right) {
+        if (left == null && right == null) {
+            return null;
+        }
+        return (left == null ? java.math.BigDecimal.ZERO : left)
+                .add(right == null ? java.math.BigDecimal.ZERO : right);
     }
 
     /**
@@ -635,11 +879,17 @@ public abstract class AbstractCliAgent implements Agent {
     public Agent mode(AgentMode value) {
         AgentMode next = value == null ? AgentMode.SINGLE : value;
         // PIPELINE / FAN_OUT 由适配层复用 AgentTaskOrchestrator 兑现（子 Agent 用各自的
-        // ChatClient，不需要再起 CLI 进程）；ROUTER / PLAN_AND_EXECUTE 需要原生子会话与
-        // 计划审批回调，CLI 无法兑现，不声明也不接受。
-        if (next != AgentMode.SINGLE
+        // ChatClient，不需要再起 CLI 进程）；AUTO / ROUTER / PLAN_AND_EXECUTE 不走共享
+        // supports()（改它会劫持进程内引擎的原生 AUTO/ROUTER/PLAN 路径），由 CLI 本地
+        // 编排兑现：主回合产出可解析的委派标记即代执行子 Agent，PLAN 则先规划再执行。
+        if (next != AgentMode.SINGLE && next != AgentMode.AUTO
+                && next != AgentMode.ROUTER && next != AgentMode.PLAN_AND_EXECUTE
                 && !com.chua.common.support.ai.agent.AgentTaskOrchestrator.supports(next)) {
             throw unsupported("mode " + next);
+        }
+        if (next == AgentMode.PLAN_AND_EXECUTE) {
+            // 与 opencode 同口径：进入规划执行模式即打开提示级规划开关。
+            planEnabled = true;
         }
         this.mode = next;
         return this;

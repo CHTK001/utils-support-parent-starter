@@ -357,12 +357,6 @@ public class PteroChatClient implements ChatClient {
             var text = new StringBuilder();
             AiUsage[] usage = new AiUsage[1];
             String[] failure = new String[1];
-            /**
-             * chat
-             * @param prompt 参数
-             * @param { 参数
-             * @return 返回值
-            */
             chat(prompt, response -> {
                 if (response.getState() == ChatResponse.State.STOP) {
                     usage[0] = response.getUsage();
@@ -387,13 +381,6 @@ public class PteroChatClient implements ChatClient {
 
     @Override
     public void chat(String prompt, Consumer<ChatResponse> consumer) {
-        /**
-         * chat
-         * @param ( 参数
-         * @param consumer 参数
-         * @param prompt 参数
-         * @return 返回值
-        */
         chat(prompt, consumer, () -> {
         }, e -> {
             throw new RuntimeException("Ptero 对话请求失败: " + e.getMessage(), e);
@@ -1048,12 +1035,15 @@ public class PteroChatClient implements ChatClient {
         try {
             ClientResponse response = newRequestBuilder(MODELS_PATH, false).get();
             if (response.getStatusCode() != 200) {
-                log.warn("[ptero] 获取模型列表失败: {}",
-                        describeFailure(response.getStatusCode(), response.getBodyString()));
-                return List.of();
+                String message = "[ptero] 获取模型列表失败: "
+                        + describeFailure(response.getStatusCode(), response.getBodyString());
+                log.warn(message);
+                // 非 200 是失败，不能返回空清单：调用方会把它当成「该渠道没有模型」
+                throw new IllegalStateException(message);
             }
             Map<String, Object> body = Json.fromJson(response.getBodyString());
             if (body == null || !(body.get("data") instanceof List<?> items)) {
+                log.warn("[ptero] 模型列表响应缺少 data 数组，按空清单处理");
                 return List.of();
             }
             List<ModelDefinition> models = new ArrayList<>();
@@ -1074,9 +1064,12 @@ public class PteroChatClient implements ChatClient {
                         .build());
             }
             return models;
+        } catch (IllegalStateException e) {
+            throw e;
         } catch (Exception e) {
             log.warn("[ptero] 获取模型列表失败: {}", e.getMessage(), e);
-            return List.of();
+            // 网络/解析失败不能伪装成「无模型」
+            throw new IllegalStateException("[ptero] 获取模型列表失败: " + e.getMessage(), e);
         }
     }
 

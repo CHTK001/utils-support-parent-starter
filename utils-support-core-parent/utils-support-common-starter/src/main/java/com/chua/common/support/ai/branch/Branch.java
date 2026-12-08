@@ -1,6 +1,6 @@
 package com.chua.common.support.ai.branch;
 
-import com.chua.common.support.ai.rule.RuleContext;
+import com.chua.common.support.ai.rule.AiRuleContext;
 
 import java.util.List;
 import java.util.Map;
@@ -13,7 +13,7 @@ import java.util.function.Predicate;
  * 一条分支，if-elseif-else 门面的最小单元。
  *
  * <p>与 {@code Rule} 的区别：分支是<b>轻量求值体</b>，
- * 条件与动作直接对 {@link RuleContext} 求值，不参与规则集的
+ * 条件与动作直接对 {@link AiRuleContext} 求值，不参与规则集的
  * 优先级排序、跳转与结论聚合。门面按声明顺序逐条求值，
  * 首个命中的分支执行动作后即停（独占语义），等价于
  * {@code if / else if / else}。</p>
@@ -39,8 +39,8 @@ public record Branch(String id,
                      String name,
                      String description,
                      String message,
-                     List<Predicate<RuleContext>> conditions,
-                     List<Consumer<RuleContext>> actions) {
+                     List<Predicate<AiRuleContext>> conditions,
+                     List<Consumer<AiRuleContext>> actions) {
 
     /**
      * 构造分支。
@@ -74,7 +74,7 @@ public record Branch(String id,
      * @param condition 条件
      * @return 新的 when 段 builder
      */
-    public static BranchWhenBuilder when(Predicate<RuleContext> condition) {
+    public static BranchWhenBuilder when(Predicate<AiRuleContext> condition) {
         var state = new BranchFlowState();
         state.openBranch(condition);
         return new BranchWhenBuilder(state);
@@ -107,9 +107,9 @@ public record Branch(String id,
      * @param context 规则上下文
      * @return 条件成立返回 true
      */
-    public boolean matched(RuleContext context) {
+    public boolean matched(AiRuleContext context) {
         Objects.requireNonNull(context, "context 不能为 null");
-        for (Predicate<RuleContext> condition : conditions) {
+        for (Predicate<AiRuleContext> condition : conditions) {
             if (condition.test(context)) {
                 return true;
             }
@@ -122,9 +122,9 @@ public record Branch(String id,
      *
      * @param context 规则上下文
      */
-    public void apply(RuleContext context) {
+    public void apply(AiRuleContext context) {
         Objects.requireNonNull(context, "context 不能为 null");
-        for (Consumer<RuleContext> action : actions) {
+        for (Consumer<AiRuleContext> action : actions) {
             action.accept(context);
         }
     }

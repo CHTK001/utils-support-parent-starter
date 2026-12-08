@@ -17,10 +17,12 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
+        <!-- DHT UDP 传输：Bootstrap、Channel、NioDatagram 与 ByteBuf 均由 transport 提供；不携带 netty-all 的无关 codec/HTTP/native 组件 -->
         <dependency>
             <groupId>io.netty</groupId>
-            <artifactId>netty-all</artifactId>
+            <artifactId>netty-transport</artifactId>
         </dependency>
+        <!-- BitTorrent DHT 的 KRPC Bencode 编解码 -->
         <dependency>
             <groupId>com.dampcake</groupId>
             <artifactId>bencode</artifactId>

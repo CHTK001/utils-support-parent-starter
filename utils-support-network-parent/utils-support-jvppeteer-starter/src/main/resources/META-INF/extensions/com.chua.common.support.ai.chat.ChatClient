@@ -1,2 +1,2 @@
-jvppeteer-qwen-proxy=com.chua.jvppeteer.support.qwen.QwenProxyChatClient
-jvppeteer-doubao-proxy=com.chua.jvppeteer.support.doubao.DoubaoProxyChatClient
+jvppeteer-doubao-proxy=com.chua.common.support.browser.chat.DoubaoProxyChatClient
+jvppeteer-qwen-proxy=com.chua.common.support.browser.chat.QwenProxyChatClient

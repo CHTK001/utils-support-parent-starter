@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * 数据库恢复配置
  *
- * <p>将 {@link DatabaseBackupStrategy} 导出的 SQL 脚本（或其 ZIP 归档）
+ * <p>将 {@link JdbcDatabaseBackupProvider} 导出的 SQL 脚本（或其 ZIP 归档）
  * 重新执行到目标数据库。命名与文件恢复体系
  * （{@link RestoreConfig}）错开，避免混淆。
  *
@@ -55,7 +55,7 @@ public class DatabaseRestoreConfig {
     // ==================== 恢复来源 ====================
 
     /**
-     * 待恢复的 SQL 脚本文件（也支持 {@link DatabaseBackupStrategy} 产出的 .zip 归档，
+     * 待恢复的 SQL 脚本文件（也支持 {@link JdbcDatabaseBackupProvider} 产出的 .zip 归档，
      * 内含 .sql 时按文件名排序依次恢复）
      */
     private Path scriptFile;

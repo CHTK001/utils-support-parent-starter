@@ -267,14 +267,11 @@ public ChatClient newChat() {
     @Override
     public String chatSync(String prompt) {
         var result = new StringBuilder();
-        /**
-         * chat
-         * @param prompt 参数
-         * @param { 参数
-         * @return 返回值
-        */
         chat(prompt, response -> {
-            if (response.getState() == ChatResponse.State.STREAMING
+            // 本实现是非流式调用，正文只在 STOP 事件里给出完整内容；
+            // 同时兼容将来切成流式时产生的 STREAMING 片段。
+            if ((response.getState() == ChatResponse.State.STREAMING
+                    || response.getState() == ChatResponse.State.STOP)
                     && response.getContent() != null) {
                 result.append(response.getContent());
             }
@@ -287,13 +284,6 @@ public ChatClient newChat() {
     */
     @Override
     public void chat(String prompt, Consumer<ChatResponse> consumer) {
-        /**
-         * chat
-         * @param ( 参数
-         * @param consumer 参数
-         * @param prompt 参数
-         * @return 返回值
-        */
         chat(prompt, consumer, () -> {
         }, e -> {
             throw new RuntimeException("对话请求失败: " + e.getMessage(), e);
@@ -378,10 +368,13 @@ public ChatClient newChat() {
             }
 
             if (response.getStatusCode() == 200) {
+                // 上游返回的是 OpenAI 兼容 JSON，正文在 choices[0].message.content，
+                // 不能把整个响应体当成回答文本交给调用方。
+                String answer = extractContent(body);
                 consumer.accept(ChatResponse.builder()
                         .state(ChatResponse.State.STOP)
-                        .content(body)
-                        .fullContent(body)
+                        .content(answer)
+                        .fullContent(answer)
                         .usage(usageBuilder.build())
                         .build());
             } else {
@@ -445,6 +438,35 @@ public ChatClient newChat() {
             return n.intValue();
         }
         return null;
+    }
+
+    /**
+     * 从 OpenAI 兼容的响应体中提取正文。
+     *
+     * <p>取 {@code choices[0].message.content}；解析失败或字段缺失时回退为原始响应体，
+     * 保证调用方至少能拿到可诊断的内容，而不是空字符串。
+     *
+     * @param body 上游原始响应体
+     * @return 正文文本
+     */
+    private static String extractContent(String body) {
+        try {
+            Map<String, Object> root = Json.fromJson(body);
+            Object choicesObj = root.get("choices");
+            if (choicesObj instanceof List<?> choices && !choices.isEmpty()
+                    && choices.getFirst() instanceof Map<?, ?> choice) {
+                Object messageObj = choice.get("message");
+                if (messageObj instanceof Map<?, ?> message) {
+                    Object content = message.get("content");
+                    if (content != null) {
+                        return content.toString();
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("[microsoft] 解析 choices[0].message.content 失败，回退原始响应体: {}", e.getMessage());
+        }
+        return body;
     }
 
     /**

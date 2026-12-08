@@ -314,14 +314,30 @@ libimagequant 是 **0.0000**（完全无损）。
 
 ### SPI 扩展点
 
-| 接口 | 说明 |
+| 接口 | 注册项 / 说明 |
 |------|------|
-| `ConvertFileSystem` | 文件格式转换系统 |
+| `ConvertFileSystem` | `WebpConvertFileSystem`、`ImageFormatConvertFileSystem`（同时以 `META-INF/services` 登记） |
 | `Imaging` | 图片处理接口 |
-| `ImageFilter` | 图片滤镜接口 |
-| `ImageCompressor` | 图片压缩引擎，按引擎名注册（`tinypng` / `zipic`） |
+| `ImageOperation` | `jdk` → `JdkImageOperation` |
+| `ImageFilter` | 图片滤镜接口，55 个注册项见上节 |
+| `ImageDecoder` / `ImageEncoder` | 契约在 common，本模块注册 `turbojpeg`（native 不可用时不要假设可用） |
+| `ImageCompressor` | 图片压缩引擎，按引擎名注册（`tinypng` / `zipic`，`zipic` 另有别名 `zippic`） |
 | `DeflateEngine` | deflate 压缩引擎钩子，可替换为 native 实现 |
 | `PaletteQuantizer` | 调色板量化器钩子，可替换为 native 实现 |
+| `FileSystem` | `ImageReaderFileSystem`（读，key：`jpg`、`jpeg`、`png`、`bmp`、`webp`、`tiff`、`tif`、`ico`、`apng`、`heic`、`heif`、`cr2`、`nef`、`arw`、`raf`、`orf`、`rw2`、`image`）与 `ImageWriterFileSystem`（写，key：`jpg`、`jpeg`、`png`、`bmp`、`gif`、`webp`、`tiff`、`tif`、`ico`、`apng`、`heic`、`heif`、`cr2`、`nef`、`arw`、`raf`、`orf`、`rw2`、`image`），按目录/文件读写图片 |
+| `ImageSettingProcessor` | 按设置项处理图像字节；扩展文件存在但为空，本模块没有注册实现 |
+
+**按基类枚举子类**：除按接口查实现外，本模块还有三个挂在抽象基类下的索引文件，用于「按基类拿到全部子类」（`ServiceProvider.of(基类.class).getExtensions()`，实现靠 `type.isAssignableFrom(tmp)` 通过）：
+
+| 基类索引文件 | 列出的子类 |
+| --- | --- |
+| `com.chua.image.support.filter.AbstractImageFilter` | 15 个直接继承者（`BscAdjustImageFilter`、`ImageAntiAliasingImageFilter`、`ImageBinImageFilter`、`ImageBrightImageFilter`、`ImageFindEdgeFilter`、`ImageGaussianBlurFilter`、`ImageGrayImageFilter`、`ImageMosaicFilter`、`ImageNegativeImageFilter`、`ImageOldFashionImageFilter`、`ImagePixelImageFilter`、`ImageSobelFilter`、`ImageTransparentFilter`、`LaplaceImageFilter`、`SudokuImageFilter`） |
+| `com.chua.image.support.filter.AbstractImagePointFilter` | `ImageGrayscaleFilter`（逐像素 `filterRgb` 的基类，新滤镜继承它即可，无需重写 `filter`） |
+| `com.chua.image.support.filter.ImageGaussianBlurFilter` | `ImageUsmFilterImage`（USM 锐化复用高斯模糊的可分离卷积） |
+
+新写滤镜时按需选择基类：整图/多通道处理继承 `AbstractImageFilter`，逐像素颜色变换继承 `AbstractImagePointFilter`；只在同包内被 `SamePackageServiceResolver` 发现的实现（如未标 `@Spi` 的子类）不会出现在上面的索引文件里，跨包复用必须写进对应的 extensions 文件。
+
+另有两个 ImageIO 插件通过 `META-INF/services/javax.imageio.spi.ImageReaderSpi` 与 `ImageWriterSpi` 注册：`HEICImageReaderSpi` / `HEICImageWriterSpi`，为 ImageIO 增加 HEIC 读写能力。
 
 ### 自定义滤镜
 

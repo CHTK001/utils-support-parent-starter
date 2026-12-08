@@ -14,17 +14,12 @@
     </parent>
     <modules>
         <module>utils-support-common-starter</module>
-        <module>utils-support-otp-starter</module>
         <module>utils-support-datasource-starter</module>
         <module>utils-support-flyway-starter</module>
-        <module>utils-support-flyway-maven-plugin</module>
         <module>utils-support-network-starter</module>
         <module>utils-support-spring-starter</module>
         <module>utils-support-springboot-starter</module>
         <module>utils-support-osgi-starter</module>
-        <module>utils-support-osgi-bundle-starter</module>
-        <module>utils-support-payment-starter</module>
-        <module>utils-support-flow-starter</module>
         <module>utils-support-crawler-starter</module>
         <module>utils-support-deeplearning-starter</module>
         <module>utils-support-filesystem-starter</module>

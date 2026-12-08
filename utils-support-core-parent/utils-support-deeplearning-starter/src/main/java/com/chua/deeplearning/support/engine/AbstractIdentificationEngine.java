@@ -653,7 +653,11 @@ public abstract class AbstractIdentificationEngine implements IdentificationEngi
     */
     @Override
     public void close() {
+        for (TranslatorModelDefinition def : modelMap.values()) {
+            closeQuietly(def);
+        }
         modelMap.clear();
+        lastUsedAt.clear();
         INSTANCE = null;
         log.info("[deeplearning-engine] 识别引擎已关闭");
     }

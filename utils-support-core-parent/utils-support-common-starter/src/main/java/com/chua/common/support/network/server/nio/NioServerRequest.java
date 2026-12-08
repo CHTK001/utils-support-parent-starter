@@ -1171,7 +1171,17 @@ public class NioServerRequest implements ServerRequest {
             return HttpMethod.OPTIONS;
         }
     }
-    @Override public String getHeader(String name) { return headers.get(name.toLowerCase()); }
+    @Override public String getHeader(String name) {
+        // headers 的 key 在解析时已统一小写。调用方传小写字面量（如 "connection"、
+        // "upgrade"）时可直接命中，省掉每次 toLowerCase() 的字符扫描与可能的分配；
+        // 传含大写时仍走原来的规范化路径，语义不变。
+        java.util.Map<String, String> h = headers;
+        String v = h.get(name);
+        if (v != null) {
+            return v;
+        }
+        return h.get(name.toLowerCase());
+    }
     /**
      * 覆写默认判定：解析后首次调用时计算并缓存，之后退化为一次字段读。
      *

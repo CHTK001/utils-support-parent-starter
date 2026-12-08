@@ -27,6 +27,7 @@ import okhttp3.OkHttpClient;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -284,12 +285,6 @@ public class XunfeiChatClient implements ChatClient {
         var result = new StringBuilder();
         CountDownLatch latch = new CountDownLatch(1);
         final Throwable[] errorRef = new Throwable[1];
-        /**
-         * chat
-         * @param prompt 参数
-         * @param { 参数
-         * @return 返回值
-        */
         chat(prompt, response -> {
             if (response.getState() == ChatResponse.State.STREAMING
                     && response.getContent() != null) {
@@ -299,14 +294,18 @@ public class XunfeiChatClient implements ChatClient {
             errorRef[0] = e;
             latch.countDown();
         });
+        boolean completed;
         try {
-            latch.await(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            completed = latch.await(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new RuntimeException("讯飞星火对话被中断", e);
         }
         if (errorRef[0] != null) {
             throw new RuntimeException(errorRef[0]);
+        }
+        if (!completed) {
+            throw new RuntimeException("讯飞星火对话超时: " + DEFAULT_TIMEOUT_SECONDS + " 秒内未收到结束回调");
         }
         return result.toString();
     }
@@ -316,13 +315,6 @@ public class XunfeiChatClient implements ChatClient {
     */
     @Override
     public void chat(String prompt, Consumer<ChatResponse> consumer) {
-        /**
-         * chat
-         * @param ( 参数
-         * @param consumer 参数
-         * @param prompt 参数
-         * @return 返回值
-        */
         chat(prompt, consumer, () -> {
         }, e -> {
             throw new RuntimeException("对话请求失败: " + e.getMessage(), e);
@@ -340,9 +332,20 @@ public class XunfeiChatClient implements ChatClient {
     public void chat(String prompt, Consumer<ChatResponse> consumer,
                      Runnable onComplete, Consumer<Throwable> onError) {
         String actualHost = resolveHost();
-        String appid = setting.getAppKey();
-        String apiKey = setting.getAppKey();
+        String appid = resolveCredential("X-App-Id", setting.getAppKey());
+        String apiKey = resolveCredential("X-Api-Key", setting.getAppKey());
         String apiSecret = setting.getAppSecret();
+        if (StringUtils.isEmpty(appid) || StringUtils.isEmpty(apiKey) || StringUtils.isEmpty(apiSecret)) {
+            String message = "讯飞星火凭据缺失: 需要 appId + apiKey + apiSecret"
+                    + "（appKey 作为默认 appId/apiKey，差异值经 extraHeaders 的 X-App-Id / X-Api-Key 提供）";
+            log.error(message);
+            consumer.accept(ChatResponse.builder()
+                    .state(ChatResponse.State.ERROR)
+                    .errorMessage(message)
+                    .build());
+            onError.accept(new IllegalStateException(message));
+            return;
+        }
         String actualDomain = resolveDomain();
         double actualTemperature = temperature != null ? temperature : 0.3;
         int actualMaxTokens = maxTokens != null ? maxTokens : 2048;
@@ -480,7 +483,15 @@ public class XunfeiChatClient implements ChatClient {
 
         try {
             sparkClient.chat(listener);
-            latch.await(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            if (!latch.await(DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                String message = "讯飞星火对话超时: " + DEFAULT_TIMEOUT_SECONDS + " 秒内未收到结束回调";
+                log.error(message);
+                consumer.accept(ChatResponse.builder()
+                        .state(ChatResponse.State.ERROR)
+                        .errorMessage(message)
+                        .build());
+                onError.accept(new RuntimeException(message));
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.error("讯飞星火对话被中断: {}", e.getMessage(), e);
@@ -497,6 +508,30 @@ public class XunfeiChatClient implements ChatClient {
                     .build());
             onError.accept(e);
         }
+    }
+
+    /**
+     * 解析凭据值：优先取 {@code extraHeaders} 中的同名头，缺失时回落到默认值。
+     *
+     * <p>讯飞星火需要 appId / apiKey / apiSecret 三个不同值，而 {@code ChatClientSetting}
+     * 只有 appKey / appSecret 两个槽位；差异值经 {@code extraHeaders} 显式传入，
+     * 未提供时 appKey 同时作为 appId 与 apiKey。
+     *
+     * @param header 额外的头名
+     * @param fallback 默认值
+     * @return 凭据值
+     */
+    private String resolveCredential(String header, String fallback) {
+        Map<String, String> extra = setting.getExtraHeaders();
+        if (extra != null && !extra.isEmpty()) {
+            for (Map.Entry<String, String> entry : extra.entrySet()) {
+                if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(header)
+                        && StringUtils.isNotEmpty(entry.getValue())) {
+                    return entry.getValue();
+                }
+            }
+        }
+        return fallback;
     }
 
     /**

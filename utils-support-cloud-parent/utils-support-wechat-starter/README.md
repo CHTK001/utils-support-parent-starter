@@ -237,7 +237,7 @@ BotClient   bot  = BotClient.auto("wechat-personal");   // 或 BotClient.builder
 | 依赖 | 版本 | 用途 |
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | `${project.version}` | SPI 契约、HTTP 客户端、JSON、集合工具 |
-| `org.slf4j:slf4j-api` | 父 pom 管理 | 日志门面 |
+| `org.slf4j:slf4j-api` | 经 `utils-support-common-starter` 传递（版本由根 pom `slf4j.version` 管理） | 日志门面 |
 | `org.projectlombok:lombok` | provided | 编译期代码生成 |
 
 - 本模块无 GraalVM native-image 元数据、无 Spring 自动装配（`src/main/resources` 仅含上述两个 SPI 注册文件）。

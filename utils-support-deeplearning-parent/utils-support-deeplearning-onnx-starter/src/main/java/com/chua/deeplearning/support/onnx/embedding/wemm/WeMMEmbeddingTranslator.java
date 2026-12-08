@@ -38,7 +38,7 @@ import java.util.Map;
  * @since 4.0.0.42
  */
 @Slf4j
-public class WeMMEmbeddingTranslator implements ITranslator<String, float[]> {
+public class WeMMEmbeddingTranslator implements ITranslator<String, float[]>, AutoCloseable {
 
     /**
      * 默认最大序列长度
@@ -308,7 +308,10 @@ public class WeMMEmbeddingTranslator implements ITranslator<String, float[]> {
         }
         session = null;
         ortEnv = null;
-        tokenizer = null;
+        if (tokenizer != null) {
+            tokenizer.close();
+            tokenizer = null;
+        }
         loaded = false;
     }
 }

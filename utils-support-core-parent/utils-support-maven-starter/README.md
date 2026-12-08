@@ -46,7 +46,7 @@
 | 进程 | 基于 Apache Maven Invoker（`maven-invoker` 3.3.0）的独立进程编译，可指定 JAVA_HOME / Maven 安装路径 | 不内嵌 Maven 发行版，必须在本机可解析到 Maven |
 | 部署 | 编译产物的部署：本地文件系统复制、SSH/SFTP 上传、自定义 `MavenDeployTarget` | 不处理 Nexus 等仓库的制品发布（`deploy` 目标直接透传） |
 | 回调 | 编译进度回调、编译生命周期回调、部署回调 | 不提供 GUI、不集成 IDE |
-| 依赖 | 依赖 `utils-support-common-starter`、`utils-support-git-starter`、`maven-invoker`；`utils-support-ssh-starter` 为 `provided`（按需引入） | 不依赖 Spring |
+| 依赖 | 依赖 `utils-support-common-starter`、`maven-invoker`；`utils-support-ssh-starter` 为 `provided`（按需引入） | 不依赖 Spring；不声明 `utils-support-git-starter` |
 
 **判断口径**：凡是「把 pom.xml 交给 Maven 编译、再把产物搬到某处」的事情归本模块；需要 Git 仓库操作的是 `utils-support-git-starter`，需要 SSH 底层能力的是 `utils-support-ssh-starter`。
 
@@ -389,7 +389,6 @@ mvn -pl utils-support-core-parent/utils-support-maven-starter -am clean package
 | 依赖 | 用途 | 说明 |
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | 公共支持（`Wraps` 集合、`ReflectUtils` 反射） | 同版本 `${project.version}` |
-| `com.chua:utils-support-git-starter` | pom 声明依赖（源码未直接引用 Git 类） | 同版本 `${project.version}` |
 | `org.apache.maven.shared:maven-invoker` | 独立进程编译 | 版本 `${maven.invoker.version}`（`3.3.0`） |
 | `com.chua:utils-support-ssh-starter` | SSH/SFTP 部署能力 | **`provided` scope，需使用方自行引入** |
 

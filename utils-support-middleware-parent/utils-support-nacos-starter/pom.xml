@@ -12,19 +12,17 @@
     <name>Utils Support Nacos Starter</name>
     <description>Nacos 服务发现注册中心集成</description>
     <dependencies>
+        <!-- Nacos 官方客户端：提供配置中心、注册与发现能力。 -->
         <dependency>
             <groupId>com.alibaba.nacos</groupId>
             <artifactId>nacos-client</artifactId>
         </dependency>
+        <!-- YAML 编解码：解析与发布配置中心的 YAML 内容。 -->
         <dependency>
             <groupId>org.yaml</groupId>
             <artifactId>snakeyaml</artifactId>
         </dependency>
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-common-starter</artifactId>
-        </dependency>
-        <!-- 中间件 SPI 契约：实现 MiddlewareClientProvider（管理面）。 -->
+        <!-- 中间件 SPI 契约：实现 MiddlewareClientProvider（管理面），并传递提供 common 基础工具。 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasource-starter</artifactId>

@@ -16,13 +16,11 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
 
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-excel-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
 
         <!-- 微信 4.x 压缩消息体（ZSTD 魔数 0xFD2FB528）解压 -->

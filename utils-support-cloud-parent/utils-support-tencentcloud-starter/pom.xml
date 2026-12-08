@@ -15,7 +15,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- 腾讯云短信独立 SDK：含 v20190711 发送与 v20210111 模板查询；公共 common 由传递依赖提供 -->
         <dependency>

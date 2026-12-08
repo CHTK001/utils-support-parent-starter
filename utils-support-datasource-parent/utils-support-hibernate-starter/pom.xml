@@ -21,24 +21,7 @@
             <scope>provided</scope>
         </dependency>
         
-        <dependency>
-            <groupId>org.hibernate.orm</groupId>
-            <artifactId>hibernate-core</artifactId>
-            <!-- 版本由根 POM dependencyManagement 托管（7.4.17.Final，2026-11-22 由 7.4.11.Final 升级），此处不重复声明 -->
-        </dependency>
-        <dependency>
-            <groupId>net.bytebuddy</groupId>
-            <artifactId>byte-buddy</artifactId>
-            <!-- 版本由根 POM dependencyManagement 托管（1.18.17-jdk5），此处不重复声明 -->
-        </dependency>
-        <dependency>
-            <groupId>org.hibernate.validator</groupId>
-            <artifactId>hibernate-validator</artifactId>
-            <!-- 版本由根 POM dependencyManagement 托管（9.2.0.Final），此处不重复声明 -->
-        </dependency>
-        <dependency>
-            <groupId>jakarta.validation</groupId>
-            <artifactId>jakarta.validation-api</artifactId>
-        </dependency>
+        <!-- 本模块只提供 hibernate 别名的 DDL 管理器（继承 DefaultDslManager），
+             源码零 Hibernate ORM / Validator / Bean Validation 引用，不再携带这些实现依赖。 -->
     </dependencies>
 </project>

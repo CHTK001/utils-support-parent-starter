@@ -31,7 +31,7 @@ import org.opencv.core.Size;
  * @since 4.0.0.42
  */
 @Slf4j
-public class Yolo5PlateRecTranslator implements ITranslator<byte[], PlateResult> {
+public class Yolo5PlateRecTranslator implements ITranslator<byte[], PlateResult>, AutoCloseable {
 
     /**
      * 输入宽度。

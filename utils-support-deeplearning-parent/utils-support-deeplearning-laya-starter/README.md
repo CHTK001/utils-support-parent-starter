@@ -35,7 +35,7 @@
 | --- | --- | --- |
 | `LayaDecisionClient` | 4.0.0.42 | `DecisionClient` 的 laya 实现：`DecisionQuery` → laya `Question`，`LayaEngine#predict` 一次前向，答案转回 `DecisionBatch` |
 | `LayaAiRuleBuilder` | 4.0.0.43 | AI 规则构造器：声明决策问题与期望结论，`build()` 产出 `LayaAiRule` |
-| `LayaAiRule` | 4.0.0.43 | AI 规则（record，纯数据）：`matched(RuleContext)` 时按需向 laya 底座求值并判定命中 |
+| `LayaAiRule` | 4.0.0.43 | AI 规则（record，纯数据）：`matched(AiRuleContext)` 时按需向 laya 底座求值并判定命中 |
 
 ### 1.1 Maven 坐标
 
@@ -72,7 +72,7 @@
 | 多选一 | `DecisionQuery.choice(id, question, options)` | 返回选中标签 + 各选项概率分布 |
 | 有序分级 | `DecisionQuery.score(id, question, levels)` | 2~10 级；取 argmax 档位作结论 |
 | 声明 AI 规则 | `new LayaAiRuleBuilder(id).query(query, expect, threshold)...build()` | SPI 名 `ai`；也可经 `RuleType.AI.builder(id)` 获取 |
-| 判定规则是否命中 | `LayaAiRule#matched(RuleContext)` | 本地条件 AND AI 概率判定 |
+| 判定规则是否命中 | `LayaAiRule#matched(AiRuleContext)` | 本地条件 AND AI 概率判定 |
 | 复用 / 释放引擎 | 同模型目录进程级共享 `LayaEngine` | `close()` 只解除本客户端引用，不关闭共享引擎 |
 
 ### 2.2 关键类型（契约均在 common-starter，实现在本模块）
@@ -85,7 +85,7 @@
 | `Decision` | 单个答案：`queryId` / `type` / `label` / `probabilities`，派生方法 `confidence()`、`isTrue()` |
 | `DecisionRequest` | `DecisionRequest.of(state, queries)`，供 `DecisionProvider#decide` 批量入口 |
 | `AiRuleQuery` | 规则声明的决策问题 + 期望结论 `expect` + 置信度阈值 `threshold` |
-| `RuleContext` | 规则求值上下文：五层变量（vars / current / external / input / environment） |
+| `AiRuleContext` | 规则求值上下文：五层变量（vars / current / external / input / environment） |
 | `RuleEffect` | 命中语义：`NONE` / `ALLOW` / `DENY` / `ERROR` / `HALT` |
 
 异常：配置错误抛 `IllegalArgumentException`；推理与协议错误抛 `DecisionException`；规则求值错误抛 `RuleException`。
@@ -145,7 +145,7 @@ batch.flatten();         // {id, id.confidence, id.probabilities} 三类变量�
 ```java
 import com.chua.common.support.ai.decision.DecisionQuery;
 import com.chua.common.support.ai.rule.AiRule;
-import com.chua.common.support.ai.rule.RuleContext;
+import com.chua.common.support.ai.rule.AiRuleContext;
 import com.chua.deeplearning.support.laya.LayaAiRuleBuilder;
 
 AiRule rule = new LayaAiRuleBuilder("refund-intent")
@@ -154,7 +154,7 @@ AiRule rule = new LayaAiRuleBuilder("refund-intent")
         .modelPath("/models/laya-java-model")
         .build();
 
-boolean hit = rule.matched(RuleContext.of("重复扣款了，请退款。"));
+boolean hit = rule.matched(AiRuleContext.of("重复扣款了，请退款。"));
 ```
 
 也可以走 SPI 获取构造器：`RuleType.AI.builder("refund-intent")`（内部按名称 `ai` 装配到本模块的 `LayaAiRuleBuilder`），或 `LayaAiRuleBuilder.ai()`。
@@ -190,10 +190,10 @@ boolean hit = rule.matched(RuleContext.of("重复扣款了，请退款。"));
 | --- | --- |
 | `id(String)` | 规则标识，`build()` 前必填；同时作为默认显示名，不可改为其他值 |
 | `name(String)` / `description(String)` / `message(String)` | 显示名 / 描述 / 命中后对外说明的原因 |
-| `when(String)` / `when(Predicate<RuleContext>)` | 本地前置条件，与 AI 命中是 **AND** 关系；表达式在构造期经 `RuleExpression.of` 编译，语法错误立即暴露 |
-| `then(Consumer<RuleContext>)` | 命中后按声明顺序执行的动作 |
+| `when(String)` / `when(Predicate<AiRuleContext>)` | 本地前置条件，与 AI 命中是 **AND** 关系；表达式在构造期经 `RuleExpression.of` 编译，语法错误立即暴露 |
+| `then(Consumer<AiRuleContext>)` | 命中后按声明顺序执行的动作 |
 | `to(String)` | 下一条规则标识，至多指定一次 |
-| `var(String, Object)` | 规则变量，落在 `RuleContext` 最高优先级层 |
+| `var(String, Object)` | 规则变量，落在 `AiRuleContext` 最高优先级层 |
 | `salience(int)` | 优先级，数值越大越先求值 |
 | `effect(RuleEffect)` | 命中语义，`null` 按 `NONE` 处理 |
 | `query(DecisionQuery)` / `query(query, expect)` / `query(query, expect, threshold)` | 声明决策问题；`expect` 为期望结论标签，`threshold` 为置信度阈值（0.0~1.0）；问题 `id` 不可重复 |
@@ -204,7 +204,7 @@ boolean hit = rule.matched(RuleContext.of("重复扣款了，请退款。"));
 
 ### 5.2 命中判定语义
 
-`LayaAiRule#matched(RuleContext)`：
+`LayaAiRule#matched(AiRuleContext)`：
 
 1. 先逐个测试本地条件（`when`），任一不成立直接返回 `false`（本地是前置过滤，AI 是概率判定）；
 2. 把声明的全部 `AiRuleQuery` 组成一次 `DecisionRequest`，向 laya 底座求值，并经 `DecisionBatch#answers(request)` 交叉校验；
@@ -303,7 +303,7 @@ mvn -o -q compile -DskipTests
 | 能力 | 归属 |
 | --- | --- |
 | 决策协议与契约（`DecisionClient` / `DecisionQuery` / `Decision` / `DecisionBatch` / `DecisionSetting` / `DecisionRequest` / `DecisionException` / `DecisionType`） | `utils-support-common-starter` |
-| 规则协议与编排（`Rule` / `RuleBuilder` / `AiRule` / `AiRuleBuilder` / `RuleSet` / `RuleExecutor` / `RuleContext` / `RuleEffect` / `RuleType` / `RuleExpression`） | `utils-support-common-starter` |
+| 规则协议与编排（`Rule` / `RuleBuilder` / `AiRule` / `AiRuleBuilder` / `RuleSet` / `RuleExecutor` / `AiRuleContext` / `RuleEffect` / `RuleType` / `RuleExpression`） | `utils-support-common-starter` |
 | NATIVE（自然）规则实现 | `utils-support-common-starter`（`NativeRule` / `DefaultNativeRuleBuilder`） |
 | 对话 / RAG / 向量等其他 AI 能力 | `utils-support-common-starter` 及各 cloud / deeplearning starter |
 | 模型权重、tokenizer 文件本身，以及模型下载 / 训练 / 微调 | 不在本模块；只加载本地已准备好的资产目录 |

@@ -14,6 +14,7 @@
   - [2.2 ZookeeperConfigCenter（配置中心）](#22-zookeeperconfigcenter配置中心)
   - [2.3 ZookeeperServiceDiscovery（服务发现）](#23-zookeeperservicediscovery服务发现)
   - [2.4 ZookeeperClientProvider（中间件管理面）](#24-zookeeperclientprovider中间件管理面)
+  - [2.5 ZookeeperManageProvider（节点读写管理面）](#25-zookeepermanageprovider节点读写管理面)
 - [3. 快速开始](#3-快速开始)
 - [4. 配置项](#4-配置项)
 - [5. SPI 扩展点](#5-spi-扩展点)
@@ -46,8 +47,8 @@
 
 ### 1.3 规模
 
-- Java 源文件 **4** 个，包 `com.chua.zookeeper.support` 下 4 个子包：`client`、`config`、`discovery`、`spi`。
-- SPI 注册文件 **4** 个（`src/main/resources/META-INF/extensions/`）。
+- Java 源文件 **5** 个，包 `com.chua.zookeeper.support` 下 5 个子包：`client`、`config`、`discovery`、`manage`、`spi`。
+- SPI 注册文件 **5** 个（`src/main/resources/META-INF/extensions/`）。
 - 内置 GraalVM `native-image` 配置：`reflect-config.json`、`resource-config.json`。
 
 ### 1.4 常用能力速查
@@ -62,6 +63,7 @@
 | 连接测试 | `ServiceProvider.of(MiddlewareClientProvider.class).getExtension("zookeeper")` | `test(request)`，返回 zxid 与子节点数 |
 | 树浏览 | `provider.listTopNodes(request)` / `listChildren(request, key)` | 按层展开，单次列举上限 500 |
 | 只读查询 | `provider.query(request, "ls /path", limit)` | 支持 `ls` / `get` / `stat` 三种表达式 |
+| 节点读写管理面 | `ServiceProvider.of(ZookeeperManageProvider.class).getExtension("zookeeper")` | 建/改/删节点、ACL、`mntr` 集群指标（见 2.5） |
 
 ---
 
@@ -184,6 +186,39 @@ discovery.close();
 - **只读定位**：create / setData / delete 一律不实现 —— 管理面是「看清现状」的。
 - 失败均以结果对象返回（`MiddlewareTestResult.fail` / `MiddlewareQueryResult.fail`），不向宿主抛异常；`KeeperException` 会附上错误码。
 
+### 2.5 ZookeeperManageProvider（节点读写管理面）
+
+`com.chua.datasource.support.middleware.zookeeper.ZookeeperManageProvider`（契约在 `utils-support-datasource-starter`，自 `4.0.0.51`）是比 2.4 更完整的管理面：除连通性与树浏览外，还支持建节点、改数据、删节点、查看 ACL 与读取 `mntr` 集群指标。实现类 `ZookeeperManageProviderImpl`，SPI 名 `zookeeper`，注册文件 `META-INF/extensions/com.chua.datasource.support.middleware.zookeeper.ZookeeperManageProvider`。
+
+| 方法 | 行为 |
+| --- | --- |
+| `test(target)` | 建连测试，回传服务端版本与会话 ID；失败时 `connected=false` 并带可读原因 |
+| `tree(target, parentPath)` | 列父路径下一级子节点（不含数据），用于左侧树 |
+| `children(target, parentPath)` | 列子节点及其数据 |
+| `node(target, path)` | 节点详情（Stat + 数据） |
+| `create(target, path, data, ephemeral)` | 创建节点，自动补建父路径；可指定临时节点 |
+| `update(target, path, data)` | 更新节点数据 |
+| `delete(target, path, recursive)` | 删除节点，支持递归 |
+| `acl(target, path)` | 读取节点 ACL 列表 |
+| `cluster(target)` | 读取 `mntr` 四字命令指标并解析为集群节点列表 |
+
+- 长会话按「连接串 + chroot + 账号 + 配置版本（`versionToken`）」维护；版本变化即换新会话，空闲会话在下次取用时回收。
+- 远端异常统一翻译为 `IllegalStateException` 可读文案（宿主转业务错误码）；节点不存在、已存在、仍有子节点、无权限等保留具体原因，不返回演示数据。
+- 与 2.4 的 `ZookeeperClientProvider` 不冲突：后者实现通用 `MiddlewareClientProvider`（只读浏览/查询），本契约承担完整读写与运维视图；两者都注册为 `zookeeper`，按接口类型分别取用。
+
+```java
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.datasource.support.middleware.zookeeper.ZookeeperManageProvider;
+import com.chua.datasource.support.middleware.zookeeper.ZookeeperManageTarget;
+
+ZookeeperManageProvider zk = ServiceProvider.of(ZookeeperManageProvider.class).getExtension("zookeeper");
+if (zk == null) {
+    throw new IllegalStateException("ZooKeeper 管理面未装配");
+}
+var target = new ZookeeperManageTarget(0, "local", "127.0.0.1", 2181, "", "", "", "v1");
+System.out.println(zk.tree(target, "/"));
+```
+
 ---
 
 ## 3. 快速开始
@@ -272,6 +307,7 @@ System.out.println(provider.query(request, "ls /", 100));
 | SPI 接口 | 注册文件 | 实现类 |
 | --- | --- | --- |
 | `com.chua.datasource.support.middleware.MiddlewareClientProvider` | 同名文件 | `ZookeeperClientProvider` |
+| `com.chua.datasource.support.middleware.zookeeper.ZookeeperManageProvider` | 同名文件 | `ZookeeperManageProviderImpl` |
 | `com.chua.common.support.config.center.ConfigCenter` | 同名文件 | `ZookeeperConfigCenter` |
 | `com.chua.common.support.network.discovery.ServiceDiscovery` | 同名文件 | `ZookeeperServiceDiscovery` |
 | `com.chua.common.support.network.discovery.AbstractServiceDiscovery` | 同名文件 | `ZookeeperServiceDiscovery` |

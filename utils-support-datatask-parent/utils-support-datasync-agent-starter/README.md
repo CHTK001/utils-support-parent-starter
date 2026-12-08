@@ -358,7 +358,7 @@ mvn -o -q compile -DskipTests
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | `${project.version}`（4.0.0.51） | 契约与工具（`SyncClient`、`DispatcherProvider`、`Wraps`、`StringUtils` 等） |
 | `com.zaxxer:HikariCP` | `${hikaricp.version}`（仓库根定义为 `7.1.0`） | JDBC 源/汇的连接池 |
-| `net.openhft:chronicle-queue` | `5.27ea5` | 进程内分发执行器的 Chronicle 回退实现 |
+| `com.chua:utils-support-chronicle-starter` | `${project.version}` | 进程内分发执行器的 Chronicle 回退实现（传递引入 `net.openhft:chronicle-queue`） |
 | `com.chua:utils-support-chronicle-starter` | `${project.version}`（4.0.0.51） | `ChronicleDispatcherProvider` |
 | `com.fasterxml.jackson.core:jackson-databind` | 由父 POM 管理 | 声明于 POM 的依赖 |
 

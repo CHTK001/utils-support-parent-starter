@@ -4,7 +4,9 @@ import com.chua.deeplearning.support.engine.ModelRegistrar;
 import com.chua.deeplearning.support.engine.ModelRegistry;
 import com.chua.deeplearning.support.model.HardwareConfig;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import ai.djl.modality.Classifications;
 import ai.djl.modality.cv.Image;
 import ai.djl.modality.cv.output.DetectedObjects;
@@ -46,8 +48,87 @@ import com.chua.deeplearning.support.onnx.generation.SmallSdUnetTranslator;
  */
 public class OnnxModelRegistrar implements ModelRegistrar {
 
+    /**
+     * 模型本体之外的附属文件（词表、配置、标签、外置权重等）。
+     *
+     * <p>这些文件与模型一起放在 {@code utils-support-models-parent} 对应模块的
+     * {@code src/main/resources} 下；远程下载时必须随主文件一并拉取，否则模型虽然
+     * 下载成功却无法预处理或解码。相对路径按主文件所在远程目录拼接，绝对 URL 原样下载。</p>
+     */
+    private static final Map<String, List<String>> DOWNLOAD_FILES = Map.ofEntries(
+            Map.entry("c3d-action-detection", List.of("action_names.txt")),
+            Map.entry("cn-clip-image", List.of("vit-b-16.img.dyn.fp16.onnx.extra_file")),
+            Map.entry("cn-clip-text", List.of("vit-b-16.txt.fp16.onnx.extra_file")),
+            Map.entry("cn-clip-vit-l-14-text", List.of("vit-l-14.txt.fp16.onnx.extra_file")),
+            Map.entry("cn-clip-rn50-text", List.of("rn50.txt.fp16.onnx.extra_file")),
+            Map.entry("edgesam", List.of("edge_sam_3x_decoder.onnx", "edge_sam_3x_encoder.onnx",
+                    "edge_sam_decoder.onnx")),
+            Map.entry("bge-small-embedding", List.of("tokenizer.json")),
+            Map.entry("bge-small-zh-embedding", List.of("model.onnx_data")),
+            Map.entry("bge-large-zh-embedding", List.of("tokenizer.json")),
+            Map.entry("clip-vit-zero-shot", List.of(
+                    "https://modelscope.cn/models/Xenova/clip-vit-base-patch32/resolve/master/tokenizer.json")),
+            Map.entry("whisper-tiny", List.of("tokenizer_config.json", "vocab.json")),
+            Map.entry("sensevoice", List.of("tokens.txt")),
+            Map.entry("visdrone-small-detector", List.of("damoyolo_visdrone.onnx.data")),
+            Map.entry("fire-smoke", List.of("class.names.txt")),
+            Map.entry("safety-helmet", List.of("class.names.txt")),
+            Map.entry("reflective-clothes", List.of("class.names.txt")),
+            Map.entry("face-mask-detector", List.of("class.names.txt")),
+            Map.entry("minilm-embedding", List.of("vocab.txt")),
+            Map.entry("minilm-fp32-embedding", List.of("vocab.txt")),
+            Map.entry("paddleocrv6-det", List.of("inference.json", "inference.yml")),
+            Map.entry("paddleocrv6-rec", List.of("dict.txt", "inference.json", "inference.yml")),
+            Map.entry("paddleocrv6-medium-det", List.of("inference.json", "inference.yml")),
+            Map.entry("paddleocrv6-medium-rec", List.of("dict.txt", "inference.json", "inference.yml")),
+            Map.entry("qota-ocr", List.of(
+                    "https://huggingface.co/atonlee/Qota-OCR/resolve/main/preprocessor_config.json",
+                    "https://hf-mirror.com/atonlee/Qota-OCR/resolve/main/preprocessor_config.json")),
+            Map.entry("dfsmn-ans", List.of("configuration.json")),
+            Map.entry("seal-inspection", List.of("class.names.txt")),
+            Map.entry("mms-tts-eng", List.of("config.json", "tokenizer.json", "vocab.json")),
+            Map.entry("pocket-tts", List.of("decoder.int8.onnx", "encoder.onnx", "lm_flow.int8.onnx",
+                    "lm_main.int8.onnx", "tokenizer.json", "tokenizer.model", "token_scores.json", "vocab.json")),
+            Map.entry("vits-icefall-zh", List.of("lexicon.txt", "speakers.txt", "tokens.txt")),
+            Map.entry("yolov8s-world", List.of("coco_80_clip_embeddings.npy")),
+            Map.entry("yolov8l-world", List.of("coco_80_clip_embeddings.npy")),
+            Map.entry("lac-onnx", List.of("lac_crf_transitions.npy", "q2b.dic", "tag.dic", "word.dic")),
+            Map.entry("macbert4csc", List.of("model.onnx_data", "config.json", "special_tokens_map.json",
+                    "tokenizer_config.json", "vocab.txt",
+                    "https://hf-mirror.com/shibing624/macbert4csc-base-chinese/resolve/main/config.json",
+                    "https://hf-mirror.com/shibing624/macbert4csc-base-chinese/resolve/main/special_tokens_map.json",
+                    "https://hf-mirror.com/shibing624/macbert4csc-base-chinese/resolve/main/tokenizer_config.json",
+                    "https://hf-mirror.com/shibing624/macbert4csc-base-chinese/resolve/main/vocab.txt")),
+            Map.entry("indra-layout", List.of("config.json", "meta.json", "order.onnx", "rec.onnx",
+                    "rec_cjk.onnx", "script.onnx"))
+    );
+
     static {
         registerAll();
+    }
+
+    /**
+     * 合并附属文件：显式清单优先，再补 {@link #DOWNLOAD_FILES} 中声明的配置/词表/外置权重。
+     *
+     * @param modelId  模型标识
+     * @param explicit 调用方显式传入的附属文件清单，可为 {@code null}
+     * @return 合并后的清单；无任何附属文件时返回 {@code null}
+     */
+    private static List<String> mergeDownloadFiles(String modelId, List<String> explicit) {
+        List<String> configured = DOWNLOAD_FILES.get(modelId);
+        if (configured == null || configured.isEmpty()) {
+            return explicit;
+        }
+        if (explicit == null || explicit.isEmpty()) {
+            return configured;
+        }
+        List<String> merged = new ArrayList<>(explicit);
+        for (String file : configured) {
+            if (!merged.contains(file)) {
+                merged.add(file);
+            }
+        }
+        return merged;
     }
 
     /**
@@ -1639,6 +1720,15 @@ public class OnnxModelRegistrar implements ModelRegistrar {
                 wemm9bUrl, List.of(wemm9bUrl,
                         "https://huggingface.co/chtk/wemm-embedding-onnx-9b/resolve/main/model.onnx"),
                 false, null);
+        // ==================== OpenEmbed-0.8B（真实 ONNX 导出产物）====================
+        // 官方 UCSC-VLAA/OpenEmbed-0.8B 当前只发布 safetensors / Transformers 权重，没有官方 ONNX。
+        // 资源必须由 utils-support-models-onnx-openembed-0.8b jar 提供真实 model.onnx + tokenizer.json；
+        // 缺失即明确未就绪，不下载、不伪造。
+        reg("openembed-0.8b", "com.chua.deeplearning.support.onnx.embedding.openembed.OpenEmbedEmbeddingTranslator",
+                Object.class,
+                float[].class, FeatureExtractor.class,
+                "nlp/embedding/openembed-0.8b/model.onnx",
+                null, null, false, null);
         // ==================== 时间序列预测（Timestral-5M）====================
         // Mistral Timestral-5M：单变量时间序列预测（固定 512 步上下文，32 步 horizon，输出 21 档分位数 0.01…0.99），
         // fp32 ~21.2MB；优先 jar 内嵌 timeseries/timestral/timestral-5m/model.onnx，缺失时走 downloadUrl 自动下载。
@@ -1720,7 +1810,8 @@ public class OnnxModelRegistrar implements ModelRegistrar {
                             String downloadUrl, boolean compress, String downloadFileName) {
         if (ModelRegistry.get(modelId) == null) {
             ModelRegistry.register(modelId, translatorClassName, inputType, outputType, capability, relativePath,
-                                   downloadUrl, compress, downloadFileName);
+                                   downloadUrl, null, mergeDownloadFiles(modelId, null), compress, downloadFileName,
+                                   null);
         }
     }
 
@@ -1744,7 +1835,8 @@ public class OnnxModelRegistrar implements ModelRegistrar {
                             boolean compress, String downloadFileName) {
         if (ModelRegistry.get(modelId) == null) {
             ModelRegistry.register(modelId, translatorClassName, inputType, outputType, capability,
-                    relativePath, downloadUrl, downloadMirrors, compress, downloadFileName);
+                    relativePath, downloadUrl, downloadMirrors, mergeDownloadFiles(modelId, null), compress,
+                    downloadFileName, null);
         }
     }
 
@@ -1770,7 +1862,8 @@ public class OnnxModelRegistrar implements ModelRegistrar {
                             boolean compress, String downloadFileName) {
         if (ModelRegistry.get(modelId) == null) {
             ModelRegistry.register(modelId, translatorClassName, inputType, outputType, capability,
-                    relativePath, downloadUrl, downloadMirrors, downloadFiles, compress, downloadFileName);
+                    relativePath, downloadUrl, downloadMirrors, mergeDownloadFiles(modelId, downloadFiles),
+                    compress, downloadFileName);
         }
     }
 
@@ -1798,8 +1891,8 @@ public class OnnxModelRegistrar implements ModelRegistrar {
                             HardwareConfig hardwareConfig) {
         if (ModelRegistry.get(modelId) == null) {
             ModelRegistry.register(modelId, translatorClassName, inputType, outputType, capability,
-                    relativePath, downloadUrl, downloadMirrors, downloadFiles, compress, downloadFileName,
-                            hardwareConfig);
+                    relativePath, downloadUrl, downloadMirrors, mergeDownloadFiles(modelId, downloadFiles),
+                    compress, downloadFileName, hardwareConfig);
         }
     }
 
@@ -1825,7 +1918,8 @@ public class OnnxModelRegistrar implements ModelRegistrar {
                             HardwareConfig hardwareConfig) {
         if (ModelRegistry.get(modelId) == null) {
             ModelRegistry.register(modelId, translatorClassName, inputType, outputType, capability,
-                    relativePath, downloadUrl, downloadMirrors, compress, downloadFileName, hardwareConfig);
+                    relativePath, downloadUrl, downloadMirrors, mergeDownloadFiles(modelId, null), compress,
+                    downloadFileName, hardwareConfig);
         }
     }
 }

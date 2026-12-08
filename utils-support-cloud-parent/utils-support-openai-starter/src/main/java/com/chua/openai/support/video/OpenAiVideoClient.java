@@ -79,8 +79,7 @@ public class OpenAiVideoClient extends AbstractOpenAiVideosClient {
      */
     @Override
     ClientResponse fetchTask(String taskId) {
-        ClientResponse standard = HttpClientFactory.of(normalizeBaseUrl() + "/videos/" + encode(taskId))
-                .header("Authorization", authHeader())
+        ClientResponse standard = withAuth(HttpClientFactory.of(normalizeBaseUrl() + "/videos/" + encode(taskId)))
                 .header("Content-Type", "application/json")
                 .connectTimeout(60000)
                 .get();

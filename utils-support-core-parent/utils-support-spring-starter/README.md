@@ -58,7 +58,7 @@
 
 ### 1.3 规模
 
-- Java 源文件 **49** 个，**11** 个顶层包（含子包）。
+- Java 源文件 **54** 个，**12** 个顶层包（含子包）。
 - SPI 扩展声明 11 处：`META-INF/extensions/` 9 个文件（其中 `MethodAnnotationIntercept` 含 4 条映射）+ `META-INF/services/` 1 个 + `spring.factories` 1 个键（2 个实现）。
 - 内置 GraalVM `native-image` 配置：`META-INF/native-image/com.chua/utils-support-spring-starter/reflect-config.json` 与 `resource-config.json`（resources 包含 `META-INF/extensions/.*`）。
 - CHANGELOG：`4.0.0.30` 初始版本（2024-12-19，Java 21+）；当前版本 `4.0.0.51`。
@@ -67,7 +67,7 @@
 
 | 包 | 文件数 | 职责 | 代表类型 |
 | --- | --- | --- | --- |
-| `configuration` | 6 | 上下文持有、总配置、条件注册、脚本发现切换 | `SpringBeanUtils`、`UtilsSpringConfiguration`、`ApplicationAwareApplicationContextInitializer` |
+| `configuration` | 7 | 上下文持有、总配置、条件注册、脚本发现切换（含 `spi` 子包） | `SpringBeanUtils`、`UtilsSpringConfiguration`、`ScriptProviderSpringRegistrar`、`SpringServiceAutowire` |
 | `convert` | 15 | 日期时间转换器 / 格式化器与注册配置 | `DateConvertConfiguration`、`FormatterConfiguration`、10 个 `Converter`、3 个 `Formatter` |
 | `proxy.intercept` | 9 | 注解拦截器与降级解析 | `DistributedLockIntercept`、`CollapsibleIntercept`、`FallbackResolver` |
 | `aop` | 6 | Spring AOP Advisor（`StaticMethodMatcherPointcutAdvisor`） | `DistributedLockAdvisor`、`CollapsibleAdvisor`、`RateLimiterAdvisor` |
@@ -76,8 +76,9 @@
 | `lang.placeholder` | 1 | SpEL 占位符解析 SPI | `SpelPlaceholderResolver` |
 | `network` | 1 | Spring MVC 注解 → 内置 Server 路由 | `SpringServerHandlerAnnotationParser` |
 | `script` | 1 | 基于 `SpringFactoriesLoader` 的脚本引擎发现 | `SpringScriptProviderResolver` |
+| `plugin.integration` | 2 | 插件 Bean 注册/注销事件 | `PluginBeanRegisteredEvent`、`PluginBeanUnregisteredEvent` |
 | `annotation` | 1 | 请求折叠注解 | `Collapsible` |
-| `utils` | 1 | Spring MVC 注解族别名解析 | `SpringMvcAnnotationDefinitionResolver` |
+| `utils` | 3 | MVC 注解别名解析、客户端 IP 与请求工具 | `SpringMvcAnnotationDefinitionResolver`、`IpUtils`、`RequestUtils` |
 
 ---
 

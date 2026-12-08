@@ -62,7 +62,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
 
         <!-- HTML 解析与链接提取（运行时调用 Jsoup.parse） -->

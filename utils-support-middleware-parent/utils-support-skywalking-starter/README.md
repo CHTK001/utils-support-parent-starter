@@ -144,7 +144,9 @@ List<OtnlService> services = engine.services(OtnlQuery.lastMinutes(30));
 System.out.println(engine.status().version());
 ```
 
-### 3.2 纯 SPI / 无 Spring 环境
+### 3.2 纯 SPI（无需 Spring 容器）
+
+> 该用法不要求 Spring 容器；但本模块 POM 仍以 `compile` 声明 `spring-boot-autoconfigure` 供自动配置使用，依赖树里会带上它。
 
 `SkywalkingSettings` 回落到系统属性与环境变量（优先级：系统属性 `skywalking.url` > 环境变量 `SW_OAP_ADDRESS` > 默认 `http://127.0.0.1:12800`；用户名 / 密码对应 `SW_OAP_USERNAME` / `SW_OAP_PASSWORD`）：
 

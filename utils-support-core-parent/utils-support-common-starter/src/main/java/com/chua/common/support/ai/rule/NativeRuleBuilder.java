@@ -79,7 +79,7 @@ public interface NativeRuleBuilder extends RuleBuilder {
      * @return 当前构建器，便于链式调用
      */
     @Override
-    NativeRuleBuilder when(Predicate<RuleContext> condition);
+    NativeRuleBuilder when(Predicate<AiRuleContext> condition);
 
     /**
      * 设置命中规则后执行的动作。
@@ -88,7 +88,7 @@ public interface NativeRuleBuilder extends RuleBuilder {
      * @return 当前构建器，便于链式调用
      */
     @Override
-    NativeRuleBuilder then(Consumer<RuleContext> action);
+    NativeRuleBuilder then(Consumer<AiRuleContext> action);
 
     /**
      * 设置动作的目标。

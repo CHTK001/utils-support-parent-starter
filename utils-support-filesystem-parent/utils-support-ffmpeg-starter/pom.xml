@@ -17,7 +17,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- 系统 ffmpeg/ffprobe 可执行文件的命令行封装 -->
         <dependency>

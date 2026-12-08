@@ -153,5 +153,21 @@ public @interface Spi {
      * @return 优先级顺序，默认为 0
      */
     int order() default 0;
+
+    /**
+     * 是否参与自动降级。
+     *
+     * <p>标记为 {@code true} 的实现，在 {@code ServiceProvider#getExtension} 取得时会被包装为
+     * 降级代理：调用任一业务方法按 {@link #order()} 从高到低依次尝试同接口实现，
+     * 当前实现不可用（{@code available()} 返回 false）或抛异常时自动降级到下一个，
+     * 全部失败才抛出最后一个异常。</p>
+     *
+     * <p>约定：降级链只接受同一接口的实现；代理内部按 {@code available()} 判活，
+     * 没有该方法的实现视为可用。仅在确实存在多实现且允许互相兜底时开启，
+     * 不要标记语义不同的通道实现（如 SSH 降级到本机 OSHI）。</p>
+     *
+     * @return true 表示该实现作为降级链入口返回代理
+     */
+    boolean fallback() default false;
 }
 

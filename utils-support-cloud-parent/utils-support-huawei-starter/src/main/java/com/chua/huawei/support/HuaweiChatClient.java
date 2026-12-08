@@ -276,14 +276,11 @@ public class HuaweiChatClient implements ChatClient {
     @Override
     public String chatSync(String prompt) {
         var result = new StringBuilder();
-        /**
-         * chat
-         * @param prompt 参数
-         * @param { 参数
-         * @return 返回值
-        */
         chat(prompt, response -> {
-            if (response.getState() == ChatResponse.State.STREAMING
+            // 本实现是非流式调用，正文只在 STOP 事件里给出完整内容；
+            // 同时兼容将来切成流式时产生的 STREAMING 片段。
+            if ((response.getState() == ChatResponse.State.STREAMING
+                    || response.getState() == ChatResponse.State.STOP)
                     && response.getContent() != null) {
                 result.append(response.getContent());
             }
@@ -296,13 +293,6 @@ public class HuaweiChatClient implements ChatClient {
     */
     @Override
     public void chat(String prompt, Consumer<ChatResponse> consumer) {
-        /**
-         * chat
-         * @param ( 参数
-         * @param consumer 参数
-         * @param prompt 参数
-         * @return 返回值
-        */
         chat(prompt, consumer, () -> {
         }, e -> {
             throw new RuntimeException("对话请求失败: " + e.getMessage(), e);
@@ -389,10 +379,13 @@ public class HuaweiChatClient implements ChatClient {
             }
 
             if (response.getStatusCode() == 200) {
+                // 上游返回的是 OpenAI 兼容 JSON，正文在 choices[0].message.content，
+                // 不能把整个响应体当成回答文本交给调用方。
+                String answer = extractContent(body);
                 consumer.accept(ChatResponse.builder()
                         .state(ChatResponse.State.STOP)
-                        .content(body)
-                        .fullContent(body)
+                        .content(answer)
+                        .fullContent(answer)
                         .usage(usageBuilder.build())
                         .build());
             } else {
@@ -425,6 +418,9 @@ public class HuaweiChatClient implements ChatClient {
         if (iamToken != null) {
             return iamToken;
         }
+        if (StringUtils.isBlank(setting.getAppKey()) || StringUtils.isBlank(setting.getAppSecret())) {
+            throw new IllegalStateException("华为云 IAM 凭据缺失：appKey（IAM 用户名/appKey）与 appSecret 必须配置");
+        }
         String authBody = "{\"auth\":{\"identity\":{\"methods\":[\"password\"],"
                 + "\"password\":{\"user\":{\"name\":\"" + setting.getAppKey()
                 + "\",\"password\":\"" + setting.getAppSecret()
@@ -436,7 +432,17 @@ public class HuaweiChatClient implements ChatClient {
                 .readTimeout(30000)
                 .body(authBody)
                 .post();
-        iamToken = tokenResponse.getHeader("X-Subject-Token");
+        if (!tokenResponse.isSuccess()) {
+            // 上游鉴权失败时 X-Subject-Token 不存在，若不在此处快速失败，
+            // 后续请求会带着 "Bearer null" 继续发出去，表现为莫名其妙的 401。
+            throw new IllegalStateException("华为云 IAM 获取令牌失败: HTTP "
+                    + tokenResponse.getStatusCode() + " - " + tokenResponse.getBodyString());
+        }
+        String token = tokenResponse.getHeader("X-Subject-Token");
+        if (StringUtils.isBlank(token)) {
+            throw new IllegalStateException("华为云 IAM 响应缺少 X-Subject-Token 头");
+        }
+        iamToken = token;
         return iamToken;
     }
 
@@ -483,6 +489,35 @@ public class HuaweiChatClient implements ChatClient {
             return n.intValue();
         }
         return null;
+    }
+
+    /**
+     * 从 OpenAI 兼容的响应体中提取正文。
+     *
+     * <p>取 {@code choices[0].message.content}；解析失败或字段缺失时回退为原始响应体，
+     * 保证调用方至少能拿到可诊断的内容，而不是空字符串。
+     *
+     * @param body 上游原始响应体
+     * @return 正文文本
+     */
+    private static String extractContent(String body) {
+        try {
+            Map<String, Object> root = Json.fromJson(body);
+            Object choicesObj = root.get("choices");
+            if (choicesObj instanceof List<?> choices && !choices.isEmpty()
+                    && choices.getFirst() instanceof Map<?, ?> choice) {
+                Object messageObj = choice.get("message");
+                if (messageObj instanceof Map<?, ?> message) {
+                    Object content = message.get("content");
+                    if (content != null) {
+                        return content.toString();
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("[huawei] 解析 choices[0].message.content 失败，回退原始响应体: {}", e.getMessage());
+        }
+        return body;
     }
 
     /**

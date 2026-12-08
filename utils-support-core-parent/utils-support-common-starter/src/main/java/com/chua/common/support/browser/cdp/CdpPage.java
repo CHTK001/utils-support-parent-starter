@@ -1,9 +1,11 @@
 package com.chua.common.support.browser.cdp;
 
 import com.chua.common.support.browser.BrowserPage;
+import com.chua.common.support.browser.BrowserResponse;
 import com.chua.common.support.lang.json.Json;
 import lombok.extern.slf4j.Slf4j;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -16,6 +18,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.common.support.utils.CollectionUtils;
@@ -448,6 +451,40 @@ final class CdpPage implements BrowserPage {
     }
 
     @Override
+    public void click(String selector) {
+        if (StringUtils.isBlank(selector)) {
+            throw new IllegalArgumentException("selector 不能为空");
+        }
+        String expression = "(function () { var el = document.querySelector(" + Json.toJson(selector) + ");"
+                + " if (!el) { return null; }"
+                + " el.scrollIntoView({ block: 'center', inline: 'center' });"
+                + " var rect = el.getBoundingClientRect();"
+                + " if (rect.width <= 0 || rect.height <= 0) { return null; }"
+                + " return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()";
+        Object value = evaluateJson(expression, false);
+        if (!(value instanceof Map<?, ?> point) || !(point.get("x") instanceof Number x)
+                || !(point.get("y") instanceof Number y)) {
+            throw new IllegalStateException("元素不存在或不可见: " + selector);
+        }
+        click((int) Math.round(x.doubleValue()), (int) Math.round(y.doubleValue()));
+    }
+
+    @Override
+    public void focus(String selector) {
+        if (StringUtils.isBlank(selector)) {
+            throw new IllegalArgumentException("selector 不能为空");
+        }
+        String expression = "(function () { var el = document.querySelector(" + Json.toJson(selector) + ");"
+                + " if (!el) { return false; }"
+                + " el.scrollIntoView({ block: 'center', inline: 'center' });"
+                + " el.focus();"
+                + " return true; })()";
+        if (!Boolean.parseBoolean(evaluate(expression, false))) {
+            throw new IllegalStateException("元素不存在: " + selector);
+        }
+    }
+
+    @Override
     public void type(String text) {
         if (StringUtils.isEmpty(text)) {
             return;
@@ -750,6 +787,15 @@ final class CdpPage implements BrowserPage {
         return value == null ? null : value.get("value");
     }
 
+    @Override
+    public Object evaluateJson(String expression, Object arg, boolean awaitPromise) {
+        String argJson = Json.toJson(arg);
+        String script = "(async function () { var __e = (" + expression + ");"
+                + " var __r = (typeof __e === 'function') ? __e(" + argJson + ") : __e;"
+                + " return await __r; })()";
+        return evaluateJson(script, true);
+    }
+
     /**
      * 把 CDP 的 exceptionDetails 转成 Java 异常
      *
@@ -1022,6 +1068,99 @@ final class CdpPage implements BrowserPage {
                 .append("}catch(e){send({k:'error',v:String(e&&e.message?e.message:e)});}")
                 .append("})()");
         return script.toString();
+    }
+
+    @Override
+    public BrowserResponse waitForResponse(String urlPart, long timeoutMs, Runnable trigger) {
+        if (StringUtils.isBlank(urlPart)) {
+            throw new IllegalArgumentException("urlPart 不能为空");
+        }
+        connection.call("Network.enable", Map.of(), sessionId, commandTimeout);
+
+        var captured = new AtomicReference<Map<String, Object>>();
+        var finished = new AtomicBoolean();
+        var requestId = new AtomicReference<String>();
+
+        // 事件回调运行在 WebSocket 读线程：只记录状态，绝不同步等待命令
+        Consumer<Map<String, Object>> onResponse = message -> {
+            if (!sessionId.equals(message.get("sessionId"))) {
+                return;
+            }
+            Map<String, Object> params = asMap(message.get("params"));
+            if (params == null) {
+                return;
+            }
+            Object type = params.get("type");
+            if (type instanceof String name && !"XHR".equals(name) && !"Fetch".equals(name)) {
+                return;
+            }
+            Map<String, Object> response = asMap(params.get("response"));
+            if (response == null) {
+                return;
+            }
+            String url = asString(response.get("url"));
+            if (url == null || !url.contains(urlPart)) {
+                return;
+            }
+            if (!captured.compareAndSet(null, params)) {
+                return;
+            }
+            Object id = params.get("requestId");
+            if (id != null) {
+                requestId.set(String.valueOf(id));
+            }
+        };
+        Consumer<Map<String, Object>> onFinished = message -> {
+            if (!sessionId.equals(message.get("sessionId"))) {
+                return;
+            }
+            Map<String, Object> params = asMap(message.get("params"));
+            if (params == null) {
+                return;
+            }
+            String target = requestId.get();
+            if (target != null && target.equals(asString(params.get("requestId")))) {
+                finished.set(true);
+            }
+        };
+
+        connection.on("Network.responseReceived", onResponse);
+        connection.on("Network.loadingFinished", onFinished);
+        try {
+            if (trigger != null) {
+                trigger.run();
+            }
+            long deadline = System.currentTimeMillis() + Math.max(timeoutMs, 0L);
+            while (System.currentTimeMillis() < deadline && !finished.get()) {
+                sleep(50L);
+            }
+            Map<String, Object> event = captured.get();
+            if (event == null) {
+                throw new IllegalStateException("等待响应超时: " + urlPart);
+            }
+            Map<String, Object> response = asMap(event.get("response"));
+            String url = asString(response.get("url"));
+            int status = response.get("status") instanceof Number number ? number.intValue() : 0;
+            String id = asString(event.get("requestId"));
+            String body = null;
+            if (id != null) {
+                try {
+                    Map<String, Object> result = connection.call("Network.getResponseBody",
+                            Map.of("requestId", id), sessionId, commandTimeout);
+                    body = asString(result.get("body"));
+                    if (Boolean.TRUE.equals(result.get("base64Encoded")) && body != null) {
+                        body = new String(Base64.getDecoder().decode(body), StandardCharsets.UTF_8);
+                    }
+                } catch (RuntimeException e) {
+                    log.debug("[cdp] 读取响应体失败 {}: {}", urlPart, e.getMessage());
+                    throw new IllegalStateException("读取响应体失败: " + urlPart, e);
+                }
+            }
+            return new BrowserResponse(url, status, body);
+        } finally {
+            connection.off("Network.responseReceived", onResponse);
+            connection.off("Network.loadingFinished", onFinished);
+        }
     }
 
     @Override

@@ -27,7 +27,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-spring-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -46,7 +45,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-chronicle-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
 
     </dependencies>

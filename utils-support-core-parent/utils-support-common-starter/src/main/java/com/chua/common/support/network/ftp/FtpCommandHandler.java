@@ -778,16 +778,17 @@ class FtpCommandHandler {
             // 生成目录列表
             try (var dataOut = new PrintWriter(new BufferedWriter(
                     new OutputStreamWriter(dataSocket.getOutputStream(), StandardCharsets.UTF_8), LIST_BUFFER_SIZE))) {
-                var entries = Files.list(dirPath).toList();
-                for (var entry : entries) {
-                    // 隐藏文件不显示（除非是 . 和 ..）
-                    var name = entry.getFileName().toString();
-                    if (name.startsWith(HIDDEN_FILE_PREFIX) && !".".equals(name) && !"..".equals(name)) {
-                        continue;
+                try (var listing = Files.list(dirPath)) {
+                    for (var entry : listing.toList()) {
+                        // 隐藏文件不显示（除非是 . 和 ..）
+                        var name = entry.getFileName().toString();
+                        if (name.startsWith(HIDDEN_FILE_PREFIX) && !".".equals(name) && !"..".equals(name)) {
+                            continue;
+                        }
+                        var line = formatUnixListEntry(entry);
+                        // RFC 959：数据连接上的文本行同样以 CRLF 结束
+                        dataOut.print(line + "\r\n");
                     }
-                    var line = formatUnixListEntry(entry);
-                    // RFC 959：数据连接上的文本行同样以 CRLF 结束
-                    dataOut.print(line + "\r\n");
                 }
             }
             dataChannel.close();
@@ -822,13 +823,14 @@ class FtpCommandHandler {
             // 生成名称列表
             try (var dataOut = new PrintWriter(new BufferedWriter(
                     new OutputStreamWriter(dataSocket.getOutputStream(), StandardCharsets.UTF_8), LIST_BUFFER_SIZE))) {
-                var entries = Files.list(dirPath).toList();
-                for (var entry : entries) {
-                    var name = entry.getFileName().toString();
-                    if (name.startsWith(HIDDEN_FILE_PREFIX) && !".".equals(name) && !"..".equals(name)) {
-                        continue;
+                try (var listing = Files.list(dirPath)) {
+                    for (var entry : listing.toList()) {
+                        var name = entry.getFileName().toString();
+                        if (name.startsWith(HIDDEN_FILE_PREFIX) && !".".equals(name) && !"..".equals(name)) {
+                            continue;
+                        }
+                        dataOut.print(name + "\r\n");
                     }
-                    dataOut.print(name + "\r\n");
                 }
             }
             dataChannel.close();

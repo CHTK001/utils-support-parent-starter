@@ -4,9 +4,7 @@ import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.lang.bean.BeanCopier;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.lang.bean.JdkBeanCopier;
-import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.annotations.Spi;
-import com.chua.common.support.reflection.ReflectUtils;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
@@ -123,6 +121,8 @@ public class AsmBeanCopier implements BeanCopier {
 
             return createCopierClass(sourceClass, targetClass, matched);
         } catch (Exception e) {
+            // 生成失败时回落到 JdkBeanCopier，属于性能降级而非业务失败，保留调试线索
+            log.debug("[asm] 生成 BeanCopier 失败，回落 JDK 实现: {}", e.getMessage());
             return null;
         }
     }

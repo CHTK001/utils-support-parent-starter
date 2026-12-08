@@ -33,7 +33,9 @@ public final class NativeServices {
             return null;
         }
         try {
-            T service = ServiceProvider.of(type).getExtension((String) null);
+            // 用 getPriority 而不是 getExtension(null)：后者只在「唯一/默认实现」时成立，
+            // 同一 native 接口出现多个实现时会返回 null，能力被静默判为不可用。
+            T service = ServiceProvider.of(type).getPriority();
             return service != null && service.available() ? service : null;
         } catch (Throwable e) {
             // 契约层只做能力探测，native 加载失败的详细原因由实现自己记录日志

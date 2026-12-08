@@ -42,7 +42,7 @@
 
 ### 1.3 规模
 
-- Java 源文件 **5** 个：1 个模型注册器、1 个 `FeatureClient` 实现、1 个超分便捷门面、3 个 Translator。
+- Java 源文件 **6** 个：1 个模型注册器、1 个 `FeatureClient` 实现、1 个超分便捷门面、3 个 Translator。
 - SPI 扩展声明文件 **2** 个（`META-INF/extensions/`）。
 - GraalVM `native-image` 配置 **2** 个（`reflect-config.json`、`resource-config.json`）。
 

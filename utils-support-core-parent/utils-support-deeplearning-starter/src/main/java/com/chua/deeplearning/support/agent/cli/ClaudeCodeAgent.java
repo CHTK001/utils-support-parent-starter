@@ -26,12 +26,13 @@ import java.util.Set;
  *
  * <p>Any model identifier is passed through to the configured Anthropic-compatible
  * endpoint. API compatibility determines which channels the native CLI can use.
- * Host MCP, skills and HITL are not advertised by this read-only adapter.</p>
+ * Skills and host HITL are not advertised; the AI decision tool and the AI-assisted
+ * approval callback are exposed through an in-process MCP bridge owned by this adapter.</p>
  *
  * @author CH
  * @since 4.0.0.51
  */
-@Spi("claude-code")
+@Spi(value = "claude-code", order = -100)
 public final class ClaudeCodeAgent extends AbstractCliAgent {
 
     /** Creates an adapter without launching or installing the CLI. */
@@ -61,10 +62,11 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
      */
     @Override
     protected List<String> command(Path binary, Channel channel, String nativeSession) {
+        requireNativeAuthentication(channel);
         AgentToolMcpServer bridge = decisionToolServer();
-        // 只有真正挂了审批回调工具时才把权限提示交给宿主管理；
-        // 否则保持「非交互、全部自动拒绝」，避免出现无人应答的提示。
-        // auto 只在原生判定为有风险时升级到 --permission-prompt-tool，
+        // 只有真正挂了审批回调工具时才把权限提示交给宿主管；
+        // 否则保持“非交互、全部自动拒绝”，避免出现无人应答的提示。
+        // auto 只在原生判定为有风险时升级到 --permission-prompt-tool：
         // 普通读取仍走原生快速路径，不会为每次 Read 都产生一次审批请求。
         boolean approvalBridge = bridge != null && decisionConfig().riskAssessment();
         List<String> argv = arguments(binary, "--bare", "--safe-mode", "--restricted", "--print",
@@ -79,8 +81,8 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
                     AgentDecisionMcp.reference(AgentPermissionPromptTool.NAME)));
         }
         if (bridge != null) {
-            // 决策工具属于平台能力，不应再走一次审批（否则每次调用都要多付一次裁决）。
-            // --tools 只限制内置工具集，MCP 工具由 --allowedTools 放行。
+            // 决策工具属于平台能力，不应再走一次审批（否则每次调用都要多付一次裁决）；
+            // --tools 只限制内置工具集，MCP 工具靠 allowedTools 放行。
             //
             // 白名单必须以桥实际暴露的工具为准：桥里除了 tool(..)/skill(..) 注册的宿主工具，
             // 还并入了 McpManager 与 SkillManager 的工具。只遍历 tools() 会漏掉后两类——
@@ -108,7 +110,7 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
     }
 
     /**
-     * 声明真实接通的决策能力：决策工具经进程内 MCP 桥提供，风险审批走
+     * 声明真实接通的决策能力：决策工具经进程内 MCP 桥提供，风险审批经
      * {@code --permission-prompt-tool} 回调同一个裁决器。
      *
      * @return 能力集合
@@ -163,16 +165,49 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
      */
     @Override
     protected Map<String, String> environment(Channel channel, Path stateDirectory) throws IOException {
-        Map<String, String> environment = new HashMap<>(8);
+        requireNativeAuthentication(channel);
+        Map<String, String> environment = new HashMap<>(proxyEnvironment(channel));
         Path nativeHome = owned(stateDirectory, "claude-home");
         Files.createDirectories(nativeHome);
-        environment.put("ANTHROPIC_API_KEY", channel.key());
+        String authHeader = authenticationHeader(channel);
+        if ("Authorization".equalsIgnoreCase(authHeader)) {
+            environment.put("ANTHROPIC_AUTH_TOKEN", channel.headers().get(authHeader).substring("Bearer ".length()));
+        } else {
+            environment.put("ANTHROPIC_API_KEY", authHeader == null ? channel.key() : channel.headers().get(authHeader));
+        }
+        if (!channel.headers().isEmpty()) {
+            environment.put("ANTHROPIC_CUSTOM_HEADERS", channel.headers().entrySet().stream()
+                    .map(header -> header.getKey() + ": " + header.getValue())
+                    .collect(java.util.stream.Collectors.joining("\n")));
+        }
         environment.put("CLAUDE_CONFIG_DIR", nativeHome.toString());
         environment.put("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
         if (channel.endpoint() != null && !channel.endpoint().isBlank()) {
-            environment.put("ANTHROPIC_BASE_URL", channel.endpoint());
+            String base = channel.endpoint();
+            while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+            if (base.endsWith("/v1")) base = base.substring(0, base.length() - 3);
+            environment.put("ANTHROPIC_BASE_URL", base);
         }
         return environment;
+    }
+
+    /** @param channel selected channel @throws UnsupportedOperationException when native authentication cannot express the override */
+    private void requireNativeAuthentication(Channel channel) {
+        String header = authenticationHeader(channel);
+        if (header == null) return;
+        String value = channel.headers().get(header);
+        if (!("x-api-key".equalsIgnoreCase(header) && value != null && !value.isBlank())
+                && !("Authorization".equalsIgnoreCase(header) && value != null
+                && value.startsWith("Bearer ") && !value.substring("Bearer ".length()).isBlank())) {
+            throw unsupported("the configured authentication header or prefix; Claude Code accepts X-Api-Key or Authorization: Bearer");
+        }
+    }
+
+    /** @param channel selected channel @return authentication override with explicit extra-header precedence */
+    private String authenticationHeader(Channel channel) {
+        if (channel.authHeader() != null) return channel.authHeader();
+        if (channel.headers().containsKey("Authorization")) return "Authorization";
+        return channel.headers().containsKey("X-Api-Key") ? "X-Api-Key" : null;
     }
 
     /**

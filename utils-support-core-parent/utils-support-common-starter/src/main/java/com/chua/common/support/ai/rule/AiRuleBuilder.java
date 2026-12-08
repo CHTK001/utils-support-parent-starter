@@ -69,7 +69,7 @@ public interface AiRuleBuilder extends RuleBuilder {
      * @return 当前构建器，便于链式调用
      */
     @Override
-    AiRuleBuilder when(java.util.function.Predicate<RuleContext> condition);
+    AiRuleBuilder when(java.util.function.Predicate<AiRuleContext> condition);
 
     /**
      * 设置命中规则后执行的动作。
@@ -78,7 +78,7 @@ public interface AiRuleBuilder extends RuleBuilder {
      * @return 当前构建器，便于链式调用
      */
     @Override
-    AiRuleBuilder then(Consumer<RuleContext> action);
+    AiRuleBuilder then(Consumer<AiRuleContext> action);
 
     /**
      * 设置动作的目标。

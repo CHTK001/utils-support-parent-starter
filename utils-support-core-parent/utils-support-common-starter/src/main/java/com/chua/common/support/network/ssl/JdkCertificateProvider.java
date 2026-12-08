@@ -201,15 +201,16 @@ public class JdkCertificateProvider implements AcmeProvider {
         // 清理临时目录
         if (tempDir != null) {
             try {
-                Files.walk(tempDir)
-                        .sorted(Comparator.reverseOrder())
-                        .forEach(path -> {
-                            try {
-                                Files.deleteIfExists(path);
-                            } catch (IOException e) {
-                                log.debug("删除临时文件失败，已忽略: {}", e.getMessage());
-                            }
-                        });
+                try (java.util.stream.Stream<Path> walk = Files.walk(tempDir)) {
+                    walk.sorted(Comparator.reverseOrder())
+                            .forEach(path -> {
+                                try {
+                                    Files.deleteIfExists(path);
+                                } catch (IOException e) {
+                                    log.debug("删除临时文件失败，已忽略: {}", e.getMessage());
+                                }
+                            });
+                }
             } catch (IOException e) {
                 log.debug("遍历临时目录失败，已忽略: {}", e.getMessage());
             }

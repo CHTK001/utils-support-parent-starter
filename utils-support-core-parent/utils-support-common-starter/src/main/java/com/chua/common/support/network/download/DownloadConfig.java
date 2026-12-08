@@ -3,6 +3,7 @@ package com.chua.common.support.network.download;
 import java.net.Proxy;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import lombok.ToString;
 import com.chua.common.support.utils.StringUtils;
 
@@ -81,6 +82,18 @@ public class DownloadConfig {
      * 断点续传起始偏移字节数（>0 时启用，由框架自动设置）
      */
     private final long resumeOffset;
+    /**
+     * 分片临时文件前缀（默认空；如 temp_python_）
+     */
+    private final String partPrefix;
+    /**
+     * 实时进度回调（可为 null）
+     */
+    private final DownloadProgressListener progressListener;
+    /**
+     * 取消检查（返回 true 时尽快停止，可为 null）
+     */
+    private final BooleanSupplier cancelCheck;
 
     /**
      * 构造方法，创建 Download配置 实例。
@@ -104,6 +117,9 @@ public class DownloadConfig {
         this.readTimeoutMs = builder.readTimeoutMs;
         this.headers = builder.headers;
         this.resumeOffset = builder.resumeOffset;
+        this.partPrefix = builder.partPrefix;
+        this.progressListener = builder.progressListener;
+        this.cancelCheck = builder.cancelCheck;
     }
 
     /**
@@ -217,6 +233,21 @@ public class DownloadConfig {
         return resumeOffset;
     }
 
+    /** 分片临时文件前缀。 */
+    public String getPartPrefix() {
+        return partPrefix == null ? "" : partPrefix;
+    }
+
+    /** 实时进度回调（可为 null）。 */
+    public DownloadProgressListener getProgressListener() {
+        return progressListener;
+    }
+
+    /** 取消检查（可为 null）。 */
+    public BooleanSupplier getCancelCheck() {
+        return cancelCheck;
+    }
+
     /**
      * builder
      * @return 返回值
@@ -297,6 +328,18 @@ public class DownloadConfig {
          * 断点续传偏移字节，默认 0
          */
         private long resumeOffset = 0;
+        /**
+         * 分片临时文件前缀，默认空
+         */
+        private String partPrefix = "";
+        /**
+         * 实时进度回调，默认 null
+         */
+        private DownloadProgressListener progressListener;
+        /**
+         * 取消检查，默认 null
+         */
+        private BooleanSupplier cancelCheck;
 
         /**
          * 设置下载地址。
@@ -473,6 +516,24 @@ public class DownloadConfig {
          */
         public Builder resumeOffset(long resumeOffset) {
             this.resumeOffset = resumeOffset;
+            return this;
+        }
+
+        /** 分片临时文件前缀（会拼接在目标文件名前）。 */
+        public Builder partPrefix(String partPrefix) {
+            this.partPrefix = partPrefix == null ? "" : partPrefix;
+            return this;
+        }
+
+        /** 实时进度回调。 */
+        public Builder progressListener(DownloadProgressListener progressListener) {
+            this.progressListener = progressListener;
+            return this;
+        }
+
+        /** 取消检查（返回 true 时尽快停止）。 */
+        public Builder cancelCheck(BooleanSupplier cancelCheck) {
+            this.cancelCheck = cancelCheck;
             return this;
         }
 

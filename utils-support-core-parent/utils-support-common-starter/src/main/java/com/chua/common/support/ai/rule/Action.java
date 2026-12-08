@@ -5,7 +5,7 @@ import com.chua.common.support.utils.StringUtils;
  * 行动结论——一次执行最终「做什么」的业务处置。
  *
  * <p><b>作用</b>：分支的 {@code then} 动作（或规则动作）把处置结论写进
- * {@link RuleContext#action(Object)} 这个单槽位，执行结束后由结果侧
+ * {@link AiRuleContext#action(Object)} 这个单槽位，执行结束后由结果侧
  * {@code BranchResult#action()} 带出，调用方据此驱动后续流程——
  * 放行、拦截、转人工还是升级。它与 {@code message}（拦截原因）是一对：
  * <b>{@code action} 回答「做什么」，{@code message} 回答「为什么」</b>，
@@ -19,7 +19,7 @@ import com.chua.common.support.utils.StringUtils;
  * 不产生 {@code RuleEffect}。</p>
  *
  * <p>枚举只覆盖常用处置；个性化结论仍可直接写字符串
- * （{@link RuleContext#action(Object)} 接受任意对象），
+ * （{@link AiRuleContext#action(Object)} 接受任意对象），
  * 需要归一时用 {@link #of(String)} 解析，识别不了返回 null。</p>
  *
  * @author CH

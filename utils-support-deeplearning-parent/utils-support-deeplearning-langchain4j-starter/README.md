@@ -135,7 +135,8 @@ GraalVM native-image：`META-INF/native-image/com.chua/utils-support-deeplearnin
 |---|---|---|
 | `com.chua:utils-support-common-starter` | 随父 POM | `Agent`、`McpManager`、`SkillManager`、`MemoryManager`、`AgentResponse` 等契约类型（`com.chua.common.support.ai.*`） |
 | `dev.langchain4j:langchain4j-core` | `1.20.2`（`${langchain4j.version}`，定义于 `utils-support-deeplearning-parent`） | ReAct 循环使用的模型 / 消息 / 工具抽象 |
-| `dev.langchain4j:langchain4j-embeddings-bge-small-zh-v15-q` | `1.12.2-beta22` | bge 中文嵌入依赖（当前源码树内尚无对应实现类，见「边界」） |
+
+> bge 中文嵌入依赖 `langchain4j-embeddings-bge-small-zh-v15-q` 当前**未在 pom 声明、源码也没有实现类**，不要按已可用能力使用（见「边界」）。
 
 - 父 POM：`com.chua:utils-support-deeplearning-parent:4.0.0.51`。
 - 构建：`mvn -o -q compile -DskipTests`。本模块 surefire 配置 `skipTests=false`、`skipExec=false`，若存在测试则参与构建（当前源码树暂无 `src/test`）。

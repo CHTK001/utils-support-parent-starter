@@ -6,7 +6,7 @@ import com.chua.common.support.ai.rule.AiRule;
 import com.chua.common.support.ai.rule.AiRuleBuilder;
 import com.chua.common.support.ai.rule.AiRuleQuery;
 import com.chua.common.support.ai.rule.RuleBuilder;
-import com.chua.common.support.ai.rule.RuleContext;
+import com.chua.common.support.ai.rule.AiRuleContext;
 import com.chua.common.support.ai.rule.RuleEffect;
 import com.chua.common.support.ai.rule.RuleException;
 import com.chua.common.support.ai.rule.RuleExpression;
@@ -71,12 +71,12 @@ public final class LayaAiRuleBuilder implements AiRuleBuilder {
     /**
      * 命中后执行的动作
      */
-    private final List<Consumer<RuleContext>> actions = Wraps.list();
+    private final List<Consumer<AiRuleContext>> actions = Wraps.list();
 
     /**
      * 兼容自然规则写法的本地条件，AI 规则同样支持 when/then 混用
      */
-    private final List<Predicate<RuleContext>> conditions = Wraps.list();
+    private final List<Predicate<AiRuleContext>> conditions = Wraps.list();
 
     /**
      * 下一条规则的标识
@@ -199,14 +199,14 @@ public final class LayaAiRuleBuilder implements AiRuleBuilder {
     }
 
     @Override
-    public AiRuleBuilder when(Predicate<RuleContext> condition) {
+    public AiRuleBuilder when(Predicate<AiRuleContext> condition) {
         requireUsable();
         conditions.add(Objects.requireNonNull(condition, "condition 不能为 null"));
         return this;
     }
 
     @Override
-    public AiRuleBuilder then(Consumer<RuleContext> action) {
+    public AiRuleBuilder then(Consumer<AiRuleContext> action) {
         requireUsable();
         actions.add(Objects.requireNonNull(action, "action 不能为 null"));
         return this;

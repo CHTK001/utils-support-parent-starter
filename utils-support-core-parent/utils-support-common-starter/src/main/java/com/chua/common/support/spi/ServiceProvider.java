@@ -707,6 +707,23 @@ public interface ServiceProvider<T> {
             @Override
             public Object apply(ProxyMethod proxyMethod) {
                 String methodName = proxyMethod.getMethodName();
+                // available() 是能力判活，不是业务方法：语义为「任一实现可用即可用」，
+                // 不能像业务方法那样遇到第一个 false 就返回。
+                if ("available".equals(methodName)) {
+                    for (T t : unique) {
+                        try {
+                            java.lang.reflect.Method probe = t.getClass().getMethod("available");
+                            if (Boolean.TRUE.equals(probe.invoke(t))) {
+                                return true;
+                            }
+                        } catch (NoSuchMethodException e) {
+                            return true;
+                        } catch (Throwable ignored) {
+                            // 探测失败视为不可用，继续下一个
+                        }
+                    }
+                    return false;
+                }
                 Exception last = null;
                 for (T t : unique) {
                     Class<?> implClass = t.getClass();
@@ -759,15 +776,17 @@ public interface ServiceProvider<T> {
             return true;
         }
         try {
-Boolean result = (Boolean) ReflectUtils.invoke(instance, "available", Object.class, new Class<?>[0], new Object[0],
-        new Object[0]);
-            if (Boolean.TRUE.equals(result)) {
-                return true;
-            }
-        } catch (Exception ignored) {
+            java.lang.reflect.Method method = instance.getClass().getMethod("available");
+            Object result = method.invoke(instance);
+            // 只有显式返回 Boolean.FALSE 才算不可用；返回 null/非布尔按可用处理
+            return !(result instanceof Boolean) || (Boolean) result;
+        } catch (NoSuchMethodException e) {
             // 无 available() 方法的实例视为可用
+            return true;
+        } catch (Throwable e) {
+            // 判活本身抛异常：按不可用处理，交给降级链的下一个实现
+            return false;
         }
-        return true;
     }
 
     /**

@@ -36,7 +36,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.42
  */
 @Slf4j
-public class PpWordExtractorTranslator implements ITranslator<byte[], String> {
+public class PpWordExtractorTranslator implements ITranslator<byte[], String>, AutoCloseable {
 
     /**
      * 图像高度

@@ -1,7 +1,7 @@
 package com.chua.common.support.ai.branch;
 
 import com.chua.common.support.collection.wrap.Wraps;
-import com.chua.common.support.ai.rule.RuleContext;
+import com.chua.common.support.ai.rule.AiRuleContext;
 import com.chua.common.support.ai.rule.RuleException;
 
 import reactor.core.publisher.Mono;
@@ -127,7 +127,7 @@ public final class BranchChain {
      * @return 执行结果
      */
     public BranchResult execute(Object input, Map<String, Object> environment) {
-        RuleContext context = RuleContext.of(null, null, input, environment);
+        AiRuleContext context = AiRuleContext.of(null, null, input, environment);
         for (Branch branch : branches) {
             if (!branch.matched(context)) {
                 continue;
@@ -177,7 +177,7 @@ public final class BranchChain {
      * @param context 参数
      * @return 返回值
     */
-    private static BranchResult hit(Branch branch, RuleContext context) {
+    private static BranchResult hit(Branch branch, AiRuleContext context) {
         return new BranchResult(branch.id(), branch.message(), context.action(), snapshot(context));
     }
 
@@ -186,7 +186,7 @@ public final class BranchChain {
      * @param context 参数
      * @return 返回值
     */
-    private static BranchResult miss(RuleContext context) {
+    private static BranchResult miss(AiRuleContext context) {
         return new BranchResult(null, null, context.action(), snapshot(context));
     }
 
@@ -195,7 +195,7 @@ public final class BranchChain {
      * @param context 参数
      * @return 返回值
     */
-    private static Map<String, Object> snapshot(RuleContext context) {
+    private static Map<String, Object> snapshot(AiRuleContext context) {
         Map<String, Object> all = Wraps.linkedMap();
         if (context.input() instanceof Map<?, ?> map) {
             for (Map.Entry<?, ?> entry : map.entrySet()) {

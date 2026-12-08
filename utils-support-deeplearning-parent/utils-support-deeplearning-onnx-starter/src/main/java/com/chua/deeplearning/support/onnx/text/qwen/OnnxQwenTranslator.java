@@ -596,6 +596,14 @@ public class OnnxQwenTranslator implements ITranslator<String, String>, AutoClos
             }
         }
         ortEnv = null;
+        if (tokenizer != null) {
+            try {
+                tokenizer.close();
+            } catch (Exception e) {
+                log.debug("[QwenOnnx] 关闭分词器失败，已忽略: {}", e.getMessage());
+            }
+            tokenizer = null;
+        }
         initialized = false;
     }
 }

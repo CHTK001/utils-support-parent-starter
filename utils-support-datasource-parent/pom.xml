@@ -12,7 +12,7 @@
     <artifactId>utils-support-datasource-parent</artifactId>
     <packaging>pom</packaging>
     <name>Utils Support Datasource Parent</name>
-    <description>数据源模块父模块：JDBC、连接池、多数据源等</description>
+    <description>鏁版嵁婧愭ā鍧楃埗妯″潡锛欽DBC銆佽繛鎺ユ睜銆佸鏁版嵁婧愮瓑</description>
     <modules>
         <module>utils-support-sqlite-starter</module>
         <module>utils-support-calcite-starter</module>
@@ -42,12 +42,13 @@
       <module>utils-support-vector-starter</module>
       <module>utils-support-h2-starter</module>
       <module>utils-support-rocksdb-starter</module>
+      <module>utils-support-supabase-starter</module>
     </modules>
     <properties>
         <rocksdb.version>9.7.3</rocksdb.version>
-        <!-- SQL Server JDBC 驱动版本策略：mssql-jdbc 支持 SQL Server 2008 R2+ -->
+        <!-- SQL Server JDBC 椹卞姩鐗堟湰绛栫暐锛歮ssql-jdbc 鏀寔 SQL Server 2008 R2+ -->
         <mssql-jdbc.version>12.6.1.jre11</mssql-jdbc.version>
-        <!-- jTDS 兼容层：支持 SQL Server 2000/2005 等老版本 -->
+        <!-- jTDS 鍏煎灞傦細鏀寔 SQL Server 2000/2005 绛夎€佺増鏈?-->
         <jtds.version>1.3.1</jtds.version>
     </properties>
 </project>

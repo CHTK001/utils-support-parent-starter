@@ -19,7 +19,7 @@ import java.util.Set;
  * @since 2026/11/24
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
 public class DatabaseBackupConfig {
 
     // ==================== 数据库连接 ====================
@@ -49,6 +49,18 @@ public class DatabaseBackupConfig {
      */
     private String schema;
 
+    /**
+     * 备份模式：{@code auto}（默认，原生工具优先、不可用/失败回落 JDBC）、
+     * {@code native}（强制原生，仍允许失败兜底）、{@code jdbc}（强制 JDBC）。
+     */
+    @Builder.Default
+    private String backupMode = "auto";
+
+    /**
+     * 该数据库族的客户端工具配置（由上层按库族注入，原生备份使用；JDBC 兜底忽略）。
+     */
+    private DatabaseToolConfig toolConfig;
+
     // ==================== 备份范围 ====================
 
     /**
@@ -62,6 +74,13 @@ public class DatabaseBackupConfig {
      */
     @Builder.Default
     private Set<String> excludeTables = Set.of();
+
+    /**
+     * 是否导出表数据：默认 true（结构 + 数据）；false 时只导出建表语句，
+     * 不写 INSERT，用于「仅表结构」备份。
+     */
+    @Builder.Default
+    private boolean includeData = true;
 
     /**
      * 数据导出批次大小（每 N 行 flush 一次到磁盘）

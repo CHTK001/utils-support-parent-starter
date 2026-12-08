@@ -23,6 +23,7 @@
         <module>utils-support-retrofit-starter</module>
         <module>utils-support-dht-starter</module>
         <module>utils-support-duckduckgo-starter</module>
+        <module>utils-support-agnes-starter</module>
         <module>utils-support-webdav-starter</module>
         <module>utils-support-rpc-sofa-starter</module>
         <module>utils-support-rpc-json-starter</module>
@@ -30,12 +31,12 @@
         <module>utils-support-rpc-zmq-starter</module>
         <module>utils-support-kitesurf-starter</module>
         <module>utils-support-playwright-starter</module>
+        <module>utils-support-playwright-osgi-bundle</module>
         <module>utils-support-jvppeteer-starter</module>
         <module>utils-support-cdp-starter</module>
         <module>utils-support-kimi-starter</module>
         <module>utils-support-armeria-starter</module>
         <module>utils-support-sinch-starter</module>
-        <module>utils-support-quarkus-starter</module>
         <module>utils-support-jrebel-starter</module>
         <module>utils-support-socketio-starter</module>
         <module>utils-support-rsocket-starter</module>

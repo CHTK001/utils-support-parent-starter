@@ -198,7 +198,9 @@ public class DemoApplication {
 - 客户端创建后登记到 `OpenTelemetryClientHolder`（供 SPI 引擎读取）；容器关闭时 `unregister(null)` 注销。
 - 初始化日志：`[OpenTelemetry] 客户端初始化: {服务名} (采样器 {}, 采样比 {})`。
 
-### 3.2 纯 SDK（不依赖 Spring）
+### 3.2 纯 SDK（无需 Spring 容器）
+
+> 该用法不要求 Spring 容器；但本模块 POM 仍以 `compile` 声明 `spring-boot-autoconfigure` 供自动配置使用，依赖树里会带上它。
 
 ```java
 import com.chua.opentelemetry.support.client.OpenTelemetryClient;

@@ -47,7 +47,7 @@ pom 中的官方描述：*运行时协议抽象：Endpoint/Protocol/Software/End
 | --- | --- | --- |
 | 内容 | APM 传输链路与链路追踪的**共享值对象 + 枚举**：`Endpoint`、`EndpointKind`、`Protocol`、`Software`、`TransmissionRecord`、`Span`、`SpanEvent`、`Trace`、`StatusCode`、`DependencyEdge` | 不包含 APM Handler、Agent 入口或字节码插桩逻辑 |
 | 行为 | 端口号→协议推断（`Protocol.inferByPort`）、端点去重标识（`Endpoint.nodeId`）、依赖边聚合统计（`DependencyEdge.record/avgDuration`）、SkyWalking `sw8` 头生成/解析/上下文恢复（`SkyWalkingPropagator`） | 不做链路数据存储、上报、查询或可视化 |
-| 依赖 | 仅依赖同版本 `utils-support-runtime-plugin`、`utils-support-common-starter` 与 `lombok`（provided） | 不依赖 Spring、数据库驱动、具体中间件客户端 |
+| 依赖 | 仅依赖同版本 `utils-support-common-starter` 与 `lombok`（provided） | 不依赖 Spring、数据库驱动、具体中间件客户端；也不依赖 `runtime-plugin`（方向相反） |
 
 **判断口径**：所有 APM Handler（套接字层、应用层）都往这里放"协议数据模型"；需要采集、插桩、上报能力的，去 runtime 体系的其他模块（见第 7 节边界）。
 
@@ -249,7 +249,6 @@ public class ProtocolDemo {
 
 | 依赖 | 版本 | 说明 |
 | --- | --- | --- |
-| `com.chua:utils-support-runtime-plugin` | `${project.version}`（4.0.0.51） | runtime 插件基础 |
 | `com.chua:utils-support-common-starter` | `${project.version}`（4.0.0.51） | 基础工具：`StringUtils`、`ReflectUtils`、`Wraps` 等 |
 | `org.projectlombok:lombok` | `${lombok.version}`，`provided` | 生成 `@Data` / `@Builder` 等 |
 | `org.slf4j:slf4j-api` | 由父 pom 统一管理 | 日志门面（继承自 `utils-support-runtime-parent`） |

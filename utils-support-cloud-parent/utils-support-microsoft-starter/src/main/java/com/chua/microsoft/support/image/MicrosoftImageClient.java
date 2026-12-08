@@ -218,12 +218,15 @@ public BufferedImage generate(String prompt) {
         if (StringUtils.isBlank(actualPrompt)) {
             throw new IllegalArgumentException("提示词不能为空");
         }
-        String actualModel = model != null ? model : "dall-e-3";
+        String appKey = setting.getAppKey();
+        if (StringUtils.isBlank(appKey)) {
+            throw new IllegalStateException("Azure OpenAI 需要 api-key 凭据");
+        }
+        // Azure OpenAI 由资源部署决定模型，请求体不含 model 字段；model(...) 仅作本地标识
         String sizeStr = buildSize();
         // 构建请求体
         var bodyBuilder = new StringBuilder();
-        bodyBuilder.append("{\"model\":\"").append(actualModel)
-                .append("\",\"prompt\":\"").append(escapeJson(actualPrompt))
+        bodyBuilder.append("{\"prompt\":\"").append(escapeJson(actualPrompt))
                 .append("\",\"n\":1")
                 .append(",\"size\":\"").append(sizeStr).append("\"");
         if (StringUtils.isNotBlank(quality)) {
@@ -236,7 +239,7 @@ public BufferedImage generate(String prompt) {
         String requestBody = bodyBuilder.toString();
         ClientResponse response = HttpClientFactory.of(normalizeBaseUrl())
                 .path("/openai/images/generations?api-version=" + API_VERSION)
-                .header("api-key", setting.getAppKey())
+                .header("api-key", appKey)
                 .json()
                 .connectTimeout(30000)
                 .readTimeout(120000)
@@ -282,9 +285,14 @@ public BufferedImage generate(String prompt) {
         if (bytes == null || bytes.length == 0) {
             throw new IOException("下载 Azure 图片失败: 响应体为空");
         }
+        BufferedImage image;
         try (InputStream in = new ByteArrayInputStream(bytes)) {
-            return ImageIO.read(in);
+            image = ImageIO.read(in);
         }
+        if (image == null) {
+            throw new IOException("下载 Azure 图片失败: 内容无法解码为图片");
+        }
+        return image;
     }
 
     /**

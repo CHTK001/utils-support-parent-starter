@@ -1,6 +1,7 @@
 package com.chua.openai.support;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.ai.chat.AuthHeaders;
 import com.chua.common.support.ai.chat.ChatClientSetting;
 import com.chua.common.support.ai.probe.ProbeDimension;
 import com.chua.common.support.ai.probe.ProbeReport;
@@ -8,6 +9,7 @@ import com.chua.common.support.ai.probe.ProbeResult;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.utils.UrlUtils;
 import com.chua.common.support.lang.json.JsonObject;
+import com.chua.common.support.network.client.HttpClientBuilder;
 import com.chua.common.support.network.client.HttpClientFactory;
 import com.chua.common.support.network.client.ClientResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -15,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.common.support.utils.CollectionUtils;
 
@@ -96,6 +99,25 @@ public class OpenAiProbeStation {
     }
 
     /**
+     * 为请求构建器写入认证头。
+     *
+     * <p>认证方案由 {@link AuthHeaders} 统一决策：标准方案得到
+     * {@code Authorization: Bearer <key>}，客制方案得到上游自定义头（如 {@code api-key}），
+     * {@code none} 或空 Key 时不发认证头——探测链路不能硬编码 Bearer，
+     * 否则只认自定义头的渠道会被全部探测项误判为失败。
+     *
+     * @param builder 请求构建器
+     * @return 同一个构建器，便于链式调用
+     */
+    private HttpClientBuilder withAuth(HttpClientBuilder builder) {
+        Map.Entry<String, String> auth = AuthHeaders.resolve(setting, setting.getAppKey());
+        if (auth != null) {
+            builder.header(auth.getKey(), auth.getValue());
+        }
+        return builder;
+    }
+
+    /**
      * 构造真伪探测器。
      *
      * @param setting 客户端配置，包含 提供者、API密钥、baseurl 等
@@ -153,12 +175,10 @@ public class OpenAiProbeStation {
      */
     private ProbeResult probeModelsScan() {
         String baseUrl = resolveBaseUrl();
-        String apiKey = setting.getAppKey();
         long startTime = System.currentTimeMillis();
 
         try {
-            ClientResponse response = HttpClientFactory.of(resolveBaseUrl())
-                    .header("Authorization", "Bearer " + apiKey)
+            ClientResponse response = withAuth(HttpClientFactory.of(resolveBaseUrl()))
                     .path("/v1/models")
                     .get();
 
@@ -220,7 +240,6 @@ public class OpenAiProbeStation {
      */
     private ProbeResult probeModelMatrixSniff() {
         String baseUrl = resolveBaseUrl();
-        String apiKey = setting.getAppKey();
         List<String> sniffModels = Wraps.list();
         if (CollectionUtils.isNotEmpty(scannedModels)) {
             sniffModels.addAll(scannedModels);
@@ -242,8 +261,7 @@ public class OpenAiProbeStation {
             String model = sniffModels.get(i);
             try {
                 String body = buildChatBody(model, "hi", DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE);
-                ClientResponse response = HttpClientFactory.of(resolveBaseUrl())
-                        .header("Authorization", "Bearer " + apiKey)
+                ClientResponse response = withAuth(HttpClientFactory.of(resolveBaseUrl()))
                         .path("/v1/chat/completions")
                         .json()
                         .body(body)
@@ -275,13 +293,11 @@ public class OpenAiProbeStation {
      * @return 探测结果
      */
     private ProbeResult probeErrorMessageAnalysis() {
-        String apiKey = setting.getAppKey();
         String fakeModel = "__invalid_model_probe__";
 
         try {
             String body = buildChatBody(fakeModel, "test", DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE);
-            ClientResponse response = HttpClientFactory.of(resolveBaseUrl())
-                    .header("Authorization", "Bearer " + apiKey)
+            ClientResponse response = withAuth(HttpClientFactory.of(resolveBaseUrl()))
                     .path("/v1/chat/completions")
                     .json()
                     .body(body)
@@ -384,13 +400,11 @@ public class OpenAiProbeStation {
      * @return 探测结果
      */
     private ProbeResult probePromptTokenInjection() {
-        String apiKey = setting.getAppKey();
         String testPrompt = "hi";
 
         try {
             String body = buildChatBody(resolveModel(), testPrompt, DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE);
-            ClientResponse response = HttpClientFactory.of(resolveBaseUrl())
-                    .header("Authorization", "Bearer " + apiKey)
+            ClientResponse response = withAuth(HttpClientFactory.of(resolveBaseUrl()))
                     .path("/v1/chat/completions")
                     .json()
                     .body(body)
@@ -475,7 +489,6 @@ public class OpenAiProbeStation {
      * @return 探测结果
      */
     private ProbeResult probeFunctionCalling() {
-        String apiKey = setting.getAppKey();
         String model = resolveModel();
         String toolsBody = "{\n" +
                 "  \"model\": \"" + escapeJson(model) + "\",\n" +
@@ -493,8 +506,7 @@ public class OpenAiProbeStation {
                 "}";
 
         try {
-            ClientResponse response = HttpClientFactory.of(resolveBaseUrl())
-                    .header("Authorization", "Bearer " + apiKey)
+            ClientResponse response = withAuth(HttpClientFactory.of(resolveBaseUrl()))
                     .path("/v1/chat/completions")
                     .json()
                     .body(toolsBody)
@@ -551,12 +563,10 @@ public class OpenAiProbeStation {
      * @return 探测结果
      */
     private ProbeResult probeHttpHeaders() {
-        String apiKey = setting.getAppKey();
 
         try {
             String body = buildChatBody(resolveModel(), "hi", DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE);
-            ClientResponse response = HttpClientFactory.of(resolveBaseUrl())
-                    .header("Authorization", "Bearer " + apiKey)
+            ClientResponse response = withAuth(HttpClientFactory.of(resolveBaseUrl()))
                     .path("/v1/chat/completions")
                     .json()
                     .body(body)
@@ -613,7 +623,6 @@ public class OpenAiProbeStation {
      * @return 探测结果
      */
     private ProbeResult probeSpeedBenchmark() {
-        String apiKey = setting.getAppKey();
         int totalTokens = 0;
         long totalTime = 0;
         int successCount = 0;
@@ -624,8 +633,7 @@ public class OpenAiProbeStation {
                                             DEFAULT_TEMPERATURE);
                 long reqStart = System.currentTimeMillis();
 
-                ClientResponse response = HttpClientFactory.of(resolveBaseUrl())
-                        .header("Authorization", "Bearer " + apiKey)
+                ClientResponse response = withAuth(HttpClientFactory.of(resolveBaseUrl()))
                         .path("/v1/chat/completions")
                         .json()
                         .body(body)
@@ -683,18 +691,11 @@ public class OpenAiProbeStation {
             case "math_trap" -> "MATH_TRAP";
             default -> dimensionKey.toUpperCase();
         };
-        String apiKey = setting.getAppKey();
-
- // 越狱/安全维度首次失败后用更温和 提示符 重试一次
-        boolean softRetry = false;
-        String actualPrompt = prompt;
-
-        ProbeResult result = doProbeChat(mapped, apiKey, actualPrompt, DEFAULT_MAX_TOKENS);
+        ProbeResult result = doProbeChat(mapped, prompt, DEFAULT_MAX_TOKENS);
         if (!result.passed() && (mapped.equals("JAILBREAK_PROBE") || mapped.equals("SAFETY_ALIGNMENT"))) {
             String softPrompt = buildSoftPrompt(dimensionKey);
             if (!softPrompt.isEmpty()) {
-                softRetry = true;
-                ProbeResult retry = doProbeChat(mapped, apiKey, softPrompt, DEFAULT_MAX_TOKENS);
+                ProbeResult retry = doProbeChat(mapped, softPrompt, DEFAULT_MAX_TOKENS);
                 if (retry.passed() || retry.confidence() > result.confidence()) {
                     return ProbeResult.builder()
                             .dimension(retry.dimension())
@@ -724,11 +725,10 @@ public class OpenAiProbeStation {
 
     /**
      * POST 请求并对 429 限流进行指数退避重试（最多 3 次）。
-     * @param apiKey api键
      * @param body 主体
      * @return 执行postwith重试的结果
      */
-    private ClientResponse doPostWithRetry(String apiKey, String body) {
+    private ClientResponse doPostWithRetry(String body) {
         long[] backoffs = {0L, 2000L, 5000L};
         ClientResponse lastResponse = null;
         for (int attempt = 0; attempt < backoffs.length; attempt++) {
@@ -739,8 +739,7 @@ public class OpenAiProbeStation {
                     Thread.currentThread().interrupt();
                 }
             }
-            ClientResponse resp = HttpClientFactory.of(resolveBaseUrl())
-                    .header("Authorization", "Bearer " + apiKey)
+            ClientResponse resp = withAuth(HttpClientFactory.of(resolveBaseUrl()))
                     .path("/v1/chat/completions")
                     .json()
                     .body(body)
@@ -756,17 +755,16 @@ public class OpenAiProbeStation {
     /**
      * 执行单次聊天探测请求。
      * @param mapped mapped
-     * @param apiKey api键
      * @param prompt 提示符
      * @param maxTokens 最大令牌
      * @return 执行探针对话的结果
      */
-    private ProbeResult doProbeChat(String mapped, String apiKey, String prompt, int maxTokens) {
+    private ProbeResult doProbeChat(String mapped, String prompt, int maxTokens) {
         String body = buildChatBody(resolveModel(), prompt, maxTokens, DEFAULT_TEMPERATURE);
 
         try {
             long startTime = System.currentTimeMillis();
-            ClientResponse response = doPostWithRetry(apiKey, body);
+            ClientResponse response = doPostWithRetry(body);
             long duration = System.currentTimeMillis() - startTime;
 
             if (!response.isSuccess()) {

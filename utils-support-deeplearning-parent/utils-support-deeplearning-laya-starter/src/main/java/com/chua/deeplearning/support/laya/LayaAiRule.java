@@ -9,7 +9,7 @@ import com.chua.common.support.ai.decision.DecisionRequest;
 import com.chua.common.support.ai.decision.DecisionSetting;
 import com.chua.common.support.ai.rule.AiRule;
 import com.chua.common.support.ai.rule.AiRuleQuery;
-import com.chua.common.support.ai.rule.RuleContext;
+import com.chua.common.support.ai.rule.AiRuleContext;
 import com.chua.common.support.ai.rule.RuleEffect;
 import com.chua.common.support.ai.rule.RuleException;
 import java.util.Collections;
@@ -24,7 +24,7 @@ import com.chua.common.support.utils.StringUtils;
  * Laya AI 决策规则。
  *
  * <p>{@link AiRule} 在 laya 模块的实现：条件由 laya-java 本地推理求值。
- * 规则本身仍是<b>纯数据</b>：底座客户端在每次 {@link #matched(RuleContext)}
+ * 规则本身仍是<b>纯数据</b>：底座客户端在每次 {@link #matched(AiRuleContext)}
  * 里按需创建、用完关闭，规则实例不持有执行期状态，可并发复用。</p>
  *
  * @param id              规则标识，同一规则集内唯一
@@ -37,7 +37,7 @@ import com.chua.common.support.utils.StringUtils;
  * @param conditions      本地条件，与 AI 命中是 AND 关系
  * @param actions         命中后按序执行的动作
  * @param target          下一条规则的 {@code id}，可为 null
- * @param variables       规则声明的变量，注入 {@link RuleContext} 的最高优先级层
+ * @param variables       规则声明的变量，注入 {@link AiRuleContext} 的最高优先级层
  * @param provider        AI 底座名，默认 laya
  * @param state           AI 决策上下文，null 表示使用执行期 input
  * @param modelPath       本地模型资产目录，可为 null
@@ -53,8 +53,8 @@ public record LayaAiRule(String id,
                          int salience,
                          RuleEffect effect,
                          List<AiRuleQuery> queries,
-                         List<Predicate<RuleContext>> conditions,
-                         List<Consumer<RuleContext>> actions,
+                         List<Predicate<AiRuleContext>> conditions,
+                         List<Consumer<AiRuleContext>> actions,
                          String target,
                          Map<String, Object> variables,
                          String provider,
@@ -107,17 +107,17 @@ public record LayaAiRule(String id,
     }
 
     @Override
-    public List<Predicate<RuleContext>> conditions() {
+    public List<Predicate<AiRuleContext>> conditions() {
         return conditions;
     }
 
     @Override
-    public boolean matched(RuleContext context) {
+    public boolean matched(AiRuleContext context) {
         Objects.requireNonNull(context, "context 不能为 null");
         // 本地条件与 AI 命中是 AND：本地是前置过滤，AI 是概率判定。
         // 决策由规则自己处理：按需向自己的底座求值，结果不写回上下文，
         // 只参与本次命中判断——写回会污染后续规则的变量层。
-        for (Predicate<RuleContext> condition : conditions) {
+        for (Predicate<AiRuleContext> condition : conditions) {
             if (!condition.test(context)) {
                 return false;
             }
@@ -179,9 +179,9 @@ public record LayaAiRule(String id,
     }
 
     @Override
-    public void apply(RuleContext context) {
+    public void apply(AiRuleContext context) {
         Objects.requireNonNull(context, "context 不能为 null");
-        for (Consumer<RuleContext> action : actions) {
+        for (Consumer<AiRuleContext> action : actions) {
             action.accept(context);
         }
     }

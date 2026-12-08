@@ -20,11 +20,6 @@
             <groupId>com.linecorp.armeria</groupId>
             <artifactId>armeria</artifactId>
         </dependency>
-        <!-- 使用项目的 netty-all 统一版本 -->
-        <dependency>
-            <groupId>io.netty</groupId>
-            <artifactId>netty-all</artifactId>
-        </dependency>
 
     </dependencies>
 </project>

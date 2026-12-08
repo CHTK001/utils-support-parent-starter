@@ -47,18 +47,45 @@ public class JdbcSqlExecutor implements SqlExecutor {
     private final JdbcEngine engine;
 
     /**
-     * 构造 JDBC SQL 执行器。
+     * 执行器绑定的数据源名称；为空时按引擎默认数据源解析。
+     * <p>每次执行都要重新取连接，若这里不记名字，
+     * {@link JdbcEngine#getExecutor(String)} 返回的执行器会固定打到默认数据源。</p>
+     */
+    private final String dataSourceName;
+
+    /**
+     * 构造绑定默认数据源的 JDBC SQL 执行器。
      *
      * @param engine 所属 JDBC 引擎，用于获取连接与方言
      */
     public JdbcSqlExecutor(JdbcEngine engine) {
+        this(engine, null);
+    }
+
+    /**
+     * 构造绑定指定数据源的 JDBC SQL 执行器。
+     *
+     * @param engine         所属 JDBC 引擎，用于获取连接与方言
+     * @param dataSourceName 数据源名称，为空时按引擎默认数据源解析
+     */
+    public JdbcSqlExecutor(JdbcEngine engine, String dataSourceName) {
         this.engine = engine;
+        this.dataSourceName = dataSourceName;
+    }
+
+    /**
+     * 取本次执行使用的数据源名称。
+     *
+     * @return 数据源名称，未绑定时返回引擎默认数据源
+     */
+    private String dataSourceName() {
+        return dataSourceName != null ? dataSourceName : engine.getDefaultDataSourceName();
     }
 
     @Override
     public List<Map<String, Object>> query(String sql, Object... params) {
         List<Map<String, Object>> result = Wraps.list();
-        try (Connection conn = engine.getJdbcConnection();
+        try (Connection conn = engine.getJdbcConnection(dataSourceName());
              PreparedStatement ps = conn.prepareStatement(sql)) {
             bindParams(ps, params);
             try (ResultSet rs = ps.executeQuery()) {
@@ -85,7 +112,7 @@ public class JdbcSqlExecutor implements SqlExecutor {
     @Override
     public <T> List<T> query(String sql, Class<T> rowType, Object... params) {
         List<T> result = Wraps.list();
-        try (Connection conn = engine.getJdbcConnection();
+        try (Connection conn = engine.getJdbcConnection(dataSourceName());
              PreparedStatement ps = conn.prepareStatement(sql)) {
             bindParams(ps, params);
             try (ResultSet rs = ps.executeQuery()) {
@@ -125,7 +152,7 @@ public class JdbcSqlExecutor implements SqlExecutor {
 
     @Override
     public int execute(String sql, Object... params) {
-        try (Connection conn = engine.getJdbcConnection();
+        try (Connection conn = engine.getJdbcConnection(dataSourceName());
              PreparedStatement ps = conn.prepareStatement(sql)) {
             bindParams(ps, params);
             return ps.executeUpdate();
@@ -136,7 +163,7 @@ public class JdbcSqlExecutor implements SqlExecutor {
 
     @Override
     public int[] batch(String sql, List<Object[]> batchParams) {
-        try (Connection conn = engine.getJdbcConnection()) {
+        try (Connection conn = engine.getJdbcConnection(dataSourceName())) {
             boolean prevAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -183,7 +210,7 @@ public class JdbcSqlExecutor implements SqlExecutor {
         // 尾部 ORDER BY，计数语义不变。
         String countSql = "SELECT COUNT(*) FROM ("
                 + trimSql(stripTrailingOrderBy(sql)) + ") " + COUNT_ALIAS;
-        try (Connection conn = engine.getJdbcConnection();
+        try (Connection conn = engine.getJdbcConnection(dataSourceName());
              PreparedStatement ps = conn.prepareStatement(countSql)) {
             bindParams(ps, params);
             try (ResultSet rs = ps.executeQuery()) {
@@ -361,9 +388,9 @@ public class JdbcSqlExecutor implements SqlExecutor {
      * @return 返回值
     */
     private String buildPageSql(String sql, Pagination pagination) {
-        Dialect dialect = engine.getDialect(engine.getDefaultDataSourceName());
+        Dialect dialect = engine.getDialect(dataSourceName());
         if (dialect == null) {
-            throw new IllegalStateException("数据源 '" + engine.getDefaultDataSourceName()
+            throw new IllegalStateException("数据源 '" + dataSourceName()
                     + "' 未注册方言，无法生成安全分页 SQL（拒绝返回未分页全量结果）");
         }
         return dialect.processSql(sql, pagination);

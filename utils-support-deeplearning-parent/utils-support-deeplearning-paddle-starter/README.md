@@ -224,7 +224,7 @@ com.chua.common.support.ai.feature.FeatureClient
 
 | 扩展点 | 本模块的注册 | 何时扩展 |
 | --- | --- | --- |
-| `ModelRegistrar` | `PaddleModelRegistrar`（批量登记 14 个模型） | 新增飞桨模型：写一个 DJL `Translator`，在 `registerAll()` 中 `reg(...)`；或在自己的模块实现 `ModelRegistrar` 向 `ModelRegistry` 注册 |
+| `ModelRegistrar` | `PaddleModelRegistrar`（批量登记 15 个模型） | 新增飞桨模型：写一个 DJL `Translator`，在 `registerAll()` 中 `reg(...)`；或在自己的模块实现 `ModelRegistrar` 向 `ModelRegistry` 注册 |
 | `FeatureClient` | `PaddleFeatureClient`（SPI 名 `paddle`） | 接入新的本地特征引擎：继承 `AbstractLocalFeatureClient`，`@Spi("名字")` 标注并在 `META-INF/extensions/com.chua.common.support.ai.feature.FeatureClient` 登记 `<名字>=<全限定类名>` |
 
 ---

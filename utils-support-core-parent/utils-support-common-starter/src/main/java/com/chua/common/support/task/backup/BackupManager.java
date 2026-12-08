@@ -37,6 +37,11 @@ import java.util.List;
 public class BackupManager {
 
     /**
+     * 数据库/表备份调度器（原生优先、JDBC 兜底）。
+     */
+    private final DatabaseBackupDispatcher databaseDispatcher = new DatabaseBackupDispatcher();
+
+    /**
      * 使用默认策略（daily）执行备份
      *
      * @param config 备份配置
@@ -56,7 +61,7 @@ public class BackupManager {
      * @return 备份结果
      */
     public BackupResult backup(BackupConfig config, String strategyType) {
-        BackupStrategy strategy = findStrategy(strategyType);
+        BackupProvider strategy = findProvider(strategyType);
         return strategy.execute(config);
     }
 
@@ -68,7 +73,7 @@ public class BackupManager {
      * @return 备份结果
      */
     public BackupResult backupIncremental(BackupConfig config, long lastBackupTime) {
-        BackupStrategy strategy = findStrategy("directory");
+        BackupProvider strategy = findProvider("directory");
         return strategy.executeIncremental(config, lastBackupTime);
     }
 
@@ -106,43 +111,48 @@ public class BackupManager {
     }
 
     /**
-     * 执行数据库备份
+     * 执行数据库级备份。
      *
-     * <p>对配置的数据库做逻辑备份（导出建表语句与全量数据）。
-     * 通过 SPI 查找 type=database 的策略实现，命中内置/自定义
-     * {@link DatabaseBackupStrategy} 时使用数据库配置执行；
-     * 自定义实现不支持数据库配置时回退内置实现。
+     * <p>调度器按 JDBC URL 选择数据库族原生实现（mysqldump / pg_dump / 文件快照等）；
+     * 原生工具缺失或执行失败时自动回落 JDBC 逻辑导出。结果通过 mode/fallback 标记实际路径。
      *
      * @param config 数据库备份配置
      * @return 备份结果
      */
     public BackupResult backupDatabase(DatabaseBackupConfig config) {
-        BackupStrategy strategy = findStrategy("database");
-        if (strategy instanceof DatabaseBackupStrategy databaseStrategy) {
-            return databaseStrategy.execute(config);
-        }
-        log.warn("[backup] 自定义 database 策略不支持 DatabaseBackupConfig，回退内置实现");
-        return new DatabaseBackupStrategy().execute(config);
+        return databaseDispatcher.backupDatabase(config);
     }
 
     /**
-     * 恢复数据库备份
+     * 执行表级备份。
      *
-     * <p>将 {@link DatabaseBackupStrategy} 导出的 SQL 脚本（或其 ZIP 归档）
-     * 恢复到目标数据库。通过 SPI 查找 type=database 的策略实现，
-     * 命中内置/自定义 {@link DatabaseBackupStrategy} 时使用其恢复能力；
-     * 自定义实现不支持恢复时回退内置实现。
+     * <p>原生工具支持表清单时优先使用原生命令，否则回落 JDBC 表级导出。
+     *
+     * @param config 表备份配置
+     * @return 备份结果
+     */
+    public BackupResult backupTables(TableBackupConfig config) {
+        return databaseDispatcher.backupTables(config);
+    }
+
+    /**
+     * 读取数据库表清单（与备份同一套 include/exclude 规则）。
+     *
+     * @param config 数据库备份配置
+     * @return 表名列表
+     */
+    public List<String> listTables(DatabaseBackupConfig config) {
+        return databaseDispatcher.listTables(config);
+    }
+
+    /**
+     * 恢复数据库备份（当前统一走 JDBC 恢复；原生恢复失败不自动重放）。
      *
      * @param config 数据库恢复配置
      * @return 恢复结果
      */
     public DatabaseRestoreResult restoreDatabase(DatabaseRestoreConfig config) {
-        BackupStrategy strategy = findStrategy("database");
-        if (strategy instanceof DatabaseBackupStrategy databaseStrategy) {
-            return databaseStrategy.restore(config);
-        }
-        log.warn("[backup] 自定义 database 策略不支持数据库恢复，回退内置实现");
-        return new DatabaseBackupStrategy().restore(config);
+        return databaseDispatcher.restoreDatabase(config);
     }
 
     // ==================== 预检 / 校验 / 历史 ====================
@@ -197,7 +207,7 @@ public class BackupManager {
      * @return 清理的文件数
      */
     public int cleanExpired(BackupConfig config) {
-        return findStrategy("daily").cleanExpired(config);
+        return findProvider("daily").cleanExpired(config);
     }
 
     /**
@@ -207,7 +217,7 @@ public class BackupManager {
      * @return 备份文件列表
      */
     public List<Path> listBackups(BackupConfig config) {
-        return findStrategy("daily").listBackups(config);
+        return findProvider("daily").listBackups(config);
     }
 
     // ==================== 恢复操作 ====================
@@ -261,11 +271,11 @@ public class BackupManager {
     /**
      * 通过 SPI 查找策略实现
      * @param type 类型
-     * @return findStrategy的结果
+     * @return findProvider的结果
      */
-    private BackupStrategy findStrategy(String type) {
+    private BackupProvider findProvider(String type) {
         try {
-            BackupStrategy strategy = ServiceProvider.of(BackupStrategy.class)
+            BackupProvider strategy = ServiceProvider.of(BackupProvider.class)
                     .getExtension(type);
             if (strategy != null) {
                 return strategy;
@@ -277,7 +287,7 @@ public class BackupManager {
         return switch (type) {
             case "directory" -> new DirectoryBackup();
             case "polled" -> new PolledDirectoryBackup();
-            default -> new DefaultDailyBackupStrategy();
+            default -> new DefaultDailyBackupProvider();
         };
     }
 }

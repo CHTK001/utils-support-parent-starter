@@ -330,10 +330,14 @@ public class MossImageClient implements ImageClient {
         }
         bodyBuilder.append("}");
         String requestBody = bodyBuilder.toString();
+        String appKey = setting.getAppKey();
+        if (StringUtils.isBlank(appKey)) {
+            throw new IllegalStateException("MOSI 文生图需要 API Key（凭据 api_key）");
+        }
         String url = normalizeBaseUrl() + "/v1/images/generations";
         log.debug("MOSI 文生图请求: url={}, model={}, size={}", url, actualModel, sizeStr);
         ClientResponse response = HttpClientFactory.of(url)
-                .header("Authorization", "Bearer " + setting.getAppKey())
+                .header("Authorization", "Bearer " + appKey)
                 .json()
                 .connectTimeout(30000)
                 .readTimeout(900000)
@@ -379,9 +383,14 @@ public class MossImageClient implements ImageClient {
         if (bytes == null || bytes.length == 0) {
             throw new IOException("MOSI 图片下载失败: 响应体为空");
         }
+        BufferedImage image;
         try (InputStream in = new ByteArrayInputStream(bytes)) {
-            return ImageIO.read(in);
+            image = ImageIO.read(in);
         }
+        if (image == null) {
+            throw new IOException("MOSI 图片解码失败: 内容不是可识别的图片格式");
+        }
+        return image;
     }
 
     /**

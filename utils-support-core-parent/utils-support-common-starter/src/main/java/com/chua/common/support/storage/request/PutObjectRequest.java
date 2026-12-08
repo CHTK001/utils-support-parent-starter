@@ -41,11 +41,7 @@ import com.chua.common.support.utils.StringUtils;
  *     .fileName("data.csv")
  *     .inputStream(inputStream)
  *     .build();
- * }</pre>ctRequest req3 = PutObjectRequest.builder()
- *     .fileName("data.csv")
- *     .inputStream(inputStream)
- *     .build();
- * }
+ * }</pre>
  *
  * @author CH
  * @since 1.0

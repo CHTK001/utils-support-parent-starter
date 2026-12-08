@@ -32,7 +32,7 @@ import com.chua.deeplearning.support.onnx.GpuHelper;
  * @since 4.0.0.42
  */
 @Slf4j
-public class PpWordRotateTranslator implements ITranslator<byte[], DirectionInfo> {
+public class PpWordRotateTranslator implements ITranslator<byte[], DirectionInfo>, AutoCloseable {
 
     /**
      * 缩放宽度

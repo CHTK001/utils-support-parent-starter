@@ -10,6 +10,7 @@ import org.apache.commons.fileupload2.core.DiskFileItemFactory;
 import org.apache.commons.fileupload2.core.FileItemInput;
 import org.apache.commons.fileupload2.core.FileItemInputIterator;
 import org.apache.commons.fileupload2.core.RequestContext;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.fileupload2.jakarta.JakartaServletFileUpload;
 
 import java.io.ByteArrayInputStream;
@@ -28,6 +29,7 @@ import java.util.Map;
  */
 @Spi("fileupload")
 @SpiDescribe("Apache Commons FileUpload2 解析器")
+@Slf4j
 public class ApacheMultipartParser implements MultipartParser {
 
     /**
@@ -97,7 +99,8 @@ public class ApacheMultipartParser implements MultipartParser {
                 files.add(new FormFile(fieldName, fileName, fileContentType, data));
             }
         } catch (IOException e) {
-            // 解析失败返回空列表
+            // 解析失败返回已解析的部分结果，异常必须留痕，避免上传静默丢失
+            log.warn("multipart 文件解析失败, contentType={}, 已解析 {} 个文件", contentType, files.size(), e);
         }
         return files;
     }
@@ -158,7 +161,8 @@ public class ApacheMultipartParser implements MultipartParser {
                         new String(readAllBytes(item.getInputStream()), StandardCharsets.UTF_8));
             }
         } catch (IOException e) {
-            // 解析失败返回空
+            // 解析失败返回已解析的部分字段，异常必须留痕，避免表单静默丢失
+            log.warn("multipart 表单字段解析失败, contentType={}, 已解析 {} 个字段", contentType, fields.size(), e);
         }
         return fields;
     }
@@ -170,13 +174,14 @@ public class ApacheMultipartParser implements MultipartParser {
      * @throws IOException 异常
     */
     private byte[] readAllBytes(InputStream in) throws IOException {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) != -1) {
-            bos.write(buf, 0, n);
+        // 读取失败时也必须关闭底层流，避免文件项句柄泄漏
+        try (InputStream source = in; ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = source.read(buf)) != -1) {
+                bos.write(buf, 0, n);
+            }
+            return bos.toByteArray();
         }
-        in.close();
-        return bos.toByteArray();
     }
 }

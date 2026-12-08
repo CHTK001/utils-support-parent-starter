@@ -145,10 +145,26 @@ public class LiveProxyServer {
      * @return 代理公开路径，如 {@code /live/p/{token}}
      */
     public synchronized String open(String upstreamUrl, String injectScript) throws IOException {
+        return open(upstreamUrl, newToken(), injectScript);
+    }
+
+    /**
+     * 为上游站点建立代理会话，使用调用方指定的会话令牌，并附带业务方注入脚本
+     * （追加在引导脚本之后）。业务方把同一令牌登记进自己的会话表时，捕获回调
+     * 才能按令牌对上号（令牌即代理公开路径 /live/p/{token}/ 中的那段）。
+     *
+     * @param upstreamUrl  上游基址或完整登录页 URL
+     * @param token        会话令牌（业务方生成，需保证唯一且只含 [A-Za-z0-9._~-]）
+     * @param injectScript 业务方脚本（&lt;script&gt;...&lt;/script&gt; 或纯 JS，可为 null）
+     * @return 代理公开路径，如 {@code /live/p/{token}}
+     */
+    public synchronized String open(String upstreamUrl, String token, String injectScript) throws IOException {
         start();
         URI uri = URI.create(upstreamUrl);
         String base = uri.getScheme() + "://" + uri.getRawAuthority();
-        String token = newToken();
+        if (token == null || token.isBlank() || !token.matches("[A-Za-z0-9._~-]+")) {
+            token = newToken();
+        }
         Session session = new Session(token, base);
         session.injectScript = injectScript;
         sessions.put(token, session);

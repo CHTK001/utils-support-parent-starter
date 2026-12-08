@@ -119,7 +119,7 @@ SPI 注册名：
 
 不支持参考图、参考图强度、ControlNet 与异步任务：`referenceImage(...)`、`imageStrength(...)`、`controlType(...)`、`createTask(...)`、`queryTask(...)` 均抛 `UnsupportedOperationException`。`quality`、`style` 是空实现，仅为接口兼容。
 
-请求固定 `n=1`、`response_format=url`；客户端拿到 URL 后再下载并 `ImageIO.read` 解码，因此返回类型是 `BufferedImage`，不是原始字节。生成请求连接超时 30 秒、读取超时 900 秒；图片下载连接 30 秒、读取 120 秒。
+请求固定 `n=1`、`response_format=url`；客户端拿到 URL 后再下载并 `ImageIO.read` 解码，因此返回类型是 `BufferedImage`，不是原始字节。生成请求连接超时 30 秒、读取超时 900 秒；图片下载连接 30 秒、读取 120 秒。`appKey` 为空时 `generate` 在发起请求前抛 `IllegalStateException`（不会发送 `Bearer null`）；下载内容无法被 `ImageIO` 解码时抛异常，不会静默返回 null。
 
 ## 语音合成参数
 

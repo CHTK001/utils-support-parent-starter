@@ -49,4 +49,13 @@ public interface MultipartStorage {
      * @return 取消结果
      */
     DeleteObjectResult abort(String uploadId);
+
+    /**
+     * 清理所有未完成的分片上传会话。
+     *
+     * <p>默认实现不做任何事，供把分片暂存在本地临时目录的实现覆盖；
+     * 远端分片上传（如对象存储）没有本地残留时保持默认即可。</p>
+     */
+    default void cleanupPending() {
+    }
 }

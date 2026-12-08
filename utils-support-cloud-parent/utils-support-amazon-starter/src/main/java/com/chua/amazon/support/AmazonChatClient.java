@@ -2,6 +2,7 @@ package com.chua.amazon.support;
 
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.ai.AiUsage;
+import com.chua.common.support.ai.chat.AuthHeaders;
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.skill.SkillManager;
 import com.chua.common.support.ai.skill.SkillPrompt;
@@ -249,11 +250,11 @@ public class AmazonChatClient implements ChatClient {
         throw new UnsupportedOperationException("该服务商不支持远程文件附件");
     }
 
-/**
- * 新对话
-*/
+    /**
+     * 新对话
+     */
     @Override
-public ChatClient newChat() {
+    public ChatClient newChat() {
         this.history.clear();
         this.imageUrls.clear();
         this.externalHistory = null;
@@ -266,12 +267,6 @@ public ChatClient newChat() {
     @Override
     public String chatSync(String prompt) {
         var result = new StringBuilder();
-        /**
-         * chat
-         * @param prompt 参数
-         * @param { 参数
-         * @return 返回值
-        */
         chat(prompt, response -> {
             if (response.getState() == ChatResponse.State.STREAMING
                     && response.getContent() != null) {
@@ -286,13 +281,6 @@ public ChatClient newChat() {
     */
     @Override
     public void chat(String prompt, Consumer<ChatResponse> consumer) {
-        /**
-         * chat
-         * @param ( 参数
-         * @param consumer 参数
-         * @param prompt 参数
-         * @return 返回值
-        */
         chat(prompt, consumer, () -> {
         }, e -> {
             throw new RuntimeException("对话请求失败: " + e.getMessage(), e);
@@ -312,6 +300,15 @@ public ChatClient newChat() {
         String actualApiKey = setting.getAppKey();
 
         try {
+            // 认证方案显式要求凭据（bearer / api_key / oauth）却没给 Key 时快速失败：
+            // 否则会带着空 Authorization 发出请求，排查只剩上游 401。authScheme 为空或
+            // none 属免鉴权渠道（自建网关等），照常放行。
+            if (StringUtils.isBlank(actualApiKey)
+                    && StringUtils.isNotBlank(setting.getAuthScheme())
+                    && !AuthHeaders.isNone(setting.getAuthScheme())) {
+                throw new IllegalStateException("未配置 API Key：authScheme=" + setting.getAuthScheme()
+                        + " 需要凭据，请在渠道配置中绑定 appKey");
+            }
             long startTime = System.currentTimeMillis();
             consumer.accept(ChatResponse.builder()
                     .state(ChatResponse.State.START)
@@ -338,20 +335,16 @@ public ChatClient newChat() {
                 systemPart = ",\"system\":[{\"text\":\"" + escapeJson(actualSystem) + "\"}]";
             }
 
-            StringBuilder extraFlags = new StringBuilder();
-            if (thinking) {
-                extraFlags.append(",\"thinking\":true");
-            }
-            if (smartSearch) {
-                extraFlags.append(",\"enable_search\":true");
-            }
-
+            // Bedrock Converse API 没有顶层 thinking / enable_search 字段：
+            // 思考强度应放 additionalModelRequestFields.thinking，联网搜索根本无对应能力。
+            // 原先无条件拼进请求体会被上游判为未知字段（400），这里不再发送；
+            // 接口上的 thinking()/smartSearch() 对 Bedrock 暂为无效参数。
             String requestBody = "{\"modelId\":\"" + (model != null ? model : "anthropic.claude-3-sonnet-20240229")
                     + "\",\"messages\":" + messagesJson
                     + systemPart
                     + ",\"inferenceConfig\":{\"temperature\":" + (temperature != null ? temperature : 0.3)
                     + ",\"maxTokens\":" + (maxTokens != null ? maxTokens : 2048) + "}"
-                    + extraFlags.toString() + "}";
+                    + "}";
 
             ClientResponse response = newBuilder("/model/"
                     + (model != null ? model : "anthropic.claude-3-sonnet-20240229") + "/converse")
@@ -390,13 +383,13 @@ public ChatClient newChat() {
                         .fullContent(body)
                         .usage(usageBuilder.build())
                         .build());
+                onComplete.run();
             } else {
-                consumer.accept(ChatResponse.builder()
-                        .state(ChatResponse.State.ERROR)
-                        .errorMessage("Bedrock API 返回错误: " + response.getStatusCode() + " - " + body)
-                        .build());
+                // 非 200 是失败，不能当完成回调：否则上层会把失败回合当成功收尾。
+                // 交给外层 catch 统一发一次 ERROR + onError，避免 onError 抛异常时被再捕获而重复回调。
+                throw new IllegalStateException("Bedrock API 返回错误: "
+                        + response.getStatusCode() + " - " + body);
             }
-            onComplete.run();
 
         } catch (Exception e) {
             log.error("AWS Bedrock 对话请求失败: {}", e.getMessage(), e);
@@ -433,11 +426,32 @@ public ChatClient newChat() {
      * @return 转义后的字符串
      */
     private static String escapeJson(String input) {
-        return input.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t");
+        if (input == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(input.length() + 16);
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case '"' -> sb.append("\\\"");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                default -> {
+                    if (c < 0x20) {
+                        // 其余 U+0000-U+001F 控制字符在 JSON 字符串里必须转义，
+                        // 否则请求体非法，上游直接 400
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        return sb.toString();
     }
 
     /**

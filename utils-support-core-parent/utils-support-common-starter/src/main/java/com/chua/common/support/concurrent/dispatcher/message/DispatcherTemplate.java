@@ -235,28 +235,31 @@ public class DispatcherTemplate implements MessageQueueTemplate {
             return;
         }
         Message message = body instanceof Message msg ? msg : messageOf(body);
-        int manual = (int) list.stream().filter(subscription -> !subscription.autoAck()).count();
-        AtomicInteger pending = new AtomicInteger(manual);
-        AtomicBoolean failed = new AtomicBoolean();
+        // 统一聚合所有处理器（自动 + 手动）的确认结果：任一失败 → 整条消息 nack，全部成功 → ack。
+        DeliveryAcknowledgment delivery = new DeliveryAcknowledgment(destination, message, ack, list.size());
         for (Subscription subscription : list) {
+            Acknowledgment handlerAck = delivery.child();
             if (subscription.autoAck()) {
+                // 自动确认处理器：转发其显式 ack/nack；若方法返回时未确认则按成功自动确认。
+                MessageHandler.AutoAcknowledgment auto = new MessageHandler.AutoAcknowledgment(handlerAck);
                 try {
-                    subscription.handler().handle(message, new MessageHandler.AutoAcknowledgment());
+                    subscription.handler().handle(message, auto);
+                    if (!auto.isAcknowledged()) {
+                        auto.acknowledge();
+                    }
                 } catch (Exception e) {
                     log.error("[Queue] 消费失败 destination={}", destination, e);
+                    auto.nack(true);
                 }
-                continue;
+            } else {
+                // 手动确认处理器：完全由业务调用 ack/nack；异常时兜底 nack 重新入队。
+                try {
+                    subscription.handler().handle(message, handlerAck);
+                } catch (Exception e) {
+                    log.error("[Queue] 消费失败 destination={}", destination, e);
+                    handlerAck.nack(true);
+                }
             }
-            Acknowledgment acknowledgment = new TemplateAcknowledgment(destination, message, ack, pending, failed);
-            try {
-                subscription.handler().handle(message, acknowledgment);
-            } catch (Exception e) {
-                log.error("[Queue] 消费失败 destination={}", destination, e);
-                acknowledgment.nack(true);
-            }
-        }
-        if (manual == 0 && ack != DispatchAcknowledgment.AUTO) {
-            ack.ack();
         }
     }
 
@@ -361,9 +364,13 @@ public class DispatcherTemplate implements MessageQueueTemplate {
     }
 
     /**
-     * 手动确认实现：有 broker 句柄时透传 ack/nack；无句柄时 nack(requeue) 重新投递当前消息。
+     * 一次投递的统一确认聚合：按订阅者数量计数，全部成功才 ack，任一失败 nack。
+     * <p>
+     * 支持 broker ack 时把最终结果透传给 {@link DispatchAcknowledgment}；
+     * 不支持时（AUTO）在失败且要求重新入队时，用 provider 重新投递当前消息。
+     * </p>
      */
-    private final class TemplateAcknowledgment implements Acknowledgment {
+    private final class DeliveryAcknowledgment {
 
         private final String destination;
 
@@ -373,65 +380,73 @@ public class DispatcherTemplate implements MessageQueueTemplate {
 
         private final AtomicInteger pending;
 
-        private final AtomicBoolean failed;
+        private final AtomicBoolean failed = new AtomicBoolean();
 
-        private final AtomicBoolean acknowledged = new AtomicBoolean();
+        private final AtomicBoolean requeueRef = new AtomicBoolean(true);
 
-        private TemplateAcknowledgment(String destination, Message message, DispatchAcknowledgment brokerAck,
-                                       AtomicInteger pending, AtomicBoolean failed) {
+        private final AtomicBoolean settled = new AtomicBoolean();
+
+        private DeliveryAcknowledgment(String destination, Message message,
+                                       DispatchAcknowledgment brokerAck, int expected) {
             this.destination = destination;
             this.message = message;
             this.brokerAck = brokerAck;
-            this.pending = pending;
-            this.failed = failed;
-        }
-
-        @Override
-        public void acknowledge() {
-            if (!acknowledged.compareAndSet(false, true)) {
-                return;
-            }
-            release(false);
-        }
-
-        @Override
-        public void nack(boolean requeue) {
-            if (!acknowledged.compareAndSet(false, true)) {
-                return;
-            }
-            failed.set(true);
-            release(requeue);
-        }
-
-        @Override
-        public boolean isAcknowledged() {
-            return acknowledged.get();
+            this.pending = new AtomicInteger(expected);
         }
 
         /**
-         * 全部手动订阅都确认后：有 broker 句柄透传，无句柄时按需重新投递。
+         * 创建一个子确认，供单个处理器使用。
          *
-         * @param requeue 是否要求重新入队
+         * @return 子确认
          */
-        private void release(boolean requeue) {
-            if (pending.decrementAndGet() > 0) {
+        private Acknowledgment child() {
+            return new Acknowledgment() {
+                private final AtomicBoolean done = new AtomicBoolean();
+
+                @Override
+                public void acknowledge() {
+                    if (done.compareAndSet(false, true)) {
+                        complete();
+                    }
+                }
+
+                @Override
+                public void nack(boolean requeue) {
+                    if (done.compareAndSet(false, true)) {
+                        failed.set(true);
+                        requeueRef.set(requeue);
+                        complete();
+                    }
+                }
+
+                @Override
+                public boolean isAcknowledged() {
+                    return done.get();
+                }
+            };
+        }
+
+        /**
+         * 单个处理器完成：最后一个到达时触发整条消息的终态结算。
+         */
+        private void complete() {
+            if (pending.decrementAndGet() > 0 || !settled.compareAndSet(false, true)) {
                 return;
             }
             if (brokerAck != DispatchAcknowledgment.AUTO) {
                 if (failed.get()) {
-                    brokerAck.nack(requeue);
+                    brokerAck.nack(requeueRef.get());
                 } else {
                     brokerAck.ack();
                 }
                 return;
             }
-            if (!failed.get() || !requeue) {
-                return;
-            }
-            try {
-                provider.publish(destination, message);
-            } catch (Exception e) {
-                log.error("[Queue] 重新入队失败 destination={}", destination, e);
+            if (failed.get() && requeueRef.get()) {
+                try {
+                    provider.publish(destination, message);
+                } catch (Exception e) {
+                    log.error("[Queue] 重新入队失败 destination={}", destination, e);
+                }
             }
         }
     }

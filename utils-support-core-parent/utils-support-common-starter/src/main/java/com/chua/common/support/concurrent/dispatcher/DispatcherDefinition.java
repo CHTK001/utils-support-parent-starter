@@ -56,16 +56,15 @@ public class DispatcherDefinition {
      * 创建订阅定义实例。
      *
      * @param subscriber 订阅者对象实例
-     * @param method 目标订阅方法
+     * @param method 目标订阅方法；函数式消费者子类可不持有反射方法
      * @param topics 订阅主题列表
      */
     public DispatcherDefinition(Object subscriber, Method method, List<String> topics) {
         this.subscriber = subscriber;
         this.method = method;
         this.topics = topics;
-        Class<?>[] parameterTypes = method.getParameterTypes();
-        this.ackAware = parameterTypes.length >= 2
-                && DispatchAcknowledgment.class.isAssignableFrom(parameterTypes[1]);
+        this.ackAware = method != null && method.getParameterCount() >= 2
+                && DispatchAcknowledgment.class.isAssignableFrom(method.getParameterTypes()[1]);
     }
 
     /**

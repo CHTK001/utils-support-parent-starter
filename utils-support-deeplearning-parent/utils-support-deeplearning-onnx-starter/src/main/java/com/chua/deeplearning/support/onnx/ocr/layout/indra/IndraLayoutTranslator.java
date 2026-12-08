@@ -63,7 +63,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.42
  */
 @Slf4j
-public class IndraLayoutTranslator implements ITranslator<byte[], List<DetectionInfo>> {
+public class IndraLayoutTranslator implements ITranslator<byte[], List<DetectionInfo>>, AutoCloseable {
 
     /** 内嵌资源目录前缀（models jar 内）。 */
     private static final String RESOURCE_PREFIX = "vision/layout/indra/";

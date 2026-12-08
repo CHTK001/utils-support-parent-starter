@@ -20,7 +20,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-network-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>com.sinch.sdk</groupId>

@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.common.support.utils.CollectionUtils;
+import com.chua.common.support.utils.PathContainment;
 
 /**
  * opencode 项目级配置生成器。
@@ -495,6 +496,77 @@ public final class OpencodeProjectConfig {
     }
 
     /**
+     * Renders the final native overlay without changing the business project.
+     * Project-only fields survive; managed capabilities and permissions are applied last.
+     * Credentials are expressed as native environment references, never literal values.
+     * @return complete native configuration for OPENCODE_CONFIG_CONTENT
+     */
+    public String render() {
+        Path rootPath = workspace.toAbsolutePath().normalize();
+        if (!Files.isDirectory(rootPath)) {
+            throw new IllegalArgumentException("OpenCode requires an existing explicit workspace");
+        }
+        try {
+            Path configPath = PathContainment.requireUnaliased(rootPath, rootPath.resolve(CONFIG_FILE));
+            ObjectNode root = readConfig(configPath);
+            root.put("$schema", SCHEMA_URL);
+            boolean v2 = isV2Shape(root);
+            applyAgents(root, v2);
+            applyProviders(root);
+            applyMcp(root, v2);
+            applyPermissions(root);
+            applySkillSelection(root, v2);
+            if (defaultModel != null) root.put("model", defaultModel);
+            if (defaultAgent != null) root.put("default_agent", defaultAgent);
+            if (compactionAuto != null) childObject(root, "compaction").put("auto", compactionAuto.booleanValue());
+            applySkills(root, v2);
+            if (StringUtils.isNotBlank(instructions)) {
+                // Native instructions support inline file substitution; the runtime
+                // consumes this value while the user's AGENTS.md stays untouched.
+                String primary = defaultAgent;
+                if (primary == null && !agents.isEmpty()) primary = agents.keySet().iterator().next();
+                if (primary != null) {
+                    ObjectNode agent = childObject(childObject(root, v2 ? "agents" : "agent"), primary);
+                    String promptKey = v2 ? "system" : "prompt";
+                    String existing = agent.path(promptKey).asText("");
+                    agent.put(promptKey, existing.isBlank() ? instructions : existing + "\n\n" + instructions);
+                }
+            }
+            enforceManagedPermissions(root, v2);
+            return toJson(root);
+        } catch (IOException failure) {
+            throw new IllegalStateException("Cannot render OpenCode project configuration", failure);
+        }
+    }
+
+    /** Enforces platform permission guards after all per-Agent project overrides. */
+    private void enforceManagedPermissions(ObjectNode root, boolean v2) {
+        ObjectNode agentsNode = childObject(root, v2 ? "agents" : "agent");
+        agentsNode.properties().forEach(item -> {
+            if (!(item.getValue() instanceof ObjectNode agent)) return;
+            ObjectNode agentPermissions = childObject(agent, "permission");
+            permissions.forEach((action, effect) -> {
+                agentPermissions.put(action, effect);
+                if (agent.get("tools") instanceof ObjectNode tools && !PERMISSION_ALLOW.equals(effect)) {
+                    tools.remove(action);
+                    if ("bash".equals(action)) tools.remove("shell");
+                }
+            });
+            if (v2 && !permissions.isEmpty()) {
+                ArrayNode rules = mapper.createArrayNode();
+                if (agent.get("permissions") instanceof ArrayNode oldRules) {
+                    for (JsonNode rule : oldRules) {
+                        if (!permissions.containsKey(rule.path("action").asText())) rules.add(rule);
+                    }
+                }
+                permissions.forEach((action, effect) -> rules.addObject()
+                        .put("action", action).put("resource", "*").put("effect", effect));
+                agent.set("permissions", rules);
+            }
+        });
+    }
+
+    /**
      * 读取磁盘上的配置；不存在则返回新的空对象。
      *
      * @param configPath 配置文件路径
@@ -649,7 +721,8 @@ public final class OpencodeProjectConfig {
                 node.put("api", spec.baseUrl());
                 childObject(node, "options").put("baseURL", spec.baseUrl());
             }
-            String apiKey = providerApiKeys.get(spec.id());
+            String apiKey = providerApiKeys.containsKey(spec.id())
+                    ? "{env:" + providerEnvName(spec.id()) + "}" : null;
             if (StringUtils.isNotBlank(apiKey)) {
                 childObject(node, "options").put("apiKey", apiKey);
             }

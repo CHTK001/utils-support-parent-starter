@@ -104,7 +104,7 @@
 回调收到的事件顺序为 `START → STOP`（成功）或 `START → ERROR`（失败）：
 
 - `STOP` 事件：`content` / `fullContent` 为 Claude Messages API 的**原始 JSON 响应体**；`usage` 携带 `AiUsage`（`provider="claude"`、`model`、`startTime`、`durationMillis`、`inputTokens`、`outputTokens`、`totalTokens`，取自响应 `usage.input_tokens` / `usage.output_tokens`）。
-- `ERROR` 事件：非 200 响应时 `errorMessage` 为 `"Claude API 返回错误: {statusCode} - {body}"`；请求异常时为异常消息。
+- `ERROR` 事件：非 200 响应时 `errorMessage` 为 `"Claude API 返回错误: {statusCode} - {body}"`，同时触发 `onError`（非 200 不再回调 `onComplete`）；请求异常时为异常消息。`authScheme` 显式声明为 `bearer`/`api_key`/`oauth` 而 `appKey` 为空时，在发请求前抛 `IllegalStateException`。
 
 > **实现说明**：当前 `chat(...)` 为非流式一次性请求，不产生 `STREAMING` 事件；`chatSync(...)` 拼接的是 `STREAMING` 事件内容。要拿完整结果，建议直接用 `chat(...)` 回调读取 `STOP` 事件的 `fullContent`。
 

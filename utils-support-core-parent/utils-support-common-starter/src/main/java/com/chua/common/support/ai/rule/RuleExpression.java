@@ -1,6 +1,7 @@
 package com.chua.common.support.ai.rule;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.content.ObjectContent;
 import com.chua.common.support.lang.ast.BTreeNode;
 import com.chua.common.support.lang.ast.ExpressionParser;
 import com.chua.common.support.spi.ServiceProvider;
@@ -11,7 +12,7 @@ import java.util.Set;
 import com.chua.common.support.utils.StringUtils;
 
 /**
- * 规则条件表达式：把表达式文本编译为可对 {@link RuleContext} 求值的条件。
+ * 规则条件表达式：把表达式文本编译为可对 {@link AiRuleContext} 求值的条件。
  *
  * <p>这是 {@code when} 的<b>默认形态</b>。表达式能力复用 common-starter
  * 已有的 {@link ExpressionParser} SPI（默认实现注册名为 {@code expr}），
@@ -25,10 +26,10 @@ import com.chua.common.support.utils.StringUtils;
  *
  * <p><b>为什么需要路径归一化</b>：共享的 {@code expr} 解析器只接受
  * {@code [A-Za-z0-9_]} 组成的列名，{@code order.amount} 会在第一个点处解析失败。
- * 但带点的路径正是规则最需要的形态（{@code RuleContext#get(String)}
+ * 但带点的路径正是规则最需要的形态（{@code AiRuleContext#get(String)}
  * 本来就按点逐段下探）。本类因此在交给解析器之前把 {@code a.b.c}
  * 换成合成标识 {@code __rp0}，求值时再按映射还原成原路径，
- * 仍由 {@code RuleContext} 完成逐段读取。合成名会先与表达式里出现过的
+ * 仍由 {@code AiRuleContext} 完成逐段读取。合成名会先与表达式里出现过的
  * 所有标识比对，保证不与真实变量名撞名。这样无需改动共享解析器，
  * 避免影响同链路上 {@code sql}、{@code cypher}、{@code lucene} 的使用方。</p>
  *
@@ -121,7 +122,7 @@ public final class RuleExpression {
      * @return 表达式成立返回 true；<b>变量缺失按不成立处理</b>，
      *         不用异常打断规则求值——条件里判空比炸掉更好写
      */
-    public boolean test(RuleContext context) {
+    public boolean test(ObjectContent context) {
         Objects.requireNonNull(context, "context 不能为 null");
         Object value = evaluate(tree, context);
         return value instanceof Boolean b ? b : false;
@@ -152,12 +153,12 @@ public final class RuleExpression {
      * @param context 规则上下文
      * @return 求值结果；布尔节点返回 {@link Boolean}，比较节点返回 {@link Boolean}
      */
-    private Object evaluate(BTreeNode node, RuleContext context) {
+    private Object evaluate(BTreeNode node, ObjectContent context) {
         if (node == null) {
             return Boolean.FALSE;
         }
         return switch (node.getType()) {            case LOGIC -> evaluateLogic(node, context);
-            case NOT -> !truthy(evaluate(node.getLeft(), context));
+            case NOT -> !truthy(evaluate(node.getRight(), context));
             case COMPARE -> evaluateCompare(node, context);
             case COLUMN -> resolve(node.getOperator(), context);
             case VALUE -> node.getValue();
@@ -174,7 +175,7 @@ public final class RuleExpression {
      * @param context 规则上下文
      * @return 布尔结果
      */
-    private Object evaluateLogic(BTreeNode node, RuleContext context) {
+    private Object evaluateLogic(BTreeNode node, ObjectContent context) {
         String operator = node.getOperator() == null ? "" : node.getOperator().trim().toUpperCase();
         boolean or = "OR".equals(operator);
         Object left = evaluate(node.getLeft(), context);
@@ -192,7 +193,7 @@ public final class RuleExpression {
      * @param context 规则上下文
      * @return 布尔结果
      */
-    private Object evaluateCompare(BTreeNode node, RuleContext context) {
+    private Object evaluateCompare(BTreeNode node, ObjectContent context) {
         String operator = node.getOperator() == null ? "" : node.getOperator().trim().toUpperCase();
         // BETWEEN 的右子树是 COMPARE(AND)，两个边界分别挂在它的 left / right 上，
         // 不能当普通值求值，否则会走进比较分支报「无法识别的比较符: AND」
@@ -218,12 +219,12 @@ public final class RuleExpression {
     }
 
     /**
-     * 解析列引用：合成名还原成原路径，再交给 {@link RuleContext} 逐段读取。
+     * 解析列引用：合成名还原成原路径，再交给 {@link AiRuleContext} 逐段读取。
      * @param column 对象
      * @param context 参数
      * @return 返回值
     */
-    private Object resolve(Object column, RuleContext context) {
+    private Object resolve(Object column, ObjectContent context) {
         String key = String.valueOf(column);
         String path = paths.get(key);
         return context.get(path == null ? key : path);
@@ -265,7 +266,7 @@ public final class RuleExpression {
      * @param node 参数
      * @return 返回值
     */
-    private boolean between(BTreeNode node, RuleContext context) {
+    private boolean between(BTreeNode node, ObjectContent context) {
         Object value = evaluate(node.getLeft(), context);
         BTreeNode bounds = node.getRight();
         if (value == null || bounds == null) {

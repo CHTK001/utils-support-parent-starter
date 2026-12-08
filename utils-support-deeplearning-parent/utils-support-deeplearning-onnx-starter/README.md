@@ -51,7 +51,9 @@ System.out.println(detectorModels);
 - `-Ddeeplearning.model.root-dir=...` 指定文件系统模型根目录，默认 `models/onnx`，相对于进程工作目录。
 - `-Ddeeplearning.model.cache-dir=...` 指定 classpath 解压及下载缓存根目录，默认 `java.io.tmpdir/chua-dl-models`；目录必须可写且有足够空间。上述属性应在类初始化前配置。
 - 支持文件系统模型和 classpath 资源；资源在 jar 内时会解压。模型所需的 tokenizer、字典、配置、ONNX external data 等伴随文件也必须齐全，不能只拷贝主 `.onnx`。
-- 核心依赖不附带整套模型资源。按登记路径手动布置文件，或另行安装所选模型的资源包；资源仓库独立维护。
+- 核心依赖不附带整套模型资源，本模块也不携带权重文件：内嵌模型资产放在 `utils-support-models-parent` 的资源 jar，外部模型按登记的 `downloadUrl` 获取。按登记路径手动布置文件，或另行安装所选模型的资源包；资源仓库独立维护。
+- 主文件之外的附属文件（词表、配置、标签、外置权重）由注册条目的 `downloadFiles` 声明：相对路径按主文件远程目录拼接，绝对 URL 原样下载；单个附属文件失败只告警，不阻断主文件加载。ONNX 注册器已为 34 个模型登记这些文件（如 OCR 的 `dict.txt`/`inference.yml`、嵌入模型的 `tokenizer.json`、YOLO 的 `class.names.txt`、多文件模型的 `*.onnx_data`/`*.extra_file`）。
+- Rerank / 内容审核两组翻译器额外支持**从 classpath 提取内嵌模型**：`BgeRerankerTranslator` 找 `nlp/rerank/<modelId>/`，`ToxicBertTranslator` 找 `nlp/moderation/<modelId>/`（来自 `utils-support-models-onnx-*` jar），解压到 `${java.io.tmpdir}/chua-embedded-models/{rerank|moderation}/<modelId>`；缓存命中直接复用，资源不存在才回落 `ModelRegistry` 外部目录或下载。内嵌模型不是必装项。
 - 如原生库解压受限，可使用 Runtime 支持的 `-Donnxruntime.native.path=...` 指向匹配版本的原生库目录；目录中应直接存在平台所需库文件。
 
 ## 通用门面调用
@@ -153,7 +155,7 @@ try (var embedding = EmbeddingClient.create("onnx", "")) {
 }
 ```
 
-`OnnxEmbeddingClient` 注册为 `onnx`，使用实际模型 ID。目录含 `minilm-embedding`、`bge-small-zh-embedding`、`bge-large-zh-embedding`、`embeddinggemma-2-embedding` 等；维度、分词、归一化和伴随资源由各模型翻译器决定，不要混用不同模型的向量。
+`OnnxEmbeddingClient` 注册为 `onnx`，使用实际模型 ID。目录含 `minilm-embedding`、`bge-small-zh-embedding`、`bge-large-zh-embedding`、`embeddinggemma-2-embedding`、`wemm-embedding-2b/4b/9b`、`openembed-0.8b` 等；维度、分词、归一化和伴随资源由各模型翻译器决定，不要混用不同模型的向量。`openembed-0.8b` 为多模态嵌入（文本/图像/视觉文档统一 1024 维），权重与分词器内嵌于 `utils-support-models-onnx-openembed-0.8b` jar，目录缺少 `model.onnx` 时明确报未就绪，不下载、不伪造。
 
 ## 语音识别与合成
 
@@ -187,7 +189,22 @@ byte[] wav = TextToAudioClient.create("moss-tts-nano", "")
 
 `moss-tts` 在本模块指**本地 ONNX MOSS-TTS-Nano**；云端 MOSS 模块刻意只注册 `moss` / `mosi`，不占用 `moss-tts`，避免 SPI 同名累加后取到错误实现。Whisper/Paraformer/SenseVoice/Zipformer 仍需要对应模型、词表与原生库；`moss-tts` 首次使用会按镜像下载模型，缓存目录与 `deeplearning.model.cache-dir` 一致。
 
-## 其它实现入口
+## SPI 门面与注册名
+
+除 `ModelRegistrar` 外，本模块还直接向 common / deeplearning 的能力门面注册实现。**门面名与模型 ID 是两回事**：门面名用于 `Xxx.create("onnx")`，模型 ID 用于 `model("...")` 或 `Xxx.create("<modelId>")`（门面按注册表解析）。
+
+| 领域 | 接口 → 注册名 |
+| --- | --- |
+| 对话、生成与视觉语言 | `ChatClient` → `onnx`、`florence2`；`ImageClient` → `onnx`；`ImageGenerator` → `onnx`；`ImageCaptioning` → `onnx`；`VlmClient` → `OnnxVlmClient`（扩展文件按类名直接登记，没有短名） |
+| 检索、审核与文本 | `EmbeddingClient` → `onnx`；`FeatureClient` → `onnx`；`FeatureExtractor` → `onnx`；`RerankClient` → `bge`、`onnx`；`ModerationClient` → `toxic-bert`、`onnx`；`Tokenizer` → `lac`；`TextTranslator` → `onnx` |
+| 人脸与人体 | `FaceDetector`、`FaceRecognizer`、`FaceQualityAssessor`、`FaceClarityDetector`、`EyeDetector`、`SmileDetector`、`PersonTrack`、`PedestrianDetector`、`ActionDetector` → 均为 `onnx` |
+| 图像处理 | `ImageDetector`、`ImageClassifier`、`ImageEnhancer`、`ImageSegmenter`、`MattingService`、`ImageQualityAssessor`、`ImageClarityDetector`、`DepthEstimator`、`LayoutDetector`、`LivenessDetector`、`OcrRecognizer`、`LicensePlateRecognizer`、`PoseEstimator` → 均为 `onnx`；`ImageFilter` → `depth-anything`、`anime-gan-v2-hayao` |
+| 语音与时序 | `AudioFingerprinter`、`SpeakerDiarizer`、`SpeechEnhancer`、`SpeechRecognizer`、`SpeechSynthesizer`、`TimeSeriesForecaster` → 均为 `onnx`；`VirtualClient` / `TextToAudioClient` 的别名见上一节 |
+| 模型目录 | `ModelRegistrar` → `OnnxModelRegistrar`（当前源码共 235 个模型 ID） |
+
+> 注册名来自 `META-INF/extensions`；`getExtensions()` 返回大写名称，按名取实现不区分大小写。注册成功只代表翻译器类存在，不代表权重、词表与原生库就绪。
+
+## 按任务选择模型
 
 | 任务 | 门面/源码入口 | 登记示例 |
 | --- | --- | --- |
@@ -201,7 +218,7 @@ byte[] wav = TextToAudioClient.create("moss-tts-nano", "")
 | 分词/语言工具 | `Tokenizer` SPI | `lac`（LAC 分词） |
 | 语音、文本任务 | 对应音频/文本翻译器 | `mms-tts-eng`、BERT/GPT 系列 |
 
-`florence2`、`toxic-bert`、`anime-gan-v2-hayao` 是模型 ID，不是 SPI 门面名；`lac` 是 `Tokenizer` 的 SPI 名称。能力清单按注册时声明的能力接口过滤，模型 ID 可直接用于对应 `create(...)`，但不要把模型 ID 当作另一个门面的 SPI 名。
+门面名与模型 ID 分属不同命名空间，同一个字符串可能两边都存在：`florence2` 既是 `ChatClient` 的 SPI 名也是模型 ID，`toxic-bert` 既是 `ModerationClient` 的 SPI 名也是模型 ID，`anime-gan-v2-hayao` 既是 `ImageFilter` 名也是模型 ID；`lac` 只是 `Tokenizer` 的 SPI 名称。取用时按接口类型区分，不要把一个门面的名字直接当另一个门面的注册名。
 
 完整名称及模型路径见 [OnnxModelRegistrar](src/main/java/com/chua/deeplearning/support/onnx/OnnxModelRegistrar.java)。部分条目因实现或资源缺失被注释停用，不能从注释推断为可调用能力。不同翻译器的输入输出类型也不完全相同，调用应经对应门面或确认注册项类型后进行。
 

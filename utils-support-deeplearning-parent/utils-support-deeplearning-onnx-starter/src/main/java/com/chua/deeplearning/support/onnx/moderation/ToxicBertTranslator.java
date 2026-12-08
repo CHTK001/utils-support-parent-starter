@@ -35,7 +35,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * @since 4.0.0.52
  */
 @Slf4j
-public class ToxicBertTranslator implements ITranslator<String, float[]> {
+public class ToxicBertTranslator implements ITranslator<String, float[]>, AutoCloseable {
 
     /**
      * 默认模型标识（与注册表一致）。
@@ -182,7 +182,15 @@ public class ToxicBertTranslator implements ITranslator<String, float[]> {
         String explicit = System.getProperty("moderation.model.dir");
         if (explicit != null && !explicit.isBlank()) {
             Path path = Path.of(explicit.trim());
-            return Files.isDirectory(path) ? path : path.getParent();
+            if (Files.isDirectory(path)) {
+                return path;
+            }
+            Path parent = path.getParent();
+            if (parent == null) {
+                throw new IllegalStateException("审核模型目录无效: " + explicit
+                        + "（-Dmoderation.model.dir 需指向包含 model.onnx + tokenizer.json 的目录或文件路径）");
+            }
+            return parent;
         }
         Path embedded = extractEmbedded(modelId);
         if (embedded != null) {
@@ -372,7 +380,10 @@ public class ToxicBertTranslator implements ITranslator<String, float[]> {
             log.debug("[Moderation] 关闭会话失败: {}", e.getMessage());
         }
         session = null;
-        tokenizer = null;
+        if (tokenizer != null) {
+            tokenizer.close();
+            tokenizer = null;
+        }
         inputNames = null;
         env = null;
     }

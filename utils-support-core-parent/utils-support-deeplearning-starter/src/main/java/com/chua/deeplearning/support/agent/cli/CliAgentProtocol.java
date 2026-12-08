@@ -7,6 +7,7 @@ import com.chua.common.support.utils.PrivacyUtils;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -41,7 +42,7 @@ final class CliAgentProtocol {
     private final String agentId;
 
     /** Explicit invocation credential removed before native errors are published. */
-    private final String credential;
+    private final List<String> credentials;
 
     /** Previously published native item snapshots. */
     private final Map<String, String> snapshots = new HashMap<>();
@@ -86,7 +87,7 @@ final class CliAgentProtocol {
      * @param receiver event receiver
      */
     CliAgentProtocol(String agentId, Consumer<AgentStreamEvent> receiver) {
-        this(agentId, receiver, null);
+        this(agentId, receiver, List.of());
     }
 
     /**
@@ -97,9 +98,15 @@ final class CliAgentProtocol {
      * @param credential explicit channel credential, or null for a protocol-only caller
      */
     CliAgentProtocol(String agentId, Consumer<AgentStreamEvent> receiver, String credential) {
+        this(agentId, receiver, credential == null ? List.of() : List.of(credential));
+    }
+
+    /** @param agentId display identifier @param receiver event receiver @param credentials channel secrets to redact */
+    CliAgentProtocol(String agentId, Consumer<AgentStreamEvent> receiver, List<String> credentials) {
         this.agentId = agentId;
         this.receiver = receiver;
-        this.credential = credential;
+        this.credentials = credentials.stream().filter(value -> value != null && !value.isEmpty())
+                .distinct().sorted(java.util.Comparator.comparingInt(String::length).reversed()).toList();
     }
 
     /**
@@ -382,8 +389,8 @@ final class CliAgentProtocol {
         if (message == null || message.isBlank()) {
             return fallback;
         }
-        String sanitized = credential == null || credential.isEmpty() ? message
-                : message.replace(credential, PrivacyUtils.hidePassword(credential));
+        String sanitized = message;
+        for (String credential : credentials) sanitized = sanitized.replace(credential, PrivacyUtils.hidePassword(credential));
         String oneLine = sanitized.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
                 .replace('\u2028', ' ').replace('\u2029', ' ').trim();
         int detailLimit = MAX_FAILURE_CHARS - FAILURE_PREFIX.length();

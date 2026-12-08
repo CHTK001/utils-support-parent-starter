@@ -58,7 +58,7 @@
 | emoji ↔ HTML/短码互转 | `EmojiUtils.htmlify` / `hexHtmlify` / `shortCodify` / `emojify` | 文本级转换与还原 |
 | 注册自定义 emoji | `EmojiManager.addEmoji(Emoji)` | 同步写入数据表、别名索引与前缀树 |
 | emoji 前缀匹配 | `EmojiTrie.isEmoji(chars, start, end)` | 返回 `Matches`：exact / prefix / impossible |
-| 按天备份 | `ServiceProvider.of(BackupStrategy.class).getExtension("daily")` | 得到 `EnhanceBackupStrategyProvider` |
+| 按天备份 | `ServiceProvider.of(BackupProvider.class).getExtension("daily")` | 得到 `EnhanceBackupProvider` |
 | 服务端认证/签名 | SPI 名 `auth` / `signature` | 请求头凭证校验 + HMAC-SHA256/MD5 防篡改 |
 | 服务端限流 | SPI 名 `qps-limit` / `ip-rate-limit` / `dos` | 全局滑动窗口 / 按 IP 令牌桶 / 按 IP 固定窗口 |
 | 服务端防护 | SPI 名 `xss` / `ssrf` / `path-traversal` / `crawler` | XSS 净化 / SSRF 校验 / 目录穿越 / 爬虫识别 |
@@ -132,11 +132,11 @@
 
 | 类 | 说明 |
 | --- | --- |
-| `EnhanceBackupStrategyProvider` | 以 `@Spi("daily")` 注册的 `BackupStrategy` 实现，是本仓 `daily` 备份策略的唯一注册来源 |
+| `EnhanceBackupProvider` | 以 `@Spi("daily")` 注册的 `BackupProvider` 实现，是本仓 `daily` 备份策略的唯一注册来源 |
 
 行为要点：
 
-- 实现 `BackupStrategy` 的四个方法：`type()` 返回 `daily`；`execute(BackupConfig)`、`cleanExpired(BackupConfig)`、`listBackups(BackupConfig)` 当前**全部委托**给 common-starter 的 `DefaultDailyBackupStrategy`。
+- 实现 `BackupProvider` 的四个方法：`type()` 返回 `daily`；`execute(BackupConfig)`、`cleanExpired(BackupConfig)`、`listBackups(BackupConfig)` 当前**全部委托**给 common-starter 的 `DefaultDailyBackupProvider`。
 - 类注释声明的增强点（日志记录、备份校验、`{backupDir}/{yyyy-MM-dd}/{sourceDirName}/` + `manifest.json` + `archive/{yyyy-MM-dd}.zip` 的目录结构）为设计目标；就当前实现而言，运行行为与默认按天策略一致。
 - 入参 `BackupConfig` 定义在 common-starter（`@Builder`）：`backupDir`、`sourceDir`、`retentionDays`（默认 30）、`compressArchives`（默认 `true`）、`includePattern`、`excludePattern`。
 
@@ -175,10 +175,10 @@ EmojiUtils.removeAllEmojis("ok😀"); // "ok"
 ```java
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.task.backup.BackupConfig;
-import com.chua.common.support.task.backup.BackupStrategy;
+import com.chua.common.support.task.backup.BackupProvider;
 import java.nio.file.Path;
 
-BackupStrategy daily = ServiceProvider.of(BackupStrategy.class).getExtension("daily");
+BackupProvider daily = ServiceProvider.of(BackupProvider.class).getExtension("daily");
 daily.type();            // "daily"
 
 BackupConfig config = BackupConfig.builder()
@@ -238,7 +238,7 @@ my-filter=com.example.MyServerFilter
 
 | 扩展点接口（common-starter） | 本模块注册的实现 |
 | --- | --- |
-| `com.chua.common.support.task.backup.BackupStrategy` | `daily` → `EnhanceBackupStrategyProvider` |
+| `com.chua.common.support.task.backup.BackupProvider` | `daily` → `EnhanceBackupProvider` |
 | `com.chua.common.support.network.server.filter.ServerFilter` | `xss`、`path-traversal`、`request-log`、`auth`、`signature`、`crawler`、`dos`、`ip-rate-limit`、`qps-limit`、`ssrf`、`cors-header` |
 
 声明文件位于本模块 `src/main/resources/META-INF/extensions/<接口全限定名>`，格式 `名称=实现类全限定名`。
@@ -272,5 +272,5 @@ GraalVM native-image：`META-INF/native-image/com.chua/utils-support-enhance-sta
 - **emoji 词库数据**：不内置任何 emoji 清单，`EmojiManager` 初始为空；需要完整词库请自行注册或引入数据源。
 - **Spring Boot 装配**：无自动配置、无配置属性、无 starter 自动装配逻辑。
 - **代理池 / 订阅解析等爬取能力**：历史文档中提及的此类条目已不在本模块源码中。
-- **备份的实际落盘逻辑**：当前 `EnhanceBackupStrategyProvider` 委托 `DefaultDailyBackupStrategy` 完成，本模块未附加额外落盘行为。
+- **备份的实际落盘逻辑**：当前 `EnhanceBackupProvider` 委托 `DefaultDailyBackupProvider` 完成，本模块未附加额外落盘行为。
 - **XSS 净化结果的消费**：`XssServerFilter` 只把净化后的请求体写入请求属性 `xss.sanitizedBody`，后续如何读取该属性由使用方决定。

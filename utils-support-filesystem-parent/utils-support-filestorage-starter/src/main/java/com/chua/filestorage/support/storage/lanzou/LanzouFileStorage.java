@@ -220,7 +220,13 @@ public class LanzouFileStorage extends AbstractFileStorage {
     @Override
     public PutObjectResult putObject(PutObjectRequest request) {
         try {
-            byte[] content = request.getContent();
+            byte[] content = request.getContentBytes();
+            if (content == null) {
+                return PutObjectResult.builder()
+                        .resultCode(ObjectResult.ResultCode.FAILURE)
+                        .message("文件内容为空")
+                        .build();
+            }
             String fileName = request.getFileName();
             String folderId = resolveFolderId(request.getFilePath());
             Map<String, String> fields = Wraps.linkedMap();

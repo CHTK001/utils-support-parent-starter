@@ -61,7 +61,7 @@
 | 下载对象（按请求） | `storage.getObject(GetObjectRequest)` | 同上，`fileName` + `filePath` 组合出 key |
 | 删除对象 | `storage.deleteObject("docs/a.png")` | 走 `BucketManager.delete` |
 | 是否存在 | `storage.existObject(ExistObjectRequest)` | 走 `BucketManager.stat`；七牛 612（文件不存在）视为「不存在」而非失败 |
-| 列举对象 | `storage.listObject(ListObjectRequest)` | 单页返回；结果中的 `marker` 可作为下一页请求的 `marker` |
+| 列举对象 | `storage.listObject(ListObjectRequest)` | 单页返回；取满 `limit` 时结果 `marker` 为下一页起点，**取不满（含空页）时 `marker` 为 null，据此终止翻页**（避免死循环） |
 | AI 对话（桩） | `ServiceProvider.of(ChatClient.class).getExtension("qiniu")` | `chatSync` / `chat` 均返回固定提示，不会发起网络请求 |
 
 ---
@@ -207,7 +207,7 @@ qiniu=com.chua.qiniu.support.QiniuChatClient
 | `getObject(String key)` | 按最后一个 `/` 拆出 `fileName` / `filePath` 后委托给上面的方法 |
 | `deleteObject(String key)` | `bucketManager.delete(bucket, key)` |
 | `existObject(ExistObjectRequest)` | `bucketManager.stat(bucket, key)`；`QiniuException` code 612 → `exists=false`（仍为 `SUCCESS`） |
-| `listObject(ListObjectRequest)` | `bucketManager.createFileListIterator(bucket, filePath, limit, marker)`，只取一页；`marker` 缺省为空串（从头），返回结果的 `marker` 为本页最后一个 key |
+| `listObject(ListObjectRequest)` | `bucketManager.createFileListIterator(bucket, filePath, limit, marker)`，只取一页；`marker` 缺省为空串（从头）。**返回结果的 `marker`：取满 `limit` 时为本页最后一条 key，取不满（含空页）为 null**——消费方据此终止翻页 |
 | `close()` | 空实现（七牛云客户端无需显式关闭） |
 
 ---
@@ -220,7 +220,7 @@ qiniu=com.chua.qiniu.support.QiniuChatClient
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | `${project.version}`（4.0.0.51） | SPI 契约、`AbstractFileStorage` 基类、`BucketSetting`、请求/结果模型 |
 | `com.qiniu:qiniu-java-sdk` | `7.19.0`（由根 pom `dependencyManagement` 统一托管） | 七牛云官方 Java SDK |
-| `org.slf4j:slf4j-api` | 由父 pom 托管 | 日志门面 |
+| `org.slf4j:slf4j-api` | 经 `utils-support-common-starter` 传递（版本由根 pom `slf4j.version` 管理） | 日志门面 |
 | `org.projectlombok:lombok` | 由父 pom 托管（`provided`） | 注解处理 |
 
 依赖关系：
@@ -228,9 +228,9 @@ qiniu=com.chua.qiniu.support.QiniuChatClient
 ```
 utils-support-qiniu-starter
 ├── utils-support-common-starter
+│   └── org.slf4j:slf4j-api（传递）
 ├── com.qiniu:qiniu-java-sdk
-├── org.slf4j:slf4j-api
-└── org.projectlombok:lombok (provided)
+└── org.projectlombok:lombok (provided，根 pom 继承)
 ```
 
 ### 6.2 构建

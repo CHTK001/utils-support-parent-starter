@@ -916,7 +916,9 @@ public class ThreadUtils {
      */
     public static void sleep(long time, TimeUnit timeUnit) throws InterruptedException {
         var unit = timeUnit.toMillis(time);
-        ThreadUtils.sleep(unit);
+        // 本方法契约为「不捕获中断、由调用方处理」，因此必须走会抛异常的版本；
+        // 调用安静版 sleep(long) 会把 InterruptedException 吞掉，调用方的取消/中断永远感知不到。
+        ThreadUtils.sleepOfUnSafe(unit);
     }
 
     /**

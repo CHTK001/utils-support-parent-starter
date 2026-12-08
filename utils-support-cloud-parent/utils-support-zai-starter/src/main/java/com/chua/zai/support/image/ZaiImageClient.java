@@ -212,6 +212,9 @@ public class ZaiImageClient implements ImageClient {
         if (StringUtils.isBlank(actualPrompt)) {
             throw new IllegalArgumentException("提示词不能为空");
         }
+        if (StringUtils.isBlank(setting.getAppKey())) {
+            throw new IllegalStateException("ZAI 图片生成需要 appKey 凭据");
+        }
         String actualModel = model != null ? model : "dall-e-3";
         ClientResponse response = HttpClientFactory.of(normalizeBaseUrl())
                 .path("/v1/images/generations")
@@ -269,7 +272,11 @@ public class ZaiImageClient implements ImageClient {
             throw new IOException("下载 ZAI 图片失败: 响应体为空");
         }
         try (InputStream in = new ByteArrayInputStream(bytes)) {
-            return ImageIO.read(in);
+            BufferedImage image = ImageIO.read(in);
+            if (image == null) {
+                throw new IOException("解析 ZAI 图片失败: 响应内容不是可识别的图片格式");
+            }
+            return image;
         }
     }
 

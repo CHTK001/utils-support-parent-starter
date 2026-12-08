@@ -10,11 +10,13 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.io.Serializable;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import com.chua.common.support.utils.StringUtils;
 
 /**
@@ -78,6 +80,29 @@ public class MysqlCdcListener {
      * 监听的表 标识（空 = 全部）
     */
     private final Long tableIdFilter;
+
+    /**
+     * 监听表名过滤（{@code db.table}，大小写不敏感）；null 表示不过滤。
+     *
+     * <p>表 id 在表重建后会变，按名字过滤更稳；两者同时设置时取交集。</p>
+     */
+    private final String tableFilter;
+
+    /**
+     * 事件直通回调；非空时事件不再走 {@link PipelineEngine}。
+     *
+     * <p>给「只需要行数据、不需要编排管线」的消费方用（如同步任务的 CDC 模式），
+     * 避免为了接一个 sink 去实现整条 pipeline DSL。</p>
+     */
+    private final Consumer<Map<String, Object>> eventConsumer;
+
+    /**
+     * binlog 的 tableId → {database, table} 映射。
+     *
+     * <p>表名来自 {@code TableMapEventData}（每个 ROW 事件前必有），
+     * 不必每次事件查 information_schema。</p>
+     */
+    private final Map<Long, String[]> tableMap = new ConcurrentHashMap<>();
 
     /**
      * 管线 标识
@@ -145,6 +170,8 @@ public class MysqlCdcListener {
         this.password = builder.password;
         this.serverId = builder.serverId;
         this.tableIdFilter = builder.tableId;
+        this.tableFilter = builder.tableFilter;
+        this.eventConsumer = builder.eventConsumer;
         this.pipelineId = builder.pipelineId;
         this.pipelineEngine = builder.pipelineEngine;
         this.checkpoint = builder.checkpoint;
@@ -307,49 +334,101 @@ public class MysqlCdcListener {
             return;
         }
 
+        // 先记录 tableId → 库/表名，后续 ROW 事件才能标注来源表
+        if (eventData instanceof TableMapEventData) {
+            TableMapEventData map = (TableMapEventData) eventData;
+            tableMap.put(map.getTableId(), new String[]{map.getDatabase(), map.getTable()});
+            return;
+        }
+
         if (eventData instanceof WriteRowsEventData) {
             WriteRowsEventData data = (WriteRowsEventData) eventData;
-            if (tableIdFilter != null && data.getTableId() != tableIdFilter) {
+            if (!acceptTable(data.getTableId())) {
                 return;
             }
+            String[] ref = tableMap.get(data.getTableId());
 
             for (Serializable[] row : data.getRows()) {
                 Map<String, Object> rowMap = Wraps.map();
                 rowMap.put("_cdc_op", "INSERT");
                 rowMap.put("_cdc_table_id", data.getTableId());
                 rowMap.put("_cdc_ts", event.getHeader().getTimestamp());
+                putTableRef(rowMap, ref);
                 rowMap.put("row", row);
                 publishEvent(rowMap);
             }
         } else if (eventData instanceof UpdateRowsEventData) {
             UpdateRowsEventData data = (UpdateRowsEventData) eventData;
-            if (tableIdFilter != null && data.getTableId() != tableIdFilter) {
+            if (!acceptTable(data.getTableId())) {
                 return;
             }
+            String[] ref = tableMap.get(data.getTableId());
 
             for (Map.Entry<Serializable[], Serializable[]> row : data.getRows()) {
                 Map<String, Object> rowMap = Wraps.map();
                 rowMap.put("_cdc_op", "UPDATE");
                 rowMap.put("_cdc_table_id", data.getTableId());
                 rowMap.put("_cdc_ts", event.getHeader().getTimestamp());
+                putTableRef(rowMap, ref);
                 rowMap.put("before", row.getKey());
                 rowMap.put("after", row.getValue());
                 publishEvent(rowMap);
             }
         } else if (eventData instanceof DeleteRowsEventData) {
             DeleteRowsEventData data = (DeleteRowsEventData) eventData;
-            if (tableIdFilter != null && data.getTableId() != tableIdFilter) {
+            if (!acceptTable(data.getTableId())) {
                 return;
             }
+            String[] ref = tableMap.get(data.getTableId());
 
             for (Serializable[] row : data.getRows()) {
                 Map<String, Object> rowMap = Wraps.map();
                 rowMap.put("_cdc_op", "DELETE");
                 rowMap.put("_cdc_table_id", data.getTableId());
                 rowMap.put("_cdc_ts", event.getHeader().getTimestamp());
+                putTableRef(rowMap, ref);
                 rowMap.put("row", row);
                 publishEvent(rowMap);
             }
+        }
+    }
+
+    /**
+     * 判断某 tableId 是否命中过滤条件。
+     *
+     * <p>{@code tableIdFilter} 与 {@code tableFilter} 同时设置时取交集；
+     * 表名未知（还没收到 TableMap）时按拒绝处理，避免把别的表写进目标。</p>
+     *
+     * @param tableId binlog 表 id
+     * @return true 表示接受该表事件
+     */
+    private boolean acceptTable(long tableId) {
+        if (tableIdFilter != null && tableId != tableIdFilter) {
+            return false;
+        }
+        if (tableFilter == null) {
+            return true;
+        }
+        String[] ref = tableMap.get(tableId);
+        if (ref == null) {
+            // TableMap 尚未到达：先不处理，等下一个事件（ROW 事件前一定有 TableMap）
+            return false;
+        }
+        String actual = ref[0] + "." + ref[1];
+        return tableFilter.equalsIgnoreCase(actual)
+                || tableFilter.equalsIgnoreCase(ref[1]);
+    }
+
+    /**
+     * 把来源库表写进事件，消费方按名过滤/记日志时不必反查映射。
+     *
+     * @param rowMap 事件数据
+     * @param ref    {database, table}，可为 null
+     */
+    private static void putTableRef(Map<String, Object> rowMap, String[] ref) {
+        if (ref != null) {
+            rowMap.put("_cdc_db", ref[0]);
+            rowMap.put("_cdc_table", ref[1]);
         }
     }
 
@@ -361,19 +440,23 @@ public class MysqlCdcListener {
      */
     private boolean publishEvent(Map<String, Object> data) {
         return Precondition.tryGet(() -> {
-            DataEnvelope envelope = DataEnvelope.builder()
-                    .parsed(data)
-                    .pipelineId(pipelineId)
-                    .traceId("cdc-" + eventCount.incrementAndGet())
-                    .timestamp(System.currentTimeMillis())
-                    .build();
-            envelope.addTrace("[CDC] op=" + data.get("_cdc_op"));
-
-            pipelineEngine.execute(pipelineId, envelope);
+            if (eventConsumer != null) {
+                eventConsumer.accept(data);
+            } else {
+                DataEnvelope envelope = DataEnvelope.builder()
+                        .parsed(data)
+                        .pipelineId(pipelineId)
+                        .traceId("cdc-" + eventCount.incrementAndGet())
+                        .timestamp(System.currentTimeMillis())
+                        .build();
+                envelope.addTrace("[CDC] op=" + data.get("_cdc_op"));
+                pipelineEngine.execute(pipelineId, envelope);
+            }
             // 先投递成功再记断点：重启时最坏是重复消费，不会跳过未处理的事件
             if (checkpoint != null) {
                 checkpoint.accept(currentBinlogFile(), currentBinlogPosition());
             }
+            eventCount.incrementAndGet();
             log.debug("[datalake-cdc] 事件处理完成: op={}, count={}", data.get("_cdc_op"), eventCount.get());
             return true;
         }).orElseGet(e -> {
@@ -451,6 +534,32 @@ public class MysqlCdcListener {
         private long binlogPosition; // 恢复起点：binlog 位点
         private long connectTimeoutMillis = 5000L; // 建立连接等待上限
         private BiConsumer<String, Long> checkpoint; // 断点回调
+        private String tableFilter; // 表名过滤（db.table 或表名）
+        private Consumer<Map<String, Object>> eventConsumer; // 事件直通回调
+
+        /**
+         * 按表名过滤（{@code db.table} 或单表名，大小写不敏感）。
+         *
+         * <p>表 id 在表重建后会变，跨重启的常驻监听应按名字过滤。</p>
+         *
+         * @param tableFilter 表名
+         * @return 当前构建器
+         */
+        public Builder tableFilter(String tableFilter) {
+            this.tableFilter = tableFilter;
+            return this;
+        }
+
+        /**
+         * 事件直通回调：设置后事件不再进入 PipelineEngine。
+         *
+         * @param eventConsumer 行事件消费者
+         * @return 当前构建器
+         */
+        public Builder eventConsumer(Consumer<Map<String, Object>> eventConsumer) {
+            this.eventConsumer = eventConsumer;
+            return this;
+        }
 
         /**
          * 恢复起点：binlog 文件名与位点，必须成对给出，否则从服务端当前位置开始。
@@ -565,8 +674,8 @@ public class MysqlCdcListener {
          * @return 构建的结果
          */
         public MysqlCdcListener build() {
-            if (pipelineId == null || pipelineEngine == null) {
-                throw new IllegalArgumentException("pipelineId 和 pipelineEngine 不能为空");
+            if (eventConsumer == null && (pipelineId == null || pipelineEngine == null)) {
+                throw new IllegalArgumentException("必须提供 eventConsumer，或同时提供 pipelineId 和 pipelineEngine");
             }
             if (StringUtils.isNotBlank(binlogFile) && binlogPosition <= 0) {
                 throw new IllegalArgumentException("resumeFrom 给出 binlog 文件名时必须同时给出正数位点");

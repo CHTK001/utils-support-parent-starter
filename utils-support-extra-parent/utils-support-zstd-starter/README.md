@@ -180,7 +180,7 @@ public class MySipStreamCompressor implements SipStreamCompressor {
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | `${project.version}`（4.0.0.51） | `SipStreamCompressor` SPI 契约、`@Spi` 注解等基础能力 |
 | `com.github.luben:zstd-jni` | `1.5.7-21`（根 pom `zstd-jni.version` 统一管理，模块不写死） | zstd 原生压缩/解压流（JNI 封装，内嵌多平台原生库） |
-| `org.slf4j:slf4j-api` | 父 pom 管理 | 日志门面 |
+| `org.slf4j:slf4j-api` | 经 `utils-support-common-starter` 传递（版本由根 pom `slf4j.version` 管理） | 日志门面 |
 
 ### 6.2 聚合状态
 

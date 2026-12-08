@@ -23,6 +23,8 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import com.chua.common.support.utils.StringUtils;
 
 /**
@@ -107,6 +109,121 @@ public final class TsharkArtifactInstaller {
             throw e;
         } finally {
             deleteQuietly(downloadDir);
+        }
+    }
+
+    /**
+     * 解压本地或显式 URL 提供的便携包，不运行安装程序。
+     *
+     * <p>本地包不会删除，下载缓存与解包暂存目录由本次调用独占并在结束时清理。
+     * 先在暂存目录完成格式、路径和可执行文件校验，再复制到受信安装目录，
+     * 不把系统安装包或驱动当成便携包执行。</p>
+     *
+     * @param config 配置快照，安装目录不追加版本号
+     * @param localPackage 本地包，可为空；提供时不回退到 URL
+     * @param progress 进度回调，可为空
+     * @return 安装目录中的可执行文件
+     * @throws InstallException 下载、校验、解包或复制失败
+     */
+    @Nonnull
+    public static Path installPortable(@Nonnull TsharkCliConfig config, @Nullable Path localPackage,
+                                       @Nullable Consumer<TsharkCliProvider.ProvisioningProgress> progress)
+            throws InstallException {
+        Path installRoot = config.installDir().toAbsolutePath().normalize();
+        Path downloadDirectory = null;
+        Path stagingDirectory = null;
+        try {
+            Files.createDirectories(installRoot);
+            Path archive = localPackage;
+            if (archive == null) {
+                if (StringUtils.isBlank(config.explicitUrl())) {
+                    throw new InstallException("未配置本地便携包或显式下载地址", null);
+                }
+                downloadDirectory = Files.createTempDirectory(installRoot, ".portable-download-");
+                archive = downloadPortable(config, downloadDirectory, progress);
+            }
+            if (!Files.isRegularFile(archive) || Files.size(archive) == 0L) {
+                throw new InstallException("本地便携包不存在或为空: " + archive, null);
+            }
+            verifyChecksum(archive, config.sha256());
+            stagingDirectory = Files.createTempDirectory(installRoot, ".portable-extract-");
+            TsharkCliProvider.notifyProgress(progress, "EXTRACTING", 90, "正在解压便携包");
+            TsharkPortableArchive.extract(archive.toAbsolutePath().normalize(), stagingDirectory, config);
+            Path stagedExecutable = TsharkPortableArchive.findExecutable(stagingDirectory)
+                    .orElseThrow(() -> new InstallException("便携包中未找到 tshark 可执行文件", null));
+            if (!TsharkArtifactResolver.isWindows() && !stagedExecutable.toFile().setExecutable(true, false)
+                    && !Files.isExecutable(stagedExecutable)) {
+                throw new InstallException("无法设置 tshark 可执行权限: " + stagedExecutable, null);
+            }
+            CmdResult version = CmdExecutors.execute(new String[]{stagedExecutable.toString(), "--version"},
+                    config.versionTimeoutSeconds(), TimeUnit.SECONDS);
+            if (!version.isSuccess() || !version.getStdout().toLowerCase(java.util.Locale.ROOT).contains("tshark")) {
+                throw new InstallException("便携包中的 tshark 版本自检失败，退出码 " + version.getExitCode(),
+                        version.getThrowable());
+            }
+            TsharkPortableArchive.copyToInstall(stagingDirectory, installRoot);
+            Path executable = installRoot.resolve(stagingDirectory.relativize(stagedExecutable));
+            if (!TsharkArtifactResolver.isWindows() && !executable.toFile().setExecutable(true, false)
+                    && !Files.isExecutable(executable)) {
+                throw new InstallException("无法设置 tshark 可执行权限: " + executable, null);
+            }
+            return executable;
+        } catch (IOException | SecurityException exception) {
+            throw new InstallException("便携包安装失败: " + exception.getMessage(), exception);
+        } finally {
+            if (stagingDirectory != null) {
+                deleteQuietly(stagingDirectory);
+            }
+            if (downloadDirectory != null) {
+                deleteQuietly(downloadDirectory);
+            }
+        }
+    }
+
+    /**
+     * 复用统一下载器下载便携包，并从本次独占缓存读取进度。
+     *
+     * @param config 下载地址、校验与超时配置
+     * @param downloadDirectory 独占下载目录
+     * @param progress 进度回调，可为空
+     * @return 下载完成的文件
+     * @throws InstallException 下载失败
+     */
+    private static Path downloadPortable(TsharkCliConfig config, Path downloadDirectory,
+                                         @Nullable Consumer<TsharkCliProvider.ProvisioningProgress> progress)
+            throws InstallException {
+        TsharkArtifact artifact = new TsharkArtifact(config.version(), TsharkArtifact.Kind.ZIP,
+                config.explicitUrl(), "tshark-portable-package", config.sha256(),
+                TsharkArtifactResolver.executableName());
+        AtomicBoolean downloading = new AtomicBoolean(true);
+        Thread monitor = Thread.ofVirtual().name("tshark-download-progress").start(() -> {
+            while (downloading.get()) {
+                try {
+                    Path file = downloadDirectory.resolve(artifact.fileName());
+                    long bytes = Files.isRegularFile(file) ? Files.size(file) : 0L;
+                    TsharkCliProvider.notifyProgress(progress, "DOWNLOADING", 0,
+                            "正在下载便携包，已接收 " + bytes + " 字节");
+                    Thread.sleep(250L);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (IOException exception) {
+                    log.debug("读取 tshark 下载进度失败", exception);
+                }
+            }
+        });
+        try {
+            Path archive = download(artifact, downloadDirectory, config);
+            TsharkCliProvider.notifyProgress(progress, "DOWNLOADING", 90, "便携包下载完成");
+            return archive;
+        } finally {
+            downloading.set(false);
+            monitor.interrupt();
+            try {
+                monitor.join();
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

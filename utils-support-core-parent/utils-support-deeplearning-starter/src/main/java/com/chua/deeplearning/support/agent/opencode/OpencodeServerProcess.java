@@ -1,6 +1,7 @@
 package com.chua.deeplearning.support.agent.opencode;
 
 import com.chua.deeplearning.support.engine.CliModelRunner;
+import com.chua.common.support.utils.PathContainment;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -17,12 +18,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -32,27 +31,24 @@ import java.util.concurrent.TimeUnit;
 import com.chua.common.support.utils.StringUtils;
 
 /**
- * 单实例 {@code opencode serve} 进程生命周期管理器。
+ * 独立 {@code opencode serve} 进程生命周期管理器。
  *
- * <p>整个 JVM 只托管<b>一个</b> opencode server：agent 会话、事件流、权限应答全部通过
- * HTTP 打向同一进程。这是 opencode 的原生用法——它自身就是“TUI/客户端 + 本地 server”的
- * 架构，server 进程内维护会话与工具运行时，多客户端共享。</p>
+ * <p>每个 Agent 拥有自己的管理器与子进程；宿主提供运行目录并决定保留策略。
+ * 默认单例仅用于安装探测，不自动选择持久目录或复用磁盘上的外部进程。</p>
  *
  * <h3>启动</h3>
  * <ol>
  *   <li>通过 {@link CliModelRunner#locate} 定位 opencode 可执行文件（显式配置 / PATH / 自动下载）</li>
  *   <li>隔离 XDG 目录，避免读取用户全局 {@code ~/.config/opencode/opencode.jsonc}：
  *       该文件可能包含当前 CLI 版本不识别的 v2 键，直接导致进程启动即退出</li>
- *   <li>预置最小配置与 provider 凭据（复制 {@code ~/.local/share/opencode/auth.json}）</li>
+ *   <li>预置最小配置，provider 凭据仅经当前子进程环境传入</li>
  *   <li>以 {@code serve --hostname 127.0.0.1 --port <p>} 启动，并注入
  *       {@code OPENCODE_SERVER_PASSWORD} 开启 Basic Auth</li>
  *   <li>轮询 {@code GET /global/health} 直到 {@code healthy=true}，超时或进程提前退出则失败</li>
  * </ol>
  *
- * <h3>复用与重启</h3>
- * <p>启动成功后把 {@code port/username/password/pid} 写入状态文件；下一次
- * {@link #ensureStarted()} 会先探测该地址的健康状态，可复用上一次遗留的进程（例如应用热重启时
- * 子进程仍存活）。健康检查失败则销毁旧进程并重新拉起。</p>
+ * <p>连接信息只保存在当前实例内存；关闭只结束本实例创建的子进程。
+ * 不读取或写入 server.json，也不根据遗留 PID 清理其它进程。</p>
  *
  * <h3>安全说明</h3>
  * <p>server 仅监听回环地址；密码默认随机生成并写入临时目录下的状态文件，供同机调试复用。
@@ -93,20 +89,6 @@ public final class OpencodeServerProcess {
      */
     private static final String INFO_PATH = "/api/info";
 
-    /**
-     * 状态文件名
-     */
-    private static final String STATE_FILE = "server.json";
-
-    /**
-     * 状态文件里「启动时已注入环境变量的 provider 集合」的键名。
-     *
-     * <p>2.x 只从 provider 声明的环境变量取密钥，而环境变量只在拉起子进程时注入一次。
-     * 热重启复用遗留进程时，如果其后又登记了新的 provider（例如主会话用 moss、
-     * 自动标题用 agnes），复用到的进程里没有那份密钥，回合会一直 403。
-     * 因此把注入集合落盘，复用前先校验「当前已登记 ⊆ 已注入」，不满足就重启。</p>
-     */
-    private static final String STATE_PROVIDERS = "providers";
 
     /**
      * 日志目录名
@@ -158,10 +140,6 @@ public final class OpencodeServerProcess {
      */
     private static final String CONFIG_SHELL_KEY = "shell";
 
-    /**
-     * 系统属性：托管目录
-     */
-    private static final String PROP_HOME = "opencode.server.home";
 
     /**
      * 系统属性：固定端口
@@ -239,6 +217,13 @@ public final class OpencodeServerProcess {
             "OPENCODE_CWD",
             "OPENCODE_TERMINAL"
     };
+
+    /** Noncredential environment required by the native executable and configured tools. */
+    private static final Set<String> INHERITED_ENVIRONMENT = Set.of("PATH", "PATHEXT", "SYSTEMROOT", "WINDIR",
+            "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH",
+            "LANG", "LC_ALL", "LC_CTYPE", "TZ", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+            "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "PROGRAMDATA", "PROGRAMFILES",
+            "PROGRAMFILES(X86)");
 
     /**
      * 默认启动等待秒数
@@ -325,11 +310,21 @@ public final class OpencodeServerProcess {
     /**
      * 上层登记的 provider 凭据：provider 标识 -> apiKey。
      *
-     * <p>站点自建的 OpenAI 兼容端点（如 {@code moss}）不在 opencode 内置目录里，
-     * 密钥也不会出现在用户全局 {@code auth.json} 中，必须由上层显式登记，
-     * 再由 {@link #copyCredentials(Path)} 合并进隔离数据目录。</p>
+     * <p>只接受当前调用方显式登记的凭据，并在启动时注入独立子进程。</p>
      */
     private final Map<String, String> providerCredentials = new LinkedHashMap<>();
+
+    /** Explicit host lease directory; null until the owning Agent attaches it. */
+    private volatile Path stateDirectory;
+
+    /** Real business workspace remains the native process and tool cwd. */
+    private volatile Path executionWorkspace;
+
+    /** Final managed overlay, read by OpenCode after project configuration. */
+    private volatile String configContent;
+
+    /** Credential identities installed in this instance's current process. */
+    private volatile Set<String> injectedProviderIds = Set.of();
 
     /**
      * 工具类构造：仅允许单例
@@ -344,6 +339,35 @@ public final class OpencodeServerProcess {
      */
     public static OpencodeServerProcess getInstance() {
         return INSTANCE;
+    }
+
+    /** @return an unstarted manager owned exclusively by one Agent */
+    public static OpencodeServerProcess create() {
+        return new OpencodeServerProcess();
+    }
+
+    /**
+     * Attaches the leased runtime directory and an in-memory final overlay.
+     * No directory, credential or state file is written by this attachment.
+     * @param directory existing directory selected by the state provider
+     * @param workspace authorized existing business workspace
+     * @param content final managed configuration, without literal credentials
+     */
+    public void configure(Path directory, Path workspace, String content) {
+        if (directory == null || !Files.isDirectory(directory)
+                || workspace == null || !Files.isDirectory(workspace)) {
+            throw new IllegalArgumentException("OpenCode requires existing runtime and workspace directories");
+        }
+        Path selected = directory.toAbsolutePath().normalize();
+        Path cwd = workspace.toAbsolutePath().normalize();
+        synchronized (lock) {
+            boolean changed = !selected.equals(stateDirectory) || !cwd.equals(executionWorkspace)
+                    || !java.util.Objects.equals(content, configContent);
+            if (changed) destroyCurrent();
+            stateDirectory = selected;
+            executionWorkspace = cwd;
+            configContent = content;
+        }
     }
 
     /**
@@ -372,19 +396,7 @@ public final class OpencodeServerProcess {
                 }
                 log.info("[opencode] 正在运行的 server 未注入最新 provider 凭据，重启以补全: {}",
                         missingProviders());
-                stopPersisted(current);
-            }
-            ServerInfo persisted = readState();
-            if (persisted != null && isHealthy(persisted)) {
-                if (coversRegisteredProviders()) {
-                    log.info("[opencode] 复用已存在的 server: {}", persisted.baseUrl());
-                    info = persisted;
-                    clearFailure();
-                    return persisted;
-                }
-                log.info("[opencode] 遗留 server 缺少新登记 provider 的密钥，重启以注入: {}",
-                        missingProviders());
-                stopPersisted(persisted);
+                destroyCurrent();
             }
             destroyCurrent();
             preparing = true;
@@ -443,7 +455,7 @@ public final class OpencodeServerProcess {
     public Availability availability() {
         Path binary = probeBinary();
         ServerInfo current = info;
-        ServerInfo candidate = current != null ? current : readState();
+        ServerInfo candidate = current;
         boolean ready = candidate != null && isHealthy(candidate);
         if (ready) {
             info = candidate;
@@ -491,7 +503,13 @@ public final class OpencodeServerProcess {
                 return;
             }
             destroyCurrent();
-            deleteState();
+        }
+    }
+
+    /** @return whether this manager still owns the child that holds pending native requests */
+    public boolean isRunning() {
+        synchronized (lock) {
+            return process != null && process.isAlive() && info != null;
         }
     }
 
@@ -562,7 +580,6 @@ public final class OpencodeServerProcess {
         Path stateHome = prepareDirectory(home.resolve(XDG_DIRECTORY).resolve(XDG_STATE));
         Path logDirectory = prepareDirectory(home.resolve(LOG_DIRECTORY));
         prepareConfig(configHome);
-        copyCredentials(dataHome);
         Path logFile = logDirectory.resolve(LOG_FILE);
         truncateLogIfNeeded(logFile);
 
@@ -572,9 +589,11 @@ public final class OpencodeServerProcess {
         ServerInfo candidate = new ServerInfo("http://127.0.0.1:" + port, username, password, true);
 
         ProcessBuilder builder = new ProcessBuilder(buildCommand(binary, port));
+        builder.directory(executionWorkspace.toFile());
         builder.redirectErrorStream(true);
         builder.redirectOutput(ProcessBuilder.Redirect.appendTo(logFile.toFile()));
         Map<String, String> environment = builder.environment();
+        environment.keySet().removeIf(key -> !INHERITED_ENVIRONMENT.contains(key.toUpperCase(Locale.ROOT)));
         environment.put(ENV_PASSWORD, password);
         environment.put(ENV_USERNAME, username);
         environment.put("XDG_CONFIG_HOME", configHome.toString());
@@ -586,6 +605,9 @@ public final class OpencodeServerProcess {
         // 子进程会当成自己的加载而解析失败 → 见 HOST_OPENCODE_ENV 的说明。
         for (String key : HOST_OPENCODE_ENV) {
             environment.remove(key);
+        }
+        if (StringUtils.isNotBlank(configContent)) {
+            environment.put("OPENCODE_CONFIG_CONTENT", configContent);
         }
         // 2.x 只从 provider 声明的 env 变量取密钥（auth.json 在 2.x 不再生效），
         // 变量名必须与 OpencodeProjectConfig#providerEnvName 写入 provider.env 的一致。
@@ -605,11 +627,10 @@ public final class OpencodeServerProcess {
         }
         registerShutdownHook();
         if (!awaitHealthy(candidate)) {
-            String tail = tailLog(logFile);
             destroyCurrent();
-            throw new IllegalStateException("opencode server 启动失败（健康检查未通过），日志尾部:\n" + tail);
+            throw new IllegalStateException("opencode server 启动失败（健康检查未通过）");
         }
-        writeState(candidate, process.pid(), injectedProviders);
+        injectedProviderIds = Set.copyOf(injectedProviders);
         log.info("[opencode] server 就绪: {}", candidate.baseUrl());
         return candidate;
     }
@@ -728,6 +749,7 @@ public final class OpencodeServerProcess {
         Process current = process;
         process = null;
         info = null;
+        injectedProviderIds = Set.of();
         if (current == null) {
             return;
         }
@@ -749,7 +771,6 @@ public final class OpencodeServerProcess {
         } catch (Exception e) {
             log.warn("[opencode] 停止 server 进程失败: {}", e.getMessage());
         } finally {
-            deleteState();
         }
     }
 
@@ -775,14 +796,11 @@ public final class OpencodeServerProcess {
      * @return 目录
      */
     private Path home() {
-        String prop = System.getProperty(PROP_HOME);
-        Path path;
-        if (StringUtils.isNotBlank(prop)) {
-            path = Paths.get(prop.trim());
-        } else {
-            path = CliModelRunner.cacheRoot().resolve(OPENCODE_SUBDIRECTORY).resolve("server");
+        Path directory = stateDirectory;
+        if (directory == null) {
+            throw new IllegalStateException("OpenCode runtime state must be supplied by its owning Agent");
         }
-        return prepareDirectory(path.toAbsolutePath().normalize());
+        return directory;
     }
 
     /**
@@ -791,9 +809,11 @@ public final class OpencodeServerProcess {
      * @param directory 目录
      * @return 目录
      */
-    private static Path prepareDirectory(Path directory) {
+    private Path prepareDirectory(Path directory) {
         try {
+            PathContainment.requireUnaliased(home(), directory);
             Files.createDirectories(directory);
+            PathContainment.requireUnaliased(home(), directory);
             return directory;
         } catch (IOException e) {
             throw new IllegalStateException("创建 opencode 目录失败: " + directory, e);
@@ -812,8 +832,23 @@ public final class OpencodeServerProcess {
      */
     private void prepareConfig(Path configHome) {
         Path directory = prepareDirectory(configHome.resolve(OPENCODE_SUBDIRECTORY));
-        Path configFile = directory.resolve(CONFIG_FILE);
+        Path configFile = PathContainment.requireUnaliased(home(), directory.resolve(CONFIG_FILE));
         String shell = windowsShellForConfig();
+        if (StringUtils.isNotBlank(configContent)) {
+            try {
+                JsonNode parsed = MAPPER.readTree(configContent);
+                if (!(parsed instanceof com.fasterxml.jackson.databind.node.ObjectNode config)) {
+                    throw new IllegalArgumentException("OpenCode runtime configuration must be an object");
+                }
+                if (shell != null && !config.has(CONFIG_SHELL_KEY)) config.put(CONFIG_SHELL_KEY, shell);
+                // The native v2 session API reads files, including in 1.19.x.
+                // Literal platform credentials remain exclusively in the child environment.
+                Files.writeString(configFile, MAPPER.writeValueAsString(config), StandardCharsets.UTF_8);
+                return;
+            } catch (IOException failure) {
+                throw new IllegalStateException("OpenCode runtime configuration could not be prepared", failure);
+            }
+        }
         if (!Files.exists(configFile)) {
             Map<String, Object> config = new LinkedHashMap<>();
             config.put("$schema", "https://opencode.ai/config.json");
@@ -896,9 +931,6 @@ public final class OpencodeServerProcess {
         synchronized (providerCredentials) {
             changed = !apiKey.trim().equals(providerCredentials.put(providerId.trim(), apiKey.trim()));
         }
-        // server 可能已经在跑（热重启复用遗留进程），此时 start() 不会再执行，
-        // 因此登记后立刻落盘，保证 1.x 凭据文件是最新的。
-        copyCredentials(home().resolve(XDG_DIRECTORY).resolve(XDG_DATA));
         if (!changed) {
             return;
         }
@@ -923,47 +955,6 @@ public final class OpencodeServerProcess {
     public Map<String, String> providerCredentials() {
         synchronized (providerCredentials) {
             return new LinkedHashMap<>(providerCredentials);
-        }
-    }
-
-    /**
-     * 把用户默认的 provider 凭据与上层登记的凭据合并到隔离数据目录。
-     *
-     * <p>opencode 把 {@code /connect} 写入的密钥存在
-     * {@code ~/.local/share/opencode/auth.json}。隔离 XDG_DATA_HOME 后该文件不可见，
-     * 服务会因缺少 provider 凭据而无法调用模型，因此启动前做一次复制；上层通过
-     * {@link #providerCredential(String, String)} 登记的站点自建 provider 凭据
-     * 在此一并合并。环境变量形式的凭据（如 {@code ANTHROPIC_API_KEY}）由子进程
-     * 直接继承，无需复制。</p>
-     *
-     * <p>注意：2.x（1.19 起）解析 provider 时不再读 {@code auth.json}，站点自建
-     * provider 的凭据走 {@code providers.<id>.env} 声明的环境变量，由 {@link #start}
-     * 注入；这里保留 {@code auth.json} 只为 1.x 与 CLI 兼容。</p>
-     *
-     * @param dataHome 隔离数据根
-     */
-    private void copyCredentials(Path dataHome) {
-        Path target = dataHome.resolve(OPENCODE_SUBDIRECTORY).resolve("auth.json");
-        Map<String, Object> merged = new LinkedHashMap<>();
-        Path source = findCredentialFile();
-        if (source != null) {
-            readCredentialFile(source, merged);
-        }
-        synchronized (providerCredentials) {
-            providerCredentials.forEach((providerId, apiKey) -> merged.put(providerId,
-                    Map.of("type", "api", "key", apiKey)));
-        }
-        if (merged.isEmpty()) {
-            return;
-        }
-        try {
-            Files.createDirectories(target.getParent());
-            Files.writeString(target, MAPPER.writeValueAsString(merged), StandardCharsets.UTF_8);
-            restrictPermissions(target);
-            log.info("[opencode] 已写入 provider 凭据到隔离数据目录: {}（provider={}）",
-                    target, merged.keySet());
-        } catch (IOException e) {
-            log.warn("[opencode] 写入 provider 凭据失败，将无法调用模型: {}", e.getMessage());
         }
     }
 
@@ -1083,73 +1074,6 @@ public final class OpencodeServerProcess {
     }
 
     /**
-     * 读取已有凭据文件并合并到目标映射。
-     *
-     * @param source 来源文件
-     * @param target 目标映射
-     */
-    private static void readCredentialFile(Path source, Map<String, Object> target) {
-        try {
-            JsonNode node = MAPPER.readTree(Files.readString(source, StandardCharsets.UTF_8));
-            if (!(node instanceof com.fasterxml.jackson.databind.node.ObjectNode object)) {
-                return;
-            }
-            object.properties().forEach(entry -> target.put(entry.getKey(), MAPPER.convertValue(
-                    entry.getValue(), Map.class)));
-        } catch (Exception e) {
-            log.warn("[opencode] 读取已有 provider 凭据失败，将只用上层登记的凭据: {}", e.getMessage());
-        }
-    }
-
-    /**
-     * 定位用户默认的 provider 凭据文件。
-     *
-     * <p>不同平台/安装方式下 opencode 的凭据位置可能落在 XDG 默认目录或
-     * {@code LOCALAPPDATA}/{@code APPDATA} 下，这里按常见顺序探测第一个存在的文件。</p>
-     *
-     * @return 凭据文件；均不存在返回 null
-     */
-    private static Path findCredentialFile() {
-        List<Path> candidates = new ArrayList<>();
-        candidates.add(Paths.get(System.getProperty("user.home"), ".local", "share",
-                OPENCODE_SUBDIRECTORY, "auth.json"));
-        addCandidate(candidates, System.getenv("LOCALAPPDATA"));
-        addCandidate(candidates, System.getenv("APPDATA"));
-        for (Path candidate : candidates) {
-            if (Files.isRegularFile(candidate)) {
-                return candidate;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * 追加候选凭据路径。
-     *
-     * @param candidates 候选列表
-     * @param base       基础目录
-     */
-    private static void addCandidate(List<Path> candidates, String base) {
-        if (StringUtils.isBlank(base)) {
-            return;
-        }
-        candidates.add(Paths.get(base, OPENCODE_SUBDIRECTORY, "auth.json"));
-    }
-
-    /**
-     * 尽力收紧凭据文件权限（POSIX 平台生效）。
-     *
-     * @param file 文件
-     */
-    private static void restrictPermissions(Path file) {
-        try {
-            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
-        } catch (Exception e) {
-            log.debug("[opencode] 当前平台不支持收紧凭据权限: {}", e.getMessage());
-        }
-    }
-
-    /**
      * 日志过大时清空，避免无限增长。
      *
      * @param logFile 日志文件
@@ -1241,66 +1165,12 @@ public final class OpencodeServerProcess {
     }
 
     /**
-     * 读取遗留状态文件。
-     *
-     * @return 服务信息；无有效状态返回 null
-     */
-    private ServerInfo readState() {
-        Path file = home().resolve(STATE_FILE);
-        if (!Files.isRegularFile(file)) {
-            return null;
-        }
-        try {
-            JsonNode node = MAPPER.readTree(Files.readString(file, StandardCharsets.UTF_8));
-            int port = node.path("port").asInt(0);
-            String username = node.path("username").asText(DEFAULT_USERNAME);
-            String password = node.path("password").asText("");
-            if (port <= 0 || port > 65535) {
-                return null;
-            }
-            return new ServerInfo("http://127.0.0.1:" + port, username, password, false);
-        } catch (IOException e) {
-            log.debug("[opencode] 读取状态文件失败: {}", e.getMessage());
-            return null;
-        }
-    }
-
-    /**
-     * 读取状态文件里记录的「启动时已注入的 provider 集合」。
-     *
-     * <p>老版本状态文件没有该字段，返回空集合：此时只要上层登记过 provider，
-     * 就会被判定为「未覆盖」并重启一次，随后状态文件补上该字段。</p>
-     *
-     * @return provider 集合；无状态文件或字段缺失时为空集合
-     */
-    private Set<String> stateProviders() {
-        Path file = home().resolve(STATE_FILE);
-        if (!Files.isRegularFile(file)) {
-            return Set.of();
-        }
-        try {
-            JsonNode node = MAPPER.readTree(Files.readString(file, StandardCharsets.UTF_8));
-            Set<String> providers = new LinkedHashSet<>();
-            node.path(STATE_PROVIDERS).forEach(item -> {
-                String id = item.asText("");
-                if (!id.isBlank()) {
-                    providers.add(id);
-                }
-            });
-            return providers;
-        } catch (IOException e) {
-            log.debug("[opencode] 读取状态文件 provider 集合失败: {}", e.getMessage());
-            return Set.of();
-        }
-    }
-
-    /**
      * 当前已登记但未注入到运行中 server 的 provider。
      *
      * @return provider 标识列表，空表示全部已覆盖
      */
     private List<String> missingProviders() {
-        Set<String> injected = stateProviders();
+        Set<String> injected = injectedProviderIds;
         List<String> missing = new ArrayList<>();
         synchronized (providerCredentials) {
             for (String providerId : providerCredentials.keySet()) {
@@ -1319,118 +1189,6 @@ public final class OpencodeServerProcess {
      */
     private boolean coversRegisteredProviders() {
         return missingProviders().isEmpty();
-    }
-
-    /**
-     * 结束一个「非本 JVM 托管」的遗留进程，并清掉它的状态文件。
-     *
-     * <p>{@link #destroyCurrent()} 只处理 {@link #process}，对热重启复用来的
-     * 遗留进程（{@link ServerInfo#managed()} 为 false）无效；此时只能按状态文件里的
-     * pid 结束整个进程树，否则新进程会因端口/配置冲突无法拉起。</p>
-     *
-     * @param candidate 遗留服务信息
-     */
-    private void stopPersisted(ServerInfo candidate) {
-        if (candidate == null) {
-            return;
-        }
-        if (process != null) {
-            destroyCurrent();
-            return;
-        }
-        long pid = readStatePid();
-        if (pid > 0L) {
-            log.info("[opencode] 结束遗留 server 进程 pid={}（{}）", pid, candidate.baseUrl());
-            killProcessTree(pid);
-        }
-        info = null;
-        deleteState();
-    }
-
-    /**
-     * 读取状态文件里记录的进程号。
-     *
-     * @return 进程号；无状态文件或字段缺失返回 0
-     */
-    private long readStatePid() {
-        Path file = home().resolve(STATE_FILE);
-        if (!Files.isRegularFile(file)) {
-            return 0L;
-        }
-        try {
-            JsonNode node = MAPPER.readTree(Files.readString(file, StandardCharsets.UTF_8));
-            return node.path("pid").asLong(0L);
-        } catch (IOException e) {
-            log.debug("[opencode] 读取状态文件 pid 失败: {}", e.getMessage());
-            return 0L;
-        }
-    }
-
-    /**
-     * 结束指定 pid 的进程树（先礼后兵）。
-     *
-     * @param pid 进程号
-     */
-    private static void killProcessTree(long pid) {
-        ProcessHandle.of(pid).ifPresent(handle -> {
-            handle.descendants().forEach(child -> {
-                try {
-                    child.destroyForcibly();
-                } catch (Exception e) {
-                    log.debug("[opencode] 强制结束遗留子进程失败: {}", e.getMessage());
-                }
-            });
-            try {
-                handle.destroy();
-                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SHUTDOWN_WAIT_SECONDS);
-                while (handle.isAlive() && System.nanoTime() < deadline) {
-                    Thread.sleep(HEALTH_POLL_MILLIS);
-                }
-                if (handle.isAlive()) {
-                    handle.destroyForcibly();
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                handle.destroyForcibly();
-            } catch (Exception e) {
-                log.warn("[opencode] 结束遗留 server 进程失败: {}", e.getMessage());
-            }
-        });
-    }
-
-    /**
-     * 写入状态文件，供热重启复用。
-     *
-     * @param candidate 服务信息
-     * @param pid       进程号
-     * @param providers 本次启动已注入环境变量的 provider 集合
-     */
-    private void writeState(ServerInfo candidate, long pid, List<String> providers) {
-        Map<String, Object> state = new LinkedHashMap<>();
-        state.put("port", URI.create(candidate.baseUrl()).getPort());
-        state.put("username", candidate.username());
-        state.put("password", candidate.password());
-        state.put("pid", pid);
-        state.put(STATE_PROVIDERS, providers == null ? List.of() : providers);
-        state.put("updateTime", System.currentTimeMillis());
-        Path file = home().resolve(STATE_FILE);
-        try {
-            Files.writeString(file, MAPPER.writeValueAsString(state), StandardCharsets.UTF_8);
-            restrictPermissions(file);
-        } catch (IOException e) {
-            log.warn("[opencode] 写入状态文件失败（不影响本次运行）: {}", e.getMessage());
-        }
-    }
-
-    /**
-     * 删除状态文件。
-     */
-    private void deleteState() {
-        try {
-            Files.deleteIfExists(home().resolve(STATE_FILE));
-        } catch (IOException e) {
-            log.debug("[opencode] 删除状态文件失败: {}", e.getMessage());
-        }
     }
 
     /**

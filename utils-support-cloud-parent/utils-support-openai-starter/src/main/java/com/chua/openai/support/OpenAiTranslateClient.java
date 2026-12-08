@@ -244,12 +244,6 @@ public class OpenAiTranslateClient implements TranslateClient {
         try {
             var result = new StringBuilder();
             final AiUsage[] usage = new AiUsage[1];
-            /**
-             * translate
-             * @param text 参数
-             * @param { 参数
-             * @return 返回值
-            */
             translate(text, response -> {
                 if (response.getState() == TranslateResponse.State.STREAMING
                         && response.getContent() != null) {
@@ -307,6 +301,15 @@ public class OpenAiTranslateClient implements TranslateClient {
         OpenAIClient client = null;
         StreamResponse<ChatCompletionChunk> streamResponse = null;
         try {
+            // 认证方案显式要求凭据（bearer / api_key / oauth）却没给 Key 时快速失败：
+            // 否则会发出不带认证头的请求，只在上游得到 401。authScheme 为空或 none
+            // 属免鉴权渠道（本地网关等），照常放行。
+            if (StringUtils.isBlank(actualApiKey)
+                    && StringUtils.isNotBlank(setting.getAuthScheme())
+                    && !AuthHeaders.isNone(setting.getAuthScheme())) {
+                throw new IllegalStateException("未配置 API Key：authScheme=" + setting.getAuthScheme()
+                        + " 需要凭据，请在渠道配置中绑定 appKey");
+            }
             // 构建 OpenAI HTTP 客户端
             OpenAIOkHttpClient.Builder clientBuilder = OpenAIOkHttpClient.builder()
                     .baseUrl(actualBaseUrl)

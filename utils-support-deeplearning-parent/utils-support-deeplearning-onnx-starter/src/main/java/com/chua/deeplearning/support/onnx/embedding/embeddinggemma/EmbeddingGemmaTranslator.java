@@ -340,7 +340,10 @@ public class EmbeddingGemmaTranslator implements ITranslator<String, float[]>, A
         }
         session = null;
         ortEnv = null;
-        tokenizer = null;
+        if (tokenizer != null) {
+            tokenizer.close();
+            tokenizer = null;
+        }
         loaded = false;
     }
 }

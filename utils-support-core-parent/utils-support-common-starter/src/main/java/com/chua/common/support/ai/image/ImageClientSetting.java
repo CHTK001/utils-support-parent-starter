@@ -132,4 +132,28 @@ public class ImageClientSetting {
      * <p>指定 ControlNet 预处理类型，如 canny、depth、pose 等。
      */
     private String controlType;
+
+    /**
+     * 认证方案
+     *
+     * <p>取值：{@code api_key} / {@code bearer} / {@code oauth} / {@code none}。
+     * {@code none} 表示不发送任何认证头。为空时按 {@code api_key} 处理。
+     *
+     * @see com.chua.common.support.ai.chat.AuthHeaders
+     */
+    private String authScheme;
+
+    /**
+     * 认证头名称覆盖
+     *
+     * <p>为空时使用标准 {@code Authorization}。
+     */
+    private String authHeader;
+
+    /**
+     * 认证值前缀覆盖
+     *
+     * <p>为空时使用标准 {@code "Bearer "}。需要「无前缀」时显式传空串。
+     */
+    private String authPrefix;
 }

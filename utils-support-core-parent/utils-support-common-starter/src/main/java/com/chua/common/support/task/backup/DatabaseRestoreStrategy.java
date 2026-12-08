@@ -28,7 +28,7 @@ import com.chua.common.support.utils.CollectionUtils;
 /**
  * 数据库恢复策略
  *
- * <p>将 {@link DatabaseBackupStrategy} 导出的 SQL 脚本（或其 ZIP 归档）重新执行到
+ * <p>将 {@link JdbcDatabaseBackupProvider} 导出的 SQL 脚本（或其 ZIP 归档）重新执行到
  * 目标数据库。纯 JDBC 实现，不依赖 Spring DataSource。
  *
  * <p>语句拆分复用 {@link FlywayScripts#splitStatements(String)}
@@ -115,7 +115,7 @@ public class DatabaseRestoreStrategy {
             return failure;
         } finally {
             if (tempDir != null) {
-                DatabaseBackupStrategy.deleteDirectory(tempDir);
+                JdbcDatabaseBackupProvider.deleteDirectory(tempDir);
             }
         }
     }
@@ -372,7 +372,7 @@ public class DatabaseRestoreStrategy {
         try (ResultSet rs = meta.getTables(conn.getCatalog(), null, "%", new String[]{"TABLE"})) {
             while (rs.next()) {
                 String schema = rs.getString("TABLE_SCHEM");
-                if (schema != null && DatabaseBackupStrategy.SYSTEM_SCHEMAS.contains(schema.toLowerCase(Locale.ROOT))) {
+                if (schema != null && JdbcDatabaseBackupProvider.SYSTEM_SCHEMAS.contains(schema.toLowerCase(Locale.ROOT))) {
                     continue;
                 }
                 count++;

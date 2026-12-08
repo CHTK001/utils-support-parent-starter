@@ -21,7 +21,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datalake-sink-starter</artifactId>
-            <version>${project.version}</version>
             <scope>compile</scope>
         </dependency>
 
@@ -29,15 +28,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datalake-subscribe-starter</artifactId>
-            <version>${project.version}</version>
-            <scope>compile</scope>
-        </dependency>
-
-        <!-- Datalake 查询引擎（运行时引用 PipelineEngine/PipelineManager） -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-datalake-query-starter</artifactId>
-            <version>${project.version}</version>
             <scope>compile</scope>
         </dependency>
 
@@ -45,20 +35,17 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasync-starter</artifactId>
-            <version>${project.version}</version>
             <scope>compile</scope>
         </dependency>
 
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasync-agent-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
 
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-chronicle-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
 
     </dependencies>

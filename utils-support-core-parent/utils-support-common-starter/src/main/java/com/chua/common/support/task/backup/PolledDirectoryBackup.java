@@ -38,7 +38,7 @@ import java.util.List;
  * @since 2026/07/16
  */
 @Slf4j
-public class PolledDirectoryBackup implements BackupStrategy {
+public class PolledDirectoryBackup implements BackupProvider {
 
     /**
      * 类型
@@ -200,20 +200,20 @@ public class PolledDirectoryBackup implements BackupStrategy {
     }
 
     /**
-     * 清理过期备份，委托给 {@link DefaultDailyBackupStrategy}。
+     * 清理过期备份，委托给 {@link DefaultDailyBackupProvider}。
      */
     @Override
     public int cleanExpired(BackupConfig config) {
-        var delegate = new DefaultDailyBackupStrategy();
+        var delegate = new DefaultDailyBackupProvider();
         return delegate.cleanExpired(config);
     }
 
     /**
-     * 列出全部备份文件，委托给 {@link DefaultDailyBackupStrategy}。
+     * 列出全部备份文件，委托给 {@link DefaultDailyBackupProvider}。
      */
     @Override
     public List<Path> listBackups(BackupConfig config) {
-        var delegate = new DefaultDailyBackupStrategy();
+        var delegate = new DefaultDailyBackupProvider();
         return delegate.listBackups(config);
     }
 }

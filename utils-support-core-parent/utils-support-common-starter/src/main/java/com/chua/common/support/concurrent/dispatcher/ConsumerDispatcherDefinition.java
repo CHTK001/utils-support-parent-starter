@@ -59,4 +59,20 @@ public class ConsumerDispatcherDefinition<T> extends DispatcherDefinition {
     public void dispatch(Object body) {
         consumer.accept((T) body);
     }
+
+    @Override
+    public void dispatchAck(Object body, DispatchAcknowledgment acknowledgment) {
+        DispatchAcknowledgment ack = acknowledgment == null ? DispatchAcknowledgment.AUTO : acknowledgment;
+        try {
+            dispatch(body);
+        } catch (RuntimeException exception) {
+            try {
+                ack.nack(true);
+            } catch (RuntimeException failure) {
+                exception.addSuppressed(failure);
+            }
+            throw exception;
+        }
+        ack.ack();
+    }
 }

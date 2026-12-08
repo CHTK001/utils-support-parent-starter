@@ -3,8 +3,10 @@ package com.chua.openai.support.image;
 import com.chua.common.support.ai.image.ImageClient;
 import com.chua.common.support.ai.image.ImageClientSetting;
 import com.chua.common.support.ai.image.ImageResponse;
+import com.chua.common.support.ai.chat.AuthHeaders;
 import com.chua.common.support.lang.json.JsonObject;
 import com.chua.common.support.network.client.ClientResponse;
+import com.chua.common.support.network.client.HttpClientBuilder;
 import com.chua.common.support.network.client.HttpClientFactory;
 import com.chua.common.support.spi.annotations.Spi;
 import lombok.extern.slf4j.Slf4j;
@@ -48,8 +50,6 @@ import com.chua.common.support.utils.CollectionUtils;
  *       .model("dall-e-3")
  *       .prompt("一只可爱的猫")
  *       .size(1024, 1024)
- *       .generate();
- * }</pre>24, 1024)
  *       .generate();
  * }</pre>
  *
@@ -264,16 +264,23 @@ public class OpenAiImageClient implements ImageClient {
                 // 风格语义应由调用方拼进 prompt 描述，而不是当作独立入参。
                 .fluentPut(!imagePayload.isEmpty(), "image", imagePayload)
                 .toJSONString();
-        ClientResponse resp = HttpClientFactory.of(normalizeBaseUrl())
+        ClientResponse resp;
+        HttpClientBuilder builder = HttpClientFactory.of(normalizeBaseUrl())
                 .path("/images/generations")
-                .header("Authorization", "Bearer " + setting.getAppKey())
                 .json()
                 .body(requestBody)
                 .connectTimeout(120000)
                 // 生图是同步长请求（MiniMax 官方示例建议超时 600s）；readTimeout 若沿用
                 // HttpClientBuilder 默认 30s，正常出图（常见 10~60s+，4K 更久）会被误杀成超时。
-                .readTimeout(600000)
-                .post();
+                .readTimeout(600000);
+        // 认证头统一由 AuthHeaders 决策：上游客制头（如 Dots 的 api-key）与免鉴权方案
+        // 都不能靠硬编码 Bearer 表达。
+        Map.Entry<String, String> auth = AuthHeaders.resolve(
+                setting.getAuthScheme(), setting.getAuthHeader(), setting.getAuthPrefix(), setting.getAppKey());
+        if (auth != null) {
+            builder.header(auth.getKey(), auth.getValue());
+        }
+        resp = builder.post();
         if (!resp.isSuccess()) {
             throw new RuntimeException("图片生成请求失败: " + resp.getStatusCode() + " - " + resp.getBodyString());
         }
@@ -305,11 +312,16 @@ public class OpenAiImageClient implements ImageClient {
             // 该形态不回 url，直接解码 Base64 数据，不再发起下载。
             String b64 = (String) first.get("b64_json");
             if (StringUtils.isNotBlank(b64)) {
+                BufferedImage decoded;
                 try {
-                    return ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(b64)));
+                    decoded = ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(b64)));
                 } catch (Exception e) {
                     throw new RuntimeException("解析 b64_json 图片数据失败", e);
                 }
+                if (decoded == null) {
+                    throw new RuntimeException("解析 b64_json 图片数据失败");
+                }
+                return decoded;
             }
             throw new RuntimeException("返回的图片 URL 为空");
         }
@@ -324,11 +336,18 @@ public class OpenAiImageClient implements ImageClient {
         }
 
  // 解析为 缓冲镜像
-        try {
-            return ImageIO.read(new ByteArrayInputStream(imgResp.getBody()));
-        } catch (Exception e) {
-            throw new RuntimeException("解析图片失败", e);
+        BufferedImage decoded = null;
+        if (imgResp.getBody() != null && imgResp.getBody().length > 0) {
+            try {
+                decoded = ImageIO.read(new ByteArrayInputStream(imgResp.getBody()));
+            } catch (Exception e) {
+                throw new RuntimeException("解析图片失败", e);
+            }
         }
+        if (decoded == null) {
+            throw new RuntimeException("解析图片失败");
+        }
+        return decoded;
     }
 
     /**

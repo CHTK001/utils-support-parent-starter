@@ -1,6 +1,6 @@
 package com.chua.common.support.ai.branch;
 
-import com.chua.common.support.ai.rule.RuleContext;
+import com.chua.common.support.ai.rule.AiRuleContext;
 import com.chua.common.support.ai.rule.RuleException;
 import com.chua.common.support.ai.rule.RuleExpression;
 import com.chua.common.support.collection.wrap.Wraps;
@@ -42,12 +42,12 @@ public final class DefaultBranchBuilder implements BranchBuilder {
     /**
      * 条件，OR 关系
      */
-    private final List<Predicate<RuleContext>> conditions = Wraps.list();
+    private final List<Predicate<AiRuleContext>> conditions = Wraps.list();
 
     /**
      * 命中后按序执行的动作
      */
-    private final List<Consumer<RuleContext>> actions = Wraps.list();
+    private final List<Consumer<AiRuleContext>> actions = Wraps.list();
 
     /**
      * 是否已构造过分支，一个构造器只允许构造一条分支
@@ -113,14 +113,14 @@ public final class DefaultBranchBuilder implements BranchBuilder {
     }
 
     @Override
-    public BranchBuilder when(Predicate<RuleContext> condition) {
+    public BranchBuilder when(Predicate<AiRuleContext> condition) {
         requireUsable();
         conditions.add(Objects.requireNonNull(condition, "condition 不能为 null"));
         return this;
     }
 
     @Override
-    public BranchBuilder then(Consumer<RuleContext> action) {
+    public BranchBuilder then(Consumer<AiRuleContext> action) {
         requireUsable();
         actions.add(Objects.requireNonNull(action, "action 不能为 null"));
         return this;

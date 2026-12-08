@@ -1,6 +1,6 @@
 # utils-support-extra-parent
 
-字节码、序列化、加密、系统信息与格式识别等扩展的 Maven 聚合模块。版本 `4.0.0.51`，JDK 25；各能力通过具体 jar 安装。
+字节码、序列化、加密、系统信息、格式识别与流程编排等扩展的 Maven 聚合模块。版本 `4.0.0.51`，JDK 25；各能力通过具体 jar 安装。
 
 ## 模块目录
 
@@ -13,6 +13,7 @@
 | [jdk15on](utils-support-jdk15on-starter/README.md) | BouncyCastle SM2/SM3/SM4 国密 |
 | [desktop](utils-support-desktop-starter/README.md) | Windows/macOS/Linux 桌面通知 |
 | [enhance](utils-support-enhance-starter/README.md) | Emoji 等增强工具 |
+| [flow](utils-support-flow-starter/README.md) | 流程引擎、节点注册和 Spring Boot 装配 |
 | [date](utils-support-date-starter/README.md) | 自然语言时间解析 |
 | [multipart](utils-support-multipart-starter/README.md) | multipart 表单解析 |
 | [oshi](utils-support-oshi-starter/README.md) | CPU/内存/磁盘/网络及进程信息 |
@@ -23,6 +24,7 @@
 | [gson](utils-support-gson-starter/README.md) | Gson JsonProvider 与统一注解适配 |
 | [fastjson](utils-support-fastjson-starter/README.md) | Fastjson JsonProvider 与统一注解适配 |
 | [mock](utils-support-mock-starter/README.md) | MockString 合成数据工具；不代表真实业务数据 |
+| [otp](utils-support-otp-starter/README.md) | 一次性密码消息推送及记录；基于 `MessagePush` / `MessageEnvironment` |
 | [tika](utils-support-tika-starter/README.md) | 文档文本提取 |
 | [video-processor](utils-support-video-processor-starter/README.md) | Rust JNI 视频转 HLS |
 | [zstd](utils-support-zstd-starter/README.md) | SipStreamCompressor 的 Zstd 扩展；未登记到本父 POM |

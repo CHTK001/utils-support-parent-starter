@@ -259,7 +259,6 @@ mvn -pl utils-support-cloud-parent/utils-support-google-starter -am clean packag
 | --- | --- |
 | `com.chua:utils-support-common-starter` | SPI 接口、Setting、门面与工具（同版本 `${project.version}`） |
 | `com.google.cloud:google-cloud-storage` | GCS 对象存储 SDK |
-| `com.google.cloud:google-cloud-vision` | Cloud Vision SDK（见第 7 节：源码未提供 Vision 封装） |
 | `com.google.cloud:google-cloud-aiplatform` | Vertex AI SDK（Colab Enterprise 的 `NotebookServiceClient`） |
 | `com.google.genai:google-genai:1.73.0` | Gemini 对话（`Client` / `generateContentStream`） |
 | `org.slf4j:slf4j-api` | 日志 |
@@ -275,7 +274,7 @@ mvn -pl utils-support-cloud-parent/utils-support-google-starter -am clean packag
 | --- | --- |
 | `ChatClient` / `ImageClient` / `FileStorage` 等 SPI 接口与统一门面 | 在 `utils-support-common-starter`，本模块只提供 Google 实现 |
 | 其它云厂商 / 大模型（OpenAI、Claude、智谱、腾讯、阿里等） | 在 `utils-support-cloud-parent` 的其它 `*-starter` |
-| Cloud Vision（图片识别 / 标注检测） | pom 声明了 `google-cloud-vision` 依赖，但**源码未提供**任何 Vision 封装类 |
+| Cloud Vision（图片识别 / 标注检测） | **未提供** Vision 封装；pom 也没有声明 `google-cloud-vision`，需要时请自行引入并接入 |
 | 普通版 Colab（colab.research.google.com） | 无公开 API，不支持；仅支持 Colab Enterprise |
 | Gemini 文件附件（`addAttachment` / `addAttachmentUrl`） | 抛 `UnsupportedOperationException` |
 | Imagen 参考图 / 图生图、ControlNet、异步任务、模型列表查询 | 抛 `UnsupportedOperationException`；`quality` / `style` / `seed` / `steps` 当前请求体未使用 |

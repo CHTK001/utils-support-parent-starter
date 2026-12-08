@@ -17,7 +17,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- okhttp 5.x 的 com.squareup.okhttp3:okhttp 是 KMP 空壳（754 字节、无任何类），真实 okhttp3 类在
              okhttp-jvm（版本由根 pom 依赖管理统一为 5.5.1）。本模块源码直接使用 OkHttpClient/Request/

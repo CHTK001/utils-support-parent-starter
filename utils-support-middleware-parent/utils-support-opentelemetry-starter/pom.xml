@@ -27,7 +27,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-runtime-protocol</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- OpenTelemetry SDK 1.66.0（聚合包，提供 OpenTelemetrySdk/Builder） -->
         <dependency>

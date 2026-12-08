@@ -103,6 +103,20 @@ try (EmbeddingClient embedding = EmbeddingClient.create("jitllm", "")) {
 
 Llama 3、Mistral、Qwen 2.5 / 3 / 3.8、Phi-3、IBM Granite 3.3 / 4.0、Gemma 4、DeepSeek-R1-Distill 等 GGUF 模型（以 jitLLM 上游支持列表为准）。
 
+### 内置注册的 GGUF 模型
+
+本模块以 `ModelRegistrar` SPI 登记内置模型元数据（`src/main/resources/META-INF/extensions/com.chua.deeplearning.support.engine.ModelRegistrar`），首次使用时按元数据自动下载：
+
+| 注册器 | 模型 ID |
+| --- | --- |
+| `GgufModelRegistrar`（对话，24 个） | `llama-3.2-1b-it`、`llama-3.2-3b-it`、`llama-3.3-70b-it`、`llama-3.1-8b-instruct`、`mistral-7b-instruct`、`qwen3-0.6b`、`qwen3-1.7b`、`qwen3-4b`、`qwen3-8b`、`qwen3-14b`、`qwen3-30b-a3b`、`qwen2.5-0.5b-instruct`、`qwen2.5-1.5b-instruct`、`qwen2.5-3b-instruct`、`qwen2.5-coder-7b-instruct`、`dsr1-qwen-1.5b`、`dsr1-qwen-7b`、`dsr1-qwen-32b`、`phi-4`、`gemma-3-1b-it`、`gemma-3-4b`、`gemma-3-12b`、`glm-4-9b`、`yi-1.5-9b-chat` |
+| `GgufEmbeddingModelRegistrar`（嵌入，3 个） | `bge-m3`（1024 维）、`bge-small-zh-v1.5`（512 维）、`nomic-embed-text-v1.5`（768 维） |
+
+- 每条对话模型都带 `HardwareConfig`（设备 `auto` + 最低内存/显存 + 推荐标记），由 `ModelHardwareFilter` 按本机硬件过滤，避免选中后 OOM。
+- 翻译器选择：Llama / Mistral / Yi 等经典 Llama 架构走进程内 `Llama3ChatTranslator`；Qwen2.5 / Qwen3 / DeepSeek-R1-Distill / Phi-4 / Gemma-3 / GLM-4 等新架构由外部 `llama-server` sidecar 经 `LlamaServerChatTranslator` 提供（进程内绑定版本过旧，加载不了新架构模板）。
+- 下载地址以 hf-mirror.com 为主、huggingface.co 为备用；GGUF 为单文件权重，`downloadFiles` 当前传 `null`（无附属词表/配置文件），不要声称会一并下载组成文件。
+- 同模块另有两个 `llama3` 包下的注册器：`GpuLlama3ModelRegistrar`（`llama-3-8b-it`、`llama-3-70b-it`、`llama-3-2b-it`、`minicpm5-2b-it`）与 `LlamaServerModelRegistrar`（`lfm3-1.7b`），见下文。
+
 ## llama.cpp 兼容路径（原 gpu-llama3 模块迁入）
 
 原 `utils-support-deeplearning-gpu-llama3-starter` 的全部能力已并入本模块，包名迁移为 `com.chua.jitllm.support.llama3`，SPI provider 名保持 `gpu-llama3` 不变，`ChatClient.create("gpu-llama3", ...)` 调用方无需改动。

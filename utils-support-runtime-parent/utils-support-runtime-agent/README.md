@@ -210,7 +210,6 @@ attach 场景下 Tomcat / Logback / JDBC 等目标类在注入前就已加载，
 | --- | --- | --- |
 | `com.chua:utils-support-runtime-spy` | compile | Spy 字节码插桩引擎（`SpyBootstrap` / `RuntimeSpy`） |
 | `com.chua:utils-support-runtime-apm` | compile | APM 引擎（`ApmBootstrap`） |
-| `com.chua:utils-support-runtime-protocol` | compile | 运行时通信协议 |
 | `org.xerial:sqlite-jdbc` | runtime | sqlite 落盘；驱动打进 agent fat jar，agent 模式（bootstrap CL）下仍可启用 `apm.storage.type=sqlite` |
 | `com.google.guava:guava` | runtime | sqlite-jdbc 的 `org.sqlite.core.DB` 引用了 guava 的 `Table`；驱动 jar 本身不声明该依赖 |
 | `com.fasterxml.jackson.core:jackson-databind` | runtime | 存储层属性列走 `com.chua.common.support.lang.json.Json`，依赖 Jackson；隔离加载器看不到宿主 classpath，缺了属性列会降级为扁平文本 |

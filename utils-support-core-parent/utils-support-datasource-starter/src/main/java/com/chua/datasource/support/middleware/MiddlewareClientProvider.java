@@ -14,7 +14,7 @@ import com.chua.common.support.spi.annotations.Spi;
  * <ol>
  *   <li><b>默认装载</b>：实现方在 {@code META-INF/extensions/com.chua.datasource.support.middleware.MiddlewareClientProvider}
  *       写一行 {@code <名称>=<实现类全限定名>}，宿主引了该 starter 即生效；</li>
- *   <li><b>OSGi 后装</b>：实现方打成 bundle 由 {@code spring-support-bundle-starter} 安装，
+ *   <li><b>OSGi 后装</b>：实现方打成 bundle 由 {@code spring-support-osgi-bundle-starter} 安装，
  *       {@code OsgiServiceResolver} 会优先从 OSGi 容器取服务，无需改宿主。</li>
  * </ol>
  *

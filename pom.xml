@@ -315,6 +315,188 @@
                 <version>${project.version}</version>
             </dependency>
 
+            <!-- utils 内部制品统一版本：以下模块由根 POM 单源托管，子模块不得再写 ${project.version} -->
+            <!-- AST 编译期处理器 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-ast-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Chronicle 队列/日志 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-chronicle-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Datalake sink SPI -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-datalake-sink-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Datalake 订阅 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-datalake-subscribe-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 数据同步核心 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-datasync-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- ONNX 引擎 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-deeplearning-onnx-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Excel 文件处理 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-excel-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- FFmpeg 处理 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-ffmpeg-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 文件系统核心 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-filesystem-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 文件存储 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-filestorage-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 图像处理 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-image-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 向量索引 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-jvector-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- OpenAI 兼容客户端 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-openai-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Netty native transports（按平台 classifier；未被模块声明时不参与构建） -->
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-transport-native-epoll</artifactId>
+                <version>${netty.all.version}</version>
+                <classifier>linux-x86_64</classifier>
+            </dependency>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-transport-native-kqueue</artifactId>
+                <version>${netty.all.version}</version>
+                <classifier>osx-x86_64</classifier>
+            </dependency>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-transport-native-kqueue</artifactId>
+                <version>${netty.all.version}</version>
+                <classifier>osx-aarch_64</classifier>
+            </dependency>
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-transport-native-io_uring</artifactId>
+                <version>${netty.all.version}</version>
+                <classifier>linux-x86_64</classifier>
+            </dependency>
+            <!-- io_uring 纯 Java 类库：强依赖，版本与 Netty 统一 -->
+            <dependency>
+                <groupId>io.netty</groupId>
+                <artifactId>netty-transport-classes-io_uring</artifactId>
+                <version>${netty.all.version}</version>
+            </dependency>
+            <!-- Datasearch 核心与可选 jiemahao Playwright 接码实现 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-datasearch-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-datasearch-sms-jiemahao-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Playwright 浏览器自动化 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-playwright-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 运行时 Agent -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-runtime-agent</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 运行时 APM -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-runtime-apm</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 运行时核心 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-runtime-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 运行时插件 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-runtime-plugin</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 运行时协议 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-runtime-protocol</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 运行时 Shell -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-runtime-shell</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 运行时 SPI -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-runtime-spy</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- SSH 客户端 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-ssh-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- WebView 原生窗口 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-webview-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
             
             <dependency>
                 <groupId>com.squareup.okhttp3</groupId>
@@ -2179,12 +2361,6 @@
                 <artifactId>zai-sdk</artifactId>
                 <!-- 版本单源：原 utils-support-zai-starter 内联声明 -->
                 <version>0.3.0</version>
-            </dependency>
-            <dependency>
-                <groupId>com.alipay.sdk</groupId>
-                <artifactId>alipay-sdk-java</artifactId>
-                <!-- 版本单源：原 utils-support-alibaba-starter 内联声明 -->
-                <version>4.40.1026.ALL</version>
             </dependency>
             <dependency>
                 <groupId>com.aliyun</groupId>

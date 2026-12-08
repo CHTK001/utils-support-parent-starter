@@ -169,14 +169,25 @@ byte[] enhanced = pipeline.enhance(imageBytes);                // 单独高清�
 | `com.chua.common.support.ai.audio.VirtualClient` | `parakeet` / `parakeet-v3` / `nemo-speech` / `nemo-speech-asr` → `CliAsrAudioClient` |
 | `com.chua.common.support.ai.agent.Agent` | `opencode-server=OpencodeServerAgent`（`claude-code` / `codex-cli` 类仍在模块内，但已从 SPI 索引摘除，不再作为可选运行时） |
 
-### 原生 CLI Agent（claude-code / codex-cli，已从 SPI 索引摘除）
+### 原生 CLI Agent（claude-code / codex-cli）
 
-`ClaudeCodeAgent` 与 `CodexCliAgent` 是**可选**的原生 CLI 适配器：模块本身不安装、不启动 CLI，也不替宿主申请权限；`available()` 只检查本机是否已有可执行的 native 二进制。两者只支持 `SINGLE` 叶子能力（`stream` / `native-session` / `native-read-only` / `shell-control`），无法兑现 MCP、技能、记忆、规划、压缩、预算与 HITL 恢复，因此**已从 `com.chua.common.support.ai.agent.Agent` 的 SPI 索引摘除**（类保留，供直接构造或后续恢复）；需要完整 Agent 时用 `opencode-server` / `agentscope` / `langchain4j`。
+`ClaudeCodeAgent` 与 `CodexCliAgent` 是**可选**的原生 CLI 适配器：模块本身不安装、不启动 CLI，也不替宿主申请权限；`available()` 只检查本机是否已有可执行的 native 二进制。
 
 ```java
 import com.chua.common.support.ai.agent.Agent;
+import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.chat.ChatClientSetting;
 
-try (Agent agent = Agent.create("claude-code")) {
+ChatClientSetting setting = ChatClientSetting.builder()
+        .provider(System.getenv("AGENT_CHAT_PROVIDER"))
+        .model(System.getenv("AGENT_MODEL"))
+        .baseUrl(System.getenv("AGENT_BASE_URL"))
+        .appKey(System.getenv("AGENT_API_KEY"))
+        .build();
+try (ChatClient channel = ChatClient.create(setting);
+     Agent agent = Agent.create("claude-code")
+             .chatClient(channel)
+             .workspace(System.getenv("AGENT_WORKSPACE"))) {
     if (!agent.available()) {
         throw new IllegalStateException(agent.unavailableReason());
     }
@@ -184,10 +195,56 @@ try (Agent agent = Agent.create("claude-code")) {
 }
 ```
 
+- 示例执行前须配置上述环境变量，`AGENT_WORKSPACE` 必须是已存在且获授权的工作目录，并引入所选 `ChatClient` 的 SPI 实现模块；适配器不会回落到启动进程的当前目录或本机已有账号。
 - 可执行文件路径用系统属性 `deeplearning.cli.<provider>.bin` 指定（如 `deeplearning.cli.claude-code.bin`）；不执行 npm 的 `.cmd` 包装器，Windows 只认原生 `.exe`。
 - 两个适配器都是 `SINGLE` 叶子，只声明 `stream`、`native-session`、`native-read-only`、`shell-control` 能力；不桥接宿主 MCP、技能或人工审批（HITL），不要在需要这些能力的会话里把它们当完整 Agent 使用。
 - 模型、endpoint、API Key 来自所选 `ChatClient` 渠道配置；CLI 只在隔离子进程环境中读取，不会沿用本机账号/钥匙串发现。
+- 执行引擎与模型品牌独立，不按 Claude、GPT 或 DeepSeek 等模型名称强制选择引擎。适配器只提取 `ChatClient` 的配置交给 CLI，原生网络请求不经过 `ChatClient` 的协议转换。
+- 当前 `codex-cli` 使用 OpenAI **Responses** 协议，`claude-code` 使用 Anthropic **Messages** 协议。仅支持 Chat Completions 的上游需要相应协议兼容的渠道或网关，不能直接以模型名透传替代协议适配；参数能够传入也不代表任意模型与引擎组合已经实测可用。
+- 渠道指定的 HTTP(S) 代理经隔离子环境传递（同时覆盖大小写代理变量并清空继承的 `NO_PROXY`）；未指定时保持宿主代理默认行为。SOCKS 等未接入的代理协议会在启动 CLI 前明确拒绝，不会静默直连。
+- `codex-cli` 的 `authHeader` / `authPrefix` 与 `extraHeaders` 通过原生 `env_http_headers` 引用子环境，支持自定义认证头和免鉴权渠道；`claude-code` 支持原生 `X-Api-Key`、`Authorization: Bearer` 和 `ANTHROPIC_CUSTOM_HEADERS`，不支持的认证头/免鉴权渠道会明确拒绝。`oauth` 在这里仅消费当前令牌快照，续期仍由宿主渠道管理。
+- 认证值、附加请求头与代理凭据不进入 argv；附加头覆盖默认认证头时保持配置优先级。Claude 原生 SDK 自行追加 `/v1/messages`，适配器会去掉基础地址末尾的 `/v1`，保留网关路径前缀；Codex 保留 Responses 的 `/v1` 基础地址。
+- 宿主已有的 `AiProtocolController`（`POST /v2/v1/responses`）可作为显式配置的 Responses 网关入口示例，CLI 不会自动将所选上游改写到该入口。该示例不表示真实上游推理、原生工具多轮或完整会话兼容已通过验证。
 - 未安装 CLI 时 `available()=false`，`run*` 会给出可操作的不可用原因；安装依赖、登录和版本兼容性由部署方负责，均属未实测边界。
+
+### OpenCode 项目配置（OpencodeProjectConfig）
+
+`OpencodeProjectConfig` 负责生成/归一化 OpenCode 原生的 `opencode.json` 与 `AGENTS.md`：兼容 1.x 与 2.x 两种写法（磁盘上已是 2.x 时按 2.x 改写，不并行两套定义）；`opencode.json` 存在但不是合法 JSON/UTF-8 时直接抛 `IllegalStateException`，**不会静默覆盖用户文件**。
+
+```java
+import com.chua.deeplearning.support.agent.opencode.OpencodeProjectConfig;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+OpencodeProjectConfig config = OpencodeProjectConfig.in(Path.of("/work/app"))
+        .agent(OpencodeProjectConfig.AgentSpec.modelOnly("coder", "local/gpt-5"))
+        .defaultAgent("coder")
+        .provider(OpencodeProjectConfig.ProviderSpec.openAiCompatible(
+                "local", "http://127.0.0.1:8787/v1", List.of("gpt-5")))
+        .providerApiKey("local", "sk-xxx")          // 落盘时转成 {env:...} 引用，不写明文
+        .mcpServer("git", Map.of("type", "local",
+                "command", List.of("npx", "-y", "@modelcontextprotocol/server-git")))
+        .permission("bash", OpencodeProjectConfig.PERMISSION_ASK)
+        .compaction(true)
+        .instructions("只修改当前工作区，不执行破坏性命令");
+
+var result = config.write();                        // 写 opencode.json（有 instructions 时再写 AGENTS.md）
+System.out.println(result.configFile() + " changed=" + result.changed());
+
+String overlay = config.render();                   // 只渲染 OPENCODE_CONFIG_CONTENT；要求工作区已存在
+```
+
+| 入口 | 作用 |
+| --- | --- |
+| `in(Path)` | 指定已存在的工作区（`render()` 要求目录存在） |
+| `agent(AgentSpec)` / `defaultAgent` | 注册 Agent，`AgentSpec.modelOnly(name, model[, tools])` 为常用快捷写法 |
+| `provider(ProviderSpec)` / `providerApiKey` | OpenAI 兼容供应商；密钥在输出中只以 `{env:...}` 引用出现 |
+| `mcpServer` / `mcpSelection` / `mcpEnabled` | 新增 MCP / 选择子集 / 全局启停（关闭时已有条目标记 `enabled=false`） |
+| `permission(action, effect)` | `PERMISSION_ASK` / `ALLOW` / `DENY`；平台托管权限最后应用，优先于项目覆盖 |
+| `model` / `compaction` / `skillPath` / `skillSelection` / `delegation` | 默认模型、自动压缩、技能路径/选择、子 Agent 委派开关 |
+| `instructions(markdown)` | 生成 `AGENTS.md`，或经 `render()` 注入到主 Agent 的提示词 |
+| `write()` / `render()` | 落盘 / 只渲染 overlay；`Result.changed()` 表示是否实际写入 |
 
 新增模型引擎子模块的接入步骤（详见 `架构设计.md`）：
 
@@ -221,7 +278,7 @@ utils-support-deeplearning-starter
 - 版本：`4.0.0.51`（与 `utils-support-parent-starter` 全仓一致）
 - 编译：JDK 25，`maven.compiler.source/target=25`（继承父工程），`--enable-preview`（本模块 compilerArgs）
 - 测试：`skipTests=false`（执行单元测试）
-- 镜像源与加载器：`ModelRegistry` 支持多镜像下载（`downloadMirrors`，主地址失败依次尝试）、重定向跟随（3xx）、断点续传（`.part` 后缀）与压缩包解压（`compress` + `downloadFileName`），下载过程按 10% 粒度输出进度日志（服务端未返回 Content-Length 时按约 16MB 步进），并可用 `ModelRegistry.ensureDownloaded(modelId)` 在启动时主动预热下载；模型文件后缀支持 `.onnx` / `.pt` / `.pth` / `.pdmodel` / `.pb` / `.safetensors`，类路径模型走 `classpath:` 前缀（`models/onnx/`、`models/pytorch/`、`models/paddle/`、`models/tensorflow/`、`models/safetensors/`，JAR 内嵌自动解压到缓存目录）
+- 镜像源与加载器：`ModelRegistry` 支持多镜像下载（`downloadMirrors`，主地址失败依次尝试）、重定向跟随（3xx）、断点续传（`.part` 后缀）与压缩包解压（`compress` + `downloadFileName`），下载过程按 10% 粒度输出进度日志（服务端未返回 Content-Length 时按约 16MB 步进），并可用 `ModelRegistry.ensureDownloaded(modelId)` 在启动时主动预热下载；`downloadFiles` 声明的词表/配置/外置权重会随主文件一并下载（相对主文件目录或绝对 URL）。模型文件后缀支持 `.onnx` / `.pt` / `.pth` / `.pdmodel` / `.pb` / `.safetensors`，类路径模型走 `classpath:` 前缀（`models/onnx/`、`models/pytorch/`、`models/paddle/`、`models/tensorflow/`、`models/safetensors/`，JAR 内嵌自动解压到缓存目录）
 
 ---
 

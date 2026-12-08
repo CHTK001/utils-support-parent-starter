@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import com.chua.common.support.utils.StringUtils;
+import java.util.function.BooleanSupplier;
 
 /**
  * 通用文件下载器 — 链式 API，支持并发分片、断点续传、MD5 校验、限速、代理、自动解压。
@@ -116,6 +117,18 @@ public class Downloader {
      * 下载协议
      */
     private DownloadProtocol protocol = DownloadProtocol.DEFAULT;
+    /**
+     * 分片临时文件前缀
+     */
+    private String partPrefix = "";
+    /**
+     * 实时进度回调
+     */
+    private DownloadProgressListener progressListener;
+    /**
+     * 取消检查
+     */
+    private BooleanSupplier cancelCheck;
 
     // ===== 构造 =====
     /**
@@ -317,6 +330,39 @@ public class Downloader {
         return this;
     }
 
+    /**
+     * 分片临时文件前缀（默认空；例如 temp_python_）。
+     *
+     * @param partPrefix 前缀
+     * @return 当前实例
+     */
+    public Downloader partPrefix(String partPrefix) {
+        this.partPrefix = partPrefix == null ? "" : partPrefix;
+        return this;
+    }
+
+    /**
+     * 实时进度回调。
+     *
+     * @param listener 回调
+     * @return 当前实例
+     */
+    public Downloader progressListener(DownloadProgressListener listener) {
+        this.progressListener = listener;
+        return this;
+    }
+
+    /**
+     * 取消检查（返回 true 时尽快停止）。
+     *
+     * @param cancelCheck 取消检查
+     * @return 当前实例
+     */
+    public Downloader cancelCheck(BooleanSupplier cancelCheck) {
+        this.cancelCheck = cancelCheck;
+        return this;
+    }
+
     // ===== 执行下载 =====
 
     /**
@@ -350,6 +396,10 @@ public class Downloader {
                 .connectTimeoutMs(connectTimeoutMs)
                 .readTimeoutMs(readTimeoutMs)
                 .headers(headers)
+                .resumeOffset(0)
+                .partPrefix(partPrefix)
+                .progressListener(progressListener)
+                .cancelCheck(cancelCheck)
                 .build();
 
         // 获取协议实现

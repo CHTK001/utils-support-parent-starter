@@ -8,7 +8,7 @@ import java.util.Map;
  *
  * <p>{@link Rule} 的一种实现：条件不再是进程内 lambda / 表达式，
  * 而是一批声明式 {@code DecisionQuery}，由规则自己在
- * {@link #matched(RuleContext)} 里按需向底座求值（默认 laya-java 本地推理，
+ * {@link #matched(AiRuleContext)} 里按需向底座求值（默认 laya-java 本地推理，
  * 在 laya 模块实现本接口的 SPI）。决策答案按阈值判定是否命中，
  * 命中后执行 {@code then} 动作。</p>
  *

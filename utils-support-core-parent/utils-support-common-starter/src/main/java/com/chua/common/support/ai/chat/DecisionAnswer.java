@@ -295,7 +295,7 @@ public record DecisionAnswer(
      * @return 该候选的概率；分布中不存在时返回 null
      */
     public Double probabilityOf(String candidate) {
-        return candidate == null ? null : probabilities.get(candidate);
+        return candidate == null || probabilities == null ? null : probabilities.get(candidate);
     }
 
     /**

@@ -20,6 +20,7 @@
 | [prometheus](utils-support-prometheus-starter/README.md) | PromQL 客户端、Engine 与装配 |
 | [skywalking](utils-support-skywalking-starter/README.md) | OAP GraphQL、拓扑/链路/指标与 OtnlEngine |
 | [minio](utils-support-minio-starter/README.md) | MinIO/S3 FileStorage |
+| [s3](utils-support-s3-starter/README.md) | S3 FileStorage（官方 AWS SDK） |
 | [docker](utils-support-docker-starter/README.md) | docker-java 客户端 |
 | [guacamole](utils-support-guacamole-starter/README.md) | guacd 远控参数及会话 URL |
 | [sentinel](utils-support-sentinel-starter/README.md) | Sentinel 限流适配 |

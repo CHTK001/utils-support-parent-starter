@@ -9,7 +9,7 @@ import java.util.Objects;
  * 规则执行器。
  *
  * <p>执行器<b>不装配决策</b>：决策是 {@link AiRule} 自己的事，
- * 每条 AI 规则在 {@link AiRule#matched(RuleContext)} 里按需向自己的底座求值；
+ * 每条 AI 规则在 {@link AiRule#matched(AiRuleContext)} 里按需向自己的底座求值；
  * 自然规则只做 {@code when} 条件求值。两种规则定义相同地跑在同一个
  * {@link RuleSet} 语义下（这里指「谁命中、谁执行、谁跳转」的流程，见下），
  * 不需要调用方在执行器层面声明「这次要不要决策」。</p>
@@ -17,7 +17,7 @@ import java.util.Objects;
  * <p>执行流程：</p>
  * <ol>
  *   <li>按 {@link RuleSet} 的顺序（salience 降序稳定）逐条求值；
- *       决策由 {@link AiRule} 在 {@link AiRule#matched(RuleContext)} 里自己处理，
+ *       决策由 {@link AiRule} 在 {@link AiRule#matched(AiRuleContext)} 里自己处理，
  *       执行器不做统一批量</li>
  *   <li>条件成立（顶层 OR，无条件视为成立）则执行动作，并把规则的
  *       {@code var} 声明注入 vars 层后传入</li>
@@ -31,7 +31,7 @@ import java.util.Objects;
  * </ol>
  *
  * <p><b>线程安全</b>：规则集不可变，每次 {@link #execute(Object, Map)}
- * 自建独立 {@link RuleContext}。因此本类<b>可以</b>被多线程并发复用，
+ * 自建独立 {@link AiRuleContext}。因此本类<b>可以</b>被多线程并发复用，
  * 不需要加锁。</p>
  *
  * @author CH
@@ -96,7 +96,7 @@ public final class RuleExecutor {
     /**
      * 执行一次规则求值。
      *
-     * <p>决策由 {@link AiRule} 在 {@link AiRule#matched(RuleContext)} 里
+     * <p>决策由 {@link AiRule} 在 {@link AiRule#matched(AiRuleContext)} 里
      * 自己处理：命中判断需要 AI 结论时，规则按需向自己的底座求值。
      * 执行器只负责「按序求值、执行动作、收集拦截原因、跳转」。</p>
      *
@@ -105,7 +105,7 @@ public final class RuleExecutor {
      * @return 执行结果
      */
     public RuleResult execute(Object input, Map<String, Object> environment) {
-        RuleContext context = RuleContext.of(null, null, input, environment);
+        AiRuleContext context = AiRuleContext.of(null, null, input, environment);
         var result = new Acc();
 
         // 当前要评估的规则序列：首轮是整个规则集，之后是被 to 指向的单条规则
@@ -219,7 +219,7 @@ public final class RuleExecutor {
      * @param rule 参数
      * @return 返回值
     */
-    private static boolean matches(Rule rule, RuleContext context) {
+    private static boolean matches(Rule rule, AiRuleContext context) {
         return rule.matched(context);
     }
 
@@ -229,7 +229,7 @@ public final class RuleExecutor {
      * @param rule 参数
      * @return 返回值
     */
-    private static void bind(Rule rule, RuleContext context) {
+    private static void bind(Rule rule, AiRuleContext context) {
         for (Map.Entry<String, Object> entry : rule.variables().entrySet()) {
             context.declare(entry.getKey(), entry.getValue());
         }
@@ -240,7 +240,7 @@ public final class RuleExecutor {
      * @param context 参数
      * @return 返回值
     */
-    private static Map<String, Object> snapshot(RuleContext context) {
+    private static Map<String, Object> snapshot(AiRuleContext context) {
         Map<String, Object> all = Wraps.linkedMap();
         if (context.input() instanceof Map<?, ?> map) {
             for (Map.Entry<?, ?> entry : map.entrySet()) {

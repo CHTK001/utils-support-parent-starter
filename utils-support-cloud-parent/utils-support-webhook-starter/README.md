@@ -198,7 +198,7 @@ mvn -pl utils-support-cloud-parent/utils-support-webhook-starter -am clean packa
 | 依赖 | 用途 | 范围 |
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | `MessagePush` 契约、`MessageEnvironment` / `MessageRequest` / `MessageResponse` / `TemplateInfo`、HTTP 客户端、JSON、SPI 与集合工具 | compile |
-| `org.slf4j:slf4j-api` | 日志 | compile |
+| `org.slf4j:slf4j-api` | 日志门面；经 `utils-support-common-starter` 传递（版本由根 pom `slf4j.version` 管理） | compile |
 | `org.projectlombok:lombok` | 编译期注解处理（`@Slf4j`） | provided |
 
 ---

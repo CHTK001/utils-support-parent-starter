@@ -40,16 +40,6 @@
             <groupId>com.squareup.retrofit2</groupId>
             <artifactId>retrofit</artifactId>
         </dependency>
-        <dependency>
-            <groupId>com.squareup.retrofit2</groupId>
-            <artifactId>converter-moshi</artifactId>
-            <exclusions>
-                <exclusion>
-                    <groupId>com.squareup.retrofit2</groupId>
-                    <artifactId>retrofit</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
         <!-- okhttp 5.x 的 com.squareup.okhttp3:okhttp 是 KMP 空壳（无任何类），真实 okhttp3 类在 okhttp-jvm。
              influxdb-java 的 InfluxDBFactory/BasicAuthInterceptor/GzipRequestInterceptor 字节码直接引用 okhttp3，
              必须给 okhttp-jvm，否则运行期 NoClassDefFoundError（版本由根 pom 统一为 5.5.1）。 -->

@@ -2,6 +2,7 @@ package com.chua.openai.support;
 
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.ai.AiUsage;
+import com.chua.common.support.ai.chat.AuthHeaders;
 import com.chua.common.support.ai.embedding.EmbeddingClient;
 import com.chua.common.support.ai.embedding.EmbeddingClientSetting;
 import com.chua.common.support.ai.embedding.EmbeddingResponse;
@@ -17,6 +18,7 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import com.chua.common.support.utils.StringUtils;
@@ -41,8 +43,6 @@ import com.chua.common.support.utils.StringUtils;
  *   float[] vector = EmbeddingClient.create("openai", "sk-xxx")
  *       .model("text-embedding-3-small")
  *       .dimensions(256)
- *       .embedding("要向量化的文本");
- * }</pre>imensions(256)
  *       .embedding("要向量化的文本");
  * }</pre>
  *
@@ -223,16 +223,55 @@ public class OpenAiEmbeddingClient implements EmbeddingClient {
      * @return OpenAI 客户端实例
      */
     private OpenAIClient createClient() {
+        // 认证方案显式要求凭据（bearer / api_key / oauth）却没给 Key 时快速失败：
+        // 否则 SDK 会带着空 Key 发出请求，只在上游得到 401。authScheme 为空或 none
+        // 属免鉴权渠道（本地网关等），照常放行。
+        if (StringUtils.isBlank(setting.getAppKey())
+                && StringUtils.isNotBlank(setting.getAuthScheme())
+                && !AuthHeaders.isNone(setting.getAuthScheme())) {
+            throw new IllegalStateException("未配置 API Key：authScheme=" + setting.getAuthScheme()
+                    + " 需要凭据，请在渠道配置中绑定 appKey");
+        }
         OpenAIOkHttpClient.Builder clientBuilder = OpenAIOkHttpClient.builder()
-                .apiKey(setting.getAppKey())
                 .baseUrl(normalizeBaseUrl())
                 .timeout(Duration.ofSeconds(60));
+
+        // 认证头解析：SDK 的 apiKey() 恒产生 Authorization: Bearer <key>，
+        // 无法表达「api-key: <key>」这类非标准方案（如 Dots Studio 只认 api-key 头）。
+        // 标准方案交给 SDK 原生通道；非标准方案改用 SDK 的 provider-authentication
+        // 通道（见 OpenAiProviderAuth）——它会抑制 SDK 自动写入的认证头，
+        // 目标认证头再由下面的 putHeader 承载。
+        Map.Entry<String, String> auth = resolveAuthHeader();
+        if (!AuthHeaders.isDefault(auth)) {
+            boolean customAuth = OpenAiProviderAuth.apply(clientBuilder);
+            if (!customAuth) {
+                // 反射不可用（SDK 升级改名等）时的降级：退回标准 Bearer，保证请求能发出去
+                clientBuilder.apiKey(setting.getAppKey());
+            } else if (auth != null) {
+                clientBuilder.putHeader(auth.getKey(), auth.getValue());
+            }
+        } else {
+            clientBuilder.apiKey(setting.getAppKey());
+        }
 
         String proxyStr = setting.getProxy();
         if (StringUtils.isNotBlank(proxyStr)) {
             clientBuilder.proxy(resolveProxy(proxyStr));
         }
         return clientBuilder.build();
+    }
+
+    /**
+     * 解析认证头。
+     *
+     * <p>认证方案由 {@link AuthHeaders} 统一决策，{@code EmbeddingClientSetting}
+     * 与 {@code ChatClientSetting} 共用同一套 {@code authScheme / authHeader / authPrefix} 语义。
+     *
+     * @return 认证头键值对；免鉴权或无 Key 时返回 null
+     */
+    private Map.Entry<String, String> resolveAuthHeader() {
+        return AuthHeaders.resolve(
+                setting.getAuthScheme(), setting.getAuthHeader(), setting.getAuthPrefix(), setting.getAppKey());
     }
 
     /**

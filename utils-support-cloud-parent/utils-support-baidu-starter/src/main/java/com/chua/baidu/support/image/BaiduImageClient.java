@@ -159,6 +159,9 @@ public class BaiduImageClient implements ImageClient {
         if (StringUtils.isBlank(actualPrompt)) {
             throw new IllegalArgumentException("提示词不能为空");
         }
+        if (StringUtils.isBlank(setting.getAppKey()) || StringUtils.isBlank(setting.getSecretKey())) {
+            throw new IllegalStateException("文心一格需要 appKey（API Key）与 secretKey（Secret Key）凭据");
+        }
         String accessToken = getAccessToken();
         String sizeStr = buildSize();
         String requestBody = "{\"prompt\":\"" + escapeJson(actualPrompt)
@@ -241,7 +244,11 @@ public class BaiduImageClient implements ImageClient {
             throw new IOException("下载文心一格图片失败: 响应体为空");
         }
         try (InputStream in = new ByteArrayInputStream(bytes)) {
-            return ImageIO.read(in);
+            BufferedImage image = ImageIO.read(in);
+            if (image == null) {
+                throw new IOException("解析文心一格图片失败: 响应内容不是可识别的图片格式");
+            }
+            return image;
         }
     }
 

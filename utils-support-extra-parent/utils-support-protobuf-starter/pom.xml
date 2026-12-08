@@ -20,7 +20,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
 
         <dependency>
@@ -36,7 +35,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-ast-starter</artifactId>
-            <version>${project.version}</version>
             <scope>provided</scope>
         </dependency>
 

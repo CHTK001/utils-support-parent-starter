@@ -1,5 +1,9 @@
 package com.chua.deeplearning.support.agent.cli;
 
+import com.chua.common.support.ai.agent.AgentDecisionConfig;
+import com.chua.common.support.ai.agent.AgentPermissionPromptTool;
+import com.chua.common.support.ai.agent.AgentTool;
+import com.chua.common.support.ai.chat.DecisionsClient;
 import com.chua.common.support.ai.mcp.AgentToolMcpServer;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.lang.json.Json;
@@ -9,6 +13,7 @@ import com.chua.deeplearning.support.agent.AgentDecisionMcp;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,12 +32,54 @@ import java.util.Set;
  * @author CH
  * @since 4.0.0.51
  */
-@Spi("codex-cli")
+@Spi(value = "codex-cli", order = -100)
 public final class CodexCliAgent extends AbstractCliAgent {
 
     /** Creates an adapter without launching or installing the CLI. */
     public CodexCliAgent() {
         super("codex-cli", "codex");
+    }
+
+    /**
+     * 声明真实接通的决策能力。
+     *
+     * <p>{@code decision-tool}：通用决策工具经进程内 MCP 桥暴露。{@code decision-risk}：
+     * 风险裁决器同样经 MCP 桥暴露为 {@code ai_permission_decision} 工具——{@code codex exec}
+     * 是非交互运行，没有宿主审批回调（改 {@code approval_policy} 会破坏非交互语义），
+     * 因此风险审批不走原生审批通道，而是由模型在需要审批时调用该工具，裁决器按
+     * 平台统一 {@link com.chua.common.support.ai.agent.AgentRiskAdjudicator} 判定，
+     * {@code CONFIRM_REQUIRED} / 异常 / 空裁决一律失败关闭为 deny。</p>
+     *
+     * @return 能力集合
+     */
+    @Override
+    public Set<String> supportedFeatures() {
+        Set<String> features = new LinkedHashSet<>(super.supportedFeatures());
+        features.add("decision-tool");
+        features.add("decision-risk");
+        return Set.copyOf(features);
+    }
+
+    /**
+     * 在通用决策工具之上追加风险审批工具。
+     *
+     * <p>与 claude-code 的 {@code --permission-prompt-tool} 回调不同，codex 的审批工具
+     * 只是进程内 MCP 桥上的一个普通工具：模型在需要审批时调用它，裁决器当场给出
+     * allow / deny，不需要人应答；无法当场确认的（{@code CONFIRM_REQUIRED}）失败关闭为
+     * deny。非交互语义不因本工具改变。</p>
+     *
+     * @param agentId Agent 标识
+     * @param client  决策客户端，可为 null
+     * @param config  生效的决策配置
+     * @return 本轮要暴露的工具
+     */
+    @Override
+    protected List<AgentTool> decisionTools(String agentId, DecisionsClient client, AgentDecisionConfig config) {
+        List<AgentTool> tools = new ArrayList<>(super.decisionTools(agentId, client, config));
+        if (config != null && config.enabled() && config.riskAssessment()) {
+            tools.add(AgentPermissionPromptTool.create(agentId, riskAdjudicator()));
+        }
+        return tools;
     }
 
     /**
@@ -57,22 +104,6 @@ public final class CodexCliAgent extends AbstractCliAgent {
             }
         }
         return null;
-    }
-
-    /**
-     * 声明真实接通的决策能力。
-     *
-     * <p>只声明 {@code decision-tool}：{@code codex exec} 是非交互运行，没有宿主审批回调，
-     * 把 {@code approval_policy} 改成需要人应答的值会直接破坏现有非交互语义，
-     * 因此不声明 {@code decision-risk}——宁可缺也不报一个没有接线的能力位。</p>
-     *
-     * @return 能力集合
-     */
-    @Override
-    public Set<String> supportedFeatures() {
-        Set<String> features = new LinkedHashSet<>(super.supportedFeatures());
-        features.add("decision-tool");
-        return Set.copyOf(features);
     }
 
     /**
@@ -101,7 +132,14 @@ public final class CodexCliAgent extends AbstractCliAgent {
         }
         config(argv, "model_provider", "chua-channel");
         config(argv, "model_providers.chua-channel.name", "Agent channel");
-        config(argv, "model_providers.chua-channel.env_key", "CHUA_AGENT_API_KEY");
+        if (usesNativeApiKey(channel)) {
+            config(argv, "model_providers.chua-channel.env_key", "CHUA_AGENT_API_KEY");
+        }
+        int headerIndex = 0;
+        for (String header : channel.headers().keySet()) {
+            config(argv, "model_providers.chua-channel.env_http_headers." + Json.toJson(header),
+                    "CHUA_AGENT_HTTP_HEADER_" + headerIndex++);
+        }
         // Codex 0.172 removed the chat wire API; responses is the only supported value.
         config(argv, "model_providers.chua-channel.wire_api", "responses");
         String catalog = System.getProperty("deeplearning.cli.codex-cli.model-catalog");
@@ -171,15 +209,21 @@ public final class CodexCliAgent extends AbstractCliAgent {
     protected Map<String, String> environment(Channel channel, Path stateDirectory) throws IOException {
         Path nativeHome = owned(stateDirectory, "codex-home");
         Files.createDirectories(nativeHome);
-        Map<String, String> environment = new LinkedHashMap<>(4);
-        environment.put("CHUA_AGENT_API_KEY", channel.key());
+        Map<String, String> environment = new LinkedHashMap<>(proxyEnvironment(channel));
+        if (usesNativeApiKey(channel)) environment.put("CHUA_AGENT_API_KEY", channel.key());
         AgentToolMcpServer bridge = decisionToolServer();
         if (bridge != null) {
-            // 决策桥令牌只经环境变量下发，不进命令行。
             environment.put(AgentDecisionMcp.BEARER_ENV, bridge.token());
         }
         environment.put("CODEX_HOME", nativeHome.toString());
+        int headerIndex = 0;
+        for (String value : channel.headers().values()) environment.put("CHUA_AGENT_HTTP_HEADER_" + headerIndex++, value);
         return environment;
+    }
+
+    /** @param channel explicit channel @return whether native bearer authentication is not overridden */
+    private boolean usesNativeApiKey(Channel channel) {
+        return channel.authHeader() == null && !channel.headers().containsKey("Authorization");
     }
 
     /**

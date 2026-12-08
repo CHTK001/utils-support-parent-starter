@@ -38,7 +38,7 @@ import lombok.extern.slf4j.Slf4j;
  * @param pixels pixels
  */
 @Slf4j
-public class Florence2Translator implements ITranslator<Object[], String> {
+public class Florence2Translator implements ITranslator<Object[], String>, AutoCloseable {
     private static final String NAME = "florence2"; // 名称
     private static final int IMAGE_SIZE = 768; // 镜像大小
     private static final float[] MEAN = {0.485f, 0.456f, 0.406f}; // MEAN

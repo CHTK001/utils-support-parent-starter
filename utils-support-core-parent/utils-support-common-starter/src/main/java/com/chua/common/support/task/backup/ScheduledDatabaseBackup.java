@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * 基于时间轮的数据库定时备份任务
  *
  * <p>使用 common-starter 的哈希时间轮（{@link Timer#newTimer()}）执行
- * {@link DatabaseBackupStrategy} 数据库备份，支持两种调度方式：
+ * {@link JdbcDatabaseBackupProvider} 数据库备份，支持两种调度方式：
  * <ul>
  *   <li>固定周期 — {@link #ScheduledDatabaseBackup(DatabaseBackupConfig, long, long, TimeUnit)}
  *       按首次延迟 + 固定周期循环执行；</li>
@@ -148,7 +148,7 @@ public class ScheduledDatabaseBackup implements AutoCloseable {
 
     /**
      * 预排下一次 cron 触发：按当前时间计算下一次执行点，到期执行备份后再续排。
-     * 备份抛出的任何异常都不会中断续排（{@link DatabaseBackupStrategy#execute} 内部已兜底）。
+     * 备份抛出的任何异常都不会中断续排（{@link JdbcDatabaseBackupProvider#execute} 内部已兜底）。
      */
     private void scheduleNextCronRun() {
         if (stopped) {
@@ -234,7 +234,7 @@ public class ScheduledDatabaseBackup implements AutoCloseable {
         running = true;
         long start = System.currentTimeMillis();
         try {
-            BackupResult result = new DatabaseBackupStrategy().execute(config);
+            BackupResult result = new JdbcDatabaseBackupProvider().execute(config);
             lastDurationMs = System.currentTimeMillis() - start;
             lastResult = result;
             if (result.isSuccess()) {

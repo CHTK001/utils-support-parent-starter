@@ -377,15 +377,16 @@ public class PipelineWal implements AutoCloseable {
         try {
             Path walDir = walConfig.walDir();
             if (Files.exists(walDir)) {
-                Files.walk(walDir)
-                        .filter(p -> p.getFileName().toString().startsWith(pipelineId))
-                        .forEach(p -> {
-                            try {
-                                Files.deleteIfExists(p);
-                            } catch (IOException e) {
-                                log.warn("删除 WAL 文件失败: {}", p, e);
-                            }
-                        });
+                try (java.util.stream.Stream<Path> walk = Files.walk(walDir)) {
+                    walk.filter(p -> p.getFileName().toString().startsWith(pipelineId))
+                            .forEach(p -> {
+                                try {
+                                    Files.deleteIfExists(p);
+                                } catch (IOException e) {
+                                    log.warn("删除 WAL 文件失败: {}", p, e);
+                                }
+                            });
+                }
             }
         } catch (IOException e) {
             log.warn("遍历 WAL 目录失败, pipelineId={}", pipelineId, e);

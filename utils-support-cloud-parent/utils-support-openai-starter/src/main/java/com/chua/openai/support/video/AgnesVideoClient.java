@@ -153,8 +153,7 @@ public class AgnesVideoClient extends AbstractOpenAiVideosClient {
             // 非 text 模式的任务必须带 model_name，否则查不到
             url.append("&model_name=").append(encode(model));
         }
-        return HttpClientFactory.of(url.toString())
-                .header("Authorization", authHeader())
+        return withAuth(HttpClientFactory.of(url.toString()))
                 .header("Content-Type", "application/json")
                 .connectTimeout(60000)
                 .get();

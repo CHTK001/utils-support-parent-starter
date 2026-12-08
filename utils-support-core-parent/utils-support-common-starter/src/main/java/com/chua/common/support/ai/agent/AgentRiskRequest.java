@@ -2,6 +2,7 @@ package com.chua.common.support.ai.agent;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import com.chua.common.support.utils.StringUtils;
 
@@ -63,13 +64,20 @@ public record AgentRiskRequest(
     }
 
     /**
-     * 有效的风险等级：未预分级时按 {@link ToolRiskPolicy#classify} 现场分级。
+     * 有效的风险等级：已知预分级忽略大小写和空白，未分级或未知值按工具现场分级。
      *
      * @return 风险等级（low / medium / high / dangerous）
      */
     public String effectiveRiskLevel() {
-        return StringUtils.isNotEmpty(riskLevel)
-                ? riskLevel
-                : ToolRiskPolicy.classify(toolName, toolInput);
+        if (StringUtils.isNotBlank(riskLevel)) {
+            String normalized = riskLevel.trim().toLowerCase(Locale.ROOT);
+            if (ToolRiskPolicy.RISK_LOW.equals(normalized)
+                    || ToolRiskPolicy.RISK_MEDIUM.equals(normalized)
+                    || ToolRiskPolicy.RISK_HIGH.equals(normalized)
+                    || ToolRiskPolicy.RISK_DANGEROUS.equals(normalized)) {
+                return normalized;
+            }
+        }
+        return ToolRiskPolicy.classify(toolName, toolInput);
     }
 }

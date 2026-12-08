@@ -542,11 +542,16 @@ public class LiblibImageClient implements ImageClient {
         if (bytes == null || bytes.length == 0) {
             throw new RuntimeException("LiblibAI 图片下载失败: 响应体为空");
         }
+        BufferedImage image;
         try (InputStream in = new ByteArrayInputStream(bytes)) {
-            return ImageIO.read(in);
+            image = ImageIO.read(in);
         } catch (IOException e) {
             throw new RuntimeException("LiblibAI 图片解码失败", e);
         }
+        if (image == null) {
+            throw new RuntimeException("LiblibAI 图片解码失败: 内容不是可识别的图片格式");
+        }
+        return image;
     }
 
     /**

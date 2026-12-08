@@ -38,9 +38,6 @@ import com.chua.common.support.utils.StringUtils;
  *         .download("test.txt", outputStream)
  *         .listFiles("/")
  *         .close();
- * }</pre>       .download("test.txt", outputStream)
- *         .listFiles("/")
- *         .close();
  * }</pre>
  *
  * @author CH

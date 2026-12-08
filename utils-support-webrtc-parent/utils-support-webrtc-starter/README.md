@@ -41,7 +41,7 @@
 | --- | --- | --- |
 | 角色 | Java 服务端 WebRTC 远控实现：信令（自实现 WebSocket）+ 桌面采集（`VideoDesktopSource`）+ 键鼠注入（`java.awt.Robot`）+ `control` DataChannel | 不是浏览器端 SDK（仅附带一个演示页 `demo/webrtc-client.html`） |
 | 抽象 | `WebRtcService` / `ScreenCaptureService` / `ControlService` 三个契约接口 | 不是 SFU / TURN 等媒体服务器 |
-| 依赖 | 只依赖 common-starter、webrtc-java、spring-boot-starter-websocket / autoconfigure | 不依赖数据库驱动、不依赖前端框架 |
+| 依赖 | 只依赖 common-starter、webrtc-java、spring-boot-autoconfigure（+ configuration-processor） | 不依赖数据库驱动、不依赖前端框架；没有 `spring-boot-starter-websocket` |
 
 ### 1.3 规模
 
@@ -71,12 +71,14 @@
 | --- | --- | --- | --- |
 | `spi` | 2 | 对外 SPI 契约 | `WebRtcService`、`spi.media.ScreenCaptureService` |
 | `server` | 4 | 服务端实现：信令、会话、连接 | `WebRtcServer`、`WebRtcSignalingHandler`、`WebRtcSessionImpl`、`WebRtcPeerImpl` |
-| `model` | 12 | 会话 / 连接 / 信令 / 控制事件 / 媒体轨道模型 | `WebRtcSession`、`WebRtcPeer`、`WebRtcSignalingRequest`、`WebRtcSignalingResponse`、`ControlEvent`、`MediaStreamTrack` |
+| `model` | 13 | 会话 / 连接 / 信令 / 控制事件 / 媒体轨道模型 | `WebRtcSession`、`WebRtcPeer`、`WebRtcSignalingRequest`、`WebRtcSignalingResponse`、`ControlEvent`、`MediaStreamTrack`、`MediaStreamTrackListener` |
 | `control` | 2 | 控制面板 SPI | `ControlService`、`ControlEventListener` |
 | `capture` | 1 | 桌面采集实现 | `JavaScreenCaptureService` |
 | `input` | 2 | 键鼠注入实现与异常 | `JavaInputSender`、`UnavailableSystemInput` |
 | `config` | 1 | 配置属性 | `WebRtcProperties` |
 | `error` | 1 | 异常 | `WebRtcException` |
+
+合计 **26** 个源文件（`spi` 行含 `spi.media` 子包）。
 
 ---
 
@@ -318,7 +320,6 @@ server.destroySession("session-1"); // 销毁并释放资源
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | `${project.version}`（4.0.0.51） | `AbstractServer`/`ServerSetting`、`@Spi` 体系、`Json`、`StringUtils` |
 | `dev.onvoid.webrtc:webrtc-java` | `0.14.0`（父 pom `dependencyManagement` 统一） | Java 桌面端 WebRTC Native 封装（自带各平台原生库） |
-| `org.springframework.boot:spring-boot-starter-websocket` | Boot BOM（4.1.1）托管 | WebSocket 支持 |
 | `org.springframework.boot:spring-boot-autoconfigure` | Boot BOM（4.1.1）托管 | 自动配置支持 |
 | `org.springframework.boot:spring-boot-configuration-processor` | Boot BOM（4.1.1）托管，`optional` | 配置元数据生成 |
 | `org.projectlombok:lombok` | 父 pom `provided` | — |

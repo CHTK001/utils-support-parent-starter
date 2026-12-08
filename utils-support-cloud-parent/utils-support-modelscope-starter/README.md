@@ -120,7 +120,7 @@ if (resp.getStatus() == ImageResponse.Status.SUCCESS) {
 }
 ```
 
-`queryTask` 的状态归一化：`SUCCESS/SUCCEEDED/DONE/FINISHED` → `SUCCESS`；`FAILED/ERROR/CANCELED` → `FAILED`；其余 → `PENDING`。结果图片从 `output_images` / `output` / `data` 列表的首项取 `url` 或 `b64_json`。
+`queryTask` 的状态归一化：`SUCCESS/SUCCEEDED/DONE/FINISHED` → `SUCCESS`；`FAILED/ERROR/CANCELED` → `FAILED`；其余 → `PENDING`。结果图片从 `output_images` / `output` / `data` 列表的首项取 `url` 或 `b64_json`。`SUCCESS` 态若上游未返回图片字段，`imageUrl`/`imageBytes` 均为空（状态机不自行降级为 `FAILED`），调用方使用前必须判空；结果 URL 有效期有限（未验证），持久化需及时重新下载。
 
 ### 3.3 对话（多轮 / 多模态 / 完整响应）
 
@@ -262,7 +262,7 @@ Hub 侧实际拼接的 URL：文件清单 `GET {hub}/api/v1/models/{repoId}/repo
 | --- | --- |
 | `com.chua:utils-support-common-starter` | `${project.version}`，提供 SPI 接口、`HttpClientFactory`、`Json`/`JsonObject`、`Wraps`、`StringUtils` 等 |
 | `com.openai:openai-java` | `4.76.0`（根 POM `dependencyManagement` 统一托管），用于统一 OpenAI 风格客户端抽象；本模块的 chat 实际经 `HttpClientFactory` 直拼请求体（ModelScope 图像端点不在 OpenAI SDK 抽象内） |
-| `org.slf4j:slf4j-api` | 日志门面 |
+| `org.slf4j:slf4j-api` | 日志门面；本模块不直接声明，经 `utils-support-common-starter` 传递，版本由根 POM `slf4j.version` 统一管理 |
 | `org.projectlombok:lombok` | `provided` |
 
 构建命令（在本模块目录）：

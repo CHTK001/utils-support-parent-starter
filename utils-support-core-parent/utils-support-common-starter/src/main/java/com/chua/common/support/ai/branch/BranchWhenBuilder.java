@@ -1,6 +1,6 @@
 package com.chua.common.support.ai.branch;
 
-import com.chua.common.support.ai.rule.RuleContext;
+import com.chua.common.support.ai.rule.AiRuleContext;
 import com.chua.common.support.ai.rule.RuleException;
 
 import reactor.core.publisher.Mono;
@@ -43,7 +43,7 @@ public final class BranchWhenBuilder {
      * @param condition 条件
      * @return 新的 when 段 builder
      */
-    public BranchWhenBuilder when(Predicate<RuleContext> condition) {
+    public BranchWhenBuilder when(Predicate<AiRuleContext> condition) {
         state.openBranch(condition);
         return new BranchWhenBuilder(state);
     }
@@ -133,7 +133,7 @@ public final class BranchWhenBuilder {
      * @param action 动作
      * @return 新的 then 段 builder
      */
-    public BranchThenBuilder then(Consumer<RuleContext> action) {
+    public BranchThenBuilder then(Consumer<AiRuleContext> action) {
         state.requireWritable();
         state.requireOpen();
         state.addThen(action);
@@ -146,7 +146,7 @@ public final class BranchWhenBuilder {
      * @param action 动作
      * @return 新的 then 段 builder（已终结，只可执行）
      */
-    public BranchThenBuilder otherwise(Consumer<RuleContext> action) {
+    public BranchThenBuilder otherwise(Consumer<AiRuleContext> action) {
         state.requireWritable();
         state.closeCurrent();
         state.open = true;

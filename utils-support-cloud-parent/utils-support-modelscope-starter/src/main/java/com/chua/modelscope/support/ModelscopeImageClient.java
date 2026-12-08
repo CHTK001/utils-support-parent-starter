@@ -51,9 +51,6 @@ import com.chua.common.support.utils.ArrayUtils;
  *       .size(1024, 1024)
  *       .createTask("夜景城市");
  *   ImageResponse resp = client.queryTask(taskId);
- * }</pre>ze(1024, 1024)
- *       .createTask("夜景城市");
- *   ImageResponse resp = client.queryTask(taskId);
  * }</pre>
  *
  * @author CH
@@ -179,45 +176,23 @@ public class ModelscopeImageClient implements ImageClient {
     public ImageClient imageStrength(double strength) {
         log.warn("ModelScope 文生图端点不支持 imageStrength，已忽略");
         return this;
-    /**
-     * control类型。
-     * @param controlType control类型
-     * @return control类型的结果
-     */
     }
 
     @Override
     public ImageClient controlType(String controlType) {
         throw new UnsupportedOperationException("ModelScope provider 不支持 ControlNet（controlType=" + controlType + "）");
-    /**
-     * quality。
-     * @param quality quality
-     * @return quality的结果
-     */
     }
 
     @Override
     public ImageClient quality(String quality) {
         log.warn("ModelScope provider 不支持 quality 字段，已忽略");
         return this;
-    /**
-     * style。
-     * @param style style
-     * @return style的结果
-     */
     }
 
     @Override
     public ImageClient style(String style) {
         log.warn("ModelScope provider 不支持 style 字段，已忽略");
         return this;
-    /**
-     * generate。
-     * @param prompt 提示符
-     * @return generate的结果
-     * @param json json
-     * @param taskId 任务id
-     */
     }
 
     @Override
@@ -420,11 +395,16 @@ public class ModelscopeImageClient implements ImageClient {
         Map<String, Object> first = (Map<String, Object>) ((List<Object>) dataObj).getFirst();
         Object b64 = first.get("b64_json");
         if (b64 != null && !b64.toString().isBlank()) {
+            BufferedImage image;
             try {
-                return ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(b64.toString())));
+                image = ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(b64.toString())));
             } catch (Exception e) {
                 throw new RuntimeException("ModelScope 图像 Base64 解码失败", e);
             }
+            if (image == null) {
+                throw new RuntimeException("ModelScope 图像 Base64 解码失败: 数据不是可识别的图片格式");
+            }
+            return image;
         }
         Object url = first.get("url");
         if (url != null && !url.toString().isBlank()) {
@@ -433,7 +413,12 @@ public class ModelscopeImageClient implements ImageClient {
                 if (!resp.isSuccess()) {
                     throw new RuntimeException("ModelScope 图像 URL 下载失败: " + resp.getStatusCode());
                 }
-                return ImageIO.read(new ByteArrayInputStream(resp.getBody()));
+                byte[] body = resp.getBody();
+                BufferedImage image = (body != null && body.length > 0) ? ImageIO.read(new ByteArrayInputStream(body)) : null;
+                if (image == null) {
+                    throw new RuntimeException("ModelScope 图像 URL 下载失败: 响应体为空或无法解码为图片");
+                }
+                return image;
             } catch (IOException e) {
                 throw new RuntimeException("ModelScope 图像 URL 解析失败", e);
             }

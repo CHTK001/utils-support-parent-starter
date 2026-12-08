@@ -81,7 +81,7 @@ public final class RestorePreflight {
             checks.add(new CheckItem("预检执行", false, e.getMessage()));
             return finish(MODE_CHECK, checks, 0, start, e.getMessage());
         } finally {
-            tempDirs.forEach(DatabaseBackupStrategy::deleteDirectory);
+            tempDirs.forEach(JdbcDatabaseBackupProvider::deleteDirectory);
         }
     }
 
@@ -185,7 +185,7 @@ public final class RestorePreflight {
             checks.add(new CheckItem("语句试执行", false, e.getMessage()));
             return finish(MODE_DRY_RUN, checks, 0, start, e.getMessage());
         } finally {
-            tempDirs.forEach(DatabaseBackupStrategy::deleteDirectory);
+            tempDirs.forEach(JdbcDatabaseBackupProvider::deleteDirectory);
         }
     }
 
@@ -382,7 +382,7 @@ public final class RestorePreflight {
         try (ResultSet rs = meta.getTables(conn.getCatalog(), null, "%", new String[]{"TABLE"})) {
             while (rs.next()) {
                 String schema = rs.getString("TABLE_SCHEM");
-                if (schema != null && DatabaseBackupStrategy.SYSTEM_SCHEMAS.contains(schema.toLowerCase(Locale.ROOT))) {
+                if (schema != null && JdbcDatabaseBackupProvider.SYSTEM_SCHEMAS.contains(schema.toLowerCase(Locale.ROOT))) {
                     continue;
                 }
                 count++;

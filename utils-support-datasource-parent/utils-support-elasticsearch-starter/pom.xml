@@ -36,7 +36,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasync-agent-starter</artifactId>
-            <version>${project.version}</version>
             <scope>provided</scope>
         </dependency>
     </dependencies>

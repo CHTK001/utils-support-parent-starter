@@ -37,7 +37,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.42
  */
 @Slf4j
-public class PpOcrDetTranslator implements ITranslator<byte[], List<DetectionInfo>> {
+public class PpOcrDetTranslator implements ITranslator<byte[], List<DetectionInfo>>, AutoCloseable {
 
     /**
      * 均值数组

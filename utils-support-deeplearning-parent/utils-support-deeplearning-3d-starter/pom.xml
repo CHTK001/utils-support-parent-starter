@@ -25,7 +25,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-deeplearning-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- Spring Boot 自动配置（运行时反射 @AutoConfiguration/@Bean） -->
         <dependency>

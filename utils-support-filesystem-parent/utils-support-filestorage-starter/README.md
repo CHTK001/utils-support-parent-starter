@@ -274,14 +274,14 @@ filestorage.filter.exclude.extensions=svg
 
 ### 5.1 内置预览提供者（37 个，按格式分组）
 
-| 分组 | 实现类 |
+| 分组 | 实现类（SPI 名） |
 | --- | --- |
-| 文本/文档 | `TextPreviewProvider`、`MarkdownPreviewProvider`、`CodePreviewProvider`、`HtmlPreviewProvider`、`RtfPreviewProvider`、`EpubPreviewProvider`、`MobiPreviewProvider`、`DjvuPreviewProvider`、`XpsPreviewProvider` |
-| 表格/数据 | `CsvPreviewProvider`、`SqlitePreviewProvider`、`ParquetPreviewProvider`、`AvroPreviewProvider`、`ShapefilePreviewProvider` |
-| Office | `PdfViewerPreviewProvider`（PDF.js）、`UniverPreviewProvider`（Excel）、`OldOfficePreviewProvider`（.doc/.xls/.ppt）、`OpenDocumentPreviewProvider`（odt/ods/odp）、`IworkPreviewProvider`（iWork） |
-| 图像 | `SvgPreviewProvider`、`PsdPreviewProvider`、`TiffPreviewProvider`、`HeicPreviewProvider`、`RawPreviewProvider`（仅 EXIF 与内嵌预览） |
-| 3D/CAD | `ThreeModelPreviewProvider`、`FbxPreviewProvider`、`BlenderPreviewProvider`、`CadPreviewProvider` |
-| 其他 | `ArchivePreviewProvider`（压缩包）、`VisioPreviewProvider`、`XMindPreviewProvider`、`FontPreviewProvider`、`EmailPreviewProvider`、`CalendarPreviewProvider`、`VCardPreviewProvider`、`JupyterPreviewProvider`、`ClassPreviewProvider`（.class 反编译） |
+| 文本/文档 | `TextPreviewProvider`（`preview-text`）、`MarkdownPreviewProvider`（`preview-markdown`）、`CodePreviewProvider`（`preview-code`）、`HtmlPreviewProvider`（`preview-html`）、`RtfPreviewProvider`（`preview-rtf`）、`EpubPreviewProvider`（`preview-epub`）、`MobiPreviewProvider`（`preview-mobi`）、`DjvuPreviewProvider`（`preview-djvu`）、`XpsPreviewProvider`（`preview-xps`） |
+| 表格/数据 | `CsvPreviewProvider`（`preview-csv`）、`SqlitePreviewProvider`（`preview-sqlite`）、`ParquetPreviewProvider`（`preview-parquet`）、`AvroPreviewProvider`（`preview-avro`）、`ShapefilePreviewProvider`（`preview-shapefile`） |
+| Office | `PdfViewerPreviewProvider`（`preview-pdf`，PDF.js）、`UniverPreviewProvider`（`preview-univer`，Excel）、`OldOfficePreviewProvider`（`preview-poi-old`，.doc/.xls/.ppt）、`OpenDocumentPreviewProvider`（`preview-opendocument`，odt/ods/odp）、`IworkPreviewProvider`（`preview-iwork`，iWork） |
+| 图像 | `SvgPreviewProvider`（`preview-svg`）、`PsdPreviewProvider`（`preview-psd`）、`TiffPreviewProvider`（`preview-tiff`）、`HeicPreviewProvider`（`preview-heic`）、`RawPreviewProvider`（`preview-raw`，仅 EXIF 与内嵌预览） |
+| 3D/CAD | `ThreeModelPreviewProvider`（`preview-3d`）、`FbxPreviewProvider`（`preview-fbx`）、`BlenderPreviewProvider`（`preview-blender`）、`CadPreviewProvider`（`preview-cad`） |
+| 其他 | `ArchivePreviewProvider`（`preview-archive`，压缩包）、`VisioPreviewProvider`（`preview-visio`）、`XMindPreviewProvider`（`preview-xmind`）、`FontPreviewProvider`（`preview-font`）、`EmailPreviewProvider`（`preview-email`）、`CalendarPreviewProvider`（`preview-calendar`）、`VCardPreviewProvider`（`preview-vcard`）、`JupyterPreviewProvider`（`preview-jupyter`）、`ClassPreviewProvider`（`preview-class`，.class 反编译） |
 
 ### 5.2 自定义预览提供者示例
 

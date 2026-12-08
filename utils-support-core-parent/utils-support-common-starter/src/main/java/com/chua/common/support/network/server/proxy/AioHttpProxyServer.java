@@ -17,7 +17,6 @@ import java.nio.channels.AsynchronousSocketChannel;
 import java.nio.channels.CompletionHandler;
 import java.nio.charset.StandardCharsets;
 import com.chua.common.support.utils.StringUtils;
-import com.chua.common.support.utils.ArrayUtils;
 import com.chua.common.support.utils.ObjectUtils;
 
 /**
@@ -62,6 +61,16 @@ public class AioHttpProxyServer extends AbstractServer {
      * 中转缓冲池上限,超出后交由 GC 释放原生内存。
      */
     private static final int RELAY_BUF_POOL_MAX = 64;
+
+    /**
+     * 一次后端写最多打包的请求数（向后端管线化发送的批量上限）。
+     */
+    private static final int MAX_BATCH_REQS = 16;
+
+    /**
+     * 一次后端写最多打包的字节数（防止单写过大阻塞 IOCP 线程过久）。
+     */
+    private static final int MAX_BATCH_BYTES = 1 << 20;
 
     /**
      * 数字转 ASCII 的线程本地暂存（20 位足够 long）。
@@ -394,106 +403,133 @@ public class AioHttpProxyServer extends AbstractServer {
     }
 
     /**
-     * issue客户端读取。
+     * issue客户端读取（始终保持一条未完成 read，把「响应写回前预读下一请求」做实）。
+     *
+     * <p>结构升级：与锁步「读一条→发一条→等一条响应」不同，客户端读一次可带回
+     * K 条请求，全部解析入队后由 {@link #pumpQueue} 批量序列化进一次后端写；
+     * 响应严格按请求顺序中继。K 条请求只付一次 read 唤醒 + 一次后端写唤醒。</p>
      *
      * @param ctx 上下文，不允许为 null
      */
     private void issueClientRead(ClientCtx ctx) {
-        if (!running || ctx.closed) {
+        if (!running || ctx.closed || ctx.tunneling) {
+            if (ctx.tunneling) {
+                return;
+            }
             finishClient(ctx);
             return;
         }
-        // 管线化：上一轮 read 已把后续请求带回来了，直接解析，不再发起 read。
-        // 这条路径省掉一次 read 系统调用与一次完成端口唤醒，是锁步客户端拿不到的收益。
-        if (routeFromPending(ctx)) {
+        // 半包请求体的 LimitedRelay 正在从客户端补齐剩余体：此时挂客户端读会把
+        // 体尾字节当新请求解析，等中继完成再恢复预读
+        if (ctx.partialRelay || ctx.readIssued) {
             return;
         }
+        ctx.readIssued = true;
         ctx.clientBuf.clear();
         ctx.client.read(ctx.clientBuf, ctx.clientBuf,
                 new CompletionHandler<Integer, ByteBuffer>() {
                     @Override
                     public void completed(Integer n, ByteBuffer buf) {
+                        ctx.readIssued = false;
                         if (n == null || n < 0 || !running) {
                             finishClient(ctx);
                             return;
                         }
                         buf.flip();
-                        HeadParser.Result r = ctx.parser.feed(buf);
-                        if (r == HeadParser.Result.NEED_MORE) {
-                            buf.compact();
+                        int r = parseBuffer(ctx, buf);
+                        if (r == 0) {
+                            // 半包头：解析器累加器已持有残缺头，继续 read 补齐
                             issueClientRead(ctx);
                             return;
                         }
-                        byte[] leftover = new byte[buf.remaining()];
-                        buf.get(leftover);
-                        route(ctx, ctx.parser.head(), leftover);
+                        pumpQueue(ctx);
+                        if (r == 1) {
+                            // 预读：不等响应，先把下一条请求的读取挂上
+                            issueClientRead(ctx);
+                        }
+                        // r == 2：体未收齐，pumpQueue 已单独成批，
+                        // afterPartialHeadSent 用 LimitedRelay 补齐剩余体，不预读
                     }
 
                     @Override
                     public void failed(Throwable exc, ByteBuffer attachment) {
+                        ctx.readIssued = false;
                         finishClient(ctx);
                     }
                 });
     }
 
     /**
-     * 尝试用已到达的残留字节解析下一请求（HTTP/1.1 管线化）。
+     * 解析缓冲里的完整请求并入队（可含多条，管线化）。
      *
      * @param ctx 上下文，不允许为 null
-     * @return true 表示已接管（已路由或已关闭），调用方不得再发起 read
+     * @param buf 已 flip 的读缓冲，不允许为 null
+     * @return 0=头半包需继续 read；1=全部完整解析；2=请求体未收齐（调用方应 pumpQueue 而非 issueClientRead）
      */
-    private boolean routeFromPending(ClientCtx ctx) {
-        if (ctx.pendingReqLen <= 0) {
-            return false;
+    private int parseBuffer(ClientCtx ctx, ByteBuffer buf) {
+        while (buf.hasRemaining()) {
+            HeadParser.Result r = ctx.parser.feed(buf);
+            if (r == HeadParser.Result.NEED_MORE) {
+                buf.compact();
+                return 0;
+            }
+            if (r == HeadParser.Result.ERROR) {
+                finishClient(ctx);
+                return 0;
+            }
+            RequestHead head = ctx.parser.head();
+            ctx.parser.reset();
+            if ("CONNECT".equalsIgnoreCase(head.method)) {
+                // 隧道不走请求队列：立即建双向泵，整条连接交给 Pump
+                ctx.tunneling = true;
+                tunnel(ctx, head);
+                return 1;
+            }
+            long bodyLen = Math.max(0, head.contentLength);
+            int avail = buf.remaining();
+            int take = (int) Math.min(avail, bodyLen);
+            byte[] body = new byte[take];
+            for (int i = 0; i < take; i++) {
+                body[i] = buf.get();
+            }
+            boolean complete = take >= bodyLen;
+            ctx.reqQueue.add(new ReqEntry(head, body, take, complete));
+            if (!complete) {
+                // 体未收齐：剩余字节还没到（take 已取走缓冲全部剩余），
+                // 返回 2 让调用方 pumpQueue 单独成批，由 afterPartialHeadSent
+                // 用 LimitedRelay 从客户端补齐剩余体
+                return 2;
+            }
+            if (!buf.hasRemaining()) {
+                return 1;
+            }
         }
-        byte[] pending = ctx.pendingReqBytes;
-        int len = ctx.pendingReqLen;
-        // 先清零：route 内部会按「请求体之后还有没有剩余」重新写入新的残留
-        ctx.pendingReqLen = 0;
-        ByteBuffer buf = ByteBuffer.wrap(pending, 0, len);
-        HeadParser.Result r = ctx.parser.feed(buf);
-        if (r == HeadParser.Result.NEED_MORE) {
-            // 半包：字节已进解析器累加器，剩下的由正常 read 补齐
-            return false;
-        }
-        if (r == HeadParser.Result.ERROR) {
-            finishClient(ctx);
-            return true;
-        }
-        int rest = buf.remaining();
-        byte[] leftover = new byte[rest];
-        buf.get(leftover);
-        route(ctx, ctx.parser.head(), leftover);
-        return true;
+        return 1;
     }
 
     /**
-     * 追加「尚未解析的客户端请求字节」。
+     * 解析溢出缓冲里的下一请求（请求体中继时读超量捕获的字节）。
      *
      * @param ctx 上下文，不允许为 null
-     * @param src 源数组，不允许为 null
-     * @param off 起始偏移
-     * @param len 长度
+     * @param overflow 已 flip 的溢出缓冲，不允许为 null
      */
-    private void appendPendingRequest(ClientCtx ctx, byte[] src, int off, int len) {
-        if (len <= 0) {
+    private void drainPending(ClientCtx ctx, ByteBuffer overflow) {
+        if (overflow.remaining() <= 0) {
             return;
         }
-        int have = ctx.pendingReqLen;
-        byte[] dst = ctx.pendingReqBytes;
-        if (dst == null || dst.length < have + len) {
-            dst = new byte[have + len + 256];
-            if (have > 0 && ctx.pendingReqBytes != null) {
-                System.arraycopy(ctx.pendingReqBytes, 0, dst, 0, have);
-            }
-            ctx.pendingReqBytes = dst;
+        int r = parseBuffer(ctx, overflow);
+        if (r == 0) {
+            issueClientRead(ctx);
+            return;
         }
-        System.arraycopy(src, off, dst, have, len);
-        ctx.pendingReqLen = have + len;
+        pumpQueue(ctx);
+        if (r == 1) {
+            issueClientRead(ctx);
+        }
     }
 
     /**
-     * 把请求体中继时读超量的字节转入待解析队列。
+     * 把请求体中继时读超量的字节直接解析并入队（管线化下一请求）。
      *
      * <p>请求体方向原来不传 overflow，管线化客户端随后的请求会被丢弃；
      * 响应体方向早已按粘包处理，这里补齐对称性。</p>
@@ -506,34 +542,222 @@ public class AioHttpProxyServer extends AbstractServer {
             return;
         }
         overflow.flip();
-        int n = overflow.remaining();
-        int have = ctx.pendingReqLen;
-        byte[] dst = ctx.pendingReqBytes;
-        if (dst == null || dst.length < have + n) {
-            dst = new byte[have + n];
-            if (have > 0 && ctx.pendingReqBytes != null) {
-                System.arraycopy(ctx.pendingReqBytes, 0, dst, 0, have);
-            }
-            ctx.pendingReqBytes = dst;
-        }
-        overflow.get(dst, have, n);
-        ctx.pendingReqLen = have + n;
-        overflow.clear();
+        drainPending(ctx, overflow);
     }
 
     /**
-     * route。
+     * 发送器：把队列里的请求批量序列化进一次后端写（向后端管线化发送）。
+     *
+     * <p>同一客户端会话内顺序请求复用同一条后端连接（1:1，不做跨客户端池）：
+     * 每请求新建后端连接会把请求速率变成「连接速率」，Windows 上 TIME_WAIT
+     * 迅速占满本地临时端口，实测 128 并发会从预热后的数千 QPS 退化到 13–22 QPS。</p>
+     *
+     * <p>响应严格按请求顺序中继：队列里「体未收齐」的请求必须单独成批——它的剩余体
+     * 要从客户端继续读，若与后续请求拼进同一次写，后端会把后续请求的字节当成它的
+     * 体，造成整条连接错位。</p>
      *
      * @param ctx 上下文，不允许为 null
-     * @param head 头部，不允许为 null
-     * @param leftover 方法入参 leftover
      */
-    private void route(ClientCtx ctx, RequestHead head, byte[] leftover) {
-        if ("CONNECT".equalsIgnoreCase(head.method)) {
-            tunnel(ctx, head);
-        } else {
-            forward(ctx, head, leftover);
+    private void pumpQueue(ClientCtx ctx) {
+        if (ctx.sending || ctx.tunneling || ctx.reqQueue.isEmpty() || !running || ctx.closed) {
+            return;
         }
+        ReqEntry first = ctx.reqQueue.peek();
+        AsynchronousSocketChannel backend = ctx.backend;
+        if (backend == null || !backend.isOpen()
+                || !ObjectUtils.nullSafeEquals(first.head.host, ctx.backendHost)
+                || first.head.port != ctx.backendPort) {
+            // 首条请求决定后端地址：换目标时必须先关旧后端，否则旧通道读取回调仍在途
+            if (backend != null && backend.isOpen()) {
+                closeQuietly(backend);
+            }
+            // 建连成功后由 sendQueued 继续排空队列
+            ctx.sending = true;
+            connectAsync(new InetSocketAddress(first.head.host, first.head.port),
+                    ch -> {
+                        ctx.backend = ch;
+                        ctx.backendHost = first.head.host;
+                        ctx.backendPort = first.head.port;
+                        sendQueued(ctx);
+                    },
+                    err -> {
+                        ctx.sending = false;
+                        log.debug("连后端失败: {}", err.getMessage());
+                        respondErrorAndClose(ctx, 502, "Bad Gateway");
+                    });
+            return;
+        }
+        ctx.sending = true;
+        sendQueued(ctx);
+    }
+
+    /**
+     * 把队列头部的一批请求序列化进一次后端写。
+     *
+     * @param ctx 上下文，不允许为 null
+     */
+    private void sendQueued(ClientCtx ctx) {
+        if (ctx.reqQueue.isEmpty() || !running || ctx.closed) {
+            ctx.sending = false;
+            return;
+        }
+        byte[] buf = ctx.sendBuf;
+        if (buf == null) {
+            buf = new byte[MAX_BATCH_BYTES + 512];
+            ctx.sendBuf = buf;
+        }
+        int len = 0;
+        int count = 0;
+        ReqEntry partial = null;
+        while (!ctx.reqQueue.isEmpty() && count < MAX_BATCH_REQS) {
+            ReqEntry e = ctx.reqQueue.peek();
+            if (!e.complete) {
+                // 体未收齐：单独成批，剩余体由 LimitedRelay 从客户端补齐
+                partial = e;
+                break;
+            }
+            int need = 256 + e.head.headers.size() * 48 + e.bodyLen;
+            if (buf.length < len + need) {
+                buf = java.util.Arrays.copyOf(buf, Math.max(len + need, buf.length * 2));
+                ctx.sendBuf = buf;
+            }
+            len = serializeHead(buf, len, e.head);
+            System.arraycopy(e.body, 0, buf, len, e.bodyLen);
+            len += e.bodyLen;
+            ctx.reqQueue.poll();
+            ctx.inFlight++;
+            ctx.lastKeepAlive = e.head.keepAlive;
+            count++;
+        }
+        if (partial != null) {
+            ctx.reqQueue.poll();
+            ctx.inFlight++;
+            ctx.lastKeepAlive = partial.head.keepAlive;
+            int need = 256 + partial.head.headers.size() * 48 + partial.bodyLen;
+            if (buf.length < len + need) {
+                buf = java.util.Arrays.copyOf(buf, Math.max(len + need, buf.length * 2));
+                ctx.sendBuf = buf;
+            }
+            len = serializeHead(buf, len, partial.head);
+            System.arraycopy(partial.body, 0, buf, len, partial.bodyLen);
+            len += partial.bodyLen;
+            final long partialContentLength = partial.head.contentLength;
+            final int partialBodySent = partial.bodyLen;
+            writeAll(ctx.backend, ByteBuffer.wrap(buf, 0, len),
+                    () -> {
+                        ctx.sending = false;
+                        afterPartialHeadSent(ctx, ctx.backend,
+                                partialContentLength, partialBodySent);
+                    },
+                    err -> {
+                        ctx.sending = false;
+                        finishClient(ctx);
+                        closeQuietly(ctx.backend);
+                    });
+            return;
+        }
+        if (len > 0) {
+            writeAll(ctx.backend, ByteBuffer.wrap(buf, 0, len),
+                    () -> {
+                        ctx.sending = false;
+                        pumpQueue(ctx);
+                        // 严格定序：仅当没有任何响应在途（读头或体中继）时才发起读；
+                        // 其余响应由 afterResponse 在前一条完整中继后发起，避免与在途回写交错
+                        if (!ctx.readingResponse && !ctx.relaying) {
+                            readBackendResponse(ctx, ctx.backend);
+                        }
+                    },
+                    err -> {
+                        ctx.sending = false;
+                        finishClient(ctx);
+                        closeQuietly(ctx.backend);
+                    });
+        } else {
+            ctx.sending = false;
+        }
+    }
+
+    /**
+     * 序列化请求头到字节数组（剥离逐跳头与长度头，Host 归一化为 host:port）。
+     *
+     * @param buf 目标数组，不允许为 null
+     * @param p   写入位置
+     * @param head 请求头，不允许为 null
+     * @return 写入后的位置
+     */
+    private int serializeHead(byte[] buf, int p, RequestHead head) {
+        p = writeAscii(buf, p, head.method);
+        buf[p++] = ' ';
+        String origin = head.extractOriginForm();
+        p = writeAscii(buf, p, origin);
+        p = writeAscii(buf, p, " HTTP/1.1\r\n");
+        boolean hasHost = false;
+        for (String line : head.headers) {
+            if (startsWithAsciiIgnoreCase(line, "host:")) {
+                hasHost = true;
+                p = writeAscii(buf, p, "Host: ");
+                p = writeAscii(buf, p, head.host);
+                buf[p++] = ':';
+                p = writeIntAscii(buf, p, head.port);
+                p = writeCrlf(buf, p);
+            } else if (startsWithAsciiIgnoreCase(line, "proxy-")
+                    || startsWithAsciiIgnoreCase(line, "connection:")
+                    || startsWithAsciiIgnoreCase(line, "content-length:")) {
+                // 剥离逐跳头与长度头(长度单独补)
+            } else {
+                p = writeAscii(buf, p, line);
+                p = writeCrlf(buf, p);
+            }
+        }
+        if (!hasHost) {
+            p = writeAscii(buf, p, "Host: ");
+            p = writeAscii(buf, p, head.host);
+            buf[p++] = ':';
+            p = writeIntAscii(buf, p, head.port);
+            p = writeCrlf(buf, p);
+        }
+        long bodyLen = Math.max(0, head.contentLength);
+        p = writeAscii(buf, p, head.keepAlive ? "Connection: keep-alive\r\n" : "Connection: close\r\n");
+        if (bodyLen > 0) {
+            p = writeAscii(buf, p, "Content-Length: ");
+            p = writeLongAscii(buf, p, bodyLen);
+            p = writeCrlf(buf, p);
+        }
+        buf[p++] = '\r';
+        buf[p++] = '\n';
+        return p;
+    }
+
+    /**
+     * 体不全请求的头已发：从客户端补齐剩余体后进入响应阶段。
+     * @param ctx 上下文，不允许为 null
+     * @param backend 后端通道，不允许为 null
+     * @param bodyLen 请求体总长
+     * @param sent 已随头发出的体前缀字节数
+     */
+    private void afterPartialHeadSent(ClientCtx ctx, AsynchronousSocketChannel backend,
+                                      long bodyLen, int sent) {
+        long left = bodyLen - sent;
+        if (left > 0) {
+            // 中继期间挂起客户端预读，避免体尾字节被当新请求解析
+            ctx.partialRelay = true;
+            new LimitedRelay(ctx.client, backend, left,
+                    () -> {
+                        ctx.partialRelay = false;
+                        captureClientOverflow(ctx);
+                        issueClientRead(ctx);
+                        readBackendResponse(ctx, backend);
+                    },
+                    () -> {
+                        ctx.partialRelay = false;
+                        issueClientRead(ctx);
+                        readBackendResponse(ctx, backend);
+                    },
+                    err -> finishClient(ctx),
+                    ctx.clientOverflowBuf).start();
+            return;
+        }
+        readBackendResponse(ctx, backend);
     }
 
     /**
@@ -632,6 +856,9 @@ public class AioHttpProxyServer extends AbstractServer {
      * @param head 头部，不允许为 null
      */
     private void tunnel(ClientCtx ctx, RequestHead head) {
+        // 隧道接管整条连接：丢弃可能残留的 HTTP 后端连接
+        closeQuietly(ctx.backend);
+        ctx.backend = null;
         connectAsync(new InetSocketAddress(head.host, head.port),
                 backend -> {
                     writeAll(ctx.client, ByteBuffer.wrap(
@@ -649,141 +876,7 @@ public class AioHttpProxyServer extends AbstractServer {
                 err -> respondErrorAndClose(ctx, 502, "Bad Gateway"));
     }
 
-    // ==================== 普通请求转发 ====================
-
-    /**
-     * 转发请求到后端。
-     * @param ctx 上下文，不允许为 null
-     * @param head 头部，不允许为 null
-     * @param leftover 方法入参 leftover
-     */
-    private void forward(ClientCtx ctx, RequestHead head, byte[] leftover) {
-        // 同一客户端会话内顺序请求复用同一条后端连接（1:1，不做跨客户端池）。
-        // 每请求新建后端连接会把请求速率变成「连接速率」：Windows 上 TIME_WAIT 迅速
-        // 占满本地临时端口，实测 128 并发会从预热后的数千 QPS 退化到 13–22 QPS、
-        // p50 ≈ 1s（TCP 重传档）。复用后这条连接由 finishClient 统一关闭。
-        AsynchronousSocketChannel reused = ctx.backend;
-        if (reused != null && reused.isOpen()
-                && ObjectUtils.nullSafeEquals(head.host, ctx.backendHost)
-                && head.port == ctx.backendPort) {
-            sendRequest(ctx, reused, head, leftover);
-            return;
-        }
-        closeQuietly(ctx.backend);
-        ctx.backend = null;
-        connectAsync(new InetSocketAddress(head.host, head.port),
-                backend -> sendRequest(ctx, backend, head, leftover),
-                err -> {
-                    log.debug("连后端失败: {}", err.getMessage());
-                    respondErrorAndClose(ctx, 502, "Bad Gateway");
-                });
-    }
-
-    /**
-     * 发送改写后的请求头与体前缀。
-     */
-    private void sendRequest(ClientCtx ctx, AsynchronousSocketChannel backend,
-
-                             RequestHead head, byte[] leftover) {
-        ctx.backend = backend;
-        ctx.backendHost = head.host;
-        ctx.backendPort = head.port;
-        ctx.lastKeepAlive = head.keepAlive;
-        // 直接序列化进 byte[]：旧实现每条头都用 String 拼接 + getBytes 再写进
-        // ByteArrayOutputStream，最后还要 toByteArray() 复制一次，单请求固定开销大。
-        byte[] buf = ctx.headBuf;
-        int cap = 256 + head.headers.size() * 48;
-        if (buf == null || buf.length < cap) {
-            buf = new byte[cap];
-            ctx.headBuf = buf;
-        }
-        int p = 0;
-        p = writeAscii(buf, p, head.method);
-        buf[p++] = ' ';
-        String origin = head.extractOriginForm();
-        p = writeAscii(buf, p, origin);
-        p = writeAscii(buf, p, " HTTP/1.1\r\n");
-        boolean hasHost = false;
-        for (String line : head.headers) {
-            if (startsWithAsciiIgnoreCase(line, "host:")) {
-                hasHost = true;
-                p = writeAscii(buf, p, "Host: ");
-                p = writeAscii(buf, p, head.host);
-                buf[p++] = ':';
-                p = writeIntAscii(buf, p, head.port);
-                p = writeCrlf(buf, p);
-            } else if (startsWithAsciiIgnoreCase(line, "proxy-")
-                    || startsWithAsciiIgnoreCase(line, "connection:")
-                    || startsWithAsciiIgnoreCase(line, "content-length:")) {
-                // 剥离逐跳头与长度头(长度单独补)
-            } else {
-                p = writeAscii(buf, p, line);
-                p = writeCrlf(buf, p);
-            }
-        }
-        if (!hasHost) {
-            p = writeAscii(buf, p, "Host: ");
-            p = writeAscii(buf, p, head.host);
-            buf[p++] = ':';
-            p = writeIntAscii(buf, p, head.port);
-            p = writeCrlf(buf, p);
-        }
-        long bodyLen = Math.max(0, head.contentLength);
-        p = writeAscii(buf, p, head.keepAlive ? "Connection: keep-alive\r\n" : "Connection: close\r\n");
-        if (bodyLen > 0) {
-            p = writeAscii(buf, p, "Content-Length: ");
-            p = writeLongAscii(buf, p, bodyLen);
-            p = writeCrlf(buf, p);
-        }
-        buf[p++] = '\r';
-        buf[p++] = '\n';
-
-        ByteBuffer out;
-        // 每请求必须重新计发送量：上一个请求可能恰好把体发完，直接沿用会把本请求的体判成已发
-        ctx.reqBodySent = 0;
-        if (ArrayUtils.isNotEmpty(leftover)) {
-            int take = (int) Math.min(leftover.length, bodyLen);
-            int total = p + take;
-            if (total > buf.length) {
-                buf = java.util.Arrays.copyOf(buf, total);
-                ctx.headBuf = buf;
-            }
-            System.arraycopy(leftover, 0, buf, p, take);
-            ctx.reqBodySent = take;
-            out = ByteBuffer.wrap(buf, 0, total);
-            // 管线化：请求体之后若还跟着下一请求，必须保留；旧实现随 leftover 一起丢弃
-            appendPendingRequest(ctx, leftover, take, leftover.length - take);
-        } else {
-            out = ByteBuffer.wrap(buf, 0, p);
-        }
-        ctx.reqBodyLeft = bodyLen - ctx.reqBodySent;
-        writeAll(backend, out,
-                () -> afterRequestHeadSent(ctx, backend),
-                err -> {
-                    finishClient(ctx);
-                    closeQuietly(backend);
-                });
-    }
-
-    /**
-     * 请求头已发:补齐剩余请求体后进入响应阶段。
-     * @param ctx 上下文，不允许为 null
-     * @param backend 方法入参 backend
-     */
-    private void afterRequestHeadSent(ClientCtx ctx, AsynchronousSocketChannel backend) {
-        if (ctx.reqBodyLeft > 0) {
-            new LimitedRelay(ctx.client, backend, ctx.reqBodyLeft,
-                    () -> {
-                        captureClientOverflow(ctx);
-                        readBackendResponse(ctx, backend);
-                    },
-                    () -> readBackendResponse(ctx, backend),
-                    err -> finishClient(ctx),
-                    ctx.clientOverflowBuf).start();
-            return;
-        }
-        readBackendResponse(ctx, backend);
-    }
+    // ==================== 响应中继 ====================
 
     /**
      * 异步读后端响应头并中继响应体。
@@ -791,6 +884,7 @@ public class AioHttpProxyServer extends AbstractServer {
      * @param backend 方法入参 backend
      */
     private void readBackendResponse(ClientCtx ctx, AsynchronousSocketChannel backend) {
+        ctx.readingResponse = true;
         ResponseParser parser = new ResponseParser();
         ByteBuffer bbuf = ctx.backendBuf;
         // 上一请求可能预读了多余字节（粘包）：先喂给 parser，有残留则直接进入响应头解析
@@ -854,6 +948,8 @@ public class AioHttpProxyServer extends AbstractServer {
      */
     private void onResponseHead(ClientCtx ctx, AsynchronousSocketChannel backend,
                                 ResponseMeta meta, ByteBuffer leftoverBuf) {
+        ctx.readingResponse = false;
+        ctx.relaying = true;
         long cl = Math.max(0, meta.contentLength);
         // 仅消费本响应的 body 前缀；若首包还带着后续响应（粘包），剩余字节保留在
         // leftoverBuf 中，由 afterResponse 移交下一请求（position 保留为下次解析起点）
@@ -893,15 +989,21 @@ public class AioHttpProxyServer extends AbstractServer {
      */
     private void afterResponse(ClientCtx ctx, AsynchronousSocketChannel backend,
                                ResponseMeta meta) {
+        ctx.relaying = false;
+        ctx.inFlight--;
         if (meta.close || !ctx.lastKeepAlive || !running) {
             closeQuietly(backend);
             ctx.backend = null;
             finishClient(ctx);
             return;
         }
-        // keep-alive：后端连接留给同一客户端会话的下一个请求复用（见 forward 注释），
-        // 只有客户端断开或响应要求 close 时才关。
         ctx.parser.reset();
+        // 后端还有在途响应：粘包字节 + 下一个响应继续读（响应写回前预读下一请求）
+        boolean needRead = ctx.inFlight > 0;
+        pumpQueue(ctx);
+        if (needRead) {
+            readBackendResponse(ctx, backend);
+        }
         issueClientRead(ctx);
     }
 
@@ -1104,14 +1206,15 @@ public class AioHttpProxyServer extends AbstractServer {
         /**
          * 已发出的请求体字节数
          */
-        long reqBodySent;
-        /**
-         * 尚待转发的请求体字节数
-         */
-        long reqBodyLeft;
-        /**
-         * 最近一次请求的 keep-alive 意图
-         */
+        final java.util.ArrayDeque<ReqEntry> reqQueue = new java.util.ArrayDeque<>();
+        boolean sending;
+        boolean readIssued;
+        boolean tunneling;
+        boolean partialRelay;
+        boolean relaying;
+        int inFlight;
+        boolean readingResponse;
+        byte[] sendBuf;
         boolean lastKeepAlive = true;
         /**
          * 后端响应解析缓冲：连接级复用。
@@ -1121,25 +1224,9 @@ public class AioHttpProxyServer extends AbstractServer {
          */
         final ByteBuffer backendBuf = ByteBuffer.allocateDirect(16384);
         /**
-         * 请求头序列化缓冲（连接级复用，避免每请求新建 byte[]）。
-         */
-        byte[] headBuf;
-        /**
          * 响应头+体前缀拼装缓冲（连接级复用）。
          */
         byte[] respHeadBuf;
-        /**
-         * 已到达但尚未解析的客户端字节：HTTP/1.1 管线化，或客户端不等响应就发下一请求。
-         *
-         * <p>旧实现把「请求体之后的剩余字节」直接丢弃：管线化客户端会丢请求，
-         * 表现为连接错位甚至挂死。这里保留下来，在上一响应写完后直接解析，
-         * 既修掉丢字节，又省掉一次 read 系统调用与完成端口唤醒（每请求 4 次降到 3 次）。</p>
-         */
-        byte[] pendingReqBytes;
-        /**
-         * {@link #pendingReqBytes} 中的有效字节数
-         */
-        int pendingReqLen;
         /**
          * 请求体中继时读超量的溢出缓冲：后端方向叫粘包，客户端方向就是管线化的下一请求。
          */
@@ -1168,12 +1255,22 @@ public class AioHttpProxyServer extends AbstractServer {
             return;
         }
         ctx.closed = true;
-        // 释放可能残留的管线化缓冲，避免连接关闭后仍占着 byte[]
-        ctx.pendingReqLen = 0;
-        ctx.pendingReqBytes = null;
+        // 释放可能残留的请求队列，避免连接关闭后仍占着 byte[]
+        ctx.reqQueue.clear();
         closeQuietly(ctx.client);
         closeQuietly(ctx.backend);
         releaseConnection();
+    }
+
+    /**
+     * 队列条目：已解析、待发送的请求（数据载体）。
+     *
+     * @param head    请求头，不允许为 null
+     * @param body    请求体字节（可能只是前缀），不允许为 null
+     * @param bodyLen body 中有效字节数
+     * @param complete 体是否已收齐（未收齐须单独成批，剩余体由 LimitedRelay 补齐）
+     */
+    private record ReqEntry(RequestHead head, byte[] body, int bodyLen, boolean complete) {
     }
 
     /**

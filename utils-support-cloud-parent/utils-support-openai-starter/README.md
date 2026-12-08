@@ -147,7 +147,7 @@ try (var video = VideoClient.create("openai", key)) {
 }
 ```
 
-- 图像调用 `/images/generations`，解析 `data[0].url` 或 `b64_json`。`referenceImage` 以 Data URI 数组放入同一请求，每次构建载荷后清空；仅适用于接受这种结构的上游，不能等同于 multipart `/images/edits`。强度/ControlNet 不支持，`style` 不下发，风格写进提示词。`createTask/queryTask` 抛不支持异常。
+- 图像调用 `/images/generations`，解析 `data[0].url` 或 `b64_json`。`referenceImage` 以 Data URI 数组放入同一请求，每次构建载荷后清空；仅适用于接受这种结构的上游，不能等同于 multipart `/images/edits`。强度/ControlNet 不支持，`style` 不下发，风格写进提示词。`createTask/queryTask` 抛不支持异常。下载或解码结果不是可读图片时 `generate` 抛 `RuntimeException`（不会返回 null）。
 - ASR 使用 `/audio/transcriptions`，TTS 使用 `/audio/speech`，本实现走同步请求；不宣称本地调用包装等同于上游异步任务。
 - 视频采用创建任务与轮询分离。`OpenAiVideoClient` 的轮询路径是 `/videos/{id}`；`AgnesVideoClient`（provider `agnes`）单独实现其查询协议。调用方需要有界轮询终态，而非只查一次就认定完成。
 
@@ -157,11 +157,11 @@ try (var video = VideoClient.create("openai", key)) {
 
 | 接口 | 注册名 |
 | --- | --- |
-| `ChatClient` | `openai`、`openai-response` / `openai-responses`（Responses API）、`siliconflow`、`sensetime`、`sensenova`、`github`、`gitee`、`dots`、`kilo`、`opencode`、`pollinations`、`custom`、`groq`、`inceptionlabs`、`mercury`、`ptero`、`eac` |
+| `ChatClient` | `openai`、`openai-response` / `openai-responses`（Responses API）、`siliconflow`、`sensetime`、`sensenova`、`github`、`gitee`、`dots`、`kilo`、`opencode`、`pollinations`、`custom`、`qianfan`、`groq`、`inceptionlabs`、`mercury`、`ptero`、`eac` |
 | `EmbeddingClient` | `openai`、`siliconflow`、`sensetime`、`github`、`gitee` |
 | `TranslateClient` | `openai`、`siliconflow`、`sensetime`、`github`、`gitee`、`dots`、`custom` |
 | `DecisionsClient` | `openai`、`siliconflow`、`sensetime`、`github`、`gitee`、`dots`、`kilo`、`custom`、`decisions`、`system-one`、`systemone`、`typesafe`、`jev` |
-| `ImageClient` | `openai` |
+| `ImageClient` | `openai`、`siliconflow`、`sensetime`、`github`、`gitee` |
 | `VirtualClient`（ASR） | `openai`、`openai-asr`、`siliconflow`、`sensetime`、`github`、`gitee` |
 | `TextToAudioClient`（TTS） | `openai`、`openai-tts`、`siliconflow`、`sensetime`、`github`、`gitee` |
 | `VideoClient` | `openai`、`agnes` |

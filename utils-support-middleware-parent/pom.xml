@@ -27,6 +27,7 @@
     <module>utils-support-skywalking-starter</module>
         <module>utils-support-apollo-starter</module>
         <module>utils-support-minio-starter</module>
+        <module>utils-support-s3-starter</module>
         <module>utils-support-docker-starter</module>
         <module>utils-support-guacamole-starter</module>
         <module>utils-support-sentinel-starter</module>

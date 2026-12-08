@@ -198,8 +198,7 @@ GraalVM native-image 支持：
 | 依赖 | 版本 | 说明 |
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | 随父模块 | `VectorStorage` / `VectorStorageProvider` 等契约来源 |
-| `com.chua:utils-support-datasource-starter` | 随父模块 | `provided` 作用域，由宿主提供 |
-| `io.milvus:milvus-sdk-java` | `2.6.0` | 已排除 `io.grpc.*` 与 `io.perfmark.*` |
+| `io.milvus:milvus-sdk-java` | `2.6.0` | 已排除 `io.grpc.*` 与 `io.perfmark.*`，由下方显式依赖统一版本 |
 | `io.grpc:grpc-netty-shaded` / `grpc-protobuf` / `grpc-stub` / `grpc-api` / `grpc-core` / `grpc-context` / `grpc-util` | `1.84.0` | gRPC 运行时，单独显式引入 |
 | `io.perfmark:perfmark-api` | `0.27.0` | gRPC 相关传递依赖补齐 |
 

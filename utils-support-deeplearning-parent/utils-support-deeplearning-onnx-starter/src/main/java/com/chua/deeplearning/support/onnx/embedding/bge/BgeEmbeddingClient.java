@@ -306,7 +306,10 @@ public class BgeEmbeddingClient implements EmbeddingClient {
             translator.close();
             translator = null;
         }
-        tokenizer = null;
+        if (tokenizer != null) {
+            tokenizer.close();
+            tokenizer = null;
+        }
         loaded = false;
     }
 }

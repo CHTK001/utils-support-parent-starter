@@ -16,7 +16,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- jitllm：GGUF 模型在 JVM 内的 GPU 推理引擎， shaded fat jar；
              jdk22plus 变体适配本项目 Java 25，运行需 TornadoVM 原生库与 GPU/后端环境 -->
@@ -24,15 +23,10 @@
             <groupId>io.github.beehive-lab</groupId>
             <artifactId>jitllm</artifactId>
         </dependency>
-        <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-api</artifactId>
-        </dependency>
         <!-- deeplearning 契约：AbstractLocalChatClient / ModelRegistry / ITranslator（原 gpu-llama3 能力迁入） -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-deeplearning-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- llama.cpp 绑定：GGUF 进程内推理（原 gpu-llama3 能力迁入），需 CUDA/GPU 环境 -->
         <dependency>

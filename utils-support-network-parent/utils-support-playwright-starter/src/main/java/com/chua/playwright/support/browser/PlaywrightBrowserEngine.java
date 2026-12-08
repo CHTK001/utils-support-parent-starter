@@ -3,6 +3,7 @@ package com.chua.playwright.support.browser;
 import com.chua.common.support.browser.BrowserEngine;
 import com.chua.common.support.browser.BrowserOptions;
 import com.chua.common.support.browser.BrowserPage;
+import com.chua.common.support.browser.BrowserResponse;
 import com.chua.common.support.spi.annotations.ConditionalOnClass;
 import com.chua.common.support.spi.annotations.Spi;
 import com.microsoft.playwright.Browser;
@@ -10,9 +11,13 @@ import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.Response;
+import com.microsoft.playwright.options.Cookie;
 
 import java.nio.file.Path;
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -120,13 +125,43 @@ public class PlaywrightBrowserEngine implements BrowserEngine {
         }
 
         @Override
+        public Object evaluateJson(String expression, boolean awaitPromise) {
+            return page.evaluate(expression);
+        }
+
+        @Override
+        public Object evaluateJson(String expression, Object arg, boolean awaitPromise) {
+            return page.evaluate(expression, arg);
+        }
+
+        @Override
+        public void click(String selector) {
+            page.click(selector);
+        }
+
+        @Override
+        public void focus(String selector) {
+            page.focus(selector);
+        }
+
+        @Override
         public void setCookies(Map<String, String> cookies, String domain) {
-            // Playwright 有更完整的 cookie API，但本次 SPI 只用于解析/注册，不在这里做细粒度实现。
+            if (cookies == null || cookies.isEmpty()) {
+                return;
+            }
+            List<Cookie> list = new ArrayList<>(cookies.size());
+            cookies.forEach((name, value) -> list.add(new Cookie(name, value).setDomain(domain).setPath("/")));
+            context.addCookies(list);
         }
 
         @Override
         public void setCookiesForUrl(Map<String, String> cookies, String url) {
-            // Playwright 有更完整的 cookie API，但本次 SPI 只用于解析/注册，不在这里做细粒度实现。
+            if (cookies == null || cookies.isEmpty()) {
+                return;
+            }
+            List<Cookie> list = new ArrayList<>(cookies.size());
+            cookies.forEach((name, value) -> list.add(new Cookie(name, value).setUrl(url)));
+            context.addCookies(list);
         }
 
         @Override
@@ -136,7 +171,25 @@ public class PlaywrightBrowserEngine implements BrowserEngine {
 
         @Override
         public Map<String, String> cookies() {
-            return Collections.emptyMap();
+            var result = new LinkedHashMap<String, String>();
+            for (Cookie cookie : context.cookies()) {
+                if (cookie != null && cookie.name != null) {
+                    result.put(cookie.name, cookie.value == null ? "" : cookie.value);
+                }
+            }
+            return result;
+        }
+
+        @Override
+        public BrowserResponse waitForResponse(String urlPart, long timeoutMs, Runnable trigger) {
+            if (urlPart == null || urlPart.isBlank()) {
+                throw new IllegalArgumentException("urlPart 不能为空");
+            }
+            Response response = page.waitForResponse(
+                    item -> item.url() != null && item.url().contains(urlPart),
+                    new Page.WaitForResponseOptions().setTimeout(Math.max(timeoutMs, 0L)),
+                    trigger == null ? () -> { } : trigger);
+            return new BrowserResponse(response.url(), response.status(), response.text());
         }
 
         @Override

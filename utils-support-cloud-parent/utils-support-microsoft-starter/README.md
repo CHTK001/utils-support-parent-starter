@@ -71,8 +71,8 @@
 | `addImage(String)` | 记录图片附件 URL |
 | `addUserHistory(String)` / `addAssistantHistory(String)` / `history(List<ChatMessage>)` | 维护会话历史；`history(...)` 设置外部完整历史 |
 | `session(String)` / `newChat()` | 会话标识 / 清空历史与图片 |
-| `chatSync(String)` | 按 `ChatClient` 契约聚合 `STREAMING` 片段并返回字符串。**注意**：当前 `chat(...)` 实现只发出 `START` / `STOP` / `ERROR` 状态、不发出 `STREAMING`，因此 `chatSync` 返回值为空字符串；取回内容请用 `chat(prompt, consumer)` 读取 `STOP` 状态的 `content` / `fullContent` |
-| `chat(String, Consumer<ChatResponse>)` | 同步 POST `{baseUrl}/chat/completions`（`api-key` 请求头，连接超时 30s，读取超时 90s）；HTTP 200 → `STOP` 状态（`content`/`fullContent` 为原始 JSON 响应体，附 `AiUsage`）；非 200 → `ERROR` 状态（含状态码与响应体）；抛异常时先发 `ERROR` 再回调 `onError`（两参重载会抛 `RuntimeException`） |
+| `chatSync(String)` | 按 `ChatClient` 契约聚合 `STREAMING` 片段与 `STOP` 的完整回复并返回字符串。当前 `chat(...)` 只发出 `START` / `STOP` / `ERROR`，回复来自 `STOP` |
+| `chat(String, Consumer<ChatResponse>)` | 同步 POST `{baseUrl}/chat/completions`（`api-key` 请求头，连接超时 30s，读取超时 90s）；HTTP 200 → `STOP` 状态（`content`/`fullContent` 为 `choices[0].message.content`，解析失败回落原始 JSON 响应体，附 `AiUsage`）；非 200 → `ERROR` 状态（含状态码与响应体）；抛异常时先发 `ERROR` 再回调 `onError`（两参重载会抛 `RuntimeException`） |
 | `addAttachment(...)` / `addAttachmentUrl(...)` | 抛 `UnsupportedOperationException`：该服务商不支持文件附件 |
 | `indicator()` / `getSetting()` | 模型指标 / 返回构造时传入的 `ChatClientSetting` |
 
@@ -82,10 +82,10 @@
 
 | 方法 | 行为 |
 | --- | --- |
-| `model(String)` | 默认 `dall-e-3` |
+| `model(String)` | 默认 `dall-e-3`；仅作本地标识，Azure OpenAI 由资源部署决定模型，请求体不含 `model` 字段（旧实现误写入请求体，已移除） |
 | `size(int width, int height)` | 默认 `1024x1024` |
-| `prompt(String)` / `negativePrompt(String)` / `quality(String)` / `style(String)` / `seed(Long)` / `steps(Integer)` | 链式参数。当前请求体只使用 `model`、`prompt`、`n:1`、`size`、`quality`、`style`、`response_format:"url"`；`negativePrompt`、`seed`、`steps` 暂未参与请求体构建 |
-| `generate(String prompt)` | 同步 POST `{baseUrl}/openai/images/generations?api-version=2024-02-01`（`api-key` 请求头，连接超时 30s，读取超时 120s）；非 200 抛 `RuntimeException`；成功后解析 `data[0].url` 并下载图片，返回 `BufferedImage` |
+| `prompt(String)` / `negativePrompt(String)` / `quality(String)` / `style(String)` / `seed(Long)` / `steps(Integer)` | 链式参数。当前请求体只使用 `prompt`、`n:1`、`size`、`quality`、`style`、`response_format:"url"`；`model` 仅本地标识（Azure 由部署决定模型），`negativePrompt`、`seed`、`steps` 暂未参与请求体构建 |
+| `generate(String prompt)` | 同步 POST `{baseUrl}/openai/images/generations?api-version=2024-02-01`（`api-key` 请求头，连接超时 30s，读取超时 120s）；`appKey` 为空时抛 `IllegalStateException`；非 200 抛 `RuntimeException`；成功后解析 `data[0].url` 并下载图片，返回 `BufferedImage`；内容无法被 `ImageIO` 解码时抛异常，不会静默返回 null |
 | `referenceImage(...)` / `imageStrength(double)` / `controlType(String)` | 抛 `UnsupportedOperationException`：不支持参考图 / ControlNet |
 | `createTask(String)` / `queryTask(String)` | 抛 `UnsupportedOperationException`：不支持异步任务模式，请用 `generate(...)` 同步生成 |
 | `models()` | 抛 `UnsupportedOperationException`：不支持模型列表查询 |
@@ -113,7 +113,7 @@ client.model("gpt-4")
 client.chat("解释一下什么是 WAL", resp -> {
     switch (resp.getState()) {
         case START -> System.out.println("[start]");
-        case STOP -> System.out.println(resp.getFullContent()); // 原始 JSON 响应体
+        case STOP -> System.out.println(resp.getFullContent()); // choices[0].message.content（解析失败回落原始响应体）
         case ERROR -> System.err.println(resp.getErrorMessage());
         default -> { }
     }
@@ -170,7 +170,7 @@ mvn -o -q compile -DskipTests
 | --- | --- | --- |
 | `appKey` | Azure OpenAI Key，作为 `api-key` 请求头发送 | 必填 |
 | `baseUrl` | API 基础地址（末尾 `/` 会被去除） | `https://api.openai.azure.com` |
-| `model` | 模型名 | `dall-e-3` |
+| `model` | 模型名（仅本地标识，不进入请求体） | `dall-e-3` |
 | `width` / `height` | 图片尺寸 | `1024 x 1024` |
 
 > 图片的 `quality` / `style` / `seed` / `steps` / `negativePrompt` 不从 Setting 读取，仅通过链式方法设置（其中 `quality`、`style` 会进入请求体，其余当前不生效）。

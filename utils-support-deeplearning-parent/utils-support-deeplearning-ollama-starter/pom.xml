@@ -16,7 +16,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- ollama4j：Ollama 原生 API（/api/chat、/api/embed、/api/generate 等）完整客户端 -->
         <dependency>

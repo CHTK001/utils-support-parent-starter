@@ -262,7 +262,11 @@ public class AlibabaImageClient implements ImageClient {
                 throw new RuntimeException("下载通义万相图片失败: 响应体为空");
             }
             try (InputStream in = new ByteArrayInputStream(bytes)) {
-                return ImageIO.read(in);
+                BufferedImage image = ImageIO.read(in);
+                if (image == null) {
+                    throw new IOException("解析通义万相图片失败: 响应内容不是可识别的图片格式");
+                }
+                return image;
             } catch (IOException e) {
                 throw new RuntimeException("通义万相图片生成请求失败", e);
             }
@@ -278,6 +282,9 @@ public class AlibabaImageClient implements ImageClient {
         String actualPrompt = prompt != null ? prompt : this.prompt;
         if (StringUtils.isBlank(actualPrompt)) {
             throw new IllegalArgumentException("提示词不能为空");
+        }
+        if (StringUtils.isBlank(setting.getAppKey())) {
+            throw new IllegalStateException("通义万相需要 appKey 凭据");
         }
         String actualModel = model != null ? model : DEFAULT_MODEL;
         String sizeStr = buildSize();

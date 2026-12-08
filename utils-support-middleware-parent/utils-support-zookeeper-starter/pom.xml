@@ -12,23 +12,22 @@
     <name>Utils Support ZooKeeper Starter</name>
     <description>ZooKeeper 服务发现注册中心集成</description>
     <dependencies>
+        <!-- Curator 框架：提供 ZooKeeper 会话、节点操作与监听。 -->
         <dependency>
             <groupId>org.apache.curator</groupId>
             <artifactId>curator-framework</artifactId>
         </dependency>
+        <!-- Curator 客户端契约：源码直接使用重试策略等基础类型。 -->
         <dependency>
             <groupId>org.apache.curator</groupId>
             <artifactId>curator-client</artifactId>
         </dependency>
+        <!-- YAML 编解码：解析与发布节点中的 YAML 配置。 -->
         <dependency>
             <groupId>org.yaml</groupId>
             <artifactId>snakeyaml</artifactId>
         </dependency>
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-common-starter</artifactId>
-        </dependency>
-        <!-- 中间件 SPI 契约：实现 MiddlewareClientProvider（管理面）。 -->
+        <!-- 中间件 SPI 契约：实现 MiddlewareClientProvider（管理面），并传递提供 common 基础工具。 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasource-starter</artifactId>

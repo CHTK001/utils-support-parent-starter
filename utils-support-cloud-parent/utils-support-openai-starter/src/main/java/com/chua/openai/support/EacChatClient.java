@@ -150,8 +150,9 @@ public class EacChatClient extends OpenAiChatClient {
                 builder.putHeader("x-ofm-signature", mac);
                 return builder.build();
             } catch (Exception e) {
+                // 发一个未签名请求只会拿到语义含糊的 401，不能静默降级；把失败原因本地抛出
                 log.warn("EAC HMAC signing failed: {}", e.getMessage());
-                return request;
+                throw new IllegalStateException("EAC HMAC signing failed: " + e.getMessage(), e);
             }
         }
 
@@ -199,7 +200,9 @@ public class EacChatClient extends OpenAiChatClient {
                 return sha256Hex("");
             }
             if (!body.repeatable()) {
-                return sha256Hex("");
+                // 不可重读的请求体不能先读一次再发：读走就发不出内容，不读又会拿空串算签名，
+                // 签名与实际 body 不一致。这里明确失败，避免上游回一个查不出原因的 401。
+                throw new IllegalStateException("请求体不可重读，无法计算 EAC 签名所需的 body hash");
             }
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
             body.writeTo(baos);

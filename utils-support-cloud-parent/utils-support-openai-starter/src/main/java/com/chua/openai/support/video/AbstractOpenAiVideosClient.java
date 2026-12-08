@@ -1,12 +1,14 @@
 package com.chua.openai.support.video;
 
 import com.chua.common.support.ai.AiProviderException;
+import com.chua.common.support.ai.chat.AuthHeaders;
 import com.chua.common.support.ai.video.VideoClient;
 import com.chua.common.support.ai.video.VideoClientSetting;
 import com.chua.common.support.ai.video.VideoResponse;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.lang.json.JsonObject;
 import com.chua.common.support.network.client.ClientResponse;
+import com.chua.common.support.network.client.HttpClientBuilder;
 import com.chua.common.support.network.client.HttpClientFactory;
 import lombok.extern.slf4j.Slf4j;
 
@@ -225,9 +227,7 @@ abstract class AbstractOpenAiVideosClient implements VideoClient {
                 resolveTier(resolveAspectRatio()),
                 resolveAspectRatio(),
                 seed).toJSONString();
-        ClientResponse resp = HttpClientFactory.of(normalizeBaseUrl())
-                .path("/videos")
-                .header("Authorization", authHeader())
+        ClientResponse resp = withAuth(HttpClientFactory.of(normalizeBaseUrl()).path("/videos"))
                 .json()
                 .body(requestBody)
                 .connectTimeout(120000)
@@ -541,12 +541,22 @@ abstract class AbstractOpenAiVideosClient implements VideoClient {
     }
 
     /**
-     * 取授权请求头值。
+     * 把认证头写入请求构建器。
      *
-     * @return {@code Bearer <key>}
+     * <p>认证方案由 {@link AuthHeaders} 统一决策：标准方案得到
+     * {@code Authorization: Bearer <key>}，客制方案得到上游自定义头（如 {@code api-key}），
+     * {@code none} 或空 Key 时不写任何认证头。
+     *
+     * @param builder 请求构建器
+     * @return 同一个构建器，便于链式调用
      */
-    final String authHeader() {
-        return "Bearer " + setting.getAppKey();
+    final HttpClientBuilder withAuth(HttpClientBuilder builder) {
+        Map.Entry<String, String> auth = AuthHeaders.resolve(
+                setting.getAuthScheme(), setting.getAuthHeader(), setting.getAuthPrefix(), setting.getAppKey());
+        if (auth != null) {
+            builder.header(auth.getKey(), auth.getValue());
+        }
+        return builder;
     }
 
     /**

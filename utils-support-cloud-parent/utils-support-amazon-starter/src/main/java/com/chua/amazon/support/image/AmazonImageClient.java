@@ -213,10 +213,13 @@ public BufferedImage generate(String prompt) {
         if (StringUtils.isBlank(actualPrompt)) {
             throw new IllegalArgumentException("提示词不能为空");
         }
+        String appKey = setting.getAppKey();
+        if (StringUtils.isBlank(appKey)) {
+            throw new IllegalStateException("Amazon Bedrock 需要 API Key（凭据 api_key）");
+        }
         String actualModel = model != null ? model : "amazon.titan-image-generator-v1";
         int w = width != null ? width : 1024;
         int h = height != null ? height : 1024;
-        String q = quality != null ? quality : "standard";
         // 构建请求体
         var bodyBuilder = new StringBuilder();
         bodyBuilder.append("{\"textToImageParams\":{\"text\":\"")
@@ -226,9 +229,11 @@ public BufferedImage generate(String prompt) {
                     .append(escapeJson(negativePrompt)).append("\"");
         }
         bodyBuilder.append("},\"taskType\":\"TEXT_IMAGE\"")
-                .append(",\"imageGenerationConfig\":{\"numberOfImages\":1")
-                .append(",\"quality\":\"").append(q).append("\"")
-                .append(",\"width\":").append(w)
+                .append(",\"imageGenerationConfig\":{\"numberOfImages\":1");
+        if (StringUtils.isNotBlank(quality)) {
+            bodyBuilder.append(",\"quality\":\"").append(escapeJson(quality)).append("\"");
+        }
+        bodyBuilder.append(",\"width\":").append(w)
                 .append(",\"height\":").append(h);
         if (seed != null) {
             bodyBuilder.append(",\"seed\":").append(seed);
@@ -237,7 +242,7 @@ public BufferedImage generate(String prompt) {
         String requestBody = bodyBuilder.toString();
         ClientResponse response = HttpClientFactory.of(normalizeBaseUrl())
                 .path("/model/" + actualModel + "/invoke")
-                .header("Authorization", "Bearer " + setting.getAppKey())
+                .header("Authorization", "Bearer " + appKey)
                 .json()
                 .connectTimeout(30000)
                 .readTimeout(120000)
@@ -270,8 +275,11 @@ public BufferedImage generate(String prompt) {
         }
         String base64Data = images.getFirst();
         byte[] imageBytes = Base64.getDecoder().decode(base64Data);
-        ByteArrayInputStream bais = new ByteArrayInputStream(imageBytes);
-        return ImageIO.read(bais);
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(imageBytes));
+        if (image == null) {
+            throw new IOException("Amazon Bedrock 图片解码失败: 内容不是可识别的图片格式");
+        }
+        return image;
     }
 
     /**

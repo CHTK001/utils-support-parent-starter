@@ -20,13 +20,11 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- 契约层：VlmClient / VlmRequest / VlmResult 等 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-deeplearning-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
     </dependencies>
 </project>

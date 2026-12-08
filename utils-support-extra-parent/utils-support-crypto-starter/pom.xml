@@ -17,7 +17,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
 
         <!-- 打包期字节码混淆（仅构建机使用；运行期引导器零依赖不受影响） -->

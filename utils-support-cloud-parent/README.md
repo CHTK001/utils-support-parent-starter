@@ -6,7 +6,7 @@
 
 | 模块 README | 实际能力 |
 |---|---|
-| [alibaba](utils-support-alibaba-starter/README.md) | 通义对话/生图、OSS、短信、语音、支付宝与 CAS 证书 |
+| [alibaba](utils-support-alibaba-starter/README.md) | 通义对话/生图、OSS、短信、语音与 CAS 证书 |
 | [amazon](utils-support-amazon-starter/README.md) | S3 对象存储与 Bedrock 对话/生图 |
 | [baidu](utils-support-baidu-starter/README.md) | 文心对话/生图、BOS 与短信 |
 | [bilibili](utils-support-bilibili-starter/README.md) | Index-Translate 翻译 |
@@ -27,7 +27,6 @@
 | [openai](utils-support-openai-starter/README.md) | OpenAI 兼容对话、向量、翻译、决策、图像、音频、视频与能力探测 |
 | [qiniu](utils-support-qiniu-starter/README.md) | Kodo 存储；对话实现返回固定未支持提示 |
 | [qq](utils-support-qq-starter/README.md) | QQ Bot REST/WebSocket 消息 |
-| [tencent](utils-support-tencent-starter/README.md) | 微信支付下单（仅 `pay()`；查单、关单、退款、通知验签未实现） |
 | [tencentcloud](utils-support-tencentcloud-starter/README.md) | 腾讯云短信与模板查询 |
 | [webhook](utils-support-webhook-starter/README.md) | 通用文本/Markdown/JSON 消息推送 |
 | [wechat](utils-support-wechat-starter/README.md) | 公众号、小程序、企业微信推送与个人微信 Bot |
@@ -48,6 +47,6 @@
 
 对话通常从 `ChatClient`、生图从 `ImageClient`、存储从 `FileStorage` 的统一门面进入；不同上游的 SPI 名称与字段见各模块 README。安装 jar 不会创建云账号或授予调用权限；模型可用性取决于真实上游。
 
-微信支付在 tencent，腾讯云短信在 tencentcloud，混元/COS 在 hunyuan，勿按“腾讯”名称互换。需要管理渠道、账号或凭据业务时由上层业务模块处理，本层只实现客户端协议。
+腾讯云短信在 tencentcloud，混元/COS 在 hunyuan，勿按“腾讯”名称互换。支付渠道不再属于本层：`PaymentChannel` 契约与支付宝/微信支付能力统一在 API 层 `spring-api-support-common-payment-starter`，本层不带支付模块。需要管理渠道、账号或凭据业务时由上层业务模块处理，本层只实现客户端协议。
 
 JDK 25；在仓库根构建：`mvn -pl utils-support-cloud-parent -am compile -DskipTests`。返回 [完整目录](../README.md)。

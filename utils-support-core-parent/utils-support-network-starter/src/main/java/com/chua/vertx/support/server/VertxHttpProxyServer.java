@@ -49,6 +49,10 @@ public class VertxHttpProxyServer extends AbstractServer {
     */
     private HttpServer server;
     /**
+     * 共享同一端口的监听实例集合（单实例只用一个 event loop，需要多实例摊负载）
+     */
+    private final java.util.List<HttpServer> servers = new java.util.concurrent.CopyOnWriteArrayList<>();
+    /**
      * HTTP客户端
     */
     private HttpClient httpClient;
@@ -96,15 +100,25 @@ public class VertxHttpProxyServer extends AbstractServer {
                             Runtime.getRuntime().availableProcessors() * 4))
                     .setPreferNativeTransport(true);
             vertx = Vertx.vertx(opts);
+            // 后端连接池大小：Vert.x 5 把池配置从 HttpClientOptions 移到 PoolOptions，
+            // 默认 http1MaxSize=5。不显式放大时 64 并发全部堵在 5 条后端连接上
+            // （实测代理 QPS 380~1159、p50 45~195ms，纯粹是排队而不是转发成本）。
+            // 池大小与前端并发同量级，避免成为瓶颈。
+            int http1PoolSize = Integer.getInteger("plugin.vertx.http.proxy.poolSize",
+                    Math.max(setting.getMaxConcurrency(), 64));
+            var poolOptions = new io.vertx.core.http.PoolOptions()
+                    .setHttp1MaxSize(http1PoolSize);
             httpClient = vertx.createHttpClient(new HttpClientOptions()
                     .setTcpNoDelay(true)
                     .setConnectTimeout(setting.getReadTimeout())
                     .setKeepAlive(true)
                     .setKeepAliveTimeout(60)
-                    .setPipelining(false)
+                    .setPipelining(true)
+                    .setPipeliningLimit(16)
                     .setProtocolVersion(io.vertx.core.http.HttpVersion.HTTP_1_1)
                     .setTcpFastOpen(true)
-                    .setTcpQuickAck(true));
+                    .setTcpQuickAck(true), poolOptions);
+            log.info("vertx-http-proxy 后端连接池 http1MaxSize={}", http1PoolSize);
 
             var options = new HttpServerOptions()
                     .setHost(setting.getHost())
@@ -119,23 +133,54 @@ public class VertxHttpProxyServer extends AbstractServer {
                     .setTcpQuickAck(true)
                     .setTcpFastOpen(true)
                     .setTcpKeepAlive(true);
-            server = vertx.createHttpServer(options);
-            server.requestHandler(this::handleProxy);
- // Vert.x 5.x:监听 返回 期货,异步完成;用 插销 等监听就绪并回填端口
-            var ready = new CountDownLatch(1);
-            server.listen().onSuccess(s -> {
-                setting.setPort(server.actualPort());
-                log.info("Vertx HttpProxyServer started on {}:{} (eventLoops={}, reactive=true)",
-                        setting.getHost(), setting.getPort(),
-                        Runtime.getRuntime().availableProcessors());
-                ready.countDown();
-            }).onFailure(err -> {
-                log.error("Vertx HttpProxyServer 启动失败: {}", err.getMessage(), err);
-                ready.countDown();
-            });
-            if (!ready.await(5, TimeUnit.SECONDS)) {
+            // 多实例共享监听：Vert.x 5 的单个 HttpServer 只用一个 event loop，
+            // 所有连接都会压到同一个 loop 上（实测 4 并发 p50 5.9ms、64 并发 p50 78ms，
+            // 完全被串行化）。每个实例必须在独立线程里进入 runOnContext —— Vert.x 对
+            // 非 Vert.x 线程按 threadId 做 sticky event-loop 绑定，同一线程多次调用仍
+            // 落同一个 loop。
+            int maxInstances = 8;
+            int defaultInstances = Math.max(1,
+                    Math.min(Runtime.getRuntime().availableProcessors(), maxInstances));
+            int configuredInstances = Integer.getInteger("plugin.vertx.http.proxy.instances", 0);
+            int instances = configuredInstances > 0 ? configuredInstances : defaultInstances;
+            final int listenPort = setting.getPort();
+            var latch = new CountDownLatch(instances);
+            var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            for (int i = 0; i < instances; i++) {
+                Thread starter = new Thread(() -> vertx.runOnContext(ignored -> {
+                    try {
+                        HttpServer one = vertx.createHttpServer(options);
+                        one.requestHandler(this::handleProxy)
+                                .listen(listenPort, setting.getHost())
+                                .onComplete(ar -> {
+                                    if (ar.succeeded()) {
+                                        servers.add(one);
+                                    } else {
+                                        failure.compareAndSet(null, ar.cause());
+                                    }
+                                    latch.countDown();
+                                });
+                    } catch (Throwable t) {
+                        failure.compareAndSet(null, t);
+                        latch.countDown();
+                    }
+                }), "vertx-http-proxy-starter-" + i);
+                starter.setDaemon(true);
+                starter.start();
+            }
+            if (!latch.await(10, TimeUnit.SECONDS)) {
                 throw new RuntimeException("Vertx HttpProxyServer 监听启动超时");
             }
+            if (failure.get() != null) {
+                throw new RuntimeException("Vertx HttpProxyServer 监听失败: " + failure.get().getMessage(),
+                        failure.get());
+            }
+            if (!servers.isEmpty()) {
+                setting.setPort(servers.get(0).actualPort());
+            }
+            log.info("Vertx HttpProxyServer started on {}:{} (instances={}, eventLoops={}, reactive=true, pool={})",
+                    setting.getHost(), setting.getPort(), servers.size(),
+                    Runtime.getRuntime().availableProcessors(), http1PoolSize);
         } catch (Exception e) {
             throw new RuntimeException("Vertx HttpProxyServer 启动失败", e);
         }
@@ -147,17 +192,22 @@ public class VertxHttpProxyServer extends AbstractServer {
      * @param front 前端请求
      */
     private void handleProxy(HttpServerRequest front) {
+        // 关键：本方法要到 httpClient.request() 的回调里才建立请求体管道，而这属于
+        // 后续事件循环回合。若不在此处先 pause()，Vert.x 会在这段窗口内把请求体读完
+        // 并丢弃（isEnded() 变 true），pipeTo 只能拿到 0 字节 —— 实测 POST 全部
+        // 回空体（curl 200:0，上游只收到 64 个首包），GET 因无体所以正常。
+        front.pause();
         InetSocketAddress backend;
         try {
             backend = targetResolver.resolve(null);
         } catch (Exception e) {
             log.warn("vertx-http-proxy 解析后端地址失败: {}", e.getMessage(), e);
-            front.response().setStatusCode(502).end();
+            abortResponse(front.response(), e.getMessage());
             return;
         }
         if (backend == null || backend.getPort() <= 0) {
             log.warn("vertx-http-proxy 后端地址无效: {}", backend);
-            front.response().setStatusCode(502).end();
+            abortResponse(front.response(), "后端地址无效");
             return;
         }
         // 转发到后端：方法/路径/查询串透传，请求体管道，响应回传
@@ -174,12 +224,8 @@ public class VertxHttpProxyServer extends AbstractServer {
                 }
             });
             HttpServerResponse resp = front.response();
-            // 无 body（GET/HEAD）直接 send()；有 body 用 pipeTo 管道透传。
-            if (front.isEnded()) {
-                req.send().onSuccess(backResp -> forwardResponse(resp, backResp))
-                        .onFailure(err -> abortResponse(resp, err.getMessage()));
-                return;
-            }
+            // 统一走 pipeTo 透传请求体：Source 为空（GET/HEAD）时 PipeImpl 会在流结束
+            // 时直接 end 目标，等价于 send()；入口已 pause()，pipeTo 内部自行 resume。
             front.pipeTo(req).onFailure(err -> abortResponse(resp, err.getMessage()));
             req.response().onSuccess(backResp -> forwardResponse(resp, backResp))
                     .onFailure(err -> abortResponse(resp, err.getMessage()));
@@ -284,13 +330,24 @@ public class VertxHttpProxyServer extends AbstractServer {
     */
     @Override
     protected void doStop() {
+        // 先关多实例监听，再关客户端与 Vert.x 本身
+        for (HttpServer one : servers) {
+            try {
+                one.close();
+            } catch (Exception e) {
+                log.debug("[vertx] 操作失败，已忽略: {}", e.getMessage());
+            }
+        }
+        if (!servers.isEmpty()) {
+            log.info("Vertx HttpProxyServer stopped (instances={})", servers.size());
+            servers.clear();
+        }
         if (server != null) {
             try {
                 server.close();
             } catch (Exception e) {
                 log.debug("[vertx] 操作失败，已忽略: {}", e.getMessage());
             }
-            log.info("Vertx HttpProxyServer stopped");
         }
         if (httpClient != null) {
             try {

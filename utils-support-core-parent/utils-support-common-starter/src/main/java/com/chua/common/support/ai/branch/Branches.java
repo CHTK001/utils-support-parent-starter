@@ -1,6 +1,6 @@
 package com.chua.common.support.ai.branch;
 
-import com.chua.common.support.ai.rule.RuleContext;
+import com.chua.common.support.ai.rule.AiRuleContext;
 
 import java.util.function.Predicate;
 
@@ -34,7 +34,7 @@ public final class Branches {
      * @param condition 条件
      * @return 新的 when 段 builder
      */
-    public static BranchWhenBuilder when(Predicate<RuleContext> condition) {
+    public static BranchWhenBuilder when(Predicate<AiRuleContext> condition) {
         var state = new BranchFlowState();
         state.openBranch(condition);
         return new BranchWhenBuilder(state);

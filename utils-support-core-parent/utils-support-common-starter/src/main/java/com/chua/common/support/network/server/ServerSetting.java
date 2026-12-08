@@ -269,7 +269,13 @@ public class ServerSetting {
         // 线程模型：Worker 随 CPU 核数伸缩，Boss 保持默认（accept 循环按核数扩展现已足够，
         // 且 KCP 等同时用 bossThreads 作为 IO event loop 数，需随核数扩展）
         if ((autoConfigExplicit & EXPLICIT_WORKERS) == 0) {
-            this.workerThreads = Math.max(2, cpus * 2);
+            // Worker 数 = CPU × 倍数（默认 4），下限 16。
+            // 2026-12-07 实测：原 cpus*2（4 核 → 8）的 NIO 吞吐比 32 worker 低 20.8%
+            // （149,059 → 118,011 QPS）。HTTP 请求是短任务 + 频繁 IO 阻塞，worker 太少
+            // 会让 selector 就绪事件排队。可用 -Dplugin.server.worker-factor / -worker-min 覆盖。
+            int factor = Integer.getInteger("plugin.server.worker-factor", 4);
+            int minWorkers = Integer.getInteger("plugin.server.worker-min", 16);
+            this.workerThreads = Math.max(minWorkers, cpus * Math.max(1, factor));
         }
         if (this.bossThreads < 1) {
             this.bossThreads = 1;
@@ -304,10 +310,16 @@ public class ServerSetting {
         long budgetMb = (long) (heapMb * HEAP_BUDGET_RATIO);
 
         if (!bufferSizeExplicit) {
-            // 小堆必须用最小缓冲，否则固定开销 + 缓冲会挤掉容量
-            this.bufferSize = heapMb >= 8192 ? MAX_BUFFER_SIZE
-                    : heapMb >= 2048 ? 8192
-                    : MIN_BUFFER_SIZE;
+            // 小堆收窄缓冲以控内存，但下限提到 4096：2048 会让 8KB 请求多读 4 次。
+            // 可用 -Dplugin.server.buffer-size 覆盖。
+            int override = Integer.getInteger("plugin.server.buffer-size", 0);
+            if (override >= MIN_BUFFER_SIZE) {
+                this.bufferSize = Math.min(override, MAX_BUFFER_SIZE);
+            } else {
+                this.bufferSize = heapMb >= 4096 ? MAX_BUFFER_SIZE
+                        : heapMb >= 1024 ? 8192
+                        : 4096;
+            }
         }
         if (!maxConnectionsExplicit) {
             long perConnKb = effectivePerConnectionKb();

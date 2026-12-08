@@ -1,7 +1,7 @@
 package com.chua.common.support.ai.branch;
 
 import com.chua.common.support.collection.wrap.Wraps;
-import com.chua.common.support.ai.rule.RuleContext;
+import com.chua.common.support.ai.rule.AiRuleContext;
 import com.chua.common.support.ai.rule.RuleException;
 import com.chua.common.support.ai.rule.RuleExpression;
 import java.util.List;
@@ -50,12 +50,12 @@ final class BranchFlowState {
     /**
      * 当前分支条件
      */
-    final List<Predicate<RuleContext>> conditions = Wraps.list();
+    final List<Predicate<AiRuleContext>> conditions = Wraps.list();
 
     /**
      * 当前分支动作
      */
-    final List<Consumer<RuleContext>> actions = Wraps.list();
+    final List<Consumer<AiRuleContext>> actions = Wraps.list();
 
     /**
      * 是否已有当前分支
@@ -75,7 +75,7 @@ final class BranchFlowState {
     /**
      * 起新分支。
      */
-    void openBranch(Predicate<RuleContext> condition) {
+    void openBranch(Predicate<AiRuleContext> condition) {
         requireWritable();
         Objects.requireNonNull(condition, "condition 不能为 null");
         closeCurrent();
@@ -95,7 +95,7 @@ final class BranchFlowState {
     /**
      * 追加动作到当前分支。
      */
-    void addThen(Consumer<RuleContext> action) {
+    void addThen(Consumer<AiRuleContext> action) {
         actions.add(Objects.requireNonNull(action, "action 不能为 null"));
     }
 

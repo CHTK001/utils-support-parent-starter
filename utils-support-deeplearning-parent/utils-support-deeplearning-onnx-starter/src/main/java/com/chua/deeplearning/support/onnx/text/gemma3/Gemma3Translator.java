@@ -646,6 +646,14 @@ public class Gemma3Translator implements ITranslator<String, String>, AutoClosea
             }
         }
         ortEnv = null;
+        if (tokenizer != null) {
+            try {
+                tokenizer.close();
+            } catch (Exception e) {
+                log.warn("[Gemma3] 关闭分词器失败: {}", e.getMessage());
+            }
+            tokenizer = null;
+        }
         initialized = false;
     }
 }

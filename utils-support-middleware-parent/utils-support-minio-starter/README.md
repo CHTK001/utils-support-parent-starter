@@ -26,7 +26,7 @@
 | 能力 | 上传、下载（含按 Key 直取）、删除、存在性检查、对象列表、分片上传（继承默认实现）、连接释放 | 不含预签名 URL、桶策略、生命周期、跨区复制等 MinIO SDK 高级能力（源码未提供） |
 | 接入方式 | 纯编程式：`BucketSetting` 构建配置 → `FileStorage.createStorage("minio", setting)` | 无 Spring Boot 自动装配、无 `application.yml` 配置键、无管理端点 |
 | 兼容性 | 面向 S3 兼容存储（MinIO 本身是 S3 兼容对象存储服务器） | 不承诺未经源码验证的其他后端行为 |
-| 依赖 | 只依赖 `utils-support-common-starter`、`io.minio:minio`、`slf4j-api`、`lombok`（provided） | 不依赖 Spring、不依赖任何业务 starter |
+| 依赖 | 直接依赖 `utils-support-common-starter`、`io.minio:minio`、`okhttp-jvm`（minio 8.5.x 的 API 签名暴露 okhttp3 类型，需显式声明）；slf4j-api 经 common-starter 传递，lombok（provided）继承自根 POM | 不依赖 Spring、不依赖任何业务 starter |
 
 **判断口径**：本模块只做「MinIO 协议 → `FileStorage` 契约」的翻译；什么时候传、传什么、失败怎么编排，都由调用方决定。
 
@@ -38,13 +38,13 @@
 
 | 需求 | 入口 | 说明 |
 | --- | --- | --- |
-| 创建 MinIO 存储实例 | `FileStorage.createStorage("minio", setting)` | SPI 名 `minio`；也接受别名 `minio-s3`；构造时自动校验并创建桶（失败仅 debug 日志，不阻断） |
-| 上传对象 | `storage.putObject(PutObjectRequest)` | 内容支持 `content` 字节数组 / `file` 本地文件 / `inputStream` 三种输入；成功返回 `PutObjectResult`（含 `getUrl()`、`getKey()`） |
+| 创建 MinIO 存储实例 | `FileStorage.createStorage("minio", setting)` | SPI 名 `minio`；构造时自动校验并创建桶（失败仅 debug 日志，不阻断） |
+| 上传对象 | `storage.putObject(PutObjectRequest)` | 内容支持 `content` 字节数组 / `file` 本地文件 / `inputStream` 三种输入（全空时返回 FAILURE：文件内容为空）；成功返回 `PutObjectResult`（含 `getUrl()`、`getKey()`） |
 | 下载对象（按完整 Key） | `storage.getObject("docs/hello.txt")` | `getObject(String key)` 自动按最后一个 `/` 拆成 path + fileName 后委托核心方法 |
 | 下载对象（请求对象） | `storage.getObject(GetObjectRequest)` | 返回 `GetObjectResult`：`getInputStream()` 内容流 + `getMetadata()`（name/size/contentType/etag） |
 | 删除对象 | `storage.deleteObject("docs/hello.txt")` | 返回 `DeleteObjectResult`（`SUCCESS` / `FAILURE` + `getMessage()`） |
-| 判断对象是否存在 | `storage.existObject(ExistObjectRequest)` | 底层 `statObject`；MinIO SDK 对不存在对象抛异常，本实现捕获后返回 `exists=false`（结果码仍为 `SUCCESS`） |
-| 列出对象 | `storage.listObject(ListObjectRequest)` | 按 `filePath` 前缀列出，`limit` 控制条数（默认 10）；`hasMore = 条数 >= limit`，翻页标记 `marker` 取最后一条的 Key |
+| 判断对象是否存在 | `storage.existObject(ExistObjectRequest)` | 底层 `statObject`；仅服务端错误码 NoSuchKey/NoSuchBucket 判不存在（SUCCESS + exists=false），其它服务端错误返回 FAILURE |
+| 列出对象 | `storage.listObject(ListObjectRequest)` | 按 `filePath` 前缀列出，`limit` 控制条数（默认 10；服务端 MaxKeys 限定 1~1000，实现内自动封顶）；`hasMore = 条数 >= limit`，翻页标记 `marker` 取最后一条的 Key |
 | 分片上传 | `storage.createMultipartStorage()` | 继承 `AbstractFileStorage` 的默认实现：分片暂存本地临时目录，`complete` 时合并后走 `putObject` |
 | 释放连接 | `storage.close()` | 关闭内部 `MinioClient`；实现了 `AutoCloseable`，可用 try-with-resources |
 
@@ -148,8 +148,8 @@ public class MinioDemo {
 本模块是 `FileStorage` SPI 的**实现方**，不向外暴露新的扩展点。
 
 - **SPI 接口**：`com.chua.common.support.storage.FileStorage`（定义在 `utils-support-common-starter`）。
-- **实现类**：`com.chua.minio.support.storage.MinioFileStorage`，注解 `@Spi({"minio", "minio-s3"})`——两个名字都能命中同一实现。
-- **注册文件**：`src/main/resources/META-INF/services/com.chua.common.support.storage.FileStorage`，内容为一行 `com.chua.minio.support.storage.MinioFileStorage`。
+- **实现类**：`com.chua.minio.support.storage.MinioFileStorage`，注解 `@Spi({"minio"})`（源码仅注册 minio 一个名字，无 minio-s3 别名）。
+- **注册文件**：`src/main/resources/META-INF/services/com.chua.common.support.storage.FileStorage`，内容为一行 `com.chua.minio.support.storage.MinioFileStorage`。（旧式 services 索引：框架 ServiceLoaderServiceResolver 仍加载该路径，运行期有效；s3 模块已迁新式 META-INF/extensions，本模块未迁移。）
 - **装载方式**：`FileStorage.createStorage(name, bucketSetting)` 内部通过 `ServiceProvider.of(FileStorage.class).getNewExtension(name, bucketSetting)` 完成发现与实例化。
 - **GraalVM**：`src/main/resources/META-INF/native-image/com.chua/utils-support-minio-starter/` 下带有 `reflect-config.json`、`proxy-config.json`、`resource-config.json`。
 - **想接入别的对象存储**：去实现 common-starter 的 `FileStorage`（或继承 `AbstractFileStorage`）并用 `@Spi` 注册，不要在本模块里扩展；同一能力出现两份实现属于 S0 违规。
@@ -162,10 +162,11 @@ Maven 坐标：`com.chua:utils-support-minio-starter:4.0.0.51`，父模块 `util
 
 ```text
 utils-support-minio-starter
-├── utils-support-common-starter      （FileStorage SPI、请求/结果模型、AbstractFileStorage）
-├── io.minio:minio:8.5.17             （MinIO Java SDK）
-├── org.slf4j:slf4j-api
-└── org.projectlombok:lombok          （provided）
+├── utils-support-common-starter      （直接依赖：FileStorage SPI、请求/结果模型、AbstractFileStorage）
+├── io.minio:minio:8.5.17             （直接依赖：MinIO Java SDK）
+├── com.squareup.okhttp3:okhttp-jvm   （直接依赖：minio 8.5.x 的 API 签名暴露 okhttp3 类型，版本由根 POM 托管）
+├── org.slf4j:slf4j-api               （经 common-starter 传递）
+└── org.projectlombok:lombok          （provided，继承自根 POM 的 dependencies 段）
 ```
 
 模块内源码只有一个类：`src/main/java/com/chua/minio/support/storage/MinioFileStorage.java`。编译命令（仓库根目录）：
@@ -187,3 +188,16 @@ mvn -o -q compile -DskipTests
 | Range/断点下推 | `supportsRange()` 未覆盖（`false`），区间读取由调用方 `skip` 兜底 |
 | MinIO 服务端的部署、运维、监控 | 仅源码注释提供一条 Docker 启动示例；服务端运维不在本模块职责内 |
 | 多桶管理 | 一个 `MinioFileStorage` 实例绑定 `BucketSetting.bucket` 指定的单个桶；多桶请创建多个实例 |
+
+## 8. 行为细则与验收口径（源码核对）
+
+| 方法 | 行为 |
+| --- | --- |
+| putObject | 三种输入（content/file/inputStream）全空 → FAILURE（文件内容为空，与 s3 模块同口径）；contentType 缺省回落 application/octet-stream |
+| getObject | 成功时内容流归调用方关闭；失败路径实现自动关闭已打开的响应流（防连接泄漏）；metadata 含 etag（去引号）；Range 不下推（supportsRange() 恒 false，offset/length 由调用方按 skip 语义兜底） |
+| deleteObject | S3 DELETE 幂等：对象本不存在时同样 SUCCESS（协议语义） |
+| existObject | statObject：仅服务端错误码 NoSuchKey/NoSuchBucket → SUCCESS + exists=false；其它服务端错误 → FAILURE（不把无权限等误判成不存在） |
+| listObject | prefix 扁平枚举，MaxKeys 自动封顶 1~1000（越界会被服务端拒）；marker → startAfter（严格续页）；取满 limit 才出下一页 marker（最后一条对象键），半页/空页则 marker 为空终止 |
+| close | MinioClient#close（AutoCloseable），异常吞掉；close 后实例不可再用于业务调用 |
+
+验收口径：本模块暂无真实链路验收报告（未实测）；S3 协议（B2）真实链路验收见姊妹模块 s3 的报告 D:\ch\验收报告\FileStorage S3（Backblaze B2）验收.md（那是 s3 专用模块的验收，非本模块行为证据）。两模块可同宿主共存：SPI 名 minio / s3 互不冲突，按部署形态选择。

@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.SocketException;
@@ -104,6 +105,40 @@ public final class NetUtils {
                 || LOCALHOST_IPV6.equals(host)
                 || "localhost".equalsIgnoreCase(host)
                 || "localhost.localdomain".equalsIgnoreCase(host);
+    }
+
+    /**
+     * 判断地址是否指向本机（回环、通配，或本机任一已启用网卡上分配的地址）。
+     *
+     * <p>主机台账与 Docker 主机上下文共用本方法，不要各自再写一套网卡枚举。</p>
+     *
+     * @param address 主机地址（域名或 IP）
+     * @return 是否本机地址
+     */
+    public static boolean isLocalAddress(String address) {
+        if (StringUtils.isEmpty(address)) {
+            return false;
+        }
+        try {
+            InetAddress target = InetAddress.getByName(address.trim());
+            if (target.isLoopbackAddress() || target.isAnyLocalAddress()) {
+                return true;
+            }
+            for (Enumeration<NetworkInterface> nics = NetworkInterface.getNetworkInterfaces(); nics.hasMoreElements(); ) {
+                NetworkInterface nic = nics.nextElement();
+                if (!nic.isUp()) {
+                    continue;
+                }
+                for (InterfaceAddress assigned : nic.getInterfaceAddresses()) {
+                    if (assigned.getAddress().equals(target)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("[net] 本机地址判定失败 {}: {}", address, e.getMessage());
+        }
+        return false;
     }
 
     /**

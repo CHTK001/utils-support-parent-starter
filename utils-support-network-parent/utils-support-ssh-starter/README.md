@@ -51,8 +51,8 @@
 
 ### 1.3 规模
 
-- Java 源文件 **17** 个，顶层包 **6** 个：`annotations`、`client`、`directory`、`parser`、`server`、`service`。
-- SPI 注册文件 **5** 个（`src/main/resources/META-INF/` 下 `extensions/` 4 个 + `services/` 1 个）。
+- Java 源文件 **20** 个，顶层包 **7** 个：`annotations`、`backup`、`client`、`directory`、`parser`、`server`、`service`。
+- SPI 注册文件 **6** 个（`src/main/resources/META-INF/` 下 `extensions/` 5 个 + `services/` 1 个）。
 - 内置 GraalVM `native-image` 配置：`reflect-config.json` 与 `resource-config.json`。
 
 ---
@@ -69,6 +69,7 @@
 | 自定义 SSH 服务端 | `SshServer.builder()…` + `@ShellMethod` | 内置 `help` / `exit` / `quit` / `clear` |
 | 远程 Java 服务启停 | `SshRemoteServiceManager`（SPI 名 `ssh`） | 上传 jar、systemd 安装/卸载、`kill -0` 探活 |
 | SFTP 目录变更监听 | `SftpPolledDirectory` | 快照差分轮询远端目录 |
+| 备份文件远端上传 | `SftpBackupUploader`（SPI 名 `sftp`） | 实现 common 的 `BackupUploader`，递归建目录后 SFTP 上传 |
 
 ---
 
@@ -330,6 +331,34 @@ mgr.startRemote("app", "/opt/app/app.jar", "java -jar /opt/app/app.jar");
 
 **LinuxExecClient**（`com.chua.ssh.support.client`）：Linux 命令执行客户端，兼容服务端指标服务 impl 的调用方式。构造入参为 common 层 `ClientSetting`（取 `host`/`port`/`username`/`password`）。连接超时与认证/命令读取超时从毫秒配置向上换算为秒；`executeCommand(command, timeoutMs)` 将该命令级毫秒超时交给 SSH 等待，单参重载使用 `ClientSetting.readTimeout`。独立的 write timeout 未映射。
 
+### 3.9 备份文件 SFTP 上传（BackupUploader）
+
+`SftpBackupUploader` 把 common 层备份能力的远端上传落到 SFTP（SPI 名 `sftp`）。宿主未引入本模块时，备份流程只做本地、自动跳过远端上传，不会因缺少实现而失败。
+
+```java
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.task.backup.BackupRemoteConfig;
+import com.chua.common.support.task.backup.BackupUploader;
+import java.nio.file.Path;
+
+BackupUploader uploader = ServiceProvider.of(BackupUploader.class).getExtension("sftp");
+if (uploader == null) {
+    throw new IllegalStateException("SFTP 备份上传未装配");
+}
+BackupRemoteConfig remote = BackupRemoteConfig.builder()
+        .host("127.0.0.1")
+        .port(22)
+        .username("backup")
+        .password("secret")          // 与 privateKeyPath 二选一
+        .remoteDir("/data/backup")   // 不存在时递归创建；为空则用登录默认目录
+        .build();
+uploader.upload(Path.of("backup.zip"), remote);
+```
+
+- 上传前会把 `remoteDir` 递归建好（非空时），再复用 `SftpClient.upload()`；远端完整路径为「目录 + 本地文件名」，统一 `/` 分隔。
+- 失败抛 `IllegalStateException`，消息包含本地文件、远端路径与原因；不会静默吞掉上传失败。
+- `BackupRemoteConfig` 还接受 `privateKeyPath`（与 `password` 二选一）与 `protocol`（默认 `sftp`）。
+
 ---
 
 ## 4. 快速开始
@@ -421,6 +450,7 @@ server.start();
 | `com.chua.common.support.network.server.parser.ServerHandlerAnnotationParser` | `shell-method`（`@Spi("shell-method")`） | `ShellMethodServerHandlerParser` | `extensions/com.chua.common.support.network.server.parser.ServerHandlerAnnotationParser` |
 | `com.chua.common.support.network.protocol.client.FileClient` | `SftpSpi`（实现类名去掉接口名推导） | `SftpFileClientSpi`（委托给链式 `SftpClient`） | `extensions/com.chua.common.support.network.protocol.client.FileClient` |
 | `com.chua.common.support.lang.directory.PolledDirectory` | 按类名注册 | `SftpPolledDirectory` | `extensions/com.chua.common.support.lang.directory.PolledDirectory` |
+| `com.chua.common.support.task.backup.BackupUploader` | `sftp`（`@Spi(BackupRemoteConfig.PROTOCOL_SFTP)`） | `SftpBackupUploader` | `extensions/com.chua.common.support.task.backup.BackupUploader` |
 
 说明：
 

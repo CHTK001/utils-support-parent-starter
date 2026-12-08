@@ -926,13 +926,17 @@ public interface Agent extends AutoCloseable {
      *
      * <p>决策模型走「System one / decisions」协议（{@link DecisionsClient}，
      * {@code POST /v1/systemone} 或 {@code /v1/decisions}），与对话用 {@link ChatClient}
-     * 是两套接口。会话配置了决策模型时由门面挂载，供 Agent 的决策类工具按选择调用；
-     * 未配置时沿用本默认实现（无副作用）。</p>
+     * 是两套接口。会话配置了决策模型时由门面挂载，供 Agent 的决策类工具按选择调用。
+     * 不支持决策能力的实现必须拒绝非空客户端，避免配置被静默忽略。</p>
      *
-     * @param decisionsClient 决策客户端，不应为 null
+     * @param decisionsClient 调用方持有的决策客户端；null 表示清除配置
      * @return 当前 Agent 实例，支持链式调用
+     * @throws UnsupportedOperationException 当前实现不支持注入非空决策客户端
      */
     default Agent decisionsClient(DecisionsClient decisionsClient) {
+        if (decisionsClient != null) {
+            throw new UnsupportedOperationException("当前 Agent 不支持决策客户端");
+        }
         return this;
     }
 

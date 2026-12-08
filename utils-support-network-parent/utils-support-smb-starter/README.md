@@ -128,7 +128,8 @@ Builder（`SmbServer.builder()`）参数及默认值：
 | `putObject(PutObjectRequest)` | 上传字节内容；内容为空返回 FAILURE |
 | `getObject(GetObjectRequest)` / `getObject(String key)` | 下载为 `GetObjectResult`（内存字节流 + `Metadata`） |
 | `deleteObject(String key)` | 删除对象 |
-| `existObject(ExistObjectRequest)` | 通过尝试下载判断是否存在；异常时返回 `exists=false` |
+| `existObject(ExistObjectRequest)` | 列父目录 + 按名匹配判断存在（不再整对象下载）；列目录失败（断连/权限/父目录缺失）返回 FAILURE，不再吞成 `exists=false` |
+| 构造器凭据 | 用户名/密码含 `@` 或 `:`（URI 保留字符）时快速失败（无法无歧义拼入 `smb://user:pass@host`），抛 `IllegalArgumentException` |
 | `listObject(ListObjectRequest)` | 列目录，映射为 `Metadata` 列表 |
 | `close()` | 关闭内部 `SmbClient` |
 

@@ -4,6 +4,7 @@ import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.ai.audio.AudioClientSetting;
 import com.chua.common.support.ai.audio.AudioResponse;
 import com.chua.common.support.ai.audio.VirtualClient;
+import com.chua.common.support.ai.chat.AuthHeaders;
 import com.chua.common.support.ai.chat.ModelDefinition;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.network.client.ClientResponse;
@@ -344,9 +345,15 @@ public class OpenAiAudioClient implements VirtualClient {
     private HttpClientBuilder newBuilder(String path) {
         HttpClientBuilder builder = HttpClientFactory.of(normalizeBaseUrl())
                 .path(path)
-                .header("Authorization", "Bearer " + setting.getAppKey())
                 .connectTimeout(120000)
                 .readTimeout(120000);
+        // 认证头统一由 AuthHeaders 决策：上游客制头（如 Dots 的 api-key）与免鉴权方案
+        // 都不能靠硬编码 Bearer 表达。
+        Map.Entry<String, String> auth = AuthHeaders.resolve(
+                setting.getAuthScheme(), setting.getAuthHeader(), setting.getAuthPrefix(), setting.getAppKey());
+        if (auth != null) {
+            builder.header(auth.getKey(), auth.getValue());
+        }
         String proxyStr = setting.getProxy();
         if (StringUtils.isNotBlank(proxyStr)) {
             String[] parts = proxyStr.replace("http://", "").replace("https://", "").split(":");

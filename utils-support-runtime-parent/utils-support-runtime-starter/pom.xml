@@ -17,22 +17,18 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-runtime-core</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-runtime-apm</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-runtime-agent</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-runtime-shell</artifactId>
-            <version>${project.version}</version>
         </dependency>
     </dependencies>
 </project>

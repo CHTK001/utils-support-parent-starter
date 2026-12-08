@@ -182,15 +182,16 @@ public class ExtractorFactory {
             return;
         }
         try {
-            Files.walk(dir.toPath())
-                    .sorted((a, b) -> b.compareTo(a))
-                    .forEach(path -> {
-                        try {
-                            Files.delete(path);
-                        } catch (IOException e) {
-                            log.warn("删除文件或目录失败：{}", path, e);
-                        }
-                    });
+            try (java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(dir.toPath())) {
+                walk.sorted((a, b) -> b.compareTo(a))
+                        .forEach(path -> {
+                            try {
+                                Files.delete(path);
+                            } catch (IOException e) {
+                                log.warn("删除文件或目录失败：{}", path, e);
+                            }
+                        });
+            }
         } catch (IOException e) {
             log.warn("删除目录失败：{}", dir.getAbsolutePath(), e);
         }

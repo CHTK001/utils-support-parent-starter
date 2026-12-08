@@ -30,7 +30,7 @@ import com.chua.deeplearning.support.ai.DetectionConfiguration;
  * @since 4.0.0.42
  */
 @Slf4j
-public class YoloV8nPoseTranslator implements ITranslator<byte[], List<PoseKeypoint>> {
+public class YoloV8nPoseTranslator implements ITranslator<byte[], List<PoseKeypoint>>, AutoCloseable {
 
     /**
      * 输入尺寸

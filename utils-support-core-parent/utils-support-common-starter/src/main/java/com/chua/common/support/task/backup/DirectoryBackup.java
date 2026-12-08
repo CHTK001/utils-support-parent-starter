@@ -17,7 +17,7 @@ import java.util.List;
  * @since 2026/07/16
  */
 @Slf4j
-public class DirectoryBackup implements BackupStrategy {
+public class DirectoryBackup implements BackupProvider {
 
     /**
      * 类型
@@ -26,7 +26,7 @@ public class DirectoryBackup implements BackupStrategy {
     /**
      * 全量备份委托实现
      */
-    private final DefaultDailyBackupStrategy delegate = new DefaultDailyBackupStrategy();
+    private final DefaultDailyBackupProvider delegate = new DefaultDailyBackupProvider();
 
     /**
      * 策略类型标识：目录。
@@ -37,7 +37,7 @@ public class DirectoryBackup implements BackupStrategy {
     }
 
     /**
-     * 执行全量备份，委托给 {@link DefaultDailyBackupStrategy}。
+     * 执行全量备份（委托给 {@link DefaultDailyBackupProvider}）。
      */
     @Override
     public BackupResult execute(BackupConfig config) {

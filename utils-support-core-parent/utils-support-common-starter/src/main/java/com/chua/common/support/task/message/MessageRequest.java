@@ -27,6 +27,11 @@ public class MessageRequest {
     private final String to;
 
     /**
+     * 渠道标识（如 email/sms/feishu），null 表示未指定，由门面按默认解析
+     */
+    private final String channel;
+
+    /**
      * 抄送人列表
      */
     private final List<String> cc;
@@ -75,6 +80,7 @@ public class MessageRequest {
      */
     private MessageRequest(Builder builder) {
         this.to = builder.to;
+        this.channel = builder.channel;
         this.cc = builder.cc;
         this.subject = builder.subject;
         this.content = builder.content;
@@ -101,6 +107,10 @@ public class MessageRequest {
          * 转为
          */
         private String to;
+        /**
+         * 渠道
+         */
+        private String channel;
         /**
          * CC
          */
@@ -142,6 +152,17 @@ public class MessageRequest {
          */
         public Builder to(String to) {
             this.to = to;
+            return this;
+        }
+
+        /**
+         * 设置渠道
+         *
+         * @param channel 渠道标识（如 email/sms/feishu）
+         * @return 当前 构建器 实例
+         */
+        public Builder channel(String channel) {
+            this.channel = channel;
             return this;
         }
 

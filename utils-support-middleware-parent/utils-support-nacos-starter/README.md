@@ -300,8 +300,8 @@ mvn -o -q compile -DskipTests -pl utils-support-middleware-parent/utils-support-
 | --- | --- | --- |
 | `com.alibaba.nacos:nacos-client` | `3.2.4`（根 pom `dependencyManagement` 统一管理） | 配置 / 命名服务官方客户端 |
 | `org.yaml:snakeyaml` | `2.7` | `NacosConfigCenter` 的 YAML 解析与发布 |
-| `com.chua:utils-support-common-starter` | 随父 pom | SPI 注解、`ServiceProvider`、`AbstractConfigCenter`、`AbstractServiceDiscovery`、工具类 |
-| `com.chua:utils-support-datasource-starter` | 随父 pom | 管理面契约：`MiddlewareClientProvider` 及请求 / 结果模型 |
+| `com.chua:utils-support-common-starter` | 随仓版本，由 datasource compile 传递 | SPI 注解、`ServiceProvider`、`AbstractConfigCenter`、`AbstractServiceDiscovery`、工具类 |
+| `com.chua:utils-support-datasource-starter` | 本模块直接声明，版本由根 dependencyManagement 管理 | 管理面契约：`MiddlewareClientProvider` 及请求 / 结果模型 |
 
 父链：`utils-support-nacos-starter` → `utils-support-middleware-parent` → `utils-support-parent-starter`（均为 `4.0.0.51`）。
 

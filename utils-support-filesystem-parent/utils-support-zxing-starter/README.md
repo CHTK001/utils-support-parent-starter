@@ -210,6 +210,14 @@ qrCode.out("https://example.com", outputStream);
 | `DrawEyeResolver` | `SingleSidedFilletRectangleDrawEyeResolver` | `SINGLE_SIDED_FILLET` | `@Spi` + extensions 文件 |
 | `DrawEyeResolver` | `CircleDrawEyeResolver` | `CIRCLE` | 同包扫描 |
 | `DrawEyeResolver` | `ImageDrawEyeResolver` | `IMAGE` | 同包扫描 |
+
+另有两个挂在抽象基类下的索引文件，用于「按基类拿到全部渲染器」（`ServiceProvider.of(基类.class).getExtensions()`）：
+
+| 基类索引文件 | 列出的子类 |
+| --- | --- |
+| `com.chua.zxing.support.qr.draw.AbstractDrawResolver` | `DefaultDrawResolver`、`ImageDrawResolver` |
+| `com.chua.zxing.support.qr.draw.eye.AbstractDrawEyeResolver` | `AirBubbleDrawEyeResolver`、`EyeShapeRectangleDrawEyeResolver`、`RectDrawEyeResolver`、`RoundRectangleDrawEyeResolver`、`RoundRectDotDrawEyeResolver`、`SingleSidedFilletRectangleDrawEyeResolver` |
+| `com.chua.zxing.support.qr.draw.point.AbstractDrawPointResolver` | `CircleDrawPointResolver`、`ImageDrawPointResolver`、`MiniRectDrawPointResolver`、`RectDrawPointResolver`、`RoundedCircleDrawPointResolver`、`TxtDrawPointResolver` |
 | `CodeEyeResolver`（emptiness 背景） | `CircleCodeEyeResolver` | `CIRCLE` | 同包扫描 |
 | `CodeEyeResolver`（emptiness 背景） | `RectangleCodeEyeResolver` | `RECTANGLE` | 同包扫描 |
 | `CodeEyeResolver`（emptiness 背景） | `RoundRectangleCodeEyeResolver` | `ROUNDRECTANGLE` | 同包扫描 |
@@ -243,7 +251,7 @@ pom.xml 声明的依赖：
 |---|---|---|
 | `com.chua:utils-support-common-starter` | `${project.version}` | 契约类（`AbstractQrCode`、`QrSetting` 等）与 SPI 框架 |
 | `com.github.liuyueyi.media:qrcode-plugin` | `3.0.1-beta` | `QrCodeGenWrapper`、`QrCodeOptions`、`BitMatrixEx` 等渲染封装（zxing core 为其传递依赖） |
-| `org.iherus:qrext4j` | `1.3.1` | 声明依赖；本模块源码中未见直接引用 |
+| `com.github.liuyueyi.media:qrcode-plugin` | 由父 POM 管理 | 艺术二维码底图与渲染（`com.github.hui.quick.plugin.qrcode.*`）；`org.iherus:qrext4j` 已不在依赖中 |
 
 GraalVM native-image 元数据随包提供：`META-INF/native-image/com.chua/utils-support-zxing-starter/reflect-config.json` 与 `resource-config.json`。
 

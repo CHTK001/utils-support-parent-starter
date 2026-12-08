@@ -49,7 +49,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.42
  */
 @Slf4j
-public class FastSamSegmentTranslator implements ITranslator<byte[], byte[]> {
+public class FastSamSegmentTranslator implements ITranslator<byte[], byte[]>, AutoCloseable {
 
     /**
      * 框架注入的模型路径 / 外部目录（由 {@code setModelPath} 写入）。

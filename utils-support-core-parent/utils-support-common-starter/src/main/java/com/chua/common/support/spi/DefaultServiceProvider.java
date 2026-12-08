@@ -93,6 +93,11 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      * 服务定义映射表
      */
     private final Map<String, SortedList<ServiceDefinition>> definitions = new ConcurrentHashMap<>();
+
+    /**
+     * 降级代理缓存：同一扩展名复用同一个代理，避免每次 getExtension 都重建代理与实例。
+     */
+    private final Map<String, T> fallbackProxies = new ConcurrentHashMap<>();
     /**
      * 默认服务定义列表
      */
@@ -248,10 +253,51 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
     public T getExtension(String name) {
         if (StringUtils.isEmpty(name)) {
             ServiceDefinition single = singleDefinition();
-            return single == null ? getDefaultImpl() : single.getObj(serviceAutowire);
+            T instance = single == null ? getDefaultImpl() : single.getObj(serviceAutowire);
+            return withFallback(single, instance);
         }
         ServiceDefinition serviceDefinition = definitionFinder.getServiceDefinition(name);
-        return (T) Optional.ofNullable(serviceDefinition.getObj(serviceAutowire)).orElseGet(this::getDefaultImpl);
+        T instance = (T) Optional.ofNullable(serviceDefinition.getObj(serviceAutowire)).orElseGet(this::getDefaultImpl);
+        return withFallback(serviceDefinition, instance);
+    }
+
+    /**
+     * 按 {@link Spi#fallback()} 决定是否把实现包装成降级代理。
+     *
+     * @param definition 命中的服务定义
+     * @param instance   原始实现实例
+     * @return 原始实例或降级代理
+     */
+    private T withFallback(ServiceDefinition definition, T instance) {
+        if (instance == null || definition == null || definition.getImplClass() == null) {
+            return instance;
+        }
+        Spi spi = definition.getImplClass().getAnnotation(Spi.class);
+        if (spi == null || !spi.fallback()) {
+            return instance;
+        }
+        String key = StringUtils.isEmpty(definition.getName()) ? type.getName() : definition.getName();
+        return fallbackProxies.computeIfAbsent(key, ignored -> buildFallbackProxy());
+    }
+
+    /**
+     * 构建降级代理：同接口全部实现按 {@code order} 降序，由代理内部逐级尝试。
+     *
+     * @return 降级代理；无任何实例时返回 null
+     */
+    private T buildFallbackProxy() {
+        List<T> instances = Wraps.list();
+        for (ServiceDefinition definition : getPriorityServiceDefinitions()) {
+            try {
+                T instance = newExtension(definition);
+                if (instance != null) {
+                    instances.add(instance);
+                }
+            } catch (Throwable e) {
+                log.debug("[ServiceProvider] 降级链实例化失败: {}", definition.getName(), e);
+            }
+        }
+        return proxyFactory(instances);
     }
 
     /**
@@ -262,7 +308,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
         for (String s : name) {
             ServiceDefinition definition = definitionFinder.getServiceDefinition(s);
             if (null != definition) {
-                return definition.getObj(serviceAutowire);
+                return withFallback(definition, definition.getObj(serviceAutowire));
             }
         }
         return getDefaultImpl();
@@ -276,7 +322,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
     public T getNewExtension(String name, Object... args) {
         if (StringUtils.isEmpty(name)) {
             ServiceDefinition single = singleDefinition();
-            return single == null ? getDefaultImpl(args) : newExtension(single, args);
+            return single == null ? getDefaultImpl(args) : withFallback(single, newExtension(single, args));
         }
         ServiceDefinition serviceDefinition = definitionFinder.getServiceDefinition(name, args);
         T instance = newExtension(serviceDefinition, args);
@@ -297,7 +343,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
             log.warn("[ServiceProvider] 扩展实例化失败: name={} args={} 原因={}", name,
                     args == null ? 0 : args.length, serviceDefinition.getFailureMessage());
         }
-        return instance;
+        return instance == null ? null : withFallback(serviceDefinition, instance);
     }
 
     /**
@@ -325,8 +371,8 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
         name = name.toUpperCase();
         ServiceDefinition definition = definitionFinder.getServiceDefinition(name);
         if (ServiceDefinitionFinder.DEFAULT_DEFINITION != definition) {
-            return (T) Optional.ofNullable(newExtension(definition, args))
-                    .orElseGet(() -> getDefaultImpl(args));
+            T created = newExtension(definition, args);
+            return created == null ? getDefaultImpl(args) : withFallback(definition, created);
         }
 
         while (StringUtils.isNotEmpty(name)) {
@@ -334,8 +380,8 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
             name = name.toUpperCase();
             definition = definitionFinder.getServiceDefinition(name);
             if (ServiceDefinitionFinder.DEFAULT_DEFINITION != definition) {
-                return (T) Optional.ofNullable(newExtension(definition, args))
-                        .orElseGet(() -> getDefaultImpl(args));
+                T created = newExtension(definition, args);
+                return created == null ? getDefaultImpl(args) : withFallback(definition, created);
             }
         }
 
@@ -926,7 +972,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
     @Override
     public T getPriority() {
         ServiceDefinition definition = getPriorityServiceDefinition();
-        return definition == null ? null : newExtension(definition);
+        return definition == null ? null : withFallback(definition, newExtension(definition));
     }
 
     /**

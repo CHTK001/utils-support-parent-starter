@@ -10,6 +10,15 @@ package com.chua.common.support.network.ip;
 public interface IpPosition {
 
     /**
+     * 默认空实现的 SPI 名。
+     *
+     * <p>宿主未装配任何 IP 归属地数据源（ip2region / geoip2 / qqwry）时，
+     * SPI 取用一律回落到该实现：不抛异常、查询返回 空。真实数据源实现
+     * 必须各自用独立 SPI 名注册、不得抢占本默认名。</p>
+     */
+    String NONE = "none";
+
+    /**
      * 查询指定 IP 的地理位置。
      *
      * @param ip IP 地址

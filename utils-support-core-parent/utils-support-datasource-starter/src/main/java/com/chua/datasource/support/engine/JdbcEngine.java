@@ -53,10 +53,16 @@ public abstract class JdbcEngine extends AbstractEngine {
     public static final String CURSOR_PAGING_PROPERTY = "engine.jdbc.cursor-paging";
 
     /**
-     * 默认 SQL 执行器缓存：{@link JdbcSqlExecutor} 无状态（仅持有引擎引用，
+     * 默认 SQL 执行器缓存：{@link JdbcSqlExecutor} 无状态（仅持有引擎与数据源名，
      * 连接在每次执行时获取），可安全共享；懒加载避免重复对象分配。
      */
     private volatile SqlExecutor executorCache;
+
+    /**
+     * 执行器缓存对应的数据源名称。默认数据源变更后据此失效缓存，
+     * 避免继续用绑定旧数据源的执行器查询新默认数据源。
+     */
+    private volatile String executorCacheName;
 
     /**
      * 游标（keyset）分页的实验开关，默认关闭。
@@ -693,29 +699,32 @@ public abstract class JdbcEngine extends AbstractEngine {
         if (ds == null || !(ds.getSource() instanceof DataSource)) {
             return null;
         }
-        return new JdbcSqlExecutor(this);
+        // 执行器必须绑定到被查询的数据源：JdbcSqlExecutor 每次执行都要重新取连接，
+        // 只传引擎会让它固定走默认数据源，对命名数据源的查询/写入会打到错误库。
+        return new JdbcSqlExecutor(this, n);
     }
 
     /**
      * 获取默认数据源的 SQL 执行器，非 JDBC 数据源返回 空。
      *
-     * <p>{@link JdbcSqlExecutor} 无状态（仅持有引擎引用，连接在每次执行时获取），
-     * 同一默认数据源上可安全复用同一实例，此处做一次懒加载缓存：
-     * 首次调用后不再重复走数据源查找与对象分配。默认数据源名变更后
-     * 缓存可能指向旧数据源的执行器，但执行器本身无状态，查询/写入
-     * 每次都会通过引擎重新获取默认数据源的 JDBC 连接，语义不受影响。</p>
+     * <p>{@link JdbcSqlExecutor} 无状态（仅持有引擎与数据源名，连接在每次执行时获取），
+     * 同一数据源上可安全复用同一实例，此处做一次懒加载缓存：
+     * 首次调用后不再重复走数据源查找与对象分配。缓存按数据源名绑定，
+     * 默认数据源名变更后自动失效重建，避免查询/写入打到旧数据源。</p>
      *
      * @return SQL 执行器
      */
     @Override
     public SqlExecutor getExecutor() {
+        String name = getDefaultDataSourceName();
         SqlExecutor cached = executorCache;
-        if (cached != null) {
+        if (cached != null && name != null && name.equals(executorCacheName)) {
             return cached;
         }
         synchronized (this) {
-            if (executorCache == null) {
-                executorCache = getExecutor(getDefaultDataSourceName());
+            if (executorCache == null || name == null || !name.equals(executorCacheName)) {
+                executorCache = getExecutor(name);
+                executorCacheName = name;
             }
             return executorCache;
         }
@@ -934,9 +943,23 @@ public abstract class JdbcEngine extends AbstractEngine {
      * @throws Exception 数据源缺失或类型不支持时抛出
      */
     protected Connection getJdbcConnection() throws Exception {
-        EngineDataSource<?> ds = getDataSource(getDefaultDataSourceName());
+        return getJdbcConnection(getDefaultDataSourceName());
+    }
+
+    /**
+     * 获取指定数据源对应的 JDBC 连接。
+     *
+     * <p>命名数据源的执行器必须走本重载：只按默认数据源取连接会让
+     * {@link #getExecutor(String)} 返回的执行器查询/写入到错误的库。</p>
+     *
+     * @param name 数据源名称
+     * @return JDBC 连接
+     * @throws Exception 数据源缺失或类型不支持时抛出
+     */
+    protected Connection getJdbcConnection(String name) throws Exception {
+        EngineDataSource<?> ds = getDataSource(name);
         if (ds == null) {
-            throw new IllegalStateException("默认数据源未配置");
+            throw new IllegalStateException("数据源未配置: " + name);
         }
         Object source = ds.getSource();
         if (source instanceof DataSource dataSource) {

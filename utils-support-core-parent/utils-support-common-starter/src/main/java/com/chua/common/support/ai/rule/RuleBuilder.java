@@ -104,7 +104,7 @@ public interface RuleBuilder {
      * @return 自身，便于链式调用
      * @throws NullPointerException 条件为 null 时
      */
-    RuleBuilder when(Predicate<RuleContext> condition);
+    RuleBuilder when(Predicate<AiRuleContext> condition);
 
     /**
      * 追加一个动作，按声明顺序执行。
@@ -113,7 +113,7 @@ public interface RuleBuilder {
      * @return 自身，便于链式调用
      * @throws NullPointerException 动作为 null 时
      */
-    RuleBuilder then(Consumer<RuleContext> action);
+    RuleBuilder then(Consumer<AiRuleContext> action);
 
     /**
      * 指定下一条规则的标识，至多一次。
@@ -131,7 +131,7 @@ public interface RuleBuilder {
     /**
      * 声明一个规则变量。
      *
-     * <p>声明的变量落在 {@link RuleContext} 的<b>最高优先级层</b>。
+     * <p>声明的变量落在 {@link AiRuleContext} 的<b>最高优先级层</b>。
      * 值允许为 null：{@code var("开关", null)} 表示「显式置空」，
      * 与「没声明这个变量」是两件不同的事。</p>
      *

@@ -13,7 +13,7 @@ import java.util.List;
 /**
  * 数据库备份清单
  *
- * <p>{@link DatabaseBackupStrategy} 备份完成后写入备份目录的 {@link #MANIFEST_FILE_NAME}，
+ * <p>{@link JdbcDatabaseBackupProvider} 备份完成后写入备份目录的 {@link #MANIFEST_FILE_NAME}，
  * 记录每个 SQL 脚本的字节数与 SHA-256 校验和；{@link DatabaseRestoreStrategy} 在
  * {@code verifyChecksum = true} 时于恢复前逐文件重算校验和比对，防止备份文件损坏或被篡改后
  * 静默恢复出脏数据。

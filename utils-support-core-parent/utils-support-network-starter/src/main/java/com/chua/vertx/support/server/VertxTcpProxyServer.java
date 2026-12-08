@@ -48,6 +48,10 @@ public class VertxTcpProxyServer extends AbstractServer {
     */
     private NetServer netServer;
     /**
+     * 共享同一端口的监听实例集合（单实例只用一个 event loop，需要多实例摊负载）
+     */
+    private final java.util.List<NetServer> netServers = new java.util.concurrent.CopyOnWriteArrayList<>();
+    /**
      * NET客户端
     */
     private NetClient netClient;
@@ -116,23 +120,53 @@ public class VertxTcpProxyServer extends AbstractServer {
                     .setTcpQuickAck(true)
                     .setTcpFastOpen(true)
                     .setTcpKeepAlive(true);
-            netServer = vertx.createNetServer(options);
-            netServer.connectHandler(this::handleProxy);
- // Vert.x 5.x:监听 返回 期货,异步完成;用 插销 等监听就绪并回填端口
-            var ready = new CountDownLatch(1);
-            netServer.listen().onSuccess(server -> {
-                setting.setPort(netServer.actualPort());
-                log.info("Vertx TcpProxyServer started on {}:{} (eventLoops={}, reactive=true)",
-                        setting.getHost(), setting.getPort(),
-                        Runtime.getRuntime().availableProcessors());
-                ready.countDown();
-            }).onFailure(err -> {
-                log.error("Vertx TcpProxyServer 启动失败: {}", err.getMessage(), err);
-                ready.countDown();
-            });
-            if (!ready.await(5, TimeUnit.SECONDS)) {
+            // 多实例共享监听：与 VertxHttpProxyServer / VertxHttpServer 同口径。
+            // Vert.x 5 单个 NetServer 只用一个 event loop，单实例会把所有连接压到同一
+            // loop（实测 64 并发 p50 6.3ms、QPS 7~9K）。每个实例必须在独立线程里进入
+            // runOnContext —— Vert.x 对非 Vert.x 线程按 threadId 做 sticky 绑定。
+            int maxInstances = 8;
+            int defaultInstances = Math.max(1,
+                    Math.min(Runtime.getRuntime().availableProcessors(), maxInstances));
+            int configuredInstances = Integer.getInteger("plugin.vertx.tcp.proxy.instances", 0);
+            int instances = configuredInstances > 0 ? configuredInstances : defaultInstances;
+            final int listenPort = setting.getPort();
+            var latch = new CountDownLatch(instances);
+            var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            for (int i = 0; i < instances; i++) {
+                Thread starter = new Thread(() -> vertx.runOnContext(ignored -> {
+                    try {
+                        NetServer one = vertx.createNetServer(options);
+                        one.connectHandler(this::handleProxy)
+                                .listen(listenPort, setting.getHost())
+                                .onComplete(ar -> {
+                                    if (ar.succeeded()) {
+                                        netServers.add(one);
+                                    } else {
+                                        failure.compareAndSet(null, ar.cause());
+                                    }
+                                    latch.countDown();
+                                });
+                    } catch (Throwable t) {
+                        failure.compareAndSet(null, t);
+                        latch.countDown();
+                    }
+                }), "vertx-tcp-proxy-starter-" + i);
+                starter.setDaemon(true);
+                starter.start();
+            }
+            if (!latch.await(10, TimeUnit.SECONDS)) {
                 throw new RuntimeException("Vertx TcpProxyServer 监听启动超时");
             }
+            if (failure.get() != null) {
+                throw new RuntimeException("Vertx TcpProxyServer 监听失败: " + failure.get().getMessage(),
+                        failure.get());
+            }
+            if (!netServers.isEmpty()) {
+                setting.setPort(netServers.get(0).actualPort());
+            }
+            log.info("Vertx TcpProxyServer started on {}:{} (instances={}, eventLoops={}, reactive=true)",
+                    setting.getHost(), setting.getPort(), netServers.size(),
+                    Runtime.getRuntime().availableProcessors());
         } catch (Exception e) {
             throw new RuntimeException("Vertx TcpProxyServer 启动失败", e);
         }
@@ -143,13 +177,23 @@ public class VertxTcpProxyServer extends AbstractServer {
     */
     @Override
     protected void doStop() {
+        for (NetServer one : netServers) {
+            try {
+                one.close();
+            } catch (Exception e) {
+                log.debug("[vertx] 关闭服务失败，已忽略: {}", e.getMessage());
+            }
+        }
+        if (!netServers.isEmpty()) {
+            log.info("Vertx TcpProxyServer stopped (instances={})", netServers.size());
+            netServers.clear();
+        }
         if (netServer != null) {
             try {
                 netServer.close();
             } catch (Exception e) {
                 log.debug("[vertx] 关闭服务失败，已忽略: {}", e.getMessage());
             }
-            log.info("Vertx TcpProxyServer stopped");
         }
         if (netClient != null) {
             try {

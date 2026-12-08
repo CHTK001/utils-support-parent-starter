@@ -38,7 +38,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.42
  */
 @Slf4j
-public class VitGpt2CaptioningTranslator implements ITranslator<byte[], String> {
+public class VitGpt2CaptioningTranslator implements ITranslator<byte[], String>, AutoCloseable {
 
     /**
      * 模型名称
@@ -408,7 +408,14 @@ public class VitGpt2CaptioningTranslator implements ITranslator<byte[], String> 
         }
         encoderSession = null;
         decoderSession = null;
-        tokenizer = null;
+        if (tokenizer != null) {
+            try {
+                tokenizer.close();
+            } catch (Exception e) {
+                log.debug("[caption] 关闭分词器失败，已忽略: {}", e.getMessage());
+            }
+            tokenizer = null;
+        }
         prepared = false;
     }
 }

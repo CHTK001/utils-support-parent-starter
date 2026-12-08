@@ -1,6 +1,6 @@
 package com.chua.common.support.ai.branch;
 
-import com.chua.common.support.ai.rule.RuleContext;
+import com.chua.common.support.ai.rule.AiRuleContext;
 import com.chua.common.support.ai.rule.RuleException;
 
 import java.util.List;
@@ -77,7 +77,7 @@ public interface BranchBuilder {
      * @param condition 条件
      * @return 自身，便于链式调用
      */
-    BranchBuilder when(Predicate<RuleContext> condition);
+    BranchBuilder when(Predicate<AiRuleContext> condition);
 
     /**
      * 追加一个动作，按声明顺序执行。
@@ -85,7 +85,7 @@ public interface BranchBuilder {
      * @param action 动作
      * @return 自身，便于链式调用
      */
-    BranchBuilder then(Consumer<RuleContext> action);
+    BranchBuilder then(Consumer<AiRuleContext> action);
 
     /**
      * 构造分支。

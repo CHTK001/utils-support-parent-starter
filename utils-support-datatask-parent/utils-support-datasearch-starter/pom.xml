@@ -22,24 +22,15 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
-        <!-- 接码短信页受 Cloudflare Turnstile 人机验证保护，HTTP 直连无法取短信原文；
-             fetchMessages 用 playwright-starter 的浏览器自动化打开短信页并点击"查看短信"。 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-playwright-starter</artifactId>
-            <version>${project.version}</version>
-        </dependency>
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasource-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- 各 Usage/Conversation 解析器直接使用 SqliteReactorEngine 读取本地 sqlite 库，
              引擎实现必须由本模块显式声明，不能再依赖 datasource-starter 的传递依赖。 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-sqlite-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>org.jsoup</groupId>
@@ -125,6 +116,16 @@
                         </goals>
                         <configuration>
                             <mainClass>com.chua.common.support.datasearch.example.BaseUsageParserMultiHomeExample</mainClass>
+                            <classpathScope>test</classpathScope>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>run-emoji-memecub-test</id>
+                        <goals>
+                            <goal>java</goal>
+                        </goals>
+                        <configuration>
+                            <mainClass>com.chua.common.support.datasearch.example.EmojiMemecubExample</mainClass>
                             <classpathScope>test</classpathScope>
                         </configuration>
                     </execution>
@@ -239,6 +240,17 @@
                                 </goals>
                                 <configuration>
                                     <mainClass>com.chua.common.support.datasearch.example.BaseUsageParserMultiHomeExample</mainClass>
+                                    <classpathScope>test</classpathScope>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>verify-emoji-memecub</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>java</goal>
+                                </goals>
+                                <configuration>
+                                    <mainClass>com.chua.common.support.datasearch.example.EmojiMemecubExample</mainClass>
                                     <classpathScope>test</classpathScope>
                                 </configuration>
                             </execution>

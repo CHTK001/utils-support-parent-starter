@@ -17,12 +17,10 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-runtime-plugin</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>org.ow2.asm</groupId>

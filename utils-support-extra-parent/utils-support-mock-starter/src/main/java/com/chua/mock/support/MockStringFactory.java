@@ -23,7 +23,6 @@ import com.chua.common.support.utils.StringUtils;
  * MockStringFactory.generate("phone");                // 随机手机号
  * MockStringFactory.generate("email", 12);            // 指定长度
  * MockStringFactory.generate("random", MockEnvironment.of(8, 16)); // 注入环境
- * }</pre>vironment.of(8, 16)); // 注入环境
  * }</pre>
  *
  * @author CH

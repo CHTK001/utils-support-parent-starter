@@ -138,6 +138,53 @@ public interface BrowserPage extends AutoCloseable {
     }
 
     /**
+     * 点击选择器命中的第一个元素
+     *
+     * <p>默认实现先把元素滚动到视口中央，再在页面内调用 {@code el.click()}；
+     * 支持原生输入事件的引擎应覆写为真实鼠标点击（坐标命中、isTrusted=true），
+     * 以便通过站点的行为校验。</p>
+     *
+     * @param selector CSS 选择器
+     * @throws IllegalStateException 元素不存在时抛出
+     */
+    default void click(String selector) {
+        if (StringUtils.isBlank(selector)) {
+            throw new IllegalArgumentException("selector 不能为空");
+        }
+        String expression = "(function () { var el = document.querySelector(" + Json.toJson(selector) + ");"
+                + " if (!el) { return false; }"
+                + " el.scrollIntoView({ block: 'center', inline: 'center' });"
+                + " el.click();"
+                + " return true; })()";
+        if (!Boolean.parseBoolean(evaluate(expression, false))) {
+            throw new IllegalStateException("元素不存在: " + selector);
+        }
+    }
+
+    /**
+     * 让选择器命中的第一个元素获得焦点
+     *
+     * <p>默认实现先在页面内滚动到元素再调用 {@code el.focus()}；
+     * 支持原生输入事件的引擎应覆写为真实鼠标点击或 DOM.focus。</p>
+     *
+     * @param selector CSS 选择器
+     * @throws IllegalStateException 元素不存在时抛出
+     */
+    default void focus(String selector) {
+        if (StringUtils.isBlank(selector)) {
+            throw new IllegalArgumentException("selector 不能为空");
+        }
+        String expression = "(function () { var el = document.querySelector(" + Json.toJson(selector) + ");"
+                + " if (!el) { return false; }"
+                + " el.scrollIntoView({ block: 'center', inline: 'center' });"
+                + " el.focus();"
+                + " return true; })()";
+        if (!Boolean.parseBoolean(evaluate(expression, false))) {
+            throw new IllegalStateException("元素不存在: " + selector);
+        }
+    }
+
+    /**
      * 向当前焦点元素逐字输入文本
      *
      * <p>逐字符派发按键事件，能触发 React / Vue 等框架的受控输入；
@@ -297,6 +344,44 @@ public interface BrowserPage extends AutoCloseable {
      */
     default Object evaluateJson(String expression, boolean awaitPromise) {
         throw new UnsupportedOperationException("当前浏览器页面实现不支持 evaluateJson");
+    }
+
+    /**
+     * 执行 JavaScript 表达式并传入一个参数，返回原始 JSON 值
+     *
+     * <p>{@code expression} 形如 {@code async (args) => { ... }} 或
+     * {@code function (args) { ... }}；实现应把 {@code arg} 作为唯一实参传给该函数，
+     * 并保留返回值的结构（对象 {@code Map}、数组 {@code List}、数值 {@code Number}）。</p>
+     *
+     * <p>仅部分实现支持，不支持时抛出 {@link UnsupportedOperationException}。</p>
+     *
+     * @param expression    函数表达式
+     * @param arg           实参，可为 null
+     * @param awaitPromise  是否等待 Promise
+     * @return 求值结果；表达式求值为 {@code undefined} 时返回 null
+     */
+    default Object evaluateJson(String expression, Object arg, boolean awaitPromise) {
+        throw new UnsupportedOperationException("当前浏览器页面实现不支持带参 evaluateJson");
+    }
+
+    /**
+     * 等待页面自身发起的一次网络响应
+     *
+     * <p>典型用法：站点前端在用户操作后调用自己的后端接口（比如聊天补全），
+     * 直接解析页面里已经拿到的响应，比在 Java 侧复刻请求头、Cookie 与签名更可靠。
+     * 实现应先完成订阅，再执行 {@code trigger}（通常是按下回车、点击发送），
+     * 然后在调用线程上等待并返回第一个 URL 包含 {@code urlPart} 的响应。</p>
+     *
+     * <p>仅部分实现支持，不支持时抛出 {@link UnsupportedOperationException}。</p>
+     *
+     * @param urlPart   响应 URL 必须包含的片段
+     * @param timeoutMs 最长等待时间（毫秒）
+     * @param trigger   订阅完成后执行的动作，可为 null
+     * @return 命中的响应
+     * @throws IllegalStateException 等待超时或读取响应体失败时抛出
+     */
+    default BrowserResponse waitForResponse(String urlPart, long timeoutMs, Runnable trigger) {
+        throw new UnsupportedOperationException("当前浏览器页面实现不支持 waitForResponse");
     }
 
     /**

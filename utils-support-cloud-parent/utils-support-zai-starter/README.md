@@ -58,7 +58,7 @@
 | --- | --- | --- |
 | Z.AI 对话 | `ChatClient.create("zai", appKey)` | 返回 `ZaiChatClient`，链式配置后调用 |
 | 对话（回调） | `chat(prompt, consumer)` | `START → STOP / ERROR` 状态回调；当前实现非流式，完整回复在 `STOP` 事件携带 |
-| 对话（同步） | `chatSync(prompt)` | `ChatClient` 契约方法；当前实现的实际行为见 [5.3](#53-chatsync-的当前实现) |
+| 对话（同步） | `chatSync(prompt)` | `ChatClient` 契约方法；聚合 `STREAMING` 片段与 `STOP` 的完整回复，见 [5.3](#53-chatsync-的当前实现) |
 | 深度思考 | `.thinking(true)` | 请求携带 `thinking.type = "enabled"` |
 | 技能注入 | `.skill(SkillManager)` | 经 `SkillPrompt.inject` 拼入 system 提示词 |
 | 多轮历史 | `.addUserHistory(...)` / `.addAssistantHistory(...)` / `.history(List<ChatMessage>)` / `.newChat()` | 内置历史与外部历史二选一（`externalHistory` 优先） |
@@ -79,7 +79,7 @@
 | `history(List<ChatMessage>)` | 设置外部完整历史（设置后优先于内置 `history`） |
 | `session(String sessionId)` | 保存会话标识；当前请求构造未使用 |
 | `newChat()` | 清空内置历史、图片列表与外部历史 |
-| `chatSync(String prompt)` | 同步对话，返回拼接后的文本（见 5.3） |
+| `chatSync(String prompt)` | 同步对话，返回拼接后的文本（`STREAMING` 片段 + `STOP` 完整回复，见 5.3） |
 | `chat(String prompt, Consumer<ChatResponse>)` | 回调式对话；异常包装为 `RuntimeException("对话请求失败: ...")` 抛出 |
 | `chat(prompt, consumer, onComplete, onError)` | 带完成/异常回调的完整形态；失败时回调收到 `ERROR` 状态并触发 `onError` |
 | `addAttachment(...)` / `addAttachmentUrl(...)` | 抛 `UnsupportedOperationException`（该服务商不支持文件附件） |
@@ -216,7 +216,7 @@ ImageIO.write(image, "png", new File("out.png"));
 
 ### 5.3 chatSync 的当前实现
 
-`chatSync(prompt)` 仅聚合 `ChatResponse.State.STREAMING` 事件中的内容；而 `ZaiChatClient` 当前是非流式实现，回复通过 `STOP` 事件一次性返回。因此**直接调用 `chatSync` 得到的是空串**。需要完整回复时请使用回调形式，并从 `STOP` 事件的 `getFullContent()` 取结果（源码行为如实记录）。
+`chatSync(prompt)` 聚合 `ChatResponse.State.STREAMING` 片段与 `ChatResponse.State.STOP` 携带的完整回复；`ZaiChatClient` 当前是非流式实现，回复通过 `STOP` 事件一次性返回，因此 `chatSync` 拿到的是 `STOP` 的内容。将来若改为流式，`STREAMING` 片段同样会被累加。
 
 ### 5.4 契约方法中未启用 / 不支持的部分
 

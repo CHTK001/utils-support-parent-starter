@@ -1,6 +1,6 @@
 package com.chua.common.support.ai.branch;
 
-import com.chua.common.support.ai.rule.RuleContext;
+import com.chua.common.support.ai.rule.AiRuleContext;
 
 import java.util.Map;
 import java.util.Objects;
@@ -39,7 +39,7 @@ public final class BranchFlow {
      * @param condition 参数
      * @return 返回值
     */
-    BranchFlow(Predicate<RuleContext> condition) {
+    BranchFlow(Predicate<AiRuleContext> condition) {
         this.state = new BranchFlowState();
         state.openBranch(condition);
     }
@@ -69,7 +69,7 @@ public final class BranchFlow {
      * @param condition 条件
      * @return 新的 when 段 builder
      */
-    public BranchWhenBuilder when(Predicate<RuleContext> condition) {
+    public BranchWhenBuilder when(Predicate<AiRuleContext> condition) {
         state.openBranch(condition);
         return new BranchWhenBuilder(state);
     }

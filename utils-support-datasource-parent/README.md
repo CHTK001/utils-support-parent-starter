@@ -31,6 +31,7 @@
 | [zvec](utils-support-zvec-starter/README.md) | Zvec JNI 嵌入式向量库 |
 | [vector](utils-support-vector-starter/README.md) | cuVS GPU 向量检索与 CPU fallback |
 | [influxdb](utils-support-influxdb-starter/README.md) | InfluxDB 时序写入/查询 |
+| [supabase](utils-support-supabase-starter/README.md) | Supabase 表数据（经 PostgREST） |
 | [questdb](utils-support-questdb-starter/README.md) | ILP 写入与 HTTP 时序查询 |
 | [greptimedb](utils-support-greptimedb-starter/README.md) | gRPC 写入与 MySQL 协议时序查询 |
 | [debezium](utils-support-debezium-starter/README.md) | Debezium 嵌入式 CDC |

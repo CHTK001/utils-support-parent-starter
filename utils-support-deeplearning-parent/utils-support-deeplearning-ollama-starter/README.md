@@ -359,7 +359,7 @@ mvn -o -q compile -DskipTests
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | `${project.version}`（4.0.0.51） | AI 门面接口、SPI 注解、工具类 |
 | `io.github.ollama4j:ollama4j` | `1.1.7`（顶层 BOM 管理） | Ollama 原生 API（`/api/chat`、`/api/embed`、`/api/generate` 等）完整客户端 |
-| `org.slf4j:slf4j-api` | 顶层管理 | 日志门面 |
+| `org.slf4j:slf4j-api` | 经 `utils-support-common-starter` 传递（版本由顶层 pom `slf4j.version` 管理） | 日志门面 |
 | `org.projectlombok:lombok` | provided | 编译期代码生成 |
 
 编译要求 JDK 25（`maven.compiler.release=25`，开启 `--enable-preview`）。本模块无测试源码目录，无额外构建插件。

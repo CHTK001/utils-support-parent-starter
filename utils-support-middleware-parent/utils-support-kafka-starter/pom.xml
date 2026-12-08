@@ -13,15 +13,12 @@
     <name>Utils Support Kafka Starter</name>
     <description>Kafka 消息中间件集成</description>
     <dependencies>
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-common-starter</artifactId>
-        </dependency>
+        <!-- Kafka 官方客户端：提供消息生产、消费与管理面 API。 -->
         <dependency>
             <groupId>org.apache.kafka</groupId>
             <artifactId>kafka-clients</artifactId>
         </dependency>
-        <!-- 中间件 SPI 契约：MiddlewareClientProvider 及其 VO。
+        <!-- 中间件 SPI 契约：MiddlewareClientProvider 及其 VO，并传递提供 common 基础工具。
              这里引契约而不是引宿主（spring-support-datapool-starter）——
              实现方在下、宿主在上，反向依赖会把整个宿主拖进 Kafka 的使用方。 -->
         <dependency>

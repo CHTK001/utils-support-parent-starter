@@ -31,6 +31,7 @@
 | [jvppeteer](utils-support-jvppeteer-starter/README.md) | Jvppeteer 浏览器、截图、抓取和网页对话 |
 | [cdp](utils-support-cdp-starter/README.md) | JDK CDP 引擎的抓取/解析适配 |
 | [duckduckgo](utils-support-duckduckgo-starter/README.md) | Duck.ai 浏览器对话通道 |
+| [agnes](utils-support-agnes-starter/README.md) | Agnes AI 自动注册：CDP 取人机验证票据 + PolledDirectory 全自动收邮箱验证码 |
 | [kimi](utils-support-kimi-starter/README.md) | Kimi 网页会话协议客户端 |
 | [ngrok](utils-support-ngrok-starter/README.md) | ngrok Agent SDK 隧道 |
 | [cloudflared](utils-support-cloudflared-starter/README.md) | cloudflared 子进程与 Quick/命名隧道 |

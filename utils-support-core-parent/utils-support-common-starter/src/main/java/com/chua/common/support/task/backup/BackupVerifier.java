@@ -61,7 +61,7 @@ public final class BackupVerifier {
             return VerificationResult.fail("校验失败: " + e.getMessage());
         } finally {
             if (temporary != null) {
-                DatabaseBackupStrategy.deleteDirectory(temporary);
+                JdbcDatabaseBackupProvider.deleteDirectory(temporary);
             }
         }
     }

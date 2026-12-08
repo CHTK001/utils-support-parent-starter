@@ -24,7 +24,7 @@ import java.util.function.Predicate;
  *       也不必在一条 lambda 里写一长串 {@code ||}。</li>
  *   <li>没有任何 {@code when} 时视为<b>恒真</b>，等价于无条件命中。</li>
  *   <li>多个 {@code then} 按<b>声明顺序</b>依次执行，中间结果通过
- *       {@link RuleContext#set(String, Object)} 传递，后一个动作能读到前一个写的值。</li>
+ *       {@link AiRuleContext#set(String, Object)} 传递，后一个动作能读到前一个写的值。</li>
  *   <li>{@code to} 至多一个，指向下一条规则的标识，与 {@code effect} 配合：
  *       只有下一条规则自己的 {@code effect} 等于当前累积结论时才真的走过去。</li>
  * </ul>
@@ -43,7 +43,7 @@ import java.util.function.Predicate;
  * @param conditions 顶层条件，OR 关系
  * @param actions    命中后按序执行的动作
  * @param target     下一条规则的 {@code id}，可为 null
- * @param variables  规则声明的变量，注入 {@link RuleContext} 的最高优先级层
+ * @param variables  规则声明的变量，注入 {@link AiRuleContext} 的最高优先级层
  * @author CH
  * @since 4.0.0.43
  */
@@ -53,8 +53,8 @@ public record NativeRule(String id,
                          String message,
                          int salience,
                          RuleEffect effect,
-                         List<Predicate<RuleContext>> conditions,
-                         List<Consumer<RuleContext>> actions,
+                         List<Predicate<AiRuleContext>> conditions,
+                         List<Consumer<AiRuleContext>> actions,
                          String target,
                          Map<String, Object> variables) implements Rule {
 
@@ -94,12 +94,12 @@ public record NativeRule(String id,
     }
 
     @Override
-    public boolean matched(RuleContext context) {
+    public boolean matched(AiRuleContext context) {
         Objects.requireNonNull(context, "context 不能为 null");
         if (conditions.isEmpty()) {
             return true;
         }
-        for (Predicate<RuleContext> condition : conditions) {
+        for (Predicate<AiRuleContext> condition : conditions) {
             if (condition.test(context)) {
                 return true;
             }
@@ -108,9 +108,9 @@ public record NativeRule(String id,
     }
 
     @Override
-    public void apply(RuleContext context) {
+    public void apply(AiRuleContext context) {
         Objects.requireNonNull(context, "context 不能为 null");
-        for (Consumer<RuleContext> action : actions) {
+        for (Consumer<AiRuleContext> action : actions) {
             action.accept(context);
         }
     }

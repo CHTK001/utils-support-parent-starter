@@ -96,18 +96,32 @@ public class OpenAiAccessTokenChatClient extends OpenAiResponsesChatClient {
     /**
      * 规范化配置：补默认地址与 Bearer 认证方案。
      *
+     * <p>返回副本而不是就地改写：同一个 {@link ChatClientSetting} 可能被复用来构造
+     * 多个客户端，改调用方的对象会把 Codex 的地址与认证方案泄漏给别的客户端。</p>
+     *
      * @param setting 原始配置，可为 null
      * @return 可直接交给父类构造的配置
      */
     private static ChatClientSetting normalize(ChatClientSetting setting) {
-        ChatClientSetting actual = setting == null ? ChatClientSetting.builder().build() : setting;
-        if (StringUtils.isBlank(actual.getBaseUrl())) {
-            actual.setBaseUrl(DEFAULT_BASE_URL);
+        if (setting == null) {
+            return ChatClientSetting.builder()
+                    .baseUrl(DEFAULT_BASE_URL)
+                    .authScheme("oauth")
+                    .build();
         }
-        if (StringUtils.isBlank(actual.getAuthScheme())) {
-            actual.setAuthScheme("oauth");
+        boolean defaultBaseUrl = StringUtils.isBlank(setting.getBaseUrl());
+        boolean defaultAuthScheme = StringUtils.isBlank(setting.getAuthScheme());
+        if (!defaultBaseUrl && !defaultAuthScheme) {
+            return setting;
         }
-        return actual;
+        ChatClientSetting.ChatClientSettingBuilder builder = setting.toBuilder();
+        if (defaultBaseUrl) {
+            builder.baseUrl(DEFAULT_BASE_URL);
+        }
+        if (defaultAuthScheme) {
+            builder.authScheme("oauth");
+        }
+        return builder.build();
     }
 
     /**

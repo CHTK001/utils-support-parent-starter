@@ -2,6 +2,9 @@ package com.chua.desktop.support;
 
 import com.chua.common.support.lang.cmd.OsFamily;
 
+import java.io.IOException;
+import java.util.concurrent.TimeUnit;
+
 /**
  * macOS 桌面通知实现。
  *
@@ -10,6 +13,12 @@ import com.chua.common.support.lang.cmd.OsFamily;
  */
 
 public class MacOsDesktopNotifier implements NativeDesktopNotifier {
+
+    /**
+     * 子进程最长等待时间（秒），超时即强杀，避免调用方线程被卡死
+     */
+    private static final long TIMEOUT_SECONDS = 30L;
+
     /**
      * 通知
     */
@@ -20,8 +29,25 @@ public class MacOsDesktopNotifier implements NativeDesktopNotifier {
             title.replace("\\", "\\\\").replace("\"", "\\\""));
         var pb = new ProcessBuilder("osascript", "-e", script);
         pb.redirectErrorStream(true);
+        // stdout 直接丢弃，避免子进程写满管道缓冲区后永久阻塞
+        pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
         Process p = pb.start();
-        p.waitFor();
+        try {
+            if (!p.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                throw new IOException("桌面通知子进程超时未结束: " + TIMEOUT_SECONDS + "s");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw e;
+        } finally {
+            if (p.isAlive()) {
+                p.destroyForcibly();
+            }
+        }
+        int exitCode = p.exitValue();
+        if (exitCode != 0) {
+            throw new IOException("桌面通知子进程失败, exitCode=" + exitCode);
+        }
     }
     @Override public boolean isSupported() { return OsFamily.current().isMacOs(); }
     @Override public String getPlatform() { return "macos"; }

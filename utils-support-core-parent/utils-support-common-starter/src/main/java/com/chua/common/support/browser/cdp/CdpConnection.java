@@ -201,6 +201,28 @@ final class CdpConnection implements AutoCloseable {
     }
 
     /**
+     * 取消订阅浏览器事件
+     *
+     * @param method  方法名
+     * @param handler 之前注册的处理器；为 null 时忽略
+     */
+    void off(String method, Consumer<Map<String, Object>> handler) {
+        if (StringUtils.isBlank(method) || handler == null) {
+            return;
+        }
+        List<Consumer<Map<String, Object>>> list = handlers.get(method);
+        if (CollectionUtils.isEmpty(list)) {
+            return;
+        }
+        synchronized (list) {
+            list.remove(handler);
+            if (list.isEmpty()) {
+                handlers.remove(method, list);
+            }
+        }
+    }
+
+    /**
      * 分发一条完整消息
      *
      * @param text 原始 JSON 文本

@@ -1762,7 +1762,8 @@ public class DingTalkBotClient implements BotClient {
             return BotSendResult.fail(-1, "Webhook 通道不支持该消息类型");
         }
         try {
-            ClientResponse response = HttpClientFactory.of(url)
+            String target = allowSign && StringUtils.isNotBlank(signKey) ? signUrl(url, signKey) : url;
+            ClientResponse response = HttpClientFactory.of(target)
                     .connectTimeout(connectTimeoutMillis)
                     .readTimeout(readTimeoutMillis)
                     .header("Content-Type", "application/json;charset=utf-8")

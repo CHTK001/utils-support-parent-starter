@@ -22,7 +22,7 @@ import java.util.function.Predicate;
  *       也不必在一条 lambda 里写一长串 {@code ||}。</li>
  *   <li>没有任何 {@code when} 时视为<b>恒真</b>，等价于无条件命中。</li>
  *   <li>多个 {@code then} 按<b>声明顺序</b>依次执行，中间结果通过
- *       {@link RuleContext#set(String, Object)} 传递，后一个动作能读到前一个写的值。</li>
+ *       {@link AiRuleContext#set(String, Object)} 传递，后一个动作能读到前一个写的值。</li>
  *   <li>{@code to} 至多一个，指向下一条规则的标识，与 {@code effect} 配合：
  *       只有下一条规则自己的 {@code effect} 等于当前累积结论时才真的走过去。</li>
  * </ul>
@@ -165,14 +165,14 @@ public interface Rule {
      *
      * @return 不可变条件列表
      */
-    List<Predicate<RuleContext>> conditions();
+    List<Predicate<AiRuleContext>> conditions();
 
     /**
      * 命中后按序执行的动作。
      *
      * @return 不可变动作列表
      */
-    List<Consumer<RuleContext>> actions();
+    List<Consumer<AiRuleContext>> actions();
 
     /**
      * 下一条规则的 {@code id}，可为 null。
@@ -182,7 +182,7 @@ public interface Rule {
     String target();
 
     /**
-     * 规则声明的变量，注入 {@link RuleContext} 的最高优先级层。
+     * 规则声明的变量，注入 {@link AiRuleContext} 的最高优先级层。
      *
      * @return 不可变变量表
      */
@@ -196,7 +196,7 @@ public interface Rule {
      * @param context 规则上下文
      * @return 条件成立返回 true
      */
-    boolean matched(RuleContext context);
+    boolean matched(AiRuleContext context);
 
     /**
      * 执行动作，按声明顺序。
@@ -207,7 +207,7 @@ public interface Rule {
      *
      * @param context 规则上下文
      */
-    void apply(RuleContext context);
+    void apply(AiRuleContext context);
 
     /**
      * 是否有动作需要执行。

@@ -285,14 +285,11 @@ public class ZaiChatClient implements ChatClient {
     @Override
     public String chatSync(String prompt) {
         var result = new StringBuilder();
-        /**
-         * chat
-         * @param prompt 参数
-         * @param { 参数
-         * @return 返回值
-        */
         chat(prompt, response -> {
-            if (response.getState() == ChatResponse.State.STREAMING
+            // 本实现是非流式调用，正文只在 STOP 事件里给出完整内容；
+            // 同时兼容将来切成流式时产生的 STREAMING 片段。
+            if ((response.getState() == ChatResponse.State.STREAMING
+                    || response.getState() == ChatResponse.State.STOP)
                     && response.getContent() != null) {
                 result.append(response.getContent());
             }
@@ -305,13 +302,6 @@ public class ZaiChatClient implements ChatClient {
     */
     @Override
     public void chat(String prompt, Consumer<ChatResponse> consumer) {
-        /**
-         * chat
-         * @param ( 参数
-         * @param consumer 参数
-         * @param prompt 参数
-         * @return 返回值
-        */
         chat(prompt, consumer, () -> {
         }, e -> {
             throw new RuntimeException("对话请求失败: " + e.getMessage(), e);

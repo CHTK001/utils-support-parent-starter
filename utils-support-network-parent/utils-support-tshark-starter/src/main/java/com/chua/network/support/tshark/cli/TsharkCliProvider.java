@@ -2,6 +2,7 @@ package com.chua.network.support.tshark.cli;
 
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.lang.cmd.CliVersion;
+import com.chua.common.support.lang.cmd.CmdExecutors;
 import com.chua.common.support.lang.cmd.CmdResult;
 import com.chua.common.support.lang.cmd.ExecutableLocator;
 import com.chua.common.support.lang.cmd.PackageManager;
@@ -19,6 +20,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import com.chua.common.support.utils.StringUtils;
 
 /**
@@ -133,6 +135,119 @@ public final class TsharkCliProvider {
             return report;
         } finally {
             lock.unlock();
+        }
+    }
+
+    /**
+     * 便携装配的进度快照。
+     *
+     * @param stage 阶段：CHECKING、DOWNLOADING、EXTRACTING 或 READY
+     * @param percent 总体进度，范围为 0 到 100；下载总长度未知时保持 0 并通过消息报告字节数
+     * @param message 当前动作说明
+     * @author CH
+     * @since 4.0.0.51
+     */
+    public record ProvisioningProgress(String stage, int percent, String message) {
+    }
+
+    /**
+     * 仅定位或解压显式提供的便携包，不运行系统包管理器、安装程序或驱动安装。
+     *
+     * <p>本地包优先于显式 URL；两者都没有时不访问默认镜像。解包直接落在
+     * {@link TsharkCliConfig#installDir()}，不追加版本目录。此入口不复用默认三级装配缓存，
+     * 避免失败缓存或默认安装策略泄漏到受限宿主；旧 {@link #provision(TsharkCliConfig)} 行为不变。</p>
+     *
+     * @param config 配置快照；autoInstall 为 false 时只探测
+     * @param localPackage 本地 ZIP、TAR 或 DEB 包，可为空；由宿主释放的内置资源也使用此入口
+     * @param progress 进度回调，可为空；回调异常仅记录，不影响装配
+     * @return 包含逐项尝试与失败原因的装配结果
+     */
+    @Nonnull
+    public TsharkProvisioningReport provisionPortable(@Nonnull TsharkCliConfig config,
+                                                      @Nullable Path localPackage,
+                                                      @Nullable Consumer<ProvisioningProgress> progress) {
+        lock.lock();
+        try {
+            List<TsharkProvisioningReport.Attempt> attempts = Wraps.list();
+            notifyProgress(progress, "CHECKING", 0, "正在探测本机 tshark");
+            Optional<Path> managed = TsharkPortableArchive.findExecutable(config.installDir());
+            Optional<Located> located = managed.flatMap(path -> portableLocated(path, config, attempts));
+            if (located.isEmpty()) {
+                located = tryLocate(config, attempts)
+                        .flatMap(candidate -> portableLocated(candidate.path(), config, attempts));
+            }
+            if (located.isPresent()) {
+                Located candidate = located.get();
+                notifyProgress(progress, "READY", 100, "已找到可用的 tshark");
+                return TsharkProvisioningReport.success(sourceOf(config, candidate.path()),
+                        candidate.path(), candidate.version(), attempts);
+            }
+            if (!config.autoInstall() || !config.stages().contains(TsharkCliConfig.Stage.DOWNLOAD)) {
+                return TsharkProvisioningReport.failure(attempts, "未找到可用的 tshark，便携包自动装配未启用");
+            }
+            if (localPackage == null && StringUtils.isBlank(config.explicitUrl())) {
+                return TsharkProvisioningReport.failure(attempts, "未找到可用的 tshark，且未配置本地便携包或显式下载地址");
+            }
+            try {
+                Path executable = TsharkArtifactInstaller.installPortable(config, localPackage, progress);
+                Optional<Located> installed = portableLocated(executable, config, attempts);
+                if (installed.isEmpty()) {
+                    return TsharkProvisioningReport.failure(attempts, "便携包已解压，但 tshark 版本自检失败");
+                }
+                TsharkArtifactInstaller.refreshLocator();
+                notifyProgress(progress, "READY", 100, "tshark 便携包已就绪");
+                return TsharkProvisioningReport.success(TsharkProvisioningReport.Source.DOWNLOADED,
+                        executable, installed.get().version(), attempts);
+            } catch (TsharkArtifactInstaller.InstallException exception) {
+                attempts.add(new TsharkProvisioningReport.Attempt("便携包",
+                        localPackage == null ? config.explicitUrl() : localPackage.toString(), false,
+                        exception.getMessage()));
+                return TsharkProvisioningReport.failure(attempts, exception.getMessage());
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * 通过真实版本命令确认定位结果可用。
+     *
+     * @param executable 可执行文件
+     * @param config 执行超时配置
+     * @param attempts 过程记录
+     * @return 可用的位置与版本，自检失败时为空
+     */
+    private Optional<Located> portableLocated(Path executable, TsharkCliConfig config,
+                                              List<TsharkProvisioningReport.Attempt> attempts) {
+        CmdResult result = CmdExecutors.execute(new String[]{executable.toString(), "--version"},
+                config.versionTimeoutSeconds(), TimeUnit.SECONDS);
+        String version = result.getStdout().trim();
+        if (!result.isSuccess() || !version.toLowerCase(Locale.ROOT).contains("tshark")) {
+            attempts.add(new TsharkProvisioningReport.Attempt("版本自检", executable.toString(), false,
+                    result.isTimeout() ? "版本命令超时" : "版本命令失败，退出码 " + result.getExitCode()));
+            return Optional.empty();
+        }
+        String firstLine = version.lines().findFirst().orElse(version);
+        attempts.add(new TsharkProvisioningReport.Attempt("版本自检", executable.toString(), true, firstLine));
+        return Optional.of(new Located(executable, firstLine));
+    }
+
+    /**
+     * 隔离进度订阅方的异常。
+     *
+     * @param progress 回调，可为空
+     * @param stage 阶段
+     * @param percent 总体进度
+     * @param message 动作说明
+     */
+    static void notifyProgress(@Nullable Consumer<ProvisioningProgress> progress, String stage,
+                               int percent, String message) {
+        if (progress != null) {
+            try {
+                progress.accept(new ProvisioningProgress(stage, Math.clamp(percent, 0, 100), message));
+            } catch (RuntimeException exception) {
+                log.debug("tshark 进度订阅失败", exception);
+            }
         }
     }
 

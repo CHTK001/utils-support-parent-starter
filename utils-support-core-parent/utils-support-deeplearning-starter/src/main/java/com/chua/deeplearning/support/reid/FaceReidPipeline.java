@@ -8,6 +8,7 @@ import com.chua.deeplearning.support.utils.ImageCropUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 /**
  * 人脸重识别（Face Re-ID）门面：跨摄像头 / 跨帧识别同一个人。
@@ -143,9 +144,27 @@ public class FaceReidPipeline {
      * @return 观测结果；未检出人脸时 observations 为空
      */
     public ReidResult observe(String cameraId, String sourceId, byte[] imageData) {
+        return observe(cameraId, sourceId, imageData, box -> true);
+    }
+
+    /**
+     * 观察一帧场景图，并在轨迹更新前判定哪些检测框可以参与归并。
+     *
+     * <p>被判定器排除的人脸仍会出现在结果中，但其 {@code trackId} 为空、不会改变轨迹状态。
+     * 这样调用方可以展示或解释低质量检测结果，同时避免它们污染后续的轨迹匹配。</p>
+     *
+     * @param cameraId 摄像头标识
+     * @param sourceId 来源帧标识（同一帧的去重依据）
+     * @param imageData 场景图字节
+     * @param trackEligible 判定当前检测框是否可以更新轨迹
+     * @return 一帧观测结果；未检出人脸时 observations 为空
+     */
+    public ReidResult observe(String cameraId, String sourceId, byte[] imageData,
+                              Predicate<PredictRectangle> trackEligible) {
         if (imageData == null || imageData.length == 0) {
             return new ReidResult(cameraId, sourceId, List.of());
         }
+        Predicate<PredictRectangle> eligibility = trackEligible == null ? box -> true : trackEligible;
         List<PredictRectangle> boxes = detector.detectBoxes(imageData);
         if (boxes.isEmpty()) {
             return new ReidResult(cameraId, sourceId, List.of());
@@ -159,6 +178,10 @@ public class FaceReidPipeline {
             }
             float[] feature = featureExtractor.extract(face);
             if (feature == null || feature.length == 0) {
+                continue;
+            }
+            if (!eligibility.test(box)) {
+                observations.add(new FaceObservation(box, null, 0d, false));
                 continue;
             }
             PersonTrack.Observation observation =

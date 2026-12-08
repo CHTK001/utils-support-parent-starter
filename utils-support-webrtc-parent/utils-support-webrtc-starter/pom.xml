@@ -16,7 +16,6 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
-            <version>${project.version}</version>
         </dependency>
         <!-- webrtc-java：Java 桌面端 WebRTC Native 封装 -->
         <dependency>

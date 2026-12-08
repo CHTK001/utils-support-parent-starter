@@ -218,7 +218,7 @@ index-translate=com.chua.bilibili.support.BilibiliTranslateClient
 | --- | --- |
 | `com.chua:utils-support-common-starter` | `TranslateClient` 接口、`TranslateClientSetting`、SPI 框架 |
 | `com.chua:utils-support-openai-starter` | `OpenAiTranslateClient` 父类及 openai-java SDK（协议栈） |
-| `org.slf4j:slf4j-api` | 日志 |
+| `org.slf4j:slf4j-api` | 日志门面；本模块不直接声明，经 `utils-support-common-starter` 传递，版本由根 POM `slf4j.version` 统一管理 |
 | `org.projectlombok:lombok`（provided） | 编译期生成 |
 
 编译验证：

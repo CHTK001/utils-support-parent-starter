@@ -12,14 +12,10 @@
     <name>Utils Support MongoDB Starter</name>
     <description>MongoDB 官方驱动集成</description>
     <dependencies>
-        <!-- 中间件 SPI 契约：实现 MongoManageProvider（管理面）。 -->
+        <!-- 中间件 SPI 契约：实现 MongoManageProvider（管理面），并传递提供 common 基础工具。 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasource-starter</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-common-starter</artifactId>
         </dependency>
         <!-- 官方同步驱动：管理面要浏览逻辑库/集合、跑只读 shell 查询。
              版本由根 dependencyManagement 托管（5.15.0），此处不重复声明。 -->
