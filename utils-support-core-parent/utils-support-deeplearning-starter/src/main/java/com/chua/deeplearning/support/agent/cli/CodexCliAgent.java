@@ -32,12 +32,36 @@ import java.util.Set;
  * @author CH
  * @since 4.0.0.51
  */
-@Spi(value = "codex-cli", order = -100)
+@Spi("codex-cli")
 public final class CodexCliAgent extends AbstractCliAgent {
 
     /** Creates an adapter without launching or installing the CLI. */
     public CodexCliAgent() {
         super("codex-cli", "codex");
+    }
+
+    /**
+     * Resolves known npm native layouts instead of invoking codex.cmd.
+     *
+     * @param npmDirectory directory containing codex.cmd
+     * @return native executable, or null
+     */
+    @Override
+    protected Path npmExecutable(Path npmDirectory) {
+        boolean arm = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT).contains("aarch64")
+                || System.getProperty("os.arch", "").toLowerCase(Locale.ROOT).contains("arm64");
+        String platform = arm ? "win32-arm64" : "win32-x64";
+        String target = arm ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc";
+        Path root = npmDirectory.resolve("node_modules/@openai/codex");
+        for (Path binary : List.of(
+                root.resolve("node_modules/@openai/codex-" + platform + "/vendor/" + target + "/bin/codex.exe"),
+                root.resolve("node_modules/@openai/codex-" + platform + "/vendor/" + target + "/codex/codex.exe"),
+                root.resolve("vendor/" + target + "/codex/codex.exe"))) {
+            if (Files.isRegularFile(binary)) {
+                return binary;
+            }
+        }
+        return null;
     }
 
     /**
@@ -83,30 +107,6 @@ public final class CodexCliAgent extends AbstractCliAgent {
     }
 
     /**
-     * Resolves known npm native layouts instead of invoking codex.cmd.
-     *
-     * @param npmDirectory directory containing codex.cmd
-     * @return native executable, or null
-     */
-    @Override
-    protected Path npmExecutable(Path npmDirectory) {
-        boolean arm = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT).contains("aarch64")
-                || System.getProperty("os.arch", "").toLowerCase(Locale.ROOT).contains("arm64");
-        String platform = arm ? "win32-arm64" : "win32-x64";
-        String target = arm ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc";
-        Path root = npmDirectory.resolve("node_modules/@openai/codex");
-        for (Path binary : List.of(
-                root.resolve("node_modules/@openai/codex-" + platform + "/vendor/" + target + "/bin/codex.exe"),
-                root.resolve("node_modules/@openai/codex-" + platform + "/vendor/" + target + "/codex/codex.exe"),
-                root.resolve("vendor/" + target + "/codex/codex.exe"))) {
-            if (Files.isRegularFile(binary)) {
-                return binary;
-            }
-        }
-        return null;
-    }
-
-    /**
      * Builds a noninteractive read-only invocation with isolated native tools.
      *
      * @param binary native executable
@@ -132,14 +132,7 @@ public final class CodexCliAgent extends AbstractCliAgent {
         }
         config(argv, "model_provider", "chua-channel");
         config(argv, "model_providers.chua-channel.name", "Agent channel");
-        if (usesNativeApiKey(channel)) {
-            config(argv, "model_providers.chua-channel.env_key", "CHUA_AGENT_API_KEY");
-        }
-        int headerIndex = 0;
-        for (String header : channel.headers().keySet()) {
-            config(argv, "model_providers.chua-channel.env_http_headers." + Json.toJson(header),
-                    "CHUA_AGENT_HTTP_HEADER_" + headerIndex++);
-        }
+        config(argv, "model_providers.chua-channel.env_key", "CHUA_AGENT_API_KEY");
         // Codex 0.172 removed the chat wire API; responses is the only supported value.
         config(argv, "model_providers.chua-channel.wire_api", "responses");
         String catalog = System.getProperty("deeplearning.cli.codex-cli.model-catalog");
@@ -209,21 +202,15 @@ public final class CodexCliAgent extends AbstractCliAgent {
     protected Map<String, String> environment(Channel channel, Path stateDirectory) throws IOException {
         Path nativeHome = owned(stateDirectory, "codex-home");
         Files.createDirectories(nativeHome);
-        Map<String, String> environment = new LinkedHashMap<>(proxyEnvironment(channel));
-        if (usesNativeApiKey(channel)) environment.put("CHUA_AGENT_API_KEY", channel.key());
+        Map<String, String> environment = new LinkedHashMap<>(4);
+        environment.put("CHUA_AGENT_API_KEY", channel.key());
         AgentToolMcpServer bridge = decisionToolServer();
         if (bridge != null) {
+            // 决策桥令牌只经环境变量下发，不进命令行。
             environment.put(AgentDecisionMcp.BEARER_ENV, bridge.token());
         }
         environment.put("CODEX_HOME", nativeHome.toString());
-        int headerIndex = 0;
-        for (String value : channel.headers().values()) environment.put("CHUA_AGENT_HTTP_HEADER_" + headerIndex++, value);
         return environment;
-    }
-
-    /** @param channel explicit channel @return whether native bearer authentication is not overridden */
-    private boolean usesNativeApiKey(Channel channel) {
-        return channel.authHeader() == null && !channel.headers().containsKey("Authorization");
     }
 
     /**
