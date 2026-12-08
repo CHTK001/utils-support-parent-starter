@@ -1,6 +1,7 @@
 package com.chua.openai.support;
 
 import com.chua.common.support.ai.AiUsage;
+import com.chua.common.support.ai.chat.AuthHeaders;
 import com.chua.common.support.ai.chat.ChatCall;
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ChatClientSetting;
@@ -18,11 +19,14 @@ import com.chua.common.support.ai.skill.SkillPrompt;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.lang.json.JsonNode;
 import com.chua.common.support.spi.annotations.Spi;
+import com.chua.common.support.network.ip.pool.IpEntry;
+import com.chua.common.support.network.ip.pool.IpPool;
 import com.chua.common.support.utils.CollectionUtils;
 import com.chua.common.support.utils.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
@@ -179,6 +183,14 @@ public class OpenAiResponsesChatClient implements ChatClient {
      * 正在执行请求的线程，用于客户端级取消。
      */
     private final Set<Thread> actives = ConcurrentHashMap.newKeySet();
+
+    /**
+     * 复用的 HTTP 客户端。
+     *
+     * <p>{@link HttpClient} 线程安全且自管连接池，每次请求新建会丢掉连接复用
+     * （每个流式请求都要重新 TCP/TLS 握手）。配置在构造期固定，惰性创建一次即可。</p>
+     */
+    private volatile HttpClient sharedHttpClient;
 
     /**
      * 构造客户端。
@@ -469,6 +481,18 @@ public class OpenAiResponsesChatClient implements ChatClient {
     }
 
     /**
+     * 关闭客户端：释放复用的 HTTP 连接池与内部线程。
+     */
+    @Override
+    public void close() {
+        HttpClient current = sharedHttpClient;
+        sharedHttpClient = null;
+        if (current != null) {
+            current.shutdownNow();
+        }
+    }
+
+    /**
      * 发送一次请求。
      *
      * @param prompt    用户输入
@@ -492,21 +516,34 @@ public class OpenAiResponsesChatClient implements ChatClient {
     private Result call(String prompt, boolean streaming, Consumer<ChatResponse> consumer) throws Exception {
         long start = System.currentTimeMillis();
         HttpRequest request = request(prompt, streaming);
-        HttpClient client = httpClient();
-        if (streaming) {
-            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IllegalStateException("OpenAI Responses 流式请求失败: HTTP " + response.statusCode()
-                        + " " + readBody(response.body()));
+        // IP 轮换：从池中借出出口条目时按该条目临时构建客户端（共享客户端代理固化，无法按调用轮换）
+        IpPool ipPool = setting == null ? null : setting.getIpPool();
+        IpEntry ipEntry = ipPool == null ? null : ipPool.borrow();
+        boolean healthy = false;
+        try {
+            HttpClient client = ipEntry != null ? buildHttpClient(ipEntry.proxyString()) : httpClient();
+            if (streaming) {
+                HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                    throw new IllegalStateException("OpenAI Responses 流式请求失败: HTTP " + response.statusCode()
+                            + " " + readBody(response.body()));
+                }
+                healthy = true;
+                return readStream(response.body(), start, consumer);
             }
-            return readStream(response.body(), start, consumer);
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new IllegalStateException("OpenAI Responses 请求失败: HTTP " + response.statusCode()
+                        + " " + response.body());
+            }
+            healthy = true;
+            return readResponse(Json.parse(response.body()), start);
+        } finally {
+            // 归还轮换 IP（失败累计达阈值时由池剔除）
+            if (ipEntry != null && ipPool != null) {
+                ipPool.release(ipEntry, healthy);
+            }
         }
-        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IllegalStateException("OpenAI Responses 请求失败: HTTP " + response.statusCode()
-                    + " " + response.body());
-        }
-        return readResponse(Json.parse(response.body()), start);
     }
 
     /**
@@ -517,6 +554,15 @@ public class OpenAiResponsesChatClient implements ChatClient {
      * @return HTTP 请求
      */
     protected HttpRequest request(String prompt, boolean streaming) {
+        // 认证方案显式要求凭据（bearer / api_key / oauth）却没给 Key 时快速失败，
+        // 避免发出无认证头的请求只拿到上游 401；空方案或 none 视为免鉴权。
+        if (setting != null
+                && StringUtils.isBlank(setting.getAppKey())
+                && StringUtils.isNotBlank(setting.getAuthScheme())
+                && !AuthHeaders.isNone(setting.getAuthScheme())) {
+            throw new IllegalStateException("未配置 API Key：authScheme=" + setting.getAuthScheme()
+                    + " 需要凭据，请在渠道配置中绑定 appKey");
+        }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", StringUtils.isBlank(model) ? defaultModel() : model);
         String instructions = instructions();
@@ -1081,20 +1127,73 @@ public class OpenAiResponsesChatClient implements ChatClient {
     }
 
     /**
-     * 构造 HTTP 客户端。
+     * 返回复用的 HTTP 客户端。
      *
      * @return HTTP 客户端
      */
     private HttpClient httpClient() {
+        HttpClient current = sharedHttpClient;
+        if (current != null) {
+            return current;
+        }
+        synchronized (this) {
+            if (sharedHttpClient == null) {
+                sharedHttpClient = buildHttpClient();
+            }
+            return sharedHttpClient;
+        }
+    }
+
+    /**
+     * 按当前配置构造 HTTP 客户端（仅首次调用）。
+     *
+     * @return HTTP 客户端
+     */
+    /**
+     * 按当前配置构造 HTTP 客户端（仅首次调用）。
+     *
+     * @return HTTP 客户端
+     */
+    private HttpClient buildHttpClient() {
+        return buildHttpClient(null);
+    }
+
+    /**
+     * 构造 HTTP 客户端；轮换条目非空时按该条目代理构建一次性客户端。
+     *
+     * @param proxyOverride 轮换借出的代理地址（http://host:port / socks5://host:port），
+     *                      非空时优先于 {@code setting.getProxy()}；为 null 用静态配置
+     * @return HTTP 客户端
+     */
+    private HttpClient buildHttpClient(String proxyOverride) {
         HttpClient.Builder builder = HttpClient.newBuilder().connectTimeout(timeout());
-        if (setting != null && StringUtils.isNotBlank(setting.getProxy())) {
-            String value = setting.getProxy().trim();
-            String hostPort = value.replaceFirst("^[a-zA-Z0-9+.-]+://", "");
+        String value = StringUtils.isNotBlank(proxyOverride) ? proxyOverride.trim()
+                : (setting != null ? setting.getProxy() : null);
+        if (StringUtils.isNotBlank(value)) {
+            String hostPort = value.trim().replaceFirst("^[a-zA-Z0-9+.-]+://", "");
             int index = hostPort.lastIndexOf(':');
             if (index > 0) {
                 try {
-                    builder.proxy(ProxySelector.of(new InetSocketAddress(hostPort.substring(0, index),
-                            Integer.parseInt(hostPort.substring(index + 1)))));
+                    String scheme = value.trim().toLowerCase();
+                    if (scheme.startsWith("socks")) {
+                        final String socksHost = hostPort.substring(0, index);
+                        final int socksPort = Integer.parseInt(hostPort.substring(index + 1));
+                        builder.proxy(new ProxySelector() {
+                            @Override
+                            public List<java.net.Proxy> select(URI uri) {
+                                return List.of(new java.net.Proxy(java.net.Proxy.Type.SOCKS,
+                                        new InetSocketAddress(socksHost, socksPort)));
+                            }
+
+                            @Override
+                            public void connectFailed(URI uri, java.net.SocketAddress sa, IOException e) {
+                                // 连接失败由 send() 抛出，这里不处理
+                            }
+                        });
+                    } else {
+                        builder.proxy(ProxySelector.of(new InetSocketAddress(hostPort.substring(0, index),
+                                Integer.parseInt(hostPort.substring(index + 1)))));
+                    }
                 } catch (RuntimeException failure) {
                     log.warn("[OpenAiResponses] 代理配置无效，按直连处理: {}", value);
                 }

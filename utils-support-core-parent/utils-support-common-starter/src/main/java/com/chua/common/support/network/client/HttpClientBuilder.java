@@ -3,6 +3,8 @@ package com.chua.common.support.network.client;
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.network.http.HttpHeader;
 import com.chua.common.support.network.http.HttpMethod;
+import com.chua.common.support.network.ip.pool.IpPool;
+import com.chua.common.support.network.ip.pool.IpPoolHttpInterceptor;
 import reactor.core.publisher.Mono;
 
 import java.net.URLEncoder;
@@ -149,6 +151,11 @@ public class HttpClientBuilder {
      * 自定义重定向处理器
      */
     private java.util.function.Consumer<ClientResponse> redirectHandler;
+
+    /**
+     * IP 池（null = 不启用轮换）。设置且未显式配置代理时，每个请求挂轮换拦截器。
+     */
+    private IpPool ipPool;
 
     /**
      * 请求方法，默认为 GET
@@ -792,6 +799,48 @@ public class HttpClientBuilder {
     }
 
     /**
+     * 挂载 IP 池启用自动轮换。
+     *
+     * <p>设置且未显式配置 {@link #proxy(String, int)} 时，每个请求从池中借出一个
+     * 出口 IP 作为代理发出；显式代理优先于轮换。socks5 条目在 HTTP 客户端侧
+     * 无法表达，借用时跳过。</p>
+     *
+     * @param pool IP 池，null 清除轮换
+     * @return 当前构建器（链式调用）
+     */
+    public HttpClientBuilder ipPool(IpPool pool) {
+        this.ipPool = pool;
+        return this;
+    }
+
+    /**
+     * 解析请求级拦截器：轮换（设置代理）在前、用户拦截器在后，二者皆无时返回 null。
+     *
+     * @return 解析后的拦截器；均未设置时为 null
+     */
+    private HttpInterceptor resolveRequestInterceptor() {
+        if (ipPool == null || StringUtils.isNotEmpty(proxyHost)) {
+            return interceptor;
+        }
+        if (interceptor == null) {
+            return new IpPoolHttpInterceptor(ipPool);
+        }
+        IpPoolHttpInterceptor rotation = new IpPoolHttpInterceptor(ipPool);
+        HttpInterceptor user = interceptor;
+        return (chain, request) -> rotation.intercept(new HttpInterceptor.Chain() {
+            @Override
+            public ClientRequest request() {
+                return request;
+            }
+
+            @Override
+            public ClientResponse proceed(ClientRequest req) throws Exception {
+                return user.intercept(chain, req);
+            }
+        }, request);
+    }
+
+    /**
      * 设置请求级拦截器（仅对当前构建的请求生效）。
      *
      * <p>请求级拦截器优先级低于客户端级应用层拦截器（{@code HttpClient.addInterceptor}），
@@ -851,7 +900,7 @@ public class HttpClientBuilder {
         request.setReadTimeout(readTimeout);
         request.setKeepAliveTimeout(keepAliveTimeout);
         request.setProxy(proxyHost, proxyPort);
-        request.setInterceptor(interceptor);
+        request.setInterceptor(resolveRequestInterceptor());
         return HttpClientFactory.getClient().execute(request);
     }
 

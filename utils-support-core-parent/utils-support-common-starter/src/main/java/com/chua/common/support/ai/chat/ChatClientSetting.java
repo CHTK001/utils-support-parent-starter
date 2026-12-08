@@ -1,6 +1,7 @@
 package com.chua.common.support.ai.chat;
 
 import com.chua.common.support.ai.chat.route.RouteTarget;
+import com.chua.common.support.network.ip.pool.IpPool;
 import lombok.Builder;
 import lombok.Data;
 
@@ -17,7 +18,7 @@ import java.util.Map;
  * @since 2026/07/15
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
 public class ChatClientSetting {
 
     /**
@@ -130,6 +131,15 @@ public class ChatClientSetting {
      * </ul>
      */
     private String proxy;
+
+    /**
+     * IP 池（null = 不启用轮换）。
+     *
+     * <p>设置后每次调用从池借出一个出口 IP 作为代理，优先于 {@link #proxy} 静态配置；
+     * 池空时回落 {@link #proxy}，再无则直连。条目协议支持 http 与 socks5
+     * （经 {@link com.chua.common.support.network.ip.pool.IpEntry#proxyString()} 表达）。</p>
+     */
+    private IpPool ipPool;
 
     /**
      * 请求超时时间（毫秒）

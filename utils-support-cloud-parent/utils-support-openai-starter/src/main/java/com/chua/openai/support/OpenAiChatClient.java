@@ -16,6 +16,8 @@ import com.chua.common.support.ai.chat.ChatSyncResponse;
 import com.chua.common.support.ai.chat.ChatTool;
 import com.chua.common.support.ai.chat.ChatToolCallData;
 import com.chua.common.support.ai.probe.ProbeReport;
+import com.chua.common.support.network.ip.pool.IpEntry;
+import com.chua.common.support.network.ip.pool.IpPool;
 import com.chua.common.support.spi.annotations.Spi;
 import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
@@ -79,16 +81,13 @@ import com.chua.common.support.utils.CollectionUtils;
  *               System.out.print(response.getContent());
  *           }
  *       });
- * }</pre>*               System.out.print(response.getContent());
- *           }
- *       });
  * }</pre>
  *
  * @author CH
  * @since 4.0.0.42
  */
 @Slf4j
-@Spi({"openai", "siliconflow", "sensetime", "github", "gitee", "dots", "kilo", "opencode", "pollinations", "custom", "qianfan"})
+@Spi({"openai", "siliconflow", "sensetime", "sensenova", "github", "gitee", "dots", "kilo", "opencode", "pollinations", "custom", "qianfan", "groq"})
 public class OpenAiChatClient implements ChatClient {
 
     /**
@@ -576,13 +575,6 @@ public class OpenAiChatClient implements ChatClient {
     */
     @Override
     public void chat(String prompt, Consumer<ChatResponse> consumer) {
-        /**
-         * chat
-         * @param ( 参数
-         * @param consumer 参数
-         * @param prompt 参数
-         * @return 返回值
-        */
         chat(prompt, consumer, () -> {
         }, e -> {
             throw new RuntimeException("对话请求失败: " + e.getMessage(), e);
@@ -616,6 +608,21 @@ public class OpenAiChatClient implements ChatClient {
                         Runnable onComplete, Consumer<Throwable> onError, boolean streaming) {
         String actualBaseUrl = normalizeBaseUrl();
         String actualApiKey = setting.getAppKey();
+
+        // 认证方式显式要求凭据（bearer / api_key / oauth）却没给 Key 时快速失败：
+        // 否则会发出不带认证头的请求，只在上游得到 401，排查成本高。
+        // authScheme 为空或 none 属免鉴权渠道（如 pollinations 匿名层、本地网关），照常放行。
+        if (StringUtils.isBlank(actualApiKey) && requiresApiKey(setting.getAuthScheme())) {
+            IllegalStateException failure = new IllegalStateException(
+                    "未配置 API Key：authScheme=" + setting.getAuthScheme()
+                            + " 需要凭据，请在渠道配置中绑定 appKey");
+            consumer.accept(ChatResponse.builder()
+                    .state(ChatResponse.State.ERROR)
+                    .errorMessage(failure.getMessage())
+                    .build());
+            onError.accept(failure);
+            return;
+        }
 
  // 构建 打开AI 请求参数
         ChatCompletionCreateParams.Builder paramsBuilder = ChatCompletionCreateParams.builder()
@@ -742,6 +749,10 @@ public class OpenAiChatClient implements ChatClient {
 
         OpenAIClient client = null;
         StreamResponse<ChatCompletionChunk> streamResponse = null;
+        // IP 轮换：从池中借出的出口条目，finally 中按成败归还
+        IpEntry ipEntry = null;
+        IpPool ipPool = setting == null ? null : setting.getIpPool();
+        boolean ipFailed = false;
         try {
  // 构建 打开AI HTTP 客户端
             OpenAIOkHttpClient.Builder clientBuilder = OpenAIOkHttpClient.builder()
@@ -770,10 +781,17 @@ public class OpenAiChatClient implements ChatClient {
                 clientBuilder.apiKey(actualApiKey);
             }
 
-            // 配置 HTTP 代理
-            String proxyStr = setting.getProxy();
-            if (StringUtils.isNotBlank(proxyStr)) {
-                clientBuilder.proxy(resolveProxy(proxyStr));
+            // 配置 HTTP 代理：IP 池轮换优先，其次静态 proxy，最后直连
+            if (ipPool != null) {
+                ipEntry = ipPool.borrow();
+            }
+            if (ipEntry != null) {
+                clientBuilder.proxy(resolveProxy(ipEntry.proxyString()));
+            } else {
+                String proxyStr = setting.getProxy();
+                if (StringUtils.isNotBlank(proxyStr)) {
+                    clientBuilder.proxy(resolveProxy(proxyStr));
+                }
             }
             // 配置自定义请求头（认证头由上面统一处理，同名键跳过以免重复）
             Map<String, String> headers = this.extraHeaders != null ? this.extraHeaders
@@ -977,6 +995,7 @@ public class OpenAiChatClient implements ChatClient {
             onComplete.run();
 
         } catch (Exception e) {
+            ipFailed = true;
             log.error("OpenAI 对话请求失败: {}", e.getMessage(), e);
             // 发送错误事件
             consumer.accept(ChatResponse.builder()
@@ -999,6 +1018,10 @@ public class OpenAiChatClient implements ChatClient {
                 } catch (Exception e) {
                     log.debug("关闭 OpenAI 客户端失败", e);
                 }
+            }
+            // 归还轮换 IP（失败累计达阈值时由池剔除）
+            if (ipEntry != null && ipPool != null) {
+                ipPool.release(ipEntry, !ipFailed);
             }
         }
     }
@@ -1147,6 +1170,20 @@ public class OpenAiChatClient implements ChatClient {
             url = url.substring(0, url.length() - 1);
         }
         return url;
+    }
+
+    /**
+     * 认证方案是否要求凭据
+     *
+     * <p>{@code authScheme} 为空或 {@code none} 属免鉴权渠道（如 pollinations 匿名层、
+     * 本地网关），无 Key 也照常放行；显式声明 {@code bearer / api_key / oauth} 却
+     * 没有 Key 时属于配置缺失，应在本地快速失败而不是等上游回 401。</p>
+     *
+     * @param authScheme 认证方案
+     * @return true 表示必须提供 API Key
+     */
+    private static boolean requiresApiKey(String authScheme) {
+        return StringUtils.isNotBlank(authScheme) && !AuthHeaders.isNone(authScheme);
     }
 
     /**

@@ -60,7 +60,7 @@
 ### 1.3 规模
 
 - Java 源文件约 **2090** 个，顶层包 **57** 个。
-- SPI 扩展声明文件 **59** 个（`src/main/resources/META-INF/extensions/`）。
+- SPI 扩展声明文件 **62** 个（`src/main/resources/META-INF/extensions/`）。
 - 同时内置 GraalVM `native-image` 的 `reflect-config.json` / `proxy-config.json` / `resource-config.json`。
 
 ### 1.4 常用能力速查
@@ -1012,7 +1012,7 @@ my-http=com.example.MyExecutor
 
 注册后即可 `HttpClientFactory.getClient("my-http")`；`DefaultHttpClient` 会自动套上应用层/网络层拦截器链。
 
-其它能力：`connectTimeout` / `readTimeout` / `keepAliveTimeout`、`proxy(host, port)`、`interceptor(...)`、`onRedirect(...)`、`path(...)`、`params(Map)`、`method(HttpMethod)`、`CollapseHttpClient`（请求合并）、`TtlResponseCache`（TTL 缓存）、`HttpApiFactory`（接口式声明）。
+其它能力：`connectTimeout` / `readTimeout` / `keepAliveTimeout`、`proxy(host, port)`、`ipPool(pool)`（出口 IP 轮换，见 7.1.1）、`interceptor(...)`、`onRedirect(...)`、`path(...)`、`params(Map)`、`method(HttpMethod)`、`CollapseHttpClient`（请求合并）、`TtlResponseCache`（TTL 缓存）、`HttpApiFactory`（接口式声明）。
 
 #### 失败自动重试
 
@@ -1031,6 +1031,43 @@ ClientResponse resp = HttpClientFactory.of("https://api.example.com/users")
 - 退避：指数退避，200ms 起步、上限 2s，叠加随机抖动；响应带 `Retry-After` 头时优先采用（上限 5s）；
 - 重试发生在拦截器链最内层，拦截器与回调不会随重试重复执行；
 - 异步 `getAsync()` 等同样支持重试（在调度线程上串行重试）。
+
+#### 出口 IP 轮换（`network.ip.pool`）
+
+`IpPool` 管理一批出口 IP（代理地址），按策略借出/归还，来源二选一：SPI 聚合全部 `IpCollector` 实现，或手工注入条目清单。采集器 SPI 契约在 `network.ip.pool.IpCollector`（默认 `none` = 空采集器，真实采集器如代理服务商 API / 静态名单 / 隧道服务由各 starter 用独立 SPI 名注册，不得抢占默认名）：
+
+```text
+src/main/resources/META-INF/extensions/com.chua.common.support.network.ip.pool.IpCollector
+proxy-api=com.example.ProxyApiIpCollector
+```
+
+```java
+import com.chua.common.support.network.ip.pool.IpPool;
+import com.chua.common.support.network.ip.pool.IpEntry;
+
+// SPI 聚合：自动装载全部 IpCollector 实现
+try (IpPool pool = IpPool.create()) {
+    IpEntry ip = pool.borrow();          // ROUND_ROBIN 轮转；池空返回 null，不得伪造
+    if (ip == null) {
+        throw new IllegalStateException("无可用出口 IP");
+    }
+    try {
+        // ip.proxyString() = http://host:port 或 socks5://host:port
+    } finally {
+        pool.release(ip, true);          // 失败传 false，累计达阈值（默认 3 次）剔除
+    }
+}
+```
+
+HTTP 客户端挂载轮换（未显式 `proxy(...)` 时每个请求借出一个出口 IP；显式代理优先；socks5 条目在 HTTP 客户端侧跳过借用；池空不阻断请求）：
+
+```java
+ClientResponse resp = HttpClientFactory.of("https://api.example.com")
+        .ipPool(IpPool.create())
+        .get();
+```
+
+`ChatClientSetting#ipPool` 同口径：OpenAI 系客户端（`openai` / `openai-response`）每次调用从池借出出口 IP 作为代理，优先于静态 `proxy`，池空回落静态代理、再回落直连；socks5 条目在 JDK HttpClient 侧按 SOCKS 代理生效。
 
 ### 7.2 服务端（`network.server`）
 
@@ -1575,7 +1612,7 @@ tcpProxy.start();
 | `network.sse` | `SseClient` / `JdkSseClient`、`SseConnection`、`SseEvent`、`SseListener`，SSE 长连接与事件解析；支持自动重连：指数退避（3s 起步、上限 30s）、服务端 `retry:` 字段优先（上限 60s）、`Last-Event-ID` 断点续传、仅 `5xx`/`429` 触发重连、`SseListener.onReconnect(attempt, delayMillis)` 回调 |
 | `network.dns` | DNS 三件套：`DnsProvider`（记录管理/DDNS，阿里/腾讯/Cloudflare 等由 starter 实现）+ `DnsResolverProvider`（解析客户端，内置 `jndi`）+ `DnsServerProvider`（内嵌服务端，内置 `simple`），见 7.12 |
 | `network.ntp` | `NtpServer` / `NtpClient`：SNTP 时间同步（RFC 2030），见 7.13 |
-| `network.ip` | `IpLocation`、`IpPosition`、`GeoCity`、`GeoSetting`（IP 归属地） |
+| `network.ip` | `IpLocation`、`IpPosition`、`GeoCity`、`GeoSetting`（IP 归属地）；`ip.pool`：`IpPool`、`IpEntry`、`IpCollector`（SPI 采集器，默认 `none` 空采集器）+ `IpPoolHttpInterceptor`（HTTP 轮换拦截器），见 7.1.1 |
 | `network.ssl` | `JdkCertificateProvider`、`TlsKeyLogDecoder`（TLS 解密调试） |
 | `network.syslog` | Syslog 服务端/客户端：UDP/TCP 传输、RFC 5424 / RFC 3164 双格式（见 7.8） |
 | `network.sip` | `SipServer`、SIP 压缩器 |
@@ -2785,6 +2822,7 @@ try (CmdSession session = CmdExecutors.getExecutor().open(
 | `network.dns.DnsServerProvider` | `simple`（`SimpleDnsServer`） |
 | `network.download.DownloadService` | `default`、`aria2` |
 | `network.download.extractor.Extractor` | `zip`、`tar`、`tar.gz`、`tgz`、`gz` |
+| `network.ip.pool.IpCollector` | `none`（默认空采集器，`@SpiDefault`）；真实采集器由各 starter 独立注册，不得抢占默认名 |
 | `network.rpc.RpcClient` / `RpcServer` | `native` |
 | `scatter.ScatterRemoteClient` | `tcp`、`udp` |
 | `ai.chat.ChatClient` | `memory`（+ 各 cloud starter） |
