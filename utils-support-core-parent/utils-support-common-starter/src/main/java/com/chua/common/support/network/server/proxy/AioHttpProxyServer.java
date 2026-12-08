@@ -64,6 +64,11 @@ public class AioHttpProxyServer extends AbstractServer {
     private static final int RELAY_BUF_POOL_MAX = 64;
 
     /**
+     * 数字转 ASCII 的线程本地暂存（20 位足够 long）。
+     */
+    private static final ThreadLocal<byte[]> TL_DIGITS = ThreadLocal.withInitial(() -> new byte[20]);
+
+    /**
      * 从池中取 16K 直接缓冲,池空则新分配。
      *
      * @return 直接缓冲
@@ -117,6 +122,162 @@ public class AioHttpProxyServer extends AbstractServer {
         } else {
             closeQuietly(ch);
         }
+    }
+
+    /**
+     * 将 ASCII 字符串写入字节数组。
+     *
+     * @param buf 目标数组
+     * @param p   写入位置
+     * @param s   ASCII 字符串
+     * @return 写入后的位置
+     */
+    private static int writeAscii(byte[] buf, int p, String s) {
+        int n = s.length();
+        for (int i = 0; i < n; i++) {
+            buf[p++] = (byte) s.charAt(i);
+        }
+        return p;
+    }
+
+    /**
+     * 写入 CRLF。
+     *
+     * @param buf 目标数组
+     * @param p   写入位置
+     * @return 写入后的位置
+     */
+    private static int writeCrlf(byte[] buf, int p) {
+        buf[p++] = '\r';
+        buf[p++] = '\n';
+        return p;
+    }
+
+    /**
+     * 将 int 以十进制写入字节数组。
+     *
+     * @param buf 目标数组
+     * @param p   写入位置
+     * @param v   数值
+     * @return 写入后的位置
+     */
+    private static int writeIntAscii(byte[] buf, int p, int v) {
+        return writeLongAscii(buf, p, v);
+    }
+
+    /**
+     * 将 long 以十进制写入字节数组。
+     *
+     * @param buf 目标数组
+     * @param p   写入位置
+     * @param v   数值
+     * @return 写入后的位置
+     */
+    private static int writeLongAscii(byte[] buf, int p, long v) {
+        if (v == 0) {
+            buf[p++] = '0';
+            return p;
+        }
+        if (v < 0) {
+            buf[p++] = '-';
+            v = -v;
+        }
+        // 最长 19 位，够 long 用
+        byte[] tmp = TL_DIGITS.get();
+        int i = tmp.length;
+        while (v > 0) {
+            tmp[--i] = (byte) ('0' + (v % 10));
+            v /= 10;
+        }
+        int n = tmp.length - i;
+        System.arraycopy(tmp, i, buf, p, n);
+        return p + n;
+    }
+
+    /**
+     * 查找 {@code \r\n} 的位置。
+     *
+     * @param s   源串
+     * @param from 起始下标
+     * @param to   结束下标（不含）
+     * @return CRLF 中 CR 的下标，未找到返回 -1
+     */
+    private static int indexOfCrlf(String s, int from, int to) {
+        for (int i = from; i + 1 < to; i++) {
+            if (s.charAt(i) == '\r' && s.charAt(i + 1) == '\n') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * ASCII 大小写不敏感前缀比较（整段字符串）。
+     *
+     * @param s      源串
+     * @param prefix 前缀
+     * @return 是否匹配
+     */
+    private static boolean startsWithAsciiIgnoreCase(String s, String prefix) {
+        return startsWithAsciiIgnoreCase(s, 0, s.length(), prefix);
+    }
+
+    /**
+     * ASCII 大小写不敏感前缀比较（指定区间）。
+     *
+     * @param s      源串
+     * @param from   起始下标
+     * @param to     结束下标（不含）
+     * @param prefix 前缀
+     * @return 是否匹配
+     */
+    private static boolean startsWithAsciiIgnoreCase(String s, int from, int to, String prefix) {
+        int n = prefix.length();
+        if (to - from < n) {
+            return false;
+        }
+        for (int i = 0; i < n; i++) {
+            if (asciiLower(s.charAt(from + i)) != asciiLower(prefix.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * ASCII 大小写不敏感包含判断（指定区间）。
+     *
+     * @param s    源串
+     * @param from 起始下标
+     * @param to   结束下标（不含）
+     * @param word 目标串
+     * @return 是否包含
+     */
+    private static boolean containsAsciiIgnoreCase(String s, int from, int to, String word) {
+        int n = word.length();
+        for (int i = from; i + n <= to; i++) {
+            boolean hit = true;
+            for (int j = 0; j < n; j++) {
+                if (asciiLower(s.charAt(i + j)) != asciiLower(word.charAt(j))) {
+                    hit = false;
+                    break;
+                }
+            }
+            if (hit) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * ASCII 转小写（非 ASCII 原样返回）。
+     *
+     * @param c 字符
+     * @return 小写字符
+     */
+    private static char asciiLower(char c) {
+        return (c >= 'A' && c <= 'Z') ? (char) (c + 32) : c;
     }
 
     /**
@@ -242,6 +403,11 @@ public class AioHttpProxyServer extends AbstractServer {
             finishClient(ctx);
             return;
         }
+        // 管线化：上一轮 read 已把后续请求带回来了，直接解析，不再发起 read。
+        // 这条路径省掉一次 read 系统调用与一次完成端口唤醒，是锁步客户端拿不到的收益。
+        if (routeFromPending(ctx)) {
+            return;
+        }
         ctx.clientBuf.clear();
         ctx.client.read(ctx.clientBuf, ctx.clientBuf,
                 new CompletionHandler<Integer, ByteBuffer>() {
@@ -268,6 +434,91 @@ public class AioHttpProxyServer extends AbstractServer {
                         finishClient(ctx);
                     }
                 });
+    }
+
+    /**
+     * 尝试用已到达的残留字节解析下一请求（HTTP/1.1 管线化）。
+     *
+     * @param ctx 上下文，不允许为 null
+     * @return true 表示已接管（已路由或已关闭），调用方不得再发起 read
+     */
+    private boolean routeFromPending(ClientCtx ctx) {
+        if (ctx.pendingReqLen <= 0) {
+            return false;
+        }
+        byte[] pending = ctx.pendingReqBytes;
+        int len = ctx.pendingReqLen;
+        // 先清零：route 内部会按「请求体之后还有没有剩余」重新写入新的残留
+        ctx.pendingReqLen = 0;
+        ByteBuffer buf = ByteBuffer.wrap(pending, 0, len);
+        HeadParser.Result r = ctx.parser.feed(buf);
+        if (r == HeadParser.Result.NEED_MORE) {
+            // 半包：字节已进解析器累加器，剩下的由正常 read 补齐
+            return false;
+        }
+        if (r == HeadParser.Result.ERROR) {
+            finishClient(ctx);
+            return true;
+        }
+        int rest = buf.remaining();
+        byte[] leftover = new byte[rest];
+        buf.get(leftover);
+        route(ctx, ctx.parser.head(), leftover);
+        return true;
+    }
+
+    /**
+     * 追加「尚未解析的客户端请求字节」。
+     *
+     * @param ctx 上下文，不允许为 null
+     * @param src 源数组，不允许为 null
+     * @param off 起始偏移
+     * @param len 长度
+     */
+    private void appendPendingRequest(ClientCtx ctx, byte[] src, int off, int len) {
+        if (len <= 0) {
+            return;
+        }
+        int have = ctx.pendingReqLen;
+        byte[] dst = ctx.pendingReqBytes;
+        if (dst == null || dst.length < have + len) {
+            dst = new byte[have + len + 256];
+            if (have > 0 && ctx.pendingReqBytes != null) {
+                System.arraycopy(ctx.pendingReqBytes, 0, dst, 0, have);
+            }
+            ctx.pendingReqBytes = dst;
+        }
+        System.arraycopy(src, off, dst, have, len);
+        ctx.pendingReqLen = have + len;
+    }
+
+    /**
+     * 把请求体中继时读超量的字节转入待解析队列。
+     *
+     * <p>请求体方向原来不传 overflow，管线化客户端随后的请求会被丢弃；
+     * 响应体方向早已按粘包处理，这里补齐对称性。</p>
+     *
+     * @param ctx 上下文，不允许为 null
+     */
+    private void captureClientOverflow(ClientCtx ctx) {
+        ByteBuffer overflow = ctx.clientOverflowBuf;
+        if (overflow.position() <= 0) {
+            return;
+        }
+        overflow.flip();
+        int n = overflow.remaining();
+        int have = ctx.pendingReqLen;
+        byte[] dst = ctx.pendingReqBytes;
+        if (dst == null || dst.length < have + n) {
+            dst = new byte[have + n];
+            if (have > 0 && ctx.pendingReqBytes != null) {
+                System.arraycopy(ctx.pendingReqBytes, 0, dst, 0, have);
+            }
+            ctx.pendingReqBytes = dst;
+        }
+        overflow.get(dst, have, n);
+        ctx.pendingReqLen = have + n;
+        overflow.clear();
     }
 
     /**
@@ -434,58 +685,84 @@ public class AioHttpProxyServer extends AbstractServer {
     private void sendRequest(ClientCtx ctx, AsynchronousSocketChannel backend,
 
                              RequestHead head, byte[] leftover) {
-        try {
         ctx.backend = backend;
         ctx.backendHost = head.host;
         ctx.backendPort = head.port;
         ctx.lastKeepAlive = head.keepAlive;
-        ByteArrayOutputStream req = new ByteArrayOutputStream(256);
-        req.write((head.method + " " + head.extractOriginForm()
-                + " HTTP/1.1\r\n").getBytes(StandardCharsets.US_ASCII));
+        // 直接序列化进 byte[]：旧实现每条头都用 String 拼接 + getBytes 再写进
+        // ByteArrayOutputStream，最后还要 toByteArray() 复制一次，单请求固定开销大。
+        byte[] buf = ctx.headBuf;
+        int cap = 256 + head.headers.size() * 48;
+        if (buf == null || buf.length < cap) {
+            buf = new byte[cap];
+            ctx.headBuf = buf;
+        }
+        int p = 0;
+        p = writeAscii(buf, p, head.method);
+        buf[p++] = ' ';
+        String origin = head.extractOriginForm();
+        p = writeAscii(buf, p, origin);
+        p = writeAscii(buf, p, " HTTP/1.1\r\n");
         boolean hasHost = false;
         for (String line : head.headers) {
-            String lower = line.toLowerCase();
-            if (lower.startsWith("host:")) {
+            if (startsWithAsciiIgnoreCase(line, "host:")) {
                 hasHost = true;
-                req.write(("Host: " + head.host + ":" + head.port
-                        + "\r\n").getBytes(StandardCharsets.US_ASCII));
-            } else if (lower.startsWith("proxy-")
-                    || lower.startsWith("connection:")
-                    || lower.startsWith("content-length:")) {
+                p = writeAscii(buf, p, "Host: ");
+                p = writeAscii(buf, p, head.host);
+                buf[p++] = ':';
+                p = writeIntAscii(buf, p, head.port);
+                p = writeCrlf(buf, p);
+            } else if (startsWithAsciiIgnoreCase(line, "proxy-")
+                    || startsWithAsciiIgnoreCase(line, "connection:")
+                    || startsWithAsciiIgnoreCase(line, "content-length:")) {
                 // 剥离逐跳头与长度头(长度单独补)
             } else {
-                req.write((line + "\r\n").getBytes(StandardCharsets.US_ASCII));
+                p = writeAscii(buf, p, line);
+                p = writeCrlf(buf, p);
             }
         }
         if (!hasHost) {
-            req.write(("Host: " + head.host + ":" + head.port
-                    + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            p = writeAscii(buf, p, "Host: ");
+            p = writeAscii(buf, p, head.host);
+            buf[p++] = ':';
+            p = writeIntAscii(buf, p, head.port);
+            p = writeCrlf(buf, p);
         }
         long bodyLen = Math.max(0, head.contentLength);
-        req.write(("Connection: " + (head.keepAlive ? "keep-alive" : "close")
-                + "\r\n").getBytes(StandardCharsets.US_ASCII));
+        p = writeAscii(buf, p, head.keepAlive ? "Connection: keep-alive\r\n" : "Connection: close\r\n");
         if (bodyLen > 0) {
-            req.write(("Content-Length: " + bodyLen
-                    + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            p = writeAscii(buf, p, "Content-Length: ");
+            p = writeLongAscii(buf, p, bodyLen);
+            p = writeCrlf(buf, p);
         }
-        req.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+        buf[p++] = '\r';
+        buf[p++] = '\n';
+
+        ByteBuffer out;
+        // 每请求必须重新计发送量：上一个请求可能恰好把体发完，直接沿用会把本请求的体判成已发
+        ctx.reqBodySent = 0;
         if (ArrayUtils.isNotEmpty(leftover)) {
             int take = (int) Math.min(leftover.length, bodyLen);
-            req.write(leftover, 0, take);
+            int total = p + take;
+            if (total > buf.length) {
+                buf = java.util.Arrays.copyOf(buf, total);
+                ctx.headBuf = buf;
+            }
+            System.arraycopy(leftover, 0, buf, p, take);
             ctx.reqBodySent = take;
+            out = ByteBuffer.wrap(buf, 0, total);
+            // 管线化：请求体之后若还跟着下一请求，必须保留；旧实现随 leftover 一起丢弃
+            appendPendingRequest(ctx, leftover, take, leftover.length - take);
+        } else {
+            out = ByteBuffer.wrap(buf, 0, p);
         }
         ctx.reqBodyLeft = bodyLen - ctx.reqBodySent;
-        writeAll(backend, ByteBuffer.wrap(req.toByteArray()),
+        writeAll(backend, out,
                 () -> afterRequestHeadSent(ctx, backend),
                 err -> {
                     finishClient(ctx);
                     closeQuietly(backend);
                 });
-        } catch (java.io.IOException e) {
-            log.debug("AIO HttpProxy 发送请求失败: {}", e.getMessage());
-            finishClient(ctx);
-            closeQuietly(backend);
-        }
     }
 
     /**
@@ -496,9 +773,13 @@ public class AioHttpProxyServer extends AbstractServer {
     private void afterRequestHeadSent(ClientCtx ctx, AsynchronousSocketChannel backend) {
         if (ctx.reqBodyLeft > 0) {
             new LimitedRelay(ctx.client, backend, ctx.reqBodyLeft,
+                    () -> {
+                        captureClientOverflow(ctx);
+                        readBackendResponse(ctx, backend);
+                    },
                     () -> readBackendResponse(ctx, backend),
-                    () -> readBackendResponse(ctx, backend),
-                    err -> finishClient(ctx)).start();
+                    err -> finishClient(ctx),
+                    ctx.clientOverflowBuf).start();
             return;
         }
         readBackendResponse(ctx, backend);
@@ -577,13 +858,22 @@ public class AioHttpProxyServer extends AbstractServer {
         // 仅消费本响应的 body 前缀；若首包还带着后续响应（粘包），剩余字节保留在
         // leftoverBuf 中，由 afterResponse 移交下一请求（position 保留为下次解析起点）
         int available = Math.min(leftoverBuf.remaining(), (int) Math.min(cl, Integer.MAX_VALUE));
-        byte[] bodyPart = new byte[available];
-        leftoverBuf.get(bodyPart);
-        byte[] first = concat(meta.rawHeader, bodyPart);
+        // 直接复用连接级缓冲拼「头部 + 体前缀」，省掉 new bodyPart + concat 两次分配/拷贝。
+        byte[] headBytes = meta.rawHeader;
+        int total = headBytes.length + available;
+        byte[] out = ctx.respHeadBuf;
+        if (out == null || out.length < total) {
+            out = new byte[total + 256];
+            ctx.respHeadBuf = out;
+        }
+        System.arraycopy(headBytes, 0, out, 0, headBytes.length);
+        if (available > 0) {
+            leftoverBuf.get(out, headBytes.length, available);
+        }
         long remaining = cl - available;
         leftoverBuf.compact();
 
-        writeAll(ctx.client, ByteBuffer.wrap(first),
+        writeAll(ctx.client, ByteBuffer.wrap(out, 0, total),
                 () -> {
                     if (remaining <= 0) {
                         afterResponse(ctx, backend, meta);
@@ -831,6 +1121,30 @@ public class AioHttpProxyServer extends AbstractServer {
          */
         final ByteBuffer backendBuf = ByteBuffer.allocateDirect(16384);
         /**
+         * 请求头序列化缓冲（连接级复用，避免每请求新建 byte[]）。
+         */
+        byte[] headBuf;
+        /**
+         * 响应头+体前缀拼装缓冲（连接级复用）。
+         */
+        byte[] respHeadBuf;
+        /**
+         * 已到达但尚未解析的客户端字节：HTTP/1.1 管线化，或客户端不等响应就发下一请求。
+         *
+         * <p>旧实现把「请求体之后的剩余字节」直接丢弃：管线化客户端会丢请求，
+         * 表现为连接错位甚至挂死。这里保留下来，在上一响应写完后直接解析，
+         * 既修掉丢字节，又省掉一次 read 系统调用与完成端口唤醒（每请求 4 次降到 3 次）。</p>
+         */
+        byte[] pendingReqBytes;
+        /**
+         * {@link #pendingReqBytes} 中的有效字节数
+         */
+        int pendingReqLen;
+        /**
+         * 请求体中继时读超量的溢出缓冲：后端方向叫粘包，客户端方向就是管线化的下一请求。
+         */
+        final ByteBuffer clientOverflowBuf = ByteBuffer.allocateDirect(16384);
+        /**
          * 关闭标志
          */
         boolean closed;
@@ -854,6 +1168,9 @@ public class AioHttpProxyServer extends AbstractServer {
             return;
         }
         ctx.closed = true;
+        // 释放可能残留的管线化缓冲，避免连接关闭后仍占着 byte[]
+        ctx.pendingReqLen = 0;
+        ctx.pendingReqBytes = null;
         closeQuietly(ctx.client);
         closeQuietly(ctx.backend);
         releaseConnection();
@@ -1013,32 +1330,56 @@ public class AioHttpProxyServer extends AbstractServer {
         }
 
         /**
-         * 解析
-         * @param raw 字符串
-         * @return 返回值
-        */
+         * 解析请求头。
+         *
+         * <p>直接在 ISO-8859-1 字符串上单遍扫描：旧实现用
+         * {@code raw.split("\r\n")} + 每行 {@code toLowerCase()}，JFR 里
+         * {@code String.split} 占代理 CPU 采样的 40.95%、{@code toLowerCase}
+         * 占 7.62%——两者都是每请求固定成本。这里改为按行定位后
+         * 用 ASCII 大小写不敏感前缀比较，不再分配小写副本。</p>
+         *
+         * @param raw 头原文（ISO-8859-1）
+         * @return 头信息，非法返回 null
+         */
         private RequestHead parse(String raw) {
-            String[] lines = raw.split("\r\n");
-            if (lines.length < 1) {
+            int len = raw.length();
+            int lineEnd = indexOfCrlf(raw, 0, len);
+            if (lineEnd < 0) {
                 return null;
             }
-            String[] parts = lines[0].split(" ");
-            if (parts.length < 3) {
+            // 请求行：METHOD SP TARGET SP VERSION
+            int sp1 = raw.indexOf(' ', 0);
+            if (sp1 <= 0 || sp1 >= lineEnd) {
                 return null;
             }
+            int sp2 = raw.indexOf(' ', sp1 + 1);
+            if (sp2 <= sp1 || sp2 >= lineEnd) {
+                return null;
+            }
+            String method = raw.substring(0, sp1);
+            String target = raw.substring(sp1 + 1, sp2);
+            String version = raw.substring(sp2 + 1, lineEnd);
+
             String host = null;
             int port = 80;
             long cl = 0;
             String connection = "";
             java.util.List<String> headers = Wraps.list();
-            for (int i = 1; i < lines.length; i++) {
-                String h = lines[i];
-                if (h.isEmpty()) {
-                    continue;
+
+            int pos = lineEnd + 2;
+            while (pos < len) {
+                int end = indexOfCrlf(raw, pos, len);
+                if (end < 0) {
+                    end = len;
                 }
+                if (end == pos) {
+                    // 空行 = 头结束
+                    break;
+                }
+                String h = raw.substring(pos, end);
                 headers.add(h);
-                String lower = h.toLowerCase();
-                if (lower.startsWith("host:")) {
+                // ASCII 大小写不敏感前缀匹配，不再每行 toLowerCase()
+                if (startsWithAsciiIgnoreCase(h, "host:")) {
                     String v = h.substring(5).trim();
                     int idx = v.lastIndexOf(':');
                     if (idx > 0 && idx < v.length() - 1) {
@@ -1051,28 +1392,30 @@ public class AioHttpProxyServer extends AbstractServer {
                     } else {
                         host = v;
                     }
-                } else if (lower.startsWith("content-length:")) {
+                } else if (startsWithAsciiIgnoreCase(h, "content-length:")) {
                     try {
                         cl = Long.parseLong(h.substring(15).trim());
                     } catch (NumberFormatException e) {
-                        log.debug("[proxy] 解析端口失败，已忽略: {}", e.getMessage());
+                        log.debug("[proxy] 解析长度失败，已忽略: {}", e.getMessage());
                     }
-                } else if (lower.startsWith("connection:")) {
+                } else if (startsWithAsciiIgnoreCase(h, "connection:")) {
                     connection = h.substring(11).trim();
                 }
+                pos = end + 2;
             }
-            if (host == null && parts[1].startsWith("http://")) {
-                java.net.URI u = java.net.URI.create(parts[1]);
+
+            if (host == null && target.startsWith("http://")) {
+                java.net.URI u = java.net.URI.create(target);
                 host = u.getHost();
                 port = u.getPort() > 0 ? u.getPort() : 80;
             }
             if (host == null) {
                 return null;
             }
-            boolean ka = "HTTP/1.1".equalsIgnoreCase(parts[2])
+            boolean ka = "HTTP/1.1".equalsIgnoreCase(version)
                     ? !"close".equalsIgnoreCase(connection)
                     : "keep-alive".equalsIgnoreCase(connection);
-            return new RequestHead(parts[0], parts[1], host, port,
+            return new RequestHead(method, target, host, port,
                     headers, cl, connection, ka);
         }
     }
@@ -1186,29 +1529,43 @@ public class AioHttpProxyServer extends AbstractServer {
         }
 
         /**
-         * 解析
-         * @param raw 参数
-         * @return 返回值
-        */
+         * 解析响应头。
+         *
+         * <p>与请求侧同口径：不再 {@code text.split("\r\n")} + 逐行
+         * {@code toLowerCase()}，改为单遍扫描的 ASCII 前缀比较。</p>
+         *
+         * @param raw 头原文
+         * @return 元数据，非法返回 null
+         */
         private ResponseMeta parse(byte[] raw) {
             String text = new String(raw, StandardCharsets.ISO_8859_1);
+            int len = text.length();
             if (!text.startsWith("HTTP/")) {
                 return null;
             }
             long cl = -1;
             boolean close = false;
-            for (String line : text.split("\r\n")) {
-                String lower = line.toLowerCase();
-                if (lower.startsWith("content-length:")) {
+            int lineEnd = indexOfCrlf(text, 0, len);
+            int pos = lineEnd < 0 ? len : lineEnd + 2;
+            while (pos < len) {
+                int end = indexOfCrlf(text, pos, len);
+                if (end < 0) {
+                    end = len;
+                }
+                if (end == pos) {
+                    break;
+                }
+                if (startsWithAsciiIgnoreCase(text, pos, end, "content-length:")) {
                     try {
-                        cl = Long.parseLong(line.substring(15).trim());
+                        cl = Long.parseLong(text.substring(pos + 15, end).trim());
                     } catch (NumberFormatException e) {
-                        log.debug("[proxy] 解析端口失败，已忽略: {}", e.getMessage());
+                        log.debug("[proxy] 解析长度失败，已忽略: {}", e.getMessage());
                     }
-                } else if (lower.startsWith("connection:")
-                        && lower.contains("close")) {
+                } else if (startsWithAsciiIgnoreCase(text, pos, end, "connection:")
+                        && containsAsciiIgnoreCase(text, pos, end, "close")) {
                     close = true;
                 }
+                pos = end + 2;
             }
             return new ResponseMeta(raw, cl, close);
         }
