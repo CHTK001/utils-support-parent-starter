@@ -1,10 +1,12 @@
 package com.chua.common.support.datasearch.network.ip.pool;
 
 import com.chua.common.support.config.loader.ConfigSaveLoadSetting;
+import com.chua.common.support.config.loader.ConfigSaveOrLoader;
 import com.chua.common.support.config.loader.FileConfigSaveOrLoader;
 import com.chua.common.support.datasearch.network.proxy.ProxyFetcher;
 import com.chua.common.support.network.ip.pool.IpCollector;
 import com.chua.common.support.network.ip.pool.IpEntry;
+import com.chua.common.support.spi.ServiceProvider;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -218,6 +220,17 @@ class ProxyFetcherIpCollectorTest {
         assertNotNull(spiInstance);
         assertEquals(IpCollector.class, spiInstance.getClass().getInterfaces()[0]);
         spiInstance.shutdown();
+    }
+
+    /**
+     * SPI 优先级解析持久化实现：{@code FileConfigSaveOrLoader} 标 {@code @SpiDefault}，
+     * 无更高优先级实现时回落本地文件，{@code getPriority()} 恒不返回 null。
+     */
+    @Test
+    void spiPriorityAlwaysResolvesFileLoader() {
+        ConfigSaveOrLoader resolved = ServiceProvider.of(ConfigSaveOrLoader.class).getPriority();
+        assertNotNull(resolved, "FileConfigSaveOrLoader 标 @SpiDefault 后 getPriority() 恒不返回 null");
+        assertTrue(resolved instanceof FileConfigSaveOrLoader, "无更高优先级实现时应回落默认本地文件实现");
     }
 
     /**

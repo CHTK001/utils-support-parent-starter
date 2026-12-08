@@ -1,6 +1,7 @@
 package com.chua.common.support.config.loader;
 
 import com.chua.common.support.spi.annotations.Spi;
+import com.chua.common.support.spi.annotations.SpiDefault;
 import com.chua.common.support.spi.annotations.SpiOrder;
 
 import java.io.IOException;
@@ -17,9 +18,15 @@ import java.util.Optional;
  * 支持原子写入（先写临时文件再移动），确保写入操作的完整性。
  * 具有路径逃逸检查，防止 key 中包含 ../ 等路径穿越攻击。</p>
  *
+ * <p>本实现是 {@link ConfigSaveOrLoader} 的<b>默认实现</b>（{@code @SpiDefault}）：
+ * 未显式选择存储后端（{@code getExtension} 未命中 / {@code getPriority} 无更高优先级
+ * 实现）时一律回落到本地文件，调用方无需判空。</p>
+ *
  * @author CH
  * @since 2024/12/20
+ * @see ConfigSaveOrLoader
  */
+@SpiDefault
 @Spi({"file", "local"})
 @SpiOrder(100)
 public class FileConfigSaveOrLoader extends AbstractConfigSaveOrLoader {

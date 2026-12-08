@@ -3,7 +3,6 @@ package com.chua.common.support.datasearch.network.ip.pool;
 import com.chua.common.support.config.loader.ConfigSaveLoadSetting;
 import com.chua.common.support.config.loader.ConfigSaveOrLoader;
 import com.chua.common.support.config.loader.ConfigSaveResult;
-import com.chua.common.support.config.loader.FileConfigSaveOrLoader;
 import com.chua.common.support.datasearch.network.proxy.ProxyFetcher;
 import com.chua.common.support.network.ip.pool.IpCollector;
 import com.chua.common.support.network.ip.pool.IpEntry;
@@ -33,8 +32,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <ul>
  *   <li>缓存内容每行一条 {@code protocol://host:port}（裸 {@code host:port} 视为 http），
  *       存储实现自带原子写与路径逃逸检查，进程重启后首个 {@link #collect()} 直接回填；</li>
- *   <li>存储实现经 {@link ConfigSaveOrLoader} SPI 按优先级选取（{@code file} 实现
- *       {@code order=100} 为默认），无注册实现时回落本地文件；</li>
+ *   <li>存储实现经 {@link ConfigSaveOrLoader} SPI 按优先级选取：{@code FileConfigSaveOrLoader}
+ *       标 {@code @SpiDefault}，无更高优先级实现时自动回落本地文件，调用方无需判空；</li>
  *   <li>抓取返回空或全部失败时<b>不覆盖</b>既有缓存（防空结果毒化好缓存）；</li>
  *   <li>单条非法行（缺端口、端口越界、非 http/socks5 协议）跳过，不影响其余条目。</li>
  * </ul>
@@ -109,7 +108,7 @@ public final class ProxyFetcherIpCollector implements IpCollector {
 
     /**
      * SPI 无参构造：默认缓存键 + 默认刷新间隔 + 聚合全部 {@link ProxyFetcher} 实现
-     * + 优先 {@link ConfigSaveOrLoader} SPI（无注册实现回落本地文件）。
+     * + {@link ConfigSaveOrLoader} SPI 默认实现（本地文件）。
      */
     public ProxyFetcherIpCollector() {
         this(DEFAULT_CACHE_KEY, DEFAULT_REFRESH_MILLIS, resolveFetchers(), null);
@@ -121,7 +120,7 @@ public final class ProxyFetcherIpCollector implements IpCollector {
      * @param cacheKey             缓存键（{@link ConfigSaveOrLoader} 相对路径），null 时回落默认键
      * @param refreshIntervalMillis 刷新间隔（毫秒），{@code <= 0} 时回落默认 10 分钟
      * @param fetchers             抓取器清单，null 视为无抓取器（纯缓存模式）
-     * @param loader               持久化实现，null 时按 SPI 优先级解析（无注册回落本地文件）
+     * @param loader               持久化实现，null 时按 SPI 优先级解析（默认实现即本地文件）
      */
     public ProxyFetcherIpCollector(String cacheKey, long refreshIntervalMillis,
                                    List<ProxyFetcher> fetchers, ConfigSaveOrLoader loader) {
@@ -320,12 +319,12 @@ public final class ProxyFetcherIpCollector implements IpCollector {
     }
 
     /**
-     * 按优先级解析持久化实现：无 SPI 注册时回落本地文件实现。
+     * 按 SPI 优先级解析持久化实现：{@code FileConfigSaveOrLoader} 标 {@code @SpiDefault}，
+     * 无更高优先级实现时自动回落本地文件，恒不返回 null。
      *
-     * @return 存储实现，不会返回 null
+     * @return 存储实现
      */
     private static ConfigSaveOrLoader resolveLoader() {
-        ConfigSaveOrLoader loader = ServiceProvider.of(ConfigSaveOrLoader.class).getPriority();
-        return loader != null ? loader : new FileConfigSaveOrLoader();
+        return ServiceProvider.of(ConfigSaveOrLoader.class).getPriority();
     }
 }

@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 自动维护（定时重新查询 + 清扫无用数据）与条目校验。
  *
  * <p>全部为纯 Java 断言，不 mock 池语义本身；轮换与剔除走手工注入构造，
- * SPI 路径用 {@code src/test} 专用采集器验证「无可用采集器回落空池」、
+ * SPI 路径用 {@code src/test} 专用采集器验证「仅默认采集器时回落空池」、
  * 「refresh 容错」「自动维护周期任务真实触发」等契约。</p>
  *
  * @author CH
@@ -84,7 +84,9 @@ class IpPoolTest {
     }
 
     @Test
-    void spiPoolWithoutCollectorsIsEmpty() {
+    void spiPoolWithOnlyDefaultCollectorIsEmpty() {
+        // 默认采集器 none=DefaultIpCollector 已注册：create() 恒有采集器，
+        // 但默认实现不提供任何条目，池保持空（无真实采集器时按「无可用 IP」处理）。
         try (IpPool pool = IpPool.create()) {
             assertEquals(0, pool.size());
             assertEquals(0, pool.healthySize());
