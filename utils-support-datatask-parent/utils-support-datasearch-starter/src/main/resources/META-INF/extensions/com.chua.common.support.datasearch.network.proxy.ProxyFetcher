@@ -1,0 +1,7 @@
+# SPI 配置文件 - 由 utils-support 扩展点登记
+databay=com.chua.common.support.datasearch.network.proxy.DatabayFetcher
+free-proxy-list=com.chua.common.support.datasearch.network.proxy.FreeProxyListFetcher
+getfreeproxy=com.chua.common.support.datasearch.network.proxy.GetFreeProxyFetcher
+netvortex=com.chua.common.support.datasearch.network.proxy.NetVortexFetcher
+proxy-scrape=com.chua.common.support.datasearch.network.proxy.ProxyScrapeFetcher
+scdn=com.chua.common.support.datasearch.network.proxy.ScdnProxyFetcher

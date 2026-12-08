@@ -259,6 +259,15 @@ public final class IpPool implements AutoCloseable {
     }
 
     /**
+     * 池中全部条目快照（只读副本，含不健康）。
+     *
+     * @return 当前条目列表
+     */
+    public synchronized List<IpEntry> snapshot() {
+        return entries.values().stream().map(PooledEntry::entry).toList();
+    }
+
+    /**
      * 池中条目总数（含不健康）。
      *
      * @return 条目数

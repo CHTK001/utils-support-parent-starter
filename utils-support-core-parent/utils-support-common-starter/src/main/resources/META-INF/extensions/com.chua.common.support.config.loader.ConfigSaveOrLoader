@@ -1,0 +1,3 @@
+# SPI 配置文件 - 由 utils-support 扩展点登记
+file=com.chua.common.support.config.loader.FileConfigSaveOrLoader
+local=com.chua.common.support.config.loader.FileConfigSaveOrLoader
