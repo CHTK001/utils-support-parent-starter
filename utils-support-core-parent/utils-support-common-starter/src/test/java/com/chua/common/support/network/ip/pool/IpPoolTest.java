@@ -4,9 +4,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -15,11 +18,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link IpPool} / {@link IpEntry} 单元测试：池语义（借还、剔除、轮换、刷新）与条目校验。
+ * {@link IpPool} / {@link IpEntry} 单元测试：池语义（借还、剔除、轮换、刷新）、
+ * 自动维护（定时重新查询 + 清扫无用数据）与条目校验。
  *
  * <p>全部为纯 Java 断言，不 mock 池语义本身；轮换与剔除走手工注入构造，
- * SPI 路径用 {@code src/test} 专用采集器验证「无可用采集器回落空池」与
- * 「refresh 容错」两支契约。</p>
+ * SPI 路径用 {@code src/test} 专用采集器验证「无可用采集器回落空池」、
+ * 「refresh 容错」「自动维护周期任务真实触发」等契约。</p>
  *
  * @author CH
  * @since 4.0.0.51
@@ -252,5 +256,152 @@ class IpPoolTest {
         manual.close();
         assertEquals(0, manual.size());
         assertNull(manual.borrow());
+    }
+
+    @Test
+    void defaultMaintenanceSettings() {
+        assertEquals(600_000L, IpPool.DEFAULT_MAINTAIN_INTERVAL_MILLIS);
+        assertEquals(3, IpPool.DEFAULT_STALE_ROUNDS);
+        assertEquals(0L, IpPool.DEFAULT_IDLE_TTL_MILLIS);
+    }
+
+    @Test
+    void spiPoolAutoMaintainsByDefault() {
+        TestStaticIpCollector.setSupply(List.of(IpEntry.of("1.1.1.1", 8080)));
+        try (IpPool pool = IpPool.create("static-test", null, 0)) {
+            assertTrue(pool.isAutoMaintained());
+        }
+    }
+
+    @Test
+    void manualPoolDoesNotAutoMaintain() {
+        IpEntry a = IpEntry.of("1.1.1.1", 8080);
+        try (IpPool pool = new IpPool(List.of(a))) {
+            assertFalse(pool.isAutoMaintained());
+            pool.maintain();
+            assertEquals(1, pool.size());
+            assertEquals(a, pool.borrow());
+        }
+    }
+
+    @Test
+    void maintainEvictsEntriesMissingFromCollector() {
+        IpEntry a = IpEntry.of("1.1.1.1", 8080);
+        IpEntry b = IpEntry.of("2.2.2.2", 8080);
+        TestStaticIpCollector.setSupply(List.of(a, b));
+        try (IpPool pool = IpPool.create("static-test", null, 0, 600_000L, 0L, 2)) {
+            assertEquals(2, pool.size());
+            TestStaticIpCollector.setSupply(List.of(b));
+            pool.maintain();
+            assertEquals(2, pool.size());
+            pool.maintain();
+            assertEquals(1, pool.size());
+            assertEquals(b, pool.snapshot().get(0));
+        }
+    }
+
+    @Test
+    void maintainKeepsEntriesWhenCollectorReturnsEmpty() {
+        IpEntry a = IpEntry.of("1.1.1.1", 8080);
+        TestStaticIpCollector.setSupply(List.of(a));
+        try (IpPool pool = IpPool.create("static-test", null, 0, 600_000L, 0L, 2)) {
+            assertEquals(1, pool.size());
+            TestStaticIpCollector.setSupply(List.of());
+            pool.maintain();
+            assertEquals(1, pool.size());
+            assertTrue(pool.isAvailable());
+            assertEquals(a, pool.borrow());
+        }
+    }
+
+    @Test
+    void maintainEvictsIdleEntriesBeyondTtl() throws InterruptedException {
+        IpEntry a = IpEntry.of("1.1.1.1", 8080);
+        TestStaticIpCollector.setSupply(List.of(a));
+        try (IpPool pool = IpPool.create("static-test", null, 0, 600_000L, 50L, 3)) {
+            assertEquals(1, pool.size());
+            pool.maintain();
+            assertEquals(1, pool.size());
+            Thread.sleep(80);
+            pool.maintain();
+            assertEquals(0, pool.size());
+            assertFalse(pool.isAvailable());
+        }
+    }
+
+    @Test
+    void autoMaintenanceEvictsStaleEntries() throws InterruptedException {
+        IpEntry a = IpEntry.of("1.1.1.1", 8080);
+        IpEntry b = IpEntry.of("2.2.2.2", 8080);
+        TestStaticIpCollector.setSupply(List.of(a, b));
+        try (IpPool pool = IpPool.create("static-test", null, 0, 100L, 0L, 2)) {
+            assertEquals(2, pool.size());
+            TestStaticIpCollector.setSupply(List.of(b));
+            // 真实调度器周期触发 maintain：连续 2 轮未提供的 a 应在数百毫秒内被剔除
+            long deadline = System.currentTimeMillis() + 5_000;
+            while (pool.size() > 1 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50);
+            }
+            assertEquals(1, pool.size());
+            assertEquals(b, pool.snapshot().get(0));
+        }
+    }
+
+    @Test
+    void autoMaintenanceReQueriesCollector() throws InterruptedException {
+        IpEntry a = IpEntry.of("1.1.1.1", 8080);
+        IpEntry c = IpEntry.of("3.3.3.3", 8080);
+        TestStaticIpCollector.setSupply(List.of(a));
+        try (IpPool pool = IpPool.create("static-test", null, 0, 100L, 0L, 3)) {
+            assertEquals(1, pool.size());
+            TestStaticIpCollector.setSupply(List.of(a, c));
+            long deadline = System.currentTimeMillis() + 5_000;
+            while (pool.size() < 2 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50);
+            }
+            assertEquals(2, pool.size());
+            assertEquals(2, pool.healthySize());
+        }
+    }
+
+    @Test
+    void closeUnregistersMaintenanceTask() throws Exception {
+        TestStaticIpCollector.setSupply(List.of(IpEntry.of("1.1.1.1", 8080)));
+        IpPool pool = IpPool.create("static-test", null, 0);
+        assertTrue(pool.isAutoMaintained());
+        Field tasks = IpPool.class.getDeclaredField("TASKS");
+        tasks.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<IpPool, ScheduledFuture<?>> registry = (Map<IpPool, ScheduledFuture<?>>) tasks.get(null);
+        assertTrue(registry.containsKey(pool));
+        pool.close();
+        assertFalse(pool.isAutoMaintained());
+        assertFalse(registry.containsKey(pool));
+        pool.maintain();
+        assertEquals(0, pool.size());
+    }
+
+    @Test
+    void disableAutoMaintenanceStopsTask() {
+        IpEntry a = IpEntry.of("1.1.1.1", 8080);
+        TestStaticIpCollector.setSupply(List.of(a));
+        try (IpPool pool = IpPool.create("static-test", null, 0)) {
+            assertTrue(pool.isAutoMaintained());
+            pool.disableAutoMaintenance();
+            assertFalse(pool.isAutoMaintained());
+            assertEquals(1, pool.size());
+            pool.maintain();
+            assertEquals(1, pool.size());
+            assertEquals(a, pool.borrow());
+        }
+    }
+
+    @Test
+    void closeThenMaintainDoesNotRepopulate() {
+        TestStaticIpCollector.setSupply(List.of(IpEntry.of("1.1.1.1", 8080)));
+        IpPool pool = IpPool.create("static-test", null, 0);
+        pool.close();
+        pool.maintain();
+        assertEquals(0, pool.size());
     }
 }
