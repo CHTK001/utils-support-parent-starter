@@ -1,0 +1,240 @@
+package com.chua.common.support.task.idempotent;
+
+import com.chua.common.support.concurrent.lock.LockFlow;
+import com.chua.common.support.concurrent.lock.LockProvider;
+import com.chua.common.support.lang.datasource.kv.KvEngine;
+import com.chua.common.support.spi.ServiceProvider;
+
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 幂等提供者默认实现。
+ *
+ * <p>一个实现覆盖两种模式，通过链式配置选择：</p>
+ * <ul>
+ *   <li><b>kv 模式</b>：{@link #kv(KvEngine)} 或 {@link #kv(String)}，后端支持 CAS 时原子抢占，KV 同时保存
+ *       {@code PROCESSING}/{@code DONE} 状态；</li>
+ *   <li><b>lock 模式</b>：{@link #lock(LockProvider)} 或 {@link #lock(String, long)}，LockProvider 负责互斥，
+ *       KV（或进程内状态）只负责防重放记录；</li>
+ *   <li>两者都不配置时退化为进程内状态，仅单实例有效。</li>
+ * </ul>
+ *
+ * <p>抢占成功前必须拿到执行权：lock 模式下先加锁再写状态，成功后状态标记为 DONE；
+ * 重复请求在锁内读到 DONE/PROCESSING 直接返回 false，不重复执行业务。</p>
+ *
+ * @author CH
+ * @since 4.0.0.51
+ */
+public class DefaultIdempotentProvider implements IdempotentProvider {
+
+    /** 处理中状态 */
+    private static final String PROCESSING = "PROCESSING";
+
+    /** 已完成状态 */
+    private static final String DONE = "DONE";
+
+    /** 流程名称（用于诊断，也作为默认键） */
+    private final String name;
+
+    /** KV 引擎；为空时只使用进程内状态 */
+    private KvEngine engine;
+
+    /** 直接指定的锁实例；与 lockType 二选一 */
+    private LockProvider lock;
+
+    /** 锁 SPI 名称；按幂等键动态创建锁 */
+    private String lockType;
+
+    /** 锁等待毫秒 */
+    private long waitMillis = 3000L;
+
+    /** lock 模式下已持有的锁，按幂等键索引 */
+    private final Map<String, LockProvider> heldLocks = new ConcurrentHashMap<>();
+
+    /** 无 KV 时的进程内状态：状态 + 到期毫秒 */
+    private final Map<String, Entry> memory = new ConcurrentHashMap<>();
+
+    public DefaultIdempotentProvider() {
+        this("idempotent");
+    }
+
+    public DefaultIdempotentProvider(String name) {
+        this.name = name == null || name.isBlank() ? "idempotent" : name;
+    }
+
+    /** 创建指定名称的提供者。 */
+    public static DefaultIdempotentProvider of(String name) {
+        return new DefaultIdempotentProvider(name);
+    }
+
+    /** 配置 KV 引擎实例。 */
+    public DefaultIdempotentProvider kv(KvEngine engine) {
+        this.engine = engine;
+        return this;
+    }
+
+    /**
+     * 按 SPI 名称配置 KV 引擎；空白名称取优先级最高的实现。
+     */
+    public DefaultIdempotentProvider kv(String spiName) {
+        ServiceProvider<KvEngine> provider = ServiceProvider.of(KvEngine.class);
+        KvEngine resolved = spiName == null || spiName.isBlank()
+                ? provider.getPriority()
+                : provider.getExtension(spiName);
+        if (resolved == null) {
+            throw new IllegalStateException("未找到 KvEngine SPI 实现: " + spiName);
+        }
+        this.engine = resolved;
+        return this;
+    }
+
+    /** 配置锁实例（所有幂等键共用该锁，调用方负责其生命周期）。 */
+    public DefaultIdempotentProvider lock(LockProvider lock) {
+        this.lock = lock;
+        this.lockType = null;
+        return this;
+    }
+
+    /**
+     * 按 SPI 名称配置锁；每个幂等键通过 LockFlow 动态创建独立锁。
+     *
+     * @param spiName    LockProvider SPI 名（object / redis / ...）
+     * @param waitMillis 等待锁的最长毫秒
+     */
+    public DefaultIdempotentProvider lock(String spiName, long waitMillis) {
+        this.lockType = spiName == null || spiName.isBlank() ? "object" : spiName;
+        this.waitMillis = Math.max(1, waitMillis);
+        this.lock = null;
+        return this;
+    }
+
+    /** 设置锁等待毫秒。 */
+    public DefaultIdempotentProvider waitMillis(long waitMillis) {
+        this.waitMillis = Math.max(1, waitMillis);
+        return this;
+    }
+
+    @Override
+    public boolean tryAcquire(String key, Duration ttl) {
+        if (isLocked()) {
+            return tryAcquireWithLock(key, ttl);
+        }
+        if (engine != null && engine.supportsCompareAndSet()) {
+            return engine.compareAndSet(key, null, PROCESSING, ttl);
+        }
+        // 无 CAS 的 KV 只能做非严格判断；跨实例原子性请用 lock 模式
+        String state = getState(key);
+        if (state != null) {
+            return false;
+        }
+        setState(key, PROCESSING, ttl);
+        return true;
+    }
+
+    @Override
+    public void complete(String key, Duration ttl) {
+        setState(key, DONE, ttl);
+        unlock(key);
+    }
+
+    @Override
+    public void release(String key) {
+        removeState(key);
+        unlock(key);
+    }
+
+    @Override
+    public boolean isProcessed(String key) {
+        return DONE.equals(getState(key));
+    }
+
+    @Override
+    public String getType() {
+        if (engine != null && !isLocked()) {
+            return "kv";
+        }
+        if (isLocked()) {
+            return "lock";
+        }
+        return "memory";
+    }
+
+    /** 是否启用锁模式。 */
+    private boolean isLocked() {
+        return lock != null || lockType != null;
+    }
+
+    /** 锁模式抢占：先拿锁，再在锁内判断状态。 */
+    private boolean tryAcquireWithLock(String key, Duration ttl) {
+        LockProvider provider = lock != null
+                ? lock
+                : LockFlow.of(key).lockType(lockType).waitTime(waitMillis).provider();
+        if (!provider.tryLock((int) Math.min(waitMillis, Integer.MAX_VALUE), TimeUnit.MILLISECONDS)) {
+            return false;
+        }
+        String state = getState(key);
+        if (state != null) {
+            provider.unlock();
+            return false;
+        }
+        setState(key, PROCESSING, ttl);
+        heldLocks.put(key, provider);
+        return true;
+    }
+
+    /** 释放指定幂等键持有的锁。 */
+    private void unlock(String key) {
+        LockProvider provider = heldLocks.remove(key);
+        if (provider != null) {
+            provider.unlock();
+        }
+    }
+
+    /** 读取状态：优先 KV，其次进程内。 */
+    private String getState(String key) {
+        if (engine != null) {
+            return engine.get(key);
+        }
+        Entry entry = memory.get(key);
+        if (entry == null) {
+            return null;
+        }
+        if (entry.expireAt() <= System.currentTimeMillis()) {
+            memory.remove(key, entry);
+            return null;
+        }
+        return entry.state();
+    }
+
+    /** 写入状态并带 TTL。 */
+    private void setState(String key, String state, Duration ttl) {
+        if (engine != null) {
+            if (engine.supportsTtl() && ttl != null) {
+                engine.put(key, state, ttl);
+            } else {
+                engine.put(key, state);
+            }
+            return;
+        }
+        long millis = ttl == null || ttl.isZero() || ttl.isNegative()
+                ? Duration.ofMinutes(10).toMillis()
+                : ttl.toMillis();
+        memory.put(key, new Entry(state, System.currentTimeMillis() + millis));
+    }
+
+    /** 删除状态。 */
+    private void removeState(String key) {
+        if (engine != null) {
+            engine.delete(key);
+        } else {
+            memory.remove(key);
+        }
+    }
+
+    /** 进程内状态条目。 */
+    private record Entry(String state, long expireAt) {
+    }
+}

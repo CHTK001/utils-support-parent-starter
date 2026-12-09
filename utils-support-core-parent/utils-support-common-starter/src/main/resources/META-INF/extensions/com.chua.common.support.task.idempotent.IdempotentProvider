@@ -1,2 +1,4 @@
 kv=com.chua.common.support.task.idempotent.KvIdempotentProvider
+lock=com.chua.common.support.task.idempotent.DefaultIdempotentProvider
 memory=com.chua.common.support.task.idempotent.MemoryIdempotentProvider
+default=com.chua.common.support.task.idempotent.DefaultIdempotentProvider

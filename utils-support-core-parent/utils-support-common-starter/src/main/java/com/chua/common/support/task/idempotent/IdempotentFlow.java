@@ -8,57 +8,48 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /**
- * 幂等流门户，支持链式配置与受保护执行。
+ * 幂等流门面。
  *
  * <pre>{@code
- * Order order = IdempotentFlow.of("order:pay:" + requestId)
- *         .ttl(Duration.ofMinutes(10))
- *         .execute(() -> pay(requestId));
+ * IdempotentFlow.of("order:pay").ttl(Duration.ofMinutes(10)).execute(requestId, () -> pay(requestId));
  * }</pre>
+ *
+ * <p>{@link #of(String)} 的 name 表示一类幂等场景，不是单次幂等键；同名 Flow 在进程内静态单例，
+ * 避免每次请求重新解析提供者。真正的幂等键由 {@code execute(key, action)} 传入。</p>
  *
  * <p>执行语义：抢占成功才执行任务；抢占失败（重复/处理中）返回 {@code null}，
  * 由调用方读取当前状态作为幂等响应。任务成功标记完成，失败释放抢占以允许重试。</p>
- *
- * <p>默认按 SPI 查找 {@code kv} 实现（复用现有 KvEngine），不可用时回落
- * {@code memory}；提供者按类型缓存，避免每次执行都新建内存提供者导致幂等失效。</p>
  *
  * @author CH
  * @since 4.0.0.51
  */
 public final class IdempotentFlow {
 
-    /**
-     * 提供者缓存：类型 → 实例
-     */
-    private static final Map<String, IdempotentProvider> CACHE = new ConcurrentHashMap<>();
+    /** 按名称缓存的 Flow 单例 */
+    private static final Map<String, IdempotentFlow> FLOWS = new ConcurrentHashMap<>();
 
-    /**
-     * 幂等键
-     */
-    private final String key;
+    /** 场景名称 */
+    private final String name;
 
-    /**
-     * 记录有效期，默认 10 分钟
-     */
+    /** 记录有效期，默认 10 分钟 */
     private Duration ttl = Duration.ofMinutes(10);
 
-    /**
-     * 显式指定的提供者
-     */
-    private IdempotentProvider provider;
+    /** 显式指定的提供者 */
+    private volatile IdempotentProvider provider;
 
-    private IdempotentFlow(String key) {
-        this.key = key;
+    private IdempotentFlow(String name) {
+        this.name = name;
     }
 
     /**
-     * 创建幂等流实例。
+     * 按名称获取幂等流单例。名称相同返回同一实例。
      *
-     * @param key 幂等键
-     * @return 门面实例
+     * @param name 场景名称
+     * @return 单例门面
      */
-    public static IdempotentFlow of(String key) {
-        return new IdempotentFlow(key);
+    public static IdempotentFlow of(String name) {
+        String key = name == null || name.isBlank() ? "default" : name.trim();
+        return FLOWS.computeIfAbsent(key, IdempotentFlow::new);
     }
 
     /**
@@ -75,7 +66,7 @@ public final class IdempotentFlow {
     }
 
     /**
-     * 指定提供者实例（如宿主注入的 KvEngine 实现）。
+     * 指定提供者实例。
      *
      * @param provider 提供者
      * @return this
@@ -86,9 +77,9 @@ public final class IdempotentFlow {
     }
 
     /**
-     * 按类型指定提供者。
+     * 按 SPI 名指定提供者；未找到时回落默认实现。
      *
-     * @param type 提供者类型（kv / memory）
+     * @param type 提供者 SPI 名（kv / lock / memory / default）
      * @return this
      */
     public IdempotentFlow provider(String type) {
@@ -99,35 +90,38 @@ public final class IdempotentFlow {
     /**
      * 在幂等保护下执行任务。
      *
+     * @param key    业务幂等键
      * @param action 待执行任务
      * @param <T>    返回值类型
      * @return 任务结果；重复或处理中返回 null
      */
-    public <T> T execute(Supplier<T> action) {
-        IdempotentProvider target = provider != null ? provider : resolve("kv");
-        if (!target.tryAcquire(key, ttl)) {
+    public <T> T execute(String key, Supplier<T> action) {
+        IdempotentProvider target = provider != null ? provider : resolve("default");
+        String idempotentKey = name + ":" + key;
+        if (!target.tryAcquire(idempotentKey, ttl)) {
             return null;
         }
         boolean completed = false;
         try {
             T result = action.get();
-            target.complete(key, ttl);
+            target.complete(idempotentKey, ttl);
             completed = true;
             return result;
         } finally {
             if (!completed) {
-                target.release(key);
+                target.release(idempotentKey);
             }
         }
     }
 
     /**
-     * 在幂等保护下执行无返回值任务。
+     * 无返回值任务。
      *
+     * @param key    业务幂等键
      * @param action 待执行任务
      */
-    public void execute(Runnable action) {
-        execute(() -> {
+    public void execute(String key, Runnable action) {
+        execute(key, () -> {
             action.run();
             return null;
         });
@@ -136,35 +130,33 @@ public final class IdempotentFlow {
     /**
      * 判断幂等键是否已处理完成。
      *
+     * @param key 业务幂等键
      * @return 已完成返回 true
      */
-    public boolean isProcessed() {
-        return (provider != null ? provider : resolve("kv")).isProcessed(key);
+    public boolean isProcessed(String key) {
+        return (provider != null ? provider : resolve("default")).isProcessed(name + ":" + key);
+    }
+
+    /** 场景名称。 */
+    public String name() {
+        return name;
     }
 
     /**
-     * 解析提供者：优先 SPI，其次内存实现。
+     * 解析提供者：优先 SPI，未找到回落默认实现。
      *
-     * @param type 类型
+     * @param type 提供者类型
      * @return 提供者实例
      */
     private static IdempotentProvider resolve(String type) {
-        String name = type == null || type.isBlank() ? "kv" : type.trim();
-        return CACHE.computeIfAbsent(name, key -> {
-            try {
-                IdempotentProvider found = ServiceProvider.of(IdempotentProvider.class).getExtension(key);
-                if (found != null) {
-                    return found;
-                }
-            } catch (Exception ignored) {
+        String name = type == null || type.isBlank() ? "default" : type.trim();
+        try {
+            IdempotentProvider found = ServiceProvider.of(IdempotentProvider.class).getExtension(name);
+            if (found != null) {
+                return found;
             }
-            if (!"memory".equalsIgnoreCase(key)) {
-                try {
-                    return new KvIdempotentProvider();
-                } catch (Exception ignored) {
-                }
-            }
-            return new MemoryIdempotentProvider();
-        });
+        } catch (Exception ignored) {
+        }
+        return DefaultIdempotentProvider.of(name);
     }
 }
