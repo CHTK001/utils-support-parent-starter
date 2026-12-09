@@ -1,0 +1,2 @@
+kv=com.chua.common.support.task.idempotent.KvIdempotentProvider
+memory=com.chua.common.support.task.idempotent.MemoryIdempotentProvider
