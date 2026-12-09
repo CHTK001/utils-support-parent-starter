@@ -25,6 +25,38 @@ def main():
 
     emit({"type": "system", "session_id": "11111111-2222-3333-4444-555555555555"})
 
+    # 编排模式：主 Agent 回合产出可解析的委派标记 / 计划，供 CLI 本地编排断言。
+    if "【委派协议】" in prompt:
+        # ROUTER / AUTO 主回合：输出委派标记，交给子 Agent。
+        if "AUTO-NO-DELEGATE" in prompt:
+            # AUTO 自主决定不委派：直接作答，不出标记。
+            emit({"type": "assistant",
+                  "message": {"content": [{"type": "text",
+                                           "text": "主Agent自主完成，无需委派"}]}})
+        else:
+            emit({"type": "assistant",
+                  "message": {"content": [{"type": "text",
+                                           "text": "委派判定：交给研究员处理 [[DELEGATE:researcher]]"}]}})
+        emit({"type": "result", "subtype": "success", "is_error": False,
+              "usage": {"input_tokens": 100, "output_tokens": 50}})
+        return
+    if "【规划阶段】" in prompt:
+        # PLAN_AND_EXECUTE 第一回合：只出计划，不执行。
+        emit({"type": "assistant",
+              "message": {"content": [{"type": "text",
+                                       "text": "1. 拆解需求\n2. 检索资料\n3. 汇总成稿"}]}})
+        emit({"type": "result", "subtype": "success", "is_error": False,
+              "usage": {"input_tokens": 100, "output_tokens": 50}})
+        return
+    if "【执行阶段】" in prompt:
+        # PLAN_AND_EXECUTE 第二回合：按注入的计划执行。
+        emit({"type": "assistant",
+              "message": {"content": [{"type": "text",
+                                       "text": "EXEC-ANSWER 按计划完成"}]}})
+        emit({"type": "result", "subtype": "success", "is_error": False,
+              "usage": {"input_tokens": 100, "output_tokens": 50}})
+        return
+
     if mode == "budget":
         # 每次 500 token，吐 20 次 = 10000 token；maxTotalTokens=1000 必然熔断。
         for _ in range(20):
