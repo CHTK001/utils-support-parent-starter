@@ -54,6 +54,11 @@ public class HttpProxyServer extends AbstractProxyServer {
     private static final int BACKEND_POOL_MAX = 8;
 
     /**
+     * 单个请求声明体的上限（Content-Length 由客户端声明，必须设限）。
+     */
+    private static final int MAX_DECLARED_BODY = 256 << 20;
+
+    /**
      * 单个请求头的大小上限（1MB，DoS 防护，与原实现一致）。
      */
     private static final int MAX_HEADER_SIZE = 1 << 20;
@@ -367,6 +372,19 @@ public class HttpProxyServer extends AbstractProxyServer {
                         returnBackend(backendSocket, backendKeepAlive);
                         backendSocket = null;
                         break;
+                    } catch (BodyTooLargeException tooLarge) {
+                        // 客户端声明体过大：回 413，不能当后端故障重试
+                        log.debug("[proxy] 拒绝超大请求体: {}", tooLarge.getMessage());
+                        if (backendSocket != null) {
+                            closeBackend(backendSocket);
+                            backendSocket = null;
+                        }
+                        try {
+                            writeSimple(out, 413, "Payload Too Large");
+                        } catch (IOException writeEx) {
+                            log.debug("[proxy] 回写 413 失败，已忽略: {}", writeEx.getMessage());
+                        }
+                        return;
                     } catch (IOException e) {
                         // 复用连接失败（坏连接）：关闭并重试一次（新连接）
                         if (backendSocket != null) {
@@ -529,6 +547,10 @@ public class HttpProxyServer extends AbstractProxyServer {
 
     private byte[] readBody(InputStream in, int len) throws IOException {
         if (len > 0) {
+            if (len > MAX_DECLARED_BODY) {
+                // Content-Length 由客户端声明：不设限时 new byte[len] 可直接 OOM
+                throw new BodyTooLargeException(len);
+            }
             byte[] body = new byte[len];
             int read = 0;
             while (read < len) {
@@ -541,6 +563,15 @@ public class HttpProxyServer extends AbstractProxyServer {
             return body;
         }
         return EMPTY_BODY;
+    }
+
+    /**
+     * 声明体长超过上限（客户端侧问题，应回 413 而不是当成后端故障）。
+     */
+    static final class BodyTooLargeException extends IOException {
+        BodyTooLargeException(int len) {
+            super("请求体声明过大: " + len);
+        }
     }
 
     /**
