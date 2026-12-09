@@ -52,6 +52,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -292,9 +293,10 @@ public abstract class AbstractCliAgent implements Agent {
      * @param executable existing native executable
      * @param channel explicit channel configuration
      * @param nativeSession previous native session, or null
+     * @param stateDirectory isolated native state root
      * @return argv without secrets or user prompt
      */
-    protected abstract List<String> command(Path executable, Channel channel, String nativeSession);
+    protected abstract List<String> command(Path executable, Channel channel, String nativeSession, Path stateDirectory);
 
     /**
      * Creates an isolated child environment.
@@ -670,7 +672,7 @@ public abstract class AbstractCliAgent implements Agent {
                     java.util.concurrent.atomic.AtomicLong totalTokens =
                             new java.util.concurrent.atomic.AtomicLong();
                     StringBuilder answerText = new StringBuilder();
-                    int exit = execution.execute(command(binary, channel, previous), environment(channel, state), root,
+                    int exit = execution.execute(command(binary, channel, previous, state), environment(channel, state), root,
                             effectiveInput, channel.timeoutMillis(), () -> cancellation.isCancelled() || guard.isInterrupted(), line -> {
                                 JsonNode event;
                                 try {
@@ -771,7 +773,22 @@ public abstract class AbstractCliAgent implements Agent {
             }
         }
         if (setting != null && setting.getExtraHeaders() != null && !setting.getExtraHeaders().isEmpty()) {
-            throw unsupported("custom channel HTTP headers");
+            // 自定义头不再被拒绝：CLI 子进程需要它们（网关/中转鉴权、组织头等）。
+            // 头值只注入子进程环境，不进命令行，也不进 toString。
+            for (Map.Entry<String, String> header : setting.getExtraHeaders().entrySet()) {
+                if (header.getKey() == null || header.getKey().isBlank()) {
+                    throw new IllegalArgumentException("The native CLI channel header name must not be blank");
+                }
+                if (header.getValue() == null) {
+                    // Map.copyOf 在值为 null 时抛 NPE（且信息里没有头名），这里先给出可诊断的错误。
+                    throw new IllegalArgumentException("The native CLI channel header value must not be null");
+                }
+                if (header.getValue().chars()
+                        .anyMatch(value -> value < 32 && value != '\t' || value == 127)) {
+                    throw new IllegalArgumentException(
+                            "The native CLI channel header value contains unsupported control characters");
+                }
+            }
         }
         long timeout = setting != null && setting.getTimeoutMillis() != null && setting.getTimeoutMillis() > 0
                 ? setting.getTimeoutMillis() : DEFAULT_TIMEOUT_MILLIS;
@@ -779,7 +796,59 @@ public abstract class AbstractCliAgent implements Agent {
         if ((system == null || system.isBlank()) && setting != null) {
             system = setting.getSystem();
         }
-        return new Channel(model, key, endpoint, system, timeout);
+        Map<String, String> headers = setting == null || setting.getExtraHeaders() == null
+                ? Map.of() : Map.copyOf(setting.getExtraHeaders());
+        String authHeader = setting == null ? null : setting.getAuthHeader();
+        String proxy = setting == null ? null : setting.getProxy();
+        return new Channel(model, key, endpoint, system, timeout, headers, authHeader, proxy);
+    }
+
+    /**
+     * Projects the channel's static proxy configuration into child-process
+     * environment variables.
+     *
+     * <p>A native CLI receives no parent environment beyond a fixed whitelist, so
+     * a configured proxy has to be materialized explicitly. HTTP(S) proxies fill
+     * both the protocol-specific and the catch-all variables in upper and lower
+     * case, because curl, Node and Python each read a different subset. A SOCKS
+     * proxy only fills the catch-all variables: advertising it as
+     * {@code HTTP_PROXY} makes HTTP clients treat it as an HTTP proxy and fail.</p>
+     *
+     * @param channel immutable channel snapshot
+     * @return proxy variables, empty when the channel configures no proxy
+     */
+    protected static Map<String, String> proxyEnvironment(Channel channel) {
+        String proxy = channel.proxy();
+        if (proxy == null || proxy.isBlank()) {
+            return Map.of();
+        }
+        if (proxy.chars().anyMatch(value -> value < 32 || value == 127)) {
+            // ProcessBuilder's invalid-environment exception includes the value.
+            throw new IllegalArgumentException("The native CLI channel proxy contains unsupported control characters");
+        }
+        URI uri;
+        try {
+            uri = URI.create(proxy);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("The native CLI channel proxy is invalid");
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (uri.getHost() == null || uri.getQuery() != null || uri.getFragment() != null
+                || !Set.of("http", "https", "socks", "socks5").contains(scheme)) {
+            throw new IllegalArgumentException(
+                    "The native CLI channel proxy must be an http, https or socks5 URL without query or fragment");
+        }
+        Map<String, String> environment = new LinkedHashMap<>(6);
+        if (scheme.startsWith("socks")) {
+            environment.put("ALL_PROXY", proxy);
+            environment.put("all_proxy", proxy);
+            return Map.copyOf(environment);
+        }
+        environment.put("HTTP_PROXY", proxy);
+        environment.put("HTTPS_PROXY", proxy);
+        environment.put("http_proxy", proxy);
+        environment.put("https_proxy", proxy);
+        return Map.copyOf(environment);
     }
 
     /**
@@ -854,12 +923,17 @@ public abstract class AbstractCliAgent implements Agent {
      * @param endpoint optional compatible protocol endpoint
      * @param system optional instructions
      * @param timeoutMillis finite execution timeout
+     * @param headers extra channel headers, passed only via child environment
+     * @param authHeader explicit authorization header name, or null for the native default
+     * @param proxy optional static proxy URL projected into child environment variables
      */
-    protected record Channel(String model, String key, String endpoint, String system, long timeoutMillis) {
+    protected record Channel(String model, String key, String endpoint, String system, long timeoutMillis,
+                             Map<String, String> headers, String authHeader, String proxy) {
         /** @return credential-free channel description */
         @Override
         public String toString() {
-            return "Channel[model=" + model + ", timeoutMillis=" + timeoutMillis + "]";
+            return "Channel[model=" + model + ", timeoutMillis=" + timeoutMillis
+                    + ", headers=" + headers.keySet() + "]";
         }
     }
 

@@ -11,6 +11,8 @@ import com.chua.common.support.lang.json.JsonNode;
 import com.chua.deeplearning.support.agent.AgentDecisionMcp;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -58,10 +60,11 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
      * @param binary native executable
      * @param channel explicit channel
      * @param nativeSession previous native UUID
+     * @param stateDirectory isolated native state root
      * @return individual CLI arguments
      */
     @Override
-    protected List<String> command(Path binary, Channel channel, String nativeSession) {
+    protected List<String> command(Path binary, Channel channel, String nativeSession, Path stateDirectory) {
         requireNativeAuthentication(channel);
         AgentToolMcpServer bridge = decisionToolServer();
         // 只有真正挂了审批回调工具时才把权限提示交给宿主管；
@@ -73,7 +76,10 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
                 "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                 "--permission-mode", approvalBridge ? "auto" : "dontAsk",
                 "--permission-prompts", approvalBridge ? "host" : "none",
-                "--setting-sources", "", "--strict-mcp-config", "--mcp-config", mcpConfig(bridge),
+                // 空字符串会被解析器当成“缺值”，把下一个参数吞成 setting source（实测报
+                // Invalid setting source: --strict-mcp-config）。显式只读 user，配合隔离的
+                // CLAUDE_CONFIG_DIR 即可既不读工作区 project/local 设置，又不破坏参数解析。
+                "--setting-sources", "user", "--strict-mcp-config", "--mcp-config", mcpConfigFile(bridge, stateDirectory),
                 "--disable-slash-commands", "--no-chrome", "--tools", "Read,Glob,Grep",
                 "--model", channel.model());
         if (approvalBridge) {
@@ -141,18 +147,28 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
     }
 
     /**
-     * 生成 {@code --mcp-config} 的 JSON 文本；无桥时为空服务表，等价于禁用全部 MCP。
+     * Writes the {@code --mcp-config} JSON into the isolated native state and returns its path.
+     *
+     * <p>必须传文件路径而不是内联 JSON：本机启动链会在重新解析参数时丢掉内联 JSON 的引号，
+     * 原生 CLI 会把 {@code {mcpServers:{}}} 当成文件路径并报 "MCP config file not found"。</p>
      *
      * @param bridge 进程内 MCP 桥，可为 null
-     * @return 单行 JSON
+     * @param stateDirectory isolated native state root
+     * @return absolute config file path
      */
-    private String mcpConfig(AgentToolMcpServer bridge) {
+    private String mcpConfigFile(AgentToolMcpServer bridge, Path stateDirectory) {
         Map<String, Object> servers = new LinkedHashMap<>();
         if (bridge != null) {
             servers.put(AgentDecisionMcp.SERVER_NAME,
                     AgentDecisionMcp.claudeServer(bridge.endpoint(), bridge.token()));
         }
-        return Json.toJson(Map.of("mcpServers", servers));
+        Path file = owned(stateDirectory, "mcp-config.json");
+        try {
+            Files.write(file, Json.toJson(Map.of("mcpServers", servers)).getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Unable to write the claude MCP config", e);
+        }
+        return file.toAbsolutePath().normalize().toString();
     }
 
     /**

@@ -437,6 +437,19 @@ public class OpencodeServerAgent implements Agent {
     private static final int MAX_HISTORY_PAGES = 2000;
 
     /**
+     * 临时产物删除的重试次数。
+     *
+     * <p>Windows 上被强制终止的子进程仍会短暂持有 {@code opencode.db-shm} 句柄，
+     * 立即递归删除会得到 {@code AccessDeniedException}；这属于清理竞态，不是业务失败。</p>
+     */
+    private static final int ARTIFACT_DELETE_ATTEMPTS = 6;
+
+    /**
+     * 临时产物删除的重试间隔毫秒
+     */
+    private static final long ARTIFACT_DELETE_RETRY_MILLIS = 200L;
+
+    /**
      * 跨实例共享的事件游标：opencode 会话 ID -> 已消费的最大 durable.seq
      */
     private static final Map<String, Long> SESSION_CURSORS = new ConcurrentHashMap<>();
@@ -2679,7 +2692,23 @@ public class OpencodeServerAgent implements Agent {
         } catch (IOException | RuntimeException failure) { log.debug("[opencode] state lease close failed", failure); }
         runtimeStateLease = null;
         try { ownedRuntimeState.close(); }
-        catch (IOException failure) { throw new IllegalStateException("OpenCode temporary artifacts could not be removed", failure); }
+        catch (IOException failure) {
+            // 回合已经成功时不应因为临时目录清理竞态抛异常；只有重试后仍失败才告警。
+            for (int attempt = 1; attempt < ARTIFACT_DELETE_ATTEMPTS; attempt++) {
+                try {
+                    Thread.sleep(ARTIFACT_DELETE_RETRY_MILLIS);
+                    ownedRuntimeState.close();
+                    return;
+                } catch (IOException retryFailure) {
+                    failure = retryFailure;
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            log.warn("[opencode] 临时产物清理失败（已重试 {} 次）: {}",
+                    ARTIFACT_DELETE_ATTEMPTS, failure.getMessage());
+        }
     }
 
     /** Forgets native waits after a terminal result or cancellation, never after a pause. */
@@ -3826,14 +3855,19 @@ public class OpencodeServerAgent implements Agent {
         private volatile OpencodeEventStream nonDurableStream;
 
         /**
-         * 各正文片段的已下发长度（用于 {@code text.ended} 补齐未走增量的余量）
+         * 各正文片段的投递状态。
+         *
+         * <p>durable 的 {@code text.ended} 可能先于非 durable 的 {@code text.delta} 送达
+         * （事件流先回放 durable 批次、再推送实时增量），只按「已下发长度」补齐会把同一段
+         * 正文投递两遍（实测输出 {@code AGAGNES}）。这里以结束事件给出的完整文本为权威：
+         * 该文本覆盖到的增量属于重放，直接丢弃。</p>
          */
-        private final Map<String, Integer> textLengths = new ConcurrentHashMap<>();
+        private final Map<String, TextSegment> textSegments = new ConcurrentHashMap<>();
 
         /**
-         * 各思考片段的已下发长度
+         * 各思考片段的投递状态（口径同 {@link #textSegments}）
          */
-        private final Map<String, Integer> reasoningLengths = new ConcurrentHashMap<>();
+        private final Map<String, TextSegment> reasoningSegments = new ConcurrentHashMap<>();
 
         /**
          * 已开始但未结束的工具调用：调用键 -> 开始时刻与区间标识。
@@ -4230,13 +4264,11 @@ public class OpencodeServerAgent implements Agent {
                 SESSION_CURSORS.merge(context.sessionId(), seq, Math::max);
             }
             switch (type) {
-                case EVENT_TEXT_STARTED -> {
-                    // 正文开始只用于分段，正文本身仍由增量/结束事件下发
-                }
-                case EVENT_TEXT_DELTA -> onTextDelta(data, AgentStreamEvent.Type.REASONING_DELTA, textLengths);
-                case EVENT_TEXT_ENDED -> onTextEnded(data, AgentStreamEvent.Type.REASONING_DELTA, textLengths);
-                case EVENT_REASONING_DELTA -> onTextDelta(data, AgentStreamEvent.Type.THINKING_DELTA, reasoningLengths);
-                case EVENT_REASONING_ENDED -> onTextEnded(data, AgentStreamEvent.Type.THINKING_DELTA, reasoningLengths);
+                case EVENT_TEXT_STARTED -> onTextStarted(data, textSegments);
+                case EVENT_TEXT_DELTA -> onTextDelta(data, AgentStreamEvent.Type.REASONING_DELTA, textSegments);
+                case EVENT_TEXT_ENDED -> onTextEnded(data, AgentStreamEvent.Type.REASONING_DELTA, textSegments);
+                case EVENT_REASONING_DELTA -> onTextDelta(data, AgentStreamEvent.Type.THINKING_DELTA, reasoningSegments);
+                case EVENT_REASONING_ENDED -> onTextEnded(data, AgentStreamEvent.Type.THINKING_DELTA, reasoningSegments);
                 case EVENT_TOOL_INPUT_STARTED -> onToolInputStarted(data);
                 case EVENT_TOOL_CALLED -> onToolCalled(data);
                 case EVENT_TOOL_SUCCESS -> onToolResult(data, null);
@@ -4347,17 +4379,19 @@ public class OpencodeServerAgent implements Agent {
         /**
          * 处理正文/思考增量事件。
          *
-         * @param data    事件数据
-         * @param type    下发的事件类型
-         * @param lengths 已下发长度表
+         * @param data     事件数据
+         * @param type     下发的事件类型
+         * @param segments 片段投递状态
          */
-        private void onTextDelta(JsonNode data, AgentStreamEvent.Type type, Map<String, Integer> lengths) {
+        private void onTextDelta(JsonNode data, AgentStreamEvent.Type type, Map<String, TextSegment> segments) {
             String delta = data.path("delta").asText("");
             if (StringUtils.isEmpty(delta)) {
                 return;
             }
-            lengths.merge(segmentKey(data), delta.length(), Integer::sum);
-            emitDelta(type, delta);
+            TextSegment segment = segments.computeIfAbsent(segmentKey(data), key -> new TextSegment());
+            if (segment.acceptDelta(delta)) {
+                emitDelta(type, delta);
+            }
         }
 
         /**
@@ -4382,23 +4416,89 @@ public class OpencodeServerAgent implements Agent {
         }
 
         /**
-         * 处理正文/思考结束事件：增量缺失时用完整文本补齐，已下发部分不重复。
+         * 处理正文/思考结束事件：以完整文本补齐尚未下发的余量，已下发部分不重复。
          *
          * <p>opencode 的 {@code text.delta} 为非持久事件，重连或非流式上游只会下发
-         * {@code text.ended}，仅靠增量会整轮无正文；这里以完整文本兜底。</p>
+         * {@code text.ended}，仅靠增量会整轮无正文；反过来 {@code text.ended} 也可能
+         * 先于增量到达，此时后续增量是重放，必须丢弃而不是再拼一遍。</p>
          *
-         * @param data    事件数据
-         * @param type    下发的事件类型
-         * @param lengths 已下发长度表
+         * @param data     事件数据
+         * @param type     下发的事件类型
+         * @param segments 片段投递状态
          */
-        private void onTextEnded(JsonNode data, AgentStreamEvent.Type type, Map<String, Integer> lengths) {
-            String key = segmentKey(data);
-            String full = data.path("text").asText("");
-            int emitted = lengths.getOrDefault(key, 0);
-            if (full.length() > emitted) {
-                emitDelta(type, full.substring(emitted));
+        private void onTextEnded(JsonNode data, AgentStreamEvent.Type type, Map<String, TextSegment> segments) {
+            TextSegment segment = segments.computeIfAbsent(segmentKey(data), key -> new TextSegment());
+            String remainder = segment.acceptFull(data.path("text").asText(""));
+            if (!remainder.isEmpty()) {
+                emitDelta(type, remainder);
             }
-            lengths.put(key, full.length());
+        }
+
+        /**
+         * 同一 {@code textID} 会在下一条消息里复用：新片段开始时重置投递状态。
+         *
+         * @param data     事件数据
+         * @param segments 片段投递状态
+         */
+        private void onTextStarted(JsonNode data, Map<String, TextSegment> segments) {
+            TextSegment segment = segments.get(segmentKey(data));
+            if (segment != null) {
+                segment.restart();
+            }
+        }
+
+        /**
+         * 单个正文/思考片段的投递状态。
+         *
+         * <p>结束文本一旦到达即成为权威：与已下发内容重叠的增量属于重放。判定用
+         * 「内容是否已被下发」，而不是事件先后顺序——实测两者顺序并不稳定
+         * （durable 批次先回放、实时增量后到）。</p>
+         */
+        private static final class TextSegment {
+
+            /** 已下发到下游的文本。 */
+            private final StringBuilder pushed = new StringBuilder();
+
+            /** 结束事件给出的完整文本；未结束时为 null。 */
+            private String complete;
+
+            /**
+             * 记录一个增量是否应当下发。
+             *
+             * @param delta 增量
+             * @return true 表示需要下发
+             */
+            private synchronized boolean acceptDelta(String delta) {
+                if (complete != null) {
+                    int at = complete.indexOf(delta);
+                    if (at >= 0 && at + delta.length() <= pushed.length()) {
+                        return false;
+                    }
+                }
+                pushed.append(delta);
+                return true;
+            }
+
+            /**
+             * 接收完整文本并返回尚未下发的余量。
+             *
+             * @param full 完整文本
+             * @return 需要补发的余量，可能为空
+             */
+            private synchronized String acceptFull(String full) {
+                int from = Math.min(pushed.length(), full.length());
+                String remainder = full.length() > from ? full.substring(from) : "";
+                pushed.setLength(0);
+                pushed.append(full);
+                complete = full;
+                return remainder;
+            }
+
+            /** 下一条消息复用同一片段标识时重置状态。 */
+            private synchronized void restart() {
+                pushed.setLength(0);
+                complete = null;
+            }
         }
 
         /**

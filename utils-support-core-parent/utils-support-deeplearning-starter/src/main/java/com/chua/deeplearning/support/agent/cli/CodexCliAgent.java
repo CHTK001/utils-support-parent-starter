@@ -112,10 +112,11 @@ public final class CodexCliAgent extends AbstractCliAgent {
      * @param binary native executable
      * @param channel channel model and endpoint
      * @param nativeSession exact native UUID or null
+     * @param stateDirectory isolated native state root
      * @return native argv without prompt or credentials
      */
     @Override
-    protected List<String> command(Path binary, Channel channel, String nativeSession) {
+    protected List<String> command(Path binary, Channel channel, String nativeSession, Path stateDirectory) {
         List<String> argv = arguments(binary, "exec");
         if (nativeSession != null) {
             argv.addAll(List.of("resume", nativeSession));
