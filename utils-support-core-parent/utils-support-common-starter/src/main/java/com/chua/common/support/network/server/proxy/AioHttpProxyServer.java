@@ -73,6 +73,15 @@ public class AioHttpProxyServer extends AbstractServer {
     private static final int MAX_BATCH_BYTES = 1 << 20;
 
     /**
+     * 单个请求声明体的上限（Content-Length 由客户端声明，必须设限）。
+     *
+     * <p>{@code sendQueued} 的扩容条件是 {@code need = 256 + headers*48 + bodyLen}，
+     * 不设限时客户端声明 {@code Content-Length: 2000000000} 且只发 1 字节，
+     * 就会触发一次 2 GB 的 {@code Arrays.copyOf} —— 单连接即可 OOM。</p>
+     */
+    private static final long MAX_DECLARED_BODY = 256L << 20;
+
+    /**
      * 数字转 ASCII 的线程本地暂存（20 位足够 long）。
      */
     private static final ThreadLocal<byte[]> TL_DIGITS = ThreadLocal.withInitial(() -> new byte[20]);
@@ -497,6 +506,13 @@ public class AioHttpProxyServer extends AbstractServer {
                 return 0;
             }
             long bodyLen = Math.max(0, head.contentLength);
+            if (bodyLen > MAX_DECLARED_BODY) {
+                // Content-Length 是客户端可任意声明的：不设上限时 sendQueued 会按它
+                // 扩容缓冲（need = ... + bodyLen），单连接即可耗尽堆。超限直接 413。
+                log.debug("[proxy] 拒绝声明体长 {} 的请求（上限 {}）", bodyLen, MAX_DECLARED_BODY);
+                respondErrorAndClose(ctx, 413, "Payload Too Large");
+                return 0;
+            }
             int avail = buf.remaining();
             int take = (int) Math.min(avail, bodyLen);
             byte[] body = new byte[take];
@@ -670,6 +686,10 @@ public class AioHttpProxyServer extends AbstractServer {
                 break;
             }
             int need = 256 + e.head.headers.size() * 48 + e.bodyLen;
+            if (len + (long) need > MAX_BATCH_BYTES && count > 0) {
+                // 单批超过上限：本批先发出去，避免多请求叠加无限扩容
+                break;
+            }
             if (buf.length < len + need) {
                 buf = java.util.Arrays.copyOf(buf, Math.max(len + need, buf.length * 2));
                 ctx.sendBuf = buf;
