@@ -197,11 +197,33 @@ public class HttpProxyServer extends AbstractProxyServer {
      */
     private void returnBackend(Socket socket, boolean keepAlive) {
         if (keepAlive && backendPool.size() < BACKEND_POOL_MAX
-                && !socket.isClosed() && !socket.isInputShutdown() && !socket.isOutputShutdown()) {
+                && !socket.isClosed() && !socket.isInputShutdown() && !socket.isOutputShutdown()
+                && isBackendUsable(socket)) {
             backendPool.offer(socket);
             return;
         }
         closeBackend(socket);
+    }
+
+    /**
+     * 归还前的健康检查：后端可能在没有 {@code Connection: close} 的情况下直接关闭
+     * （HTTP/1.0、某些代理、超时踢连接）。这类连接若被塞回池子，下一次借出写请求后
+     * 读到的是 EOF 或上一条的尾声，表现就是 "unexpected status line"。
+     *
+     * <p>判定只看本地内核状态，不发起阻塞读：有可读字节（残留/EOF 标记）即不可复用。</p>
+     *
+     * @param socket 后端连接
+     * @return true 表示可以放回池中
+     */
+    private boolean isBackendUsable(Socket socket) {
+        try {
+            java.io.InputStream in = socket.getInputStream();
+            // available()>0 在「对端已 FIN」时返回 >0（读到 -1 的 EOF 标记），
+            // 在「有多余字节」时同样 >0——两种情况都不该复用
+            return in.available() <= 0;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /**
@@ -288,6 +310,13 @@ public class HttpProxyServer extends AbstractProxyServer {
                 boolean clientKeepAlive = !headerHasToken(header, header.length, H_CONNECTION, "close");
                 // 请求体长度：字节级解析，避免整头 String 化与 split 分配
                 int reqBodyLen = parseContentLength(header, header.length);
+                if (headerHasToken(header, header.length, H_TRANSFER_ENCODING, "chunked")) {
+                    // 请求带 chunked 体但本实现按 Content-Length 读：原样转发会让后端
+                    // 按 chunked 一直等体，把后续请求字节当 chunk 解析（CL.TE 请求走私）。
+                    // 宁可明确拒绝，也不能透传。
+                    writeSimple(out, 400, "Bad Request: chunked request body unsupported");
+                    return;
+                }
 
                 InetSocketAddress backend = targetResolver.resolve(null);
                 if (backend == null || backend.getPort() <= 0) {

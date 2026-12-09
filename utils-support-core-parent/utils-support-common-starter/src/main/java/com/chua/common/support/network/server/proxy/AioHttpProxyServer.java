@@ -476,7 +476,8 @@ public class AioHttpProxyServer extends AbstractServer {
                 return 0;
             }
             if (r == HeadParser.Result.ERROR) {
-                finishClient(ctx);
+                // 头过大或格式非法：明确回 431，避免静默断连让调用方误判为网络故障
+                respondErrorAndClose(ctx, 431, "Request Header Fields Too Large");
                 return 0;
             }
             RequestHead head = ctx.parser.head();
@@ -486,6 +487,14 @@ public class AioHttpProxyServer extends AbstractServer {
                 ctx.tunneling = true;
                 tunnel(ctx, head);
                 return 1;
+            }
+            if (head.chunked) {
+                // v1 不支持 chunked 请求体。绝不能「剥掉 Content-Length + 透传
+                // Transfer-Encoding」把请求交给后端——后端会按 chunked 一直等体，
+                // 把后续请求字节当成 chunk 解析（CL.TE 请求走私）。
+                log.debug("[proxy] 拒绝带 Transfer-Encoding 的请求（v1 不支持 chunked 体）");
+                respondErrorAndClose(ctx, 400, "Bad Request: chunked body unsupported");
+                return 0;
             }
             long bodyLen = Math.max(0, head.contentLength);
             int avail = buf.remaining();
@@ -1505,6 +1514,7 @@ public class AioHttpProxyServer extends AbstractServer {
             int port = 80;
             long cl = 0;
             String connection = "";
+            boolean te = false;
             java.util.List<String> headers = Wraps.list();
 
             int pos = lineEnd + 2;
@@ -1541,6 +1551,9 @@ public class AioHttpProxyServer extends AbstractServer {
                     }
                 } else if (startsWithAsciiIgnoreCase(h, "connection:")) {
                     connection = h.substring(11).trim();
+                } else if (startsWithAsciiIgnoreCase(h, "transfer-encoding:")) {
+                    // v1 不支持 chunked 体：标记出来，调用方必须拒绝而不是透传（请求走私防护）
+                    te = true;
                 }
                 pos = end + 2;
             }
@@ -1557,7 +1570,7 @@ public class AioHttpProxyServer extends AbstractServer {
                     ? !"close".equalsIgnoreCase(connection)
                     : "keep-alive".equalsIgnoreCase(connection);
             return new RequestHead(method, target, host, port,
-                    headers, cl, connection, ka);
+                    headers, cl, connection, ka, te);
         }
     }
 
@@ -1597,10 +1610,25 @@ public class AioHttpProxyServer extends AbstractServer {
          * 是否保持连接
          */
         final boolean keepAlive;
+        /**
+         * 是否声明了 Transfer-Encoding（v1 不支持 chunked 体，必须拒绝而非透传）。
+         *
+         * <p>透传的危害：{@code serializeHead} 会剥掉 Content-Length 却保留
+         * {@code Transfer-Encoding: chunked}，后端按 chunked 读体，而代理按
+         * {@code contentLength}(-1/0) 认为请求已结束——后续请求的字节被后端当成
+         * chunk 体解析，即 CL.TE 请求走私。</p>
+         */
+        final boolean chunked;
 
         RequestHead(String method, String target, String host, int port,
                     java.util.List<String> headers, long contentLength,
                     String connection, boolean keepAlive) {
+            this(method, target, host, port, headers, contentLength, connection, keepAlive, false);
+        }
+
+        RequestHead(String method, String target, String host, int port,
+                    java.util.List<String> headers, long contentLength,
+                    String connection, boolean keepAlive, boolean chunked) {
             this.method = method;
             this.target = target;
             this.host = host;
@@ -1609,6 +1637,7 @@ public class AioHttpProxyServer extends AbstractServer {
             this.contentLength = contentLength;
             this.connection = connection;
             this.keepAlive = keepAlive;
+            this.chunked = chunked;
         }
 
         /**
