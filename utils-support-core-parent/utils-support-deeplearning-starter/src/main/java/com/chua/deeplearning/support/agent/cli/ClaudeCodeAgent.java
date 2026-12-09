@@ -72,7 +72,11 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
         // auto 只在原生判定为有风险时升级到 --permission-prompt-tool：
         // 普通读取仍走原生快速路径，不会为每次 Read 都产生一次审批请求。
         boolean approvalBridge = bridge != null && decisionConfig().riskAssessment();
-        List<String> argv = arguments(binary, "--bare", "--safe-mode", "--restricted", "--print",
+        // 不能使用 --bare / --safe-mode：前者跳过 --mcp-config，后者直接禁用 MCP servers，
+        // 进程内 MCP 桥（决策工具、宿主 tool/skill）会整体失效，模型侧看不到任何桥接工具。
+        // 隔离改由 --setting-sources user + --strict-mcp-config + 隔离的 CLAUDE_CONFIG_DIR
+        // 实现（三者已在下方与 environment() 中设置）。
+        List<String> argv = arguments(binary, "--restricted", "--print",
                 "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                 "--permission-mode", approvalBridge ? "auto" : "dontAsk",
                 "--permission-prompts", approvalBridge ? "host" : "none",
