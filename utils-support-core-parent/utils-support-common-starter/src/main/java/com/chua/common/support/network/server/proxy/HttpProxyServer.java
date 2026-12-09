@@ -153,6 +153,15 @@ public class HttpProxyServer extends AbstractProxyServer {
         Socket s = new Socket();
         s.connect(backend, connectTimeoutMs);
         s.setSoTimeout(readTimeoutMs);
+        // 后端必须关 Nagle：请求头与请求体是两次 write，后端默认 Nagle 开启时
+        // 第二个小段要等延迟 ACK（Linux 40ms）才发出去——实测 Linux 上 p50 恰为
+        // 40000µs、只有 495 QPS。AbstractProxyServer 的后端 NODELAY 只管它自己
+        // 创建的 Socket，这里自建 Socket 必须自己设。
+        try {
+            s.setTcpNoDelay(setting.isTcpNoDelay());
+        } catch (java.net.SocketException e) {
+            log.debug("[ProxyServer] 设置后端 Socket 的 TCP_NODELAY 失败: {}", e.getMessage());
+        }
         return s;
     }
 
