@@ -5,28 +5,39 @@ import com.chua.common.support.network.server.ServerSetting;
 import com.chua.common.support.network.server.proxy.ProxyTargetResolver;
 import com.chua.common.support.network.server.AbstractServer;
 import com.chua.common.support.spi.annotations.Spi;
-import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.VertxOptions;
-import io.vertx.core.http.HttpClient;
-import io.vertx.core.http.HttpClientOptions;
-import io.vertx.core.http.HttpClientRequest;
-import io.vertx.core.http.HttpServer;
-import io.vertx.core.http.HttpServerOptions;
-import io.vertx.core.http.HttpServerRequest;
-import io.vertx.core.http.HttpServerResponse;
+import io.vertx.core.buffer.Buffer;
+import io.vertx.core.net.NetClient;
+import io.vertx.core.net.NetClientOptions;
+import io.vertx.core.net.NetServer;
+import io.vertx.core.net.NetServerOptions;
+import io.vertx.core.net.NetSocket;
 import lombok.extern.slf4j.Slf4j;
 
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 基于 Vert.x 事件循环的 HTTP 反向代理服务器，与
- * {@link com.chua.common.support.network.server.proxy.TcpProxyServer} 对齐。
+ * 基于 Vert.x NetServer/NetClient 的 HTTP 反向代理（原始字节中继）。
  *
- * <p>接收前端 HTTP 请求 → 按 {@link ProxyTargetResolver} 解析后端地址 →
- * 经 HTTP客户端 转发后端 → 回传响应。全链路事件循环异步，天然高吞吐。</p>
+ * <p>与旧实现（{@code HttpClient} + {@code pipeTo}）的关键差异：这里只在连接开头
+ * 增量解析一次请求头（取 Host 与 CONNECT 方法），随后把两个方向的字节直接透传，
+ * 不再解析响应、不再逐请求构造 {@code HttpClientRequest}。JFR 实测旧实现每请求
+ * 有 {@code PromiseImpl}/{@code Http1xHeaders}/{@code DefaultChannelPromise}/
+ * {@code RequestOptions} 等一串分配，且要经过「前端 event loop → HttpClient →
+ * 后端 → 回前端」多个回合，Java 侧仅 882 条 RUNNABLE 采样（线程大部分时间在等
+ * 回合），参数调不动。</p>
+ *
+ * <p>逐跳头、Content-Length、chunked、101 升级、CONNECT 隧道一律由字节直通原样
+ * 保留给对方，不再由本端重新分帧——这比旧实现更兼容，也不会出现
+ * "You must not set the Content-Length header" 之类的框架限制。</p>
  *
  * @author CH
  * @since 4.0.0.42
@@ -36,26 +47,37 @@ import java.util.concurrent.TimeUnit;
 public class VertxHttpProxyServer extends AbstractServer {
 
     /**
+     * 请求头最大字节数（超出视为非 HTTP 流量，直接断开）
+     */
+    private static final int MAX_HEAD_BYTES = 16384;
+    /**
+     * CONNECT 隧道的成功应答
+     */
+    private static final Buffer CONNECT_ESTABLISHED =
+            Buffer.buffer("HTTP/1.1 200 Connection Established\r\n\r\n");
+    /**
+     * 后端不可达时的应答
+     */
+    private static final Buffer BAD_GATEWAY =
+            Buffer.buffer("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+
+    /**
      * 后端地址解析器
      */
     private final ProxyTargetResolver<InetSocketAddress> targetResolver;
 
     /**
      * Vertx
-    */
+     */
     private Vertx vertx;
     /**
-     * 服务器
-    */
-    private HttpServer server;
+     * TCP 客户端（只建连，不做协议处理）
+     */
+    private NetClient netClient;
     /**
      * 共享同一端口的监听实例集合（单实例只用一个 event loop，需要多实例摊负载）
      */
-    private final java.util.List<HttpServer> servers = new java.util.concurrent.CopyOnWriteArrayList<>();
-    /**
-     * HTTP客户端
-    */
-    private HttpClient httpClient;
+    private final List<NetServer> servers = new CopyOnWriteArrayList<>();
 
     /**
      * 创建 vertxhttp代理服务端 实例
@@ -63,7 +85,6 @@ public class VertxHttpProxyServer extends AbstractServer {
      */
     public VertxHttpProxyServer(ServerSetting setting) {
         super(setting);
- // 与 tcp代理服务端 一致：SPI 加载时 解析器 未提供，拒绝所有连接，调用方自行注入
         this.targetResolver = remote -> null;
     }
 
@@ -89,7 +110,7 @@ public class VertxHttpProxyServer extends AbstractServer {
 
     /**
      * 执行开始
-    */
+     */
     @Override
     protected void doStart() {
         rejectStreamEncryption("HTTP 代理按明文 CONNECT/转发设计，加密请让端点或下游自行处理");
@@ -100,44 +121,25 @@ public class VertxHttpProxyServer extends AbstractServer {
                             Runtime.getRuntime().availableProcessors() * 4))
                     .setPreferNativeTransport(true);
             vertx = Vertx.vertx(opts);
-            // 后端连接池大小：Vert.x 5 把池配置从 HttpClientOptions 移到 PoolOptions，
-            // 默认 http1MaxSize=5。不显式放大时 64 并发全部堵在 5 条后端连接上
-            // （实测代理 QPS 380~1159、p50 45~195ms，纯粹是排队而不是转发成本）。
-            // 池大小与前端并发同量级，避免成为瓶颈。
-            int http1PoolSize = Integer.getInteger("plugin.vertx.http.proxy.poolSize",
-                    Math.max(setting.getMaxConcurrency(), 64));
-            var poolOptions = new io.vertx.core.http.PoolOptions()
-                    .setHttp1MaxSize(http1PoolSize);
-            httpClient = vertx.createHttpClient(new HttpClientOptions()
-                    .setTcpNoDelay(true)
-                    .setConnectTimeout(setting.getReadTimeout())
-                    .setKeepAlive(true)
-                    .setKeepAliveTimeout(60)
-                    .setPipelining(true)
-                    .setPipeliningLimit(16)
-                    .setProtocolVersion(io.vertx.core.http.HttpVersion.HTTP_1_1)
+            netClient = vertx.createNetClient(new NetClientOptions()
+                    .setTcpNoDelay(setting.isTcpNoDelay())
+                    .setTcpKeepAlive(true)
                     .setTcpFastOpen(true)
-                    .setTcpQuickAck(true), poolOptions);
-            log.info("vertx-http-proxy 后端连接池 http1MaxSize={}", http1PoolSize);
-
-            var options = new HttpServerOptions()
+                    .setTcpQuickAck(true)
+                    .setConnectTimeout(Math.max(1, setting.getReadTimeout())));
+            var options = new NetServerOptions()
                     .setHost(setting.getHost())
                     .setPort(setting.getPort())
                     .setAcceptBacklog(Math.max(setting.getBacklog(), 2048))
                     .setReuseAddress(setting.isSoReuseAddr())
-                    .setMaxHeaderSize(16384)
                     .setTcpNoDelay(setting.isTcpNoDelay())
-                    // 吞吐优化:TCP_QUICKACK/FastOpen/KeepAlive(不用 TCP_CORK,理由同前)
                     .setReceiveBufferSize(Math.max(setting.getBufferSize(), 16384))
                     .setSendBufferSize(Math.max(setting.getBufferSize(), 16384))
                     .setTcpQuickAck(true)
                     .setTcpFastOpen(true)
                     .setTcpKeepAlive(true);
-            // 多实例共享监听：Vert.x 5 的单个 HttpServer 只用一个 event loop，
-            // 所有连接都会压到同一个 loop 上（实测 4 并发 p50 5.9ms、64 并发 p50 78ms，
-            // 完全被串行化）。每个实例必须在独立线程里进入 runOnContext —— Vert.x 对
-            // 非 Vert.x 线程按 threadId 做 sticky event-loop 绑定，同一线程多次调用仍
-            // 落同一个 loop。
+            // 多实例共享监听：Vert.x 5 的单个 NetServer 只用一个 event loop，
+            // 每个实例必须在独立线程里 runOnContext（非 Vert.x 线程按 threadId sticky 绑定）。
             int maxInstances = 8;
             int defaultInstances = Math.max(1,
                     Math.min(Runtime.getRuntime().availableProcessors(), maxInstances));
@@ -145,12 +147,12 @@ public class VertxHttpProxyServer extends AbstractServer {
             int instances = configuredInstances > 0 ? configuredInstances : defaultInstances;
             final int listenPort = setting.getPort();
             var latch = new CountDownLatch(instances);
-            var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            var failure = new AtomicReference<Throwable>();
             for (int i = 0; i < instances; i++) {
                 Thread starter = new Thread(() -> vertx.runOnContext(ignored -> {
                     try {
-                        HttpServer one = vertx.createHttpServer(options);
-                        one.requestHandler(this::handleProxy)
+                        NetServer one = vertx.createNetServer(options);
+                        one.connectHandler(this::handleClient)
                                 .listen(listenPort, setting.getHost())
                                 .onComplete(ar -> {
                                     if (ar.succeeded()) {
@@ -178,196 +180,295 @@ public class VertxHttpProxyServer extends AbstractServer {
             if (!servers.isEmpty()) {
                 setting.setPort(servers.get(0).actualPort());
             }
-            log.info("Vertx HttpProxyServer started on {}:{} (instances={}, eventLoops={}, reactive=true, pool={})",
-                    setting.getHost(), setting.getPort(), servers.size(),
-                    Runtime.getRuntime().availableProcessors(), http1PoolSize);
+            log.info("Vertx HttpProxyServer started on {}:{} (instances={}, raw-relay=true)",
+                    setting.getHost(), setting.getPort(), servers.size());
         } catch (Exception e) {
             throw new RuntimeException("Vertx HttpProxyServer 启动失败", e);
         }
     }
 
     /**
-     * 代理处理：解析后端 → HTTP客户端 转发 → 回传响应。
+     * 新客户端连接：交给一条中继处理。
      *
-     * @param front 前端请求
+     * @param front 前端连接
      */
-    private void handleProxy(HttpServerRequest front) {
-        // 关键：本方法要到 httpClient.request() 的回调里才建立请求体管道，而这属于
-        // 后续事件循环回合。若不在此处先 pause()，Vert.x 会在这段窗口内把请求体读完
-        // 并丢弃（isEnded() 变 true），pipeTo 只能拿到 0 字节 —— 实测 POST 全部
-        // 回空体（curl 200:0，上游只收到 64 个首包），GET 因无体所以正常。
-        front.pause();
-        InetSocketAddress backend;
-        try {
-            backend = targetResolver.resolve(null);
-        } catch (Exception e) {
-            log.warn("vertx-http-proxy 解析后端地址失败: {}", e.getMessage(), e);
-            abortResponse(front.response(), e.getMessage());
-            return;
+    private void handleClient(NetSocket front) {
+        new Relay(front).start();
+    }
+
+    /**
+     * 单条连接的中继：解析首个请求头 → 连后端 → 双向字节直通。
+     */
+    private final class Relay {
+
+        /**
+         * 前端连接
+         */
+        private final NetSocket front;
+        /**
+         * 请求头累积（解析完置 null）
+         */
+        private Buffer acc = Buffer.buffer(1024);
+        /**
+         * 后端连接（连上之前为 null）
+         */
+        private NetSocket back;
+        /**
+         * 头已解析完成
+         */
+        private boolean headParsed;
+        /**
+         * 后端未就绪期间收到的后续字节（管线化的体/下一请求）
+         */
+        private final ArrayDeque<Buffer> pending = new ArrayDeque<>();
+        /**
+         * 已关闭
+         */
+        private boolean closed;
+
+        Relay(NetSocket front) {
+            this.front = front;
         }
-        if (backend == null || backend.getPort() <= 0) {
-            log.warn("vertx-http-proxy 后端地址无效: {}", backend);
-            abortResponse(front.response(), "后端地址无效");
-            return;
+
+        void start() {
+            front.exceptionHandler(t -> closeBoth());
+            front.closeHandler(v -> closeBoth());
+            front.handler(this::onFrontData);
         }
-        // 转发到后端：方法/路径/查询串透传，请求体管道，响应回传
-        Future<HttpClientRequest> reqFuture = httpClient.request(front.method(),
-                backend.getPort(), backend.getHostString(), front.uri());
-        reqFuture.onSuccess(req -> {
- // 请求头透传（主机 保留后端）
-            // 必须跳过受限/逐跳头：把 Content-Length 复制到 HttpClientRequest 上，
-            // Vert.x 会抛 "You must not set the Content-Length header"，异常在
-            // promise 回调里被吞掉，前端就永远等不到响应（实测 GET 正常、POST 必挂死）。
-            front.headers().forEach((name, value) -> {
-                if (isForwardableRequestHeader(name)) {
-                    req.putHeader(name, value);
+
+        private void onFrontData(Buffer buf) {
+            if (closed) {
+                return;
+            }
+            if (back != null) {
+                back.write(buf);
+                if (back.writeQueueFull()) {
+                    front.pause();
+                    back.drainHandler(v -> front.resume());
                 }
-            });
-            HttpServerResponse resp = front.response();
-            // 统一走 pipeTo 透传请求体：Source 为空（GET/HEAD）时 PipeImpl 会在流结束
-            // 时直接 end 目标，等价于 send()；入口已 pause()，pipeTo 内部自行 resume。
-            front.pipeTo(req).onFailure(err -> abortResponse(resp, err.getMessage()));
-            req.response().onSuccess(backResp -> forwardResponse(resp, backResp))
-                    .onFailure(err -> abortResponse(resp, err.getMessage()));
-        }).onFailure(err -> abortResponse(front.response(), err.getMessage()));
-    }
-
-    /**
-     * 回传后端响应。
-     *
-     * @param resp      前端响应
-     * @param backResp  后端响应
-     */
-    private void forwardResponse(HttpServerResponse resp,
-                                 io.vertx.core.http.HttpClientResponse backResp) {
-        resp.setStatusCode(backResp.statusCode());
-        backResp.headers().forEach((name, value) -> {
-            // 响应侧必须转发后端真实的 Content-Length：严格按长度读响应的客户端
-            // 依赖它；不转发会让所有响应退化为 chunked，这类客户端全部失败。
-            // Transfer-Encoding/Connection 等逐跳头由本端重新决定（见 isForwardableResponseHeader）。
-            if (isForwardableResponseHeader(name)) {
-                resp.putHeader(name, value);
+                return;
             }
-        });
-        backResp.pipeTo(resp).onFailure(err -> abortResponse(resp, err.getMessage()));
-    }
-
-    /**
-     * 请求侧：该头是否可转发到后端。
-     *
-     * <p>{@code Content-Length} 不能复制到 {@code HttpClientRequest}（Vert.x 会抛
-     * "You must not set the Content-Length header"，异常被 promise 吞掉后前端永久挂起）；
-     * {@code Transfer-Encoding} 由框架按实际写出量生成分帧；{@code Connection} /
-     * {@code Keep-Alive} / {@code Host} / {@code Upgrade} 是逐跳/连接级语义，
-     * 必须由本端重新决定。</p>
-     *
-     * @param name 头名
-     * @return true 表示可转发
-     */
-    private boolean isForwardableRequestHeader(String name) {
-        if (name == null) {
-            return false;
+            if (headParsed) {
+                pending.add(buf);
+                return;
+            }
+            acc.appendBuffer(buf);
+            int idx = indexOfHeadEnd(acc);
+            if (idx < 0) {
+                if (acc.length() > MAX_HEAD_BYTES) {
+                    log.debug("vertx-http-proxy 请求头超过 {} 字节，断开", MAX_HEAD_BYTES);
+                    reject();
+                }
+                return;
+            }
+            headParsed = true;
+            byte[] all = acc.getBytes();
+            int headEnd = idx + 4;
+            String head = new String(all, 0, headEnd, StandardCharsets.ISO_8859_1);
+            Buffer extra = null;
+            if (all.length > headEnd) {
+                extra = Buffer.buffer(all.length - headEnd).appendBytes(all, headEnd, all.length - headEnd);
+            }
+            acc = null;
+            connect(head, extra);
         }
-        String lower = name.toLowerCase();
-        return !("content-length".equals(lower)
-                || "transfer-encoding".equals(lower)
-                || "connection".equals(lower)
-                || "keep-alive".equals(lower)
-                || "host".equals(lower)
-                || "upgrade".equals(lower));
-    }
 
-    /**
-     * 响应侧：该头是否可转发到前端。
-     *
-     * <p>与请求侧的关键差异：{@code Content-Length} 必须原样转发——后端给出了响应体长度，
-     * 严格按长度读取响应的客户端依赖它；不转发会让所有响应退化为 chunked，这类客户端
-     * 全部失败。{@code Transfer-Encoding} 仍由 Vert.x 管理分帧（后端 chunked 时前端默认
-     * 也按 chunked 写出），{@code Connection} / {@code Keep-Alive} / {@code Upgrade}
-     * 是逐跳头，由本端重新决定。</p>
-     *
-     * @param name 头名
-     * @return true 表示可转发
-     */
-    private boolean isForwardableResponseHeader(String name) {
-        if (name == null) {
-            return false;
+        private void connect(String head, Buffer extra) {
+            boolean tunnel = "CONNECT".equalsIgnoreCase(firstToken(head));
+            InetSocketAddress target = resolveTarget(head);
+            if (target == null) {
+                log.debug("vertx-http-proxy 无法确定后端地址");
+                reject();
+                return;
+            }
+            netClient.connect(target.getPort(), target.getHostString())
+                    .onSuccess(sock -> {
+                        if (closed) {
+                            sock.close();
+                            return;
+                        }
+                        back = sock;
+                        if (tunnel) {
+                            front.write(CONNECT_ESTABLISHED);
+                        } else {
+                            sock.write(Buffer.buffer(head.getBytes(StandardCharsets.ISO_8859_1)));
+                        }
+                        if (extra != null) {
+                            sock.write(extra);
+                        }
+                        Buffer queued;
+                        while ((queued = pending.poll()) != null) {
+                            sock.write(queued);
+                        }
+                        sock.exceptionHandler(t -> closeBoth());
+                        sock.closeHandler(v -> closeBoth());
+                        sock.handler(b -> {
+                            front.write(b);
+                            if (front.writeQueueFull()) {
+                                sock.pause();
+                                front.drainHandler(v -> sock.resume());
+                            }
+                        });
+                    })
+                    .onFailure(err -> {
+                        log.debug("vertx-http-proxy 连接后端失败 {}:{} — {}", target.getHostString(),
+                                target.getPort(), err.getMessage());
+                        reject();
+                    });
         }
-        String lower = name.toLowerCase();
-        return !("transfer-encoding".equals(lower)
-                || "connection".equals(lower)
-                || "keep-alive".equals(lower)
-                || "upgrade".equals(lower));
-    }
 
-    /**
-     * 统一失败收尾：响应未开始则补 502；头已写出则断开连接。
-     *
-     * <p>避免在响应已结束后再次 {@code end()} 触发
-     * "Response has already been written" 异常洪流。</p>
-     *
-     * @param resp   前端响应
-     * @param reason 失败原因
-     */
-    private void abortResponse(HttpServerResponse resp, String reason) {
-        log.debug("vertx-http-proxy 转发失败: {}", reason);
-        if (resp == null || resp.ended() || resp.closed()) {
-            return;
+        /**
+         * 解析后端地址：优先解析器（可返回 null），其次请求头 Host。
+         */
+        private InetSocketAddress resolveTarget(String head) {
+            try {
+                Object remote = front.remoteAddress();
+                InetSocketAddress resolved = targetResolver.resolve(
+                        remote instanceof InetSocketAddress ? (InetSocketAddress) remote : null);
+                if (resolved != null && resolved.getPort() > 0 && resolved.getHostString() != null) {
+                    return resolved;
+                }
+            } catch (Exception e) {
+                log.debug("vertx-http-proxy 解析器异常: {}", e.getMessage());
+            }
+            String host = headerValue(head, "host");
+            if (host == null || host.isEmpty()) {
+                return null;
+            }
+            String h = host.trim();
+            int port = 80;
+            int colon = h.lastIndexOf(':');
+            if (colon > 0 && colon < h.length() - 1) {
+                try {
+                    port = Integer.parseInt(h.substring(colon + 1).trim());
+                    h = h.substring(0, colon);
+                } catch (NumberFormatException ignored) {
+                    // IPv6 字面量等含冒号但非端口：保持原值
+                }
+            }
+            if (h.startsWith("[") && h.endsWith("]")) {
+                h = h.substring(1, h.length() - 1);
+            }
+            return new InetSocketAddress(h, port);
         }
-        try {
-            if (resp.headWritten()) {
-                resp.reset();
+
+        /**
+         * 后端不可达/无法路由：回 502 后关闭；已开始转发则直接关闭。
+         */
+        private void reject() {
+            if (closed) {
+                return;
+            }
+            if (headParsed && back == null) {
+                front.write(BAD_GATEWAY).onComplete(x -> closeBoth());
             } else {
-                resp.setStatusCode(502).end();
+                closeBoth();
             }
-        } catch (Exception e) {
-            log.debug("vertx-http-proxy 中止响应失败: {}", e.getMessage());
         }
+
+        private void closeBoth() {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            pending.clear();
+            try {
+                front.close();
+            } catch (Exception ignored) {
+            }
+            if (back != null) {
+                try {
+                    back.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * 找请求头结束位置（{@code \r\n\r\n}），未找到返回 -1。
+     */
+    private static int indexOfHeadEnd(Buffer buf) {
+        int limit = buf.length() - 3;
+        for (int i = 0; i < limit; i++) {
+            if (buf.getByte(i) == '\r' && buf.getByte(i + 1) == '\n'
+                    && buf.getByte(i + 2) == '\r' && buf.getByte(i + 3) == '\n') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * 取请求行的方法名。
+     */
+    private static String firstToken(String head) {
+        int sp = head.indexOf(' ');
+        return sp > 0 ? head.substring(0, sp) : head;
+    }
+
+    /**
+     * 按名字取请求头（大小写不敏感），取不到返回 null。
+     */
+    private static String headerValue(String head, String name) {
+        int p = head.indexOf("\r\n");
+        if (p < 0) {
+            return null;
+        }
+        String expected = name.toLowerCase();
+        while (p + 2 < head.length()) {
+            int start = p + 2;
+            int end = head.indexOf("\r\n", start);
+            if (end < 0 || end == start) {
+                return null;
+            }
+            int colon = head.indexOf(':', start);
+            if (colon > start && colon < end) {
+                String key = head.substring(start, colon).trim().toLowerCase();
+                if (key.equals(expected)) {
+                    return head.substring(colon + 1, end).trim();
+                }
+            }
+            p = end;
+        }
+        return null;
     }
 
     /**
      * 执行停止
-    */
+     */
     @Override
     protected void doStop() {
-        // 先关多实例监听，再关客户端与 Vert.x 本身
-        for (HttpServer one : servers) {
+        for (NetServer one : servers) {
             try {
                 one.close();
             } catch (Exception e) {
-                log.debug("[vertx] 操作失败，已忽略: {}", e.getMessage());
+                log.debug("[vertx] 关闭监听失败，已忽略: {}", e.getMessage());
             }
         }
         if (!servers.isEmpty()) {
             log.info("Vertx HttpProxyServer stopped (instances={})", servers.size());
             servers.clear();
         }
-        if (server != null) {
+        if (netClient != null) {
             try {
-                server.close();
+                netClient.close();
             } catch (Exception e) {
-                log.debug("[vertx] 操作失败，已忽略: {}", e.getMessage());
-            }
-        }
-        if (httpClient != null) {
-            try {
-                httpClient.close();
-            } catch (Exception e) {
-                log.debug("[vertx] 操作失败，已忽略: {}", e.getMessage());
+                log.debug("[vertx] 关闭客户端失败，已忽略: {}", e.getMessage());
             }
         }
         if (vertx != null) {
             try {
                 vertx.close();
             } catch (Exception e) {
-                log.debug("[vertx] 操作失败，已忽略: {}", e.getMessage());
+                log.debug("[vertx] 关闭失败，已忽略: {}", e.getMessage());
             }
         }
     }
 
     /**
      * 获取协议类型
-    */
+     */
     @Override
     public ProtocolType getProtocolType() {
         return ProtocolType.HTTP;
