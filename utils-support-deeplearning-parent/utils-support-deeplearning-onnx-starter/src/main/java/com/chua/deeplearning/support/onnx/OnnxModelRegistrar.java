@@ -1720,15 +1720,24 @@ public class OnnxModelRegistrar implements ModelRegistrar {
                 wemm9bUrl, List.of(wemm9bUrl,
                         "https://huggingface.co/chtk/wemm-embedding-onnx-9b/resolve/main/model.onnx"),
                 false, null);
-        // ==================== OpenEmbed-0.8B（真实 ONNX 导出产物）====================
-        // 官方 UCSC-VLAA/OpenEmbed-0.8B 当前只发布 safetensors / Transformers 权重，没有官方 ONNX。
-        // 资源必须由 utils-support-models-onnx-openembed-0.8b jar 提供真实 model.onnx + tokenizer.json；
-        // 缺失即明确未就绪，不下载、不伪造。
+        // ==================== OpenEmbed-0.8B（本地 ONNX 导出 + 上游权重下载）====================
+        // 官方 UCSC-VLAA/OpenEmbed-0.8B 只发布 safetensors / Transformers 权重，没有官方 ONNX。
+        // 本仓自导出的 model.onnx（fp32、静态 seq=512）约 3.0GB，超出 GitHub LFS 单文件上限，
+        // 因而不随仓库分发；downloadUrl 指向公开上游权重（CC-BY-NC-4.0，非 gated），
+        // downloadFiles 列出运行所需的词表与模板。jar 内若放置 model.onnx 则优先使用；
+        // 缺失且无内嵌权重时明确报「未就绪」，不伪造向量。
+        String openembedBase = "https://hf-mirror.com/UCSC-VLAA/OpenEmbed-0.8B/resolve/main/";
+        String openembedUrl = openembedBase + "model.safetensors";
         reg("openembed-0.8b", "com.chua.deeplearning.support.onnx.embedding.openembed.OpenEmbedEmbeddingTranslator",
                 Object.class,
                 float[].class, FeatureExtractor.class,
                 "nlp/embedding/openembed-0.8b/model.onnx",
-                null, null, false, null);
+                openembedUrl, List.of(openembedUrl,
+                        "https://huggingface.co/UCSC-VLAA/OpenEmbed-0.8B/resolve/main/model.safetensors"),
+                List.of("tokenizer.json", "tokenizer_config.json", "config.json",
+                        "chat_template.jinja", "embedding_chat_template.jinja",
+                        "modeling_wemm_embedding.py", "1_Pooling/config.json"),
+                false, null);
         // ==================== 时间序列预测（Timestral-5M）====================
         // Mistral Timestral-5M：单变量时间序列预测（固定 512 步上下文，32 步 horizon，输出 21 档分位数 0.01…0.99），
         // fp32 ~21.2MB；优先 jar 内嵌 timeseries/timestral/timestral-5m/model.onnx，缺失时走 downloadUrl 自动下载。
