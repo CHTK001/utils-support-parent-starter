@@ -59,6 +59,13 @@ public class HttpProxyServer extends AbstractProxyServer {
     private static final int MAX_HEADER_SIZE = 1 << 20;
 
     /**
+     * readHeader 的 mark 上限：必须小于 BufferedInputStream 的缓冲（8192），
+     * 否则 mark 后一旦 fill() 冲刷缓冲，reset() 会抛 "Resetting to invalid mark"。
+     * 8 KiB 已远超正常 HTTP 头（典型 200~800 字节）。
+     */
+    private static final int HEADER_MARK_LIMIT = 8192 - 512;
+
+    /**
      * 空请求体共享实例：GET/HEAD 等无 body 请求避免每次分配。
      */
     private static final byte[] EMPTY_BODY = new byte[0];
@@ -145,6 +152,24 @@ public class HttpProxyServer extends AbstractProxyServer {
                     pooled.close();
                 } catch (IOException e) {
                     log.debug("[proxy] IO 操作失败，已忽略: {}", e.getMessage());
+                }
+                continue;
+            }
+            // 半死连接甄别：归还时残留字节说明上一轮响应没读干净（客户端提前断开、
+            // 后端多发了字节），复用会把残留当成新响应的状态行 → "unexpected status line"。
+            // 这里只看本地缓冲，不发起任何读。
+            try {
+                if (pooled.getInputStream().available() > 0) {
+                    log.debug("[proxy] 丢弃有残留字节的池化连接");
+                    pooled.close();
+                    continue;
+                }
+            } catch (IOException e) {
+                log.debug("[proxy] 探测池化连接失败，丢弃: {}", e.getMessage());
+                try {
+                    pooled.close();
+                } catch (IOException ignored) {
+                    // 关闭失败无需处理
                 }
                 continue;
             }
@@ -368,6 +393,89 @@ public class HttpProxyServer extends AbstractProxyServer {
      */
     private byte[] readHeader(InputStream in) throws IOException {
         byte[] buf = HEADER_BUF.get();
+        // 块读 + mark/reset：先 mark，块读一段，找到头结束位置后 reset 并顺序读回
+        // 恰好 [0, headEnd) 字节。这样「头之后多读到的体内字节」仍完整留在流里，
+        // 后续 readBody / 下一个请求的 readHeader 照常从同一个流取——不会吞请求体。
+        // 相比原来「每字节一次 read() + 末尾 copyOf」，省掉逐字节调用与一次整头拷贝。
+        in.mark(HEADER_MARK_LIMIT);
+        int pos = 0;
+        int prevPrev = -1;
+        int prev = -1;
+        int headEnd = -1;
+        final int chunk = 1024;
+        while (headEnd < 0) {
+            if (pos + chunk > HEADER_MARK_LIMIT) {
+                // 超过 mark 上限：reset 后按旧实现逐字节继续（保证大头的正确性）
+                in.reset();
+                return readHeaderBytewise(in, buf, pos);
+            }
+            if (pos + chunk > buf.length) {
+                int want = Math.min(buf.length + chunk, MAX_HEADER_SIZE);
+                buf = java.util.Arrays.copyOf(buf, want);
+                HEADER_BUF.set(buf);
+            }
+            int n = in.read(buf, pos, chunk);
+            if (n < 0) {
+                if (pos == 0) {
+                    return null;
+                }
+                byte[] partial = new byte[pos];
+                System.arraycopy(buf, 0, partial, 0, pos);
+                return partial;
+            }
+            int end = pos + n;
+            for (int i = pos; i < end; i++) {
+                int b = buf[i] & 0xFF;
+                if (b == '\n' && prev == '\r' && prevPrev == '\n') {
+                    headEnd = i + 1;
+                    break;
+                }
+                prevPrev = prev;
+                prev = b;
+            }
+            pos = end;
+        }
+        // 把多读的字节退回流里，再顺序读回恰好 headEnd 字节
+        in.reset();
+        if (buf.length < headEnd) {
+            buf = java.util.Arrays.copyOf(buf, headEnd);
+            HEADER_BUF.set(buf);
+        }
+        int read = 0;
+        while (read < headEnd) {
+            int n = in.read(buf, read, headEnd - read);
+            if (n < 0) {
+                throw new IOException("连接提前关闭");
+            }
+            read += n;
+        }
+        byte[] exact = new byte[headEnd];
+        System.arraycopy(buf, 0, exact, 0, headEnd);
+        return exact;
+    }
+
+    /**
+     * 读取请求体（按调用方已解析的 Content-Length）。
+     * @param in 方法入参 in
+     * @param len 请求体长度（&le;0 表示无请求体）
+     * @return 请求体字节；无请求体时返回共享空数组
+     * @throws IOException 异常
+     */
+    /**
+     * 超大请求头的兜底：逐字节读到头结束（与块读之前的行为一致）。
+     *
+     * <p>只有在头超过 {@link #HEADER_MARK_LIMIT} 时才会走到，正常请求永不进入。
+     * 调用前已 {@code in.reset()}，且 {@code already}/{@code buf} 里的前若干字节
+     * 需要保留——这里直接从头重新逐字节读，语义与旧实现相同。</p>
+     *
+     * @param in     输入流（已 reset 到起点）
+     * @param scratch 复用缓冲
+     * @param lookbehind 预留（未使用，保持签名一致）
+     * @return 头字节
+     * @throws IOException 读失败
+     */
+    private byte[] readHeaderBytewise(InputStream in, byte[] scratch, int lookbehind) throws IOException {
+        byte[] buf = scratch;
         int pos = 0;
         int prevPrev = -1;
         int prev = -1;
@@ -381,7 +489,6 @@ public class HttpProxyServer extends AbstractProxyServer {
                 HEADER_BUF.set(buf);
             }
             buf[pos++] = (byte) b;
-            // HTTP 头结束 = 空行（\r\n\r\n：检测 \n 前是 \r、\r 前是 \n）
             if (b == '\n' && prev == '\r' && prevPrev == '\n') {
                 break;
             }
@@ -391,13 +498,6 @@ public class HttpProxyServer extends AbstractProxyServer {
         return pos == 0 ? null : java.util.Arrays.copyOf(buf, pos);
     }
 
-    /**
-     * 读取请求体（按调用方已解析的 Content-Length）。
-     * @param in 方法入参 in
-     * @param len 请求体长度（&le;0 表示无请求体）
-     * @return 请求体字节；无请求体时返回共享空数组
-     * @throws IOException 异常
-     */
     private byte[] readBody(InputStream in, int len) throws IOException {
         if (len > 0) {
             byte[] body = new byte[len];
