@@ -1,8 +1,8 @@
 # utils-support-parquet-starter
 
-> Parquet 列式存储 ORM：把 `Engine` 数据源引擎落到**本地真实 `.parquet` 文件**上。数据按实体推断 Avro 模式整表落盘，查询读取真实文件后按 WHERE 过滤，更新/删除以「读-改-写回」实现并返回真实行数。
+> Parquet 列式存储 ORM：把 `Engine` 数据源引擎落到**本地真实 `.parquet` 文件**上。数据按实体推断 Avro 模式整表落盘，查询读取真实文件后按 WHERE 过滤，更新/删除以「读-改-写回」实现并返回真实行数。另提供时序存储（`SeriesEngine`，分片 part 文件）与 datalake 落地（`DataSink`）。
 >
-> 版本：`4.0.0.51`（类自 `4.0.0.42` 起提供）｜JDK：`25`（`maven.compiler.source/target=25`）｜包名：`com.chua.parquet.support.engine`
+> 版本：`4.0.0.51`（类自 `4.0.0.42` 起提供）｜JDK：`25`（`maven.compiler.source/target=25`）｜包名：`com.chua.parquet.support`（子包 `engine`、`migration`、`sink`）
 
 ---
 
@@ -36,10 +36,10 @@
 
 | 维度 | 是 | 不是 |
 | --- | --- | --- |
-| 定位 | `Engine` SPI 体系下的 Parquet 列式文件 ORM 引擎（SPI 键 `parquet`） | 不是 JDBC 驱动/连接池，也不是新的事务型数据库 |
-| 存储 | 单机本地目录下的真实 `<表名>.parquet` 文件，文件是唯一事实来源 | 不接 HDFS/对象存储，不是分布式数据仓库 |
-| 模式 | 按实体字段自动推断 Avro 模式，所有列均为 `["null", 基础类型]` 可空联合 | 不支持集合、嵌套对象、`BigDecimal` 等复杂列 |
-| 读写 | `store` 整表覆盖写（临时文件 + 原子改名）；Lambda 查询/更新/删除走「读-改-写回」 | 无原生 SQL 语句执行、无事务、无增量 append |
+| 定位 | `Engine` SPI 体系下的 Parquet 列式文件 ORM 引擎（SPI 键 `parquet`）；另提供时序存储 `SeriesEngine` 与 datalake 落地 `DataSink`（同为键 `parquet`） | 不是 JDBC 驱动/连接池，也不是新的事务型数据库 |
+| 存储 | 单机本地目录下的真实 `<表名>.parquet` 文件，文件是唯一事实来源；时序与 Sink 以「分片 part 文件」追加 | 不接 HDFS/对象存储，不是分布式数据仓库 |
+| 模式 | 按实体字段自动推断 Avro 模式，所有列均为 `["null", 基础类型]` 可空联合；时序/ Sink 用固定两/四列模式 | 不支持集合、嵌套对象、`BigDecimal` 等复杂列 |
+| 读写 | `store` 整表覆盖写（临时文件 + 原子改名）；Lambda 查询/更新/删除走「读-改-写回」；时序按 roll-size 滚动新 part | 无原生 SQL 语句执行、无事务、引擎本体无增量 append |
 | 依赖 | 本地 IO 复用 parquet 自带 `LocalInputFile`/`LocalOutputFile`，不引入 Hadoop 运行时行为 | 运行期不触发 Hadoop `FileSystem`/`UGI` |
 
 **判断口径**：需要「单机、免部署、把结构化实体持久化成列式文件并用 Lambda 语法读写」时用本模块；需要 SQL 方言、JOIN 下推、物理分页、元数据 DDL 时，请用 `utils-support-datasource-parent` 下的 JDBC 系列模块。
@@ -82,6 +82,40 @@
 | `supportsSql()` | `false`：`querySql`/`executeSql` 抛 `UnsupportedOperationException` |
 | `supportsMeta()` | `false`：本模块未提供 `MetaData` 实现 |
 | `isClosed()` | 反映关闭状态；`close()` 后所有读写抛 `IllegalStateException` |
+
+### 2.4 `ParquetSeriesEngine`（时序存储，SPI 键 `parquet`）
+
+```java
+// Properties 构造：dir（必填，url 亦可）/ roll-size（默认 10000）
+SeriesEngine series = ServiceProvider.of(SeriesEngine.class).getNewExtension("parquet", props);
+series.writePoint("metric_cpu", 1L, "cpu", 25.5, System.currentTimeMillis());
+List<String> metrics = series.metrics("metric_cpu", 1L);          // 该 target 下的指标名
+List<List<Object>> curve = series.series("metric_cpu", 1L, "cpu", 1, "5m");  // [[ts, avg], ...]
+int removed = series.purge("metric_cpu", 1L, "cpu", cutoffMillis);
+```
+
+- **落盘结构**：`<dir>/<target>/part-<毫秒>-<序号>.parquet`，四列 `monitor_id long / metric string / value double / ts long`；
+- **滚动写入**：写入先进内存缓冲，满 `roll-size` 行滚出一个新 part 文件；`close()` 统一刷盘；
+- **缓冲可见性**：未落盘的缓冲行同样参与 `series/metrics/purge`，写完立刻查不会看到假空；
+- **聚合语义**：`series()` 合并全部 part 后在 Java 侧按 `SeriesEngine.downsample` 做窗口均值（与 DataSource / QuestDB 实现一致）；
+- **唯一性约束**：`metricName` 为空时，仅当该 `(target, monitorId)` 下恰好一个指标才推断，多指标抛 `IllegalArgumentException` 并列出候选；
+- **清理**：`purge` 返回真实删除行数（整片过期直接删文件，跨片过期重写该片）。
+
+### 2.5 `ParquetSink`（datalake 落地，SPI 键 `parquet`）
+
+```java
+DataSink sink = ServiceProvider.of(DataSink.class).getExtension("parquet");
+sink = new ParquetSink().withDir("./data/datalake").withRollRows(5000);
+sink.start();
+sink.write(envelope, Map.of());     // envelope.parsed 写成本地 parquet
+sink.stop();                        // 刷盘剩余缓冲
+```
+
+- **落盘结构**：`<dir>/<bucket>/<yyyy-MM-dd>/part-<毫秒>-<序号>.parquet`，两列 `dt string / payload string`；
+- **payload 是 JSON**：`envelope.parsed` 整体序列化落 `payload` 列——管线各阶段字段集合不固定，按字段推断 Avro 模式会在字段变化时写失败；
+- **分桶**：默认取 `topics` 首个，`bucket=none` 全落 `default`；非法 topic 字符替换后仍不合法则回落 `default`（防目录穿越）；
+- **滚动**：缓冲满 `roll-rows` 落一片，`stop()`/`flushAll()` 强制刷盘；写失败不清空缓冲，下次重试（不静默丢批）；
+- **数据源**：`getDataSource()` 返回 `null`（访问型 Sink，落盘结果由文件目录直接消费）。
 
 ---
 
@@ -210,27 +244,41 @@ public class ParquetQuickStart {
 
 ## 5. 配置项
 
-无。
+**无 Spring 配置键。**
 
-依据：本模块源码与 `pom.xml` 中不存在任何 `@ConfigurationProperties`、系统属性读取或配置文件；运行期唯一外部输入是 `addDataSource` 传入的基础目录。写入侧的临时文件后缀（`.writing.parquet`）、表名白名单、类型映射等均为源码内固定常量，不开放配置。
+依据：本模块源码与 `pom.xml` 中不存在任何 `@ConfigurationProperties`、系统属性读取或配置文件。运行期外部输入只有两类：
+
+- `ParquetEngine`：`addDataSource` 传入的基础目录；
+- `ParquetSeriesEngine` / `ParquetSink`：SPI `Properties` 的 `dir`（时序也接受 `url` 别名）、`roll-size` / `roll-rows`、`bucket` 等，均为编程式传入。
+
+写入侧的临时文件后缀（`.writing.parquet`）、表名白名单、类型映射等均为源码内固定常量，不开放配置。
 
 ---
 
 ## 6. SPI 扩展点
 
-本模块**只注册** `Engine` 这一个 SPI 扩展，不定义新的 SPI 接口：
+本模块注册 **3 个** SPI 扩展（不定义新的 SPI 接口）：
 
-| 接口 | key | 实现 |
-| --- | --- | --- |
-| `com.chua.common.support.lang.datasource.engine.Engine` | `parquet` | `com.chua.parquet.support.engine.ParquetEngine` |
+| 接口 | key | 实现 | 用途 |
+| --- | --- | --- | --- |
+| `com.chua.common.support.lang.datasource.engine.Engine` | `parquet` | `com.chua.parquet.support.engine.ParquetEngine` | 实体 ORM：真实 `.parquet` 文件整表读写 |
+| `com.chua.common.support.lang.datasource.series.SeriesEngine` | `parquet` | `com.chua.parquet.support.engine.ParquetSeriesEngine` | 时序存储：分片 part 文件 + 窗口均值曲线 |
+| `com.chua.datalake.support.spi.sink.DataSink` | `parquet` | `com.chua.parquet.support.sink.ParquetSink` | datalake 落地：管线数据按桶/日期落 parquet |
 
-登记文件：`src/main/resources/META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine`
+登记文件（均在 `src/main/resources/META-INF/extensions/` 下，文件名为接口 FQN）：
 
 ```text
-parquet=com.chua.parquet.support.engine.ParquetEngine
+com.chua.common.support.lang.datasource.engine.Engine
+  parquet=com.chua.parquet.support.engine.ParquetEngine
+
+com.chua.common.support.lang.datasource.series.SeriesEngine
+  parquet=com.chua.parquet.support.engine.ParquetSeriesEngine
+
+com.chua.datalake.support.spi.sink.DataSink
+  parquet=com.chua.parquet.support.sink.ParquetSink
 ```
 
-调用方统一通过 `Engine.create("parquet")` 获取实例；也可以直接 `new ParquetEngine()`。若要接入自己的存储引擎，请在自己的模块里实现 `Engine`/`AbstractEngine` 并登记各自的 extensions 文件，不要修改本模块。
+调用方统一经 SPI 取用：`Engine.create("parquet")`、`ServiceProvider.of(SeriesEngine.class).getNewExtension("parquet", props)`、`ServiceProvider.of(DataSink.class).getExtension("parquet")`；也可直接 `new` 实现类。若要接入自己的存储引擎，请在自己的模块里实现对应接口并登记各自的 extensions 文件，不要修改本模块。
 
 GraalVM native-image 配置随模块内置：`META-INF/native-image/com.chua/utils-support-parquet-starter/reflect-config.json`（注册 `ParquetEngine` 全部构造器/方法/字段）与 `resource-config.json`（保留 `META-INF/extensions/.*`）。
 
@@ -265,7 +313,8 @@ mvn -pl utils-support-datasource-parent/utils-support-parquet-starter -am clean 
 | `org.springframework.boot:spring-boot-autoconfigure` / `spring-boot-jdbc` | 随父 POM | compile | 迁移能力自动装配 |
 | `javax.inject:javax.inject` | `1`（根 POM 托管） | compile | JSR-330 标准注入注解（`@Inject`） |
 | `jakarta.annotation:jakarta.annotation-api` | `3.0.0`（根 POM 托管） | compile | `@PostConstruct`/`@PreDestroy` 生命周期 |
-| `org.junit.jupiter:junit-jupiter` / `org.mockito:mockito-core` | 随父 POM | test | 迁移能力单元测试 |
+| `org.junit.jupiter:junit-jupiter` / `org.mockito:mockito-core` | 随父 POM | test | 迁移能力 + 时序引擎 + ParquetSink 单元测试 |
+| `com.chua:utils-support-datalake-sink-starter` | 随父 POM | provided | `DataSink` / `DataEnvelope` 契约；只有 `ParquetSink` 使用，datalake 宿主运行时提供 |
 
 > 运行期本引擎走 `LocalInputFile`/`LocalOutputFile` 本地文件通道，不会触发 Hadoop `FileSystem`/`UGI`。
 
@@ -284,6 +333,11 @@ mvn -pl utils-support-datasource-parent/utils-support-parquet-starter -am clean 
 | HDFS/对象存储 | 不支持：仅本地文件系统 IO |
 | 跨进程文件锁 | 无：表级写锁仅进程内有效，多进程同时写同一目录需自行协调 |
 | 引擎复活 | 不支持：`close()` 是终态，关闭后需重新构造 `ParquetEngine` 实例 |
+| 时序引擎的 SQL 聚合下推 | 不支持：`ParquetSeriesEngine` 读回点数后在 Java 侧按统一窗口均值降采样（Parquet 无 SQL） |
+| KV 存储（`KvEngine`） | 不提供：parquet 不可原地追加，每次 `put` 重写整文件代价不可接受；需要 KV 用 Redis/RocksDB/Chronicle |
+| 主动采集（`ActiveCollector`） | 不提供：parquet 是静态文件，没有「持续产出新行」的数据源语义；轮询由宿主调度或按目录监听自行实现 |
+| 时序引擎的跨进程并发写 | 不保证：同一目录多进程同时写同一 target 无文件锁 |
+| `ParquetSink` 暴露可查询数据源 | 不提供：`getDataSource()` 返回 `null`，落盘结果由文件目录直接消费 |
 
 ---
 

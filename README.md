@@ -228,12 +228,10 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-zai-starter](utils-support-cloud-parent/utils-support-zai-starter/README.md)：Z.AI 对话与图像生成。
 - [utils-support-zhipu-starter](utils-support-cloud-parent/utils-support-zhipu-starter/README.md)：智谱对话、图像与视频生成。
 
-### 数据湖与入站适配（7）
+### 数据湖与入站适配（5）
 
 父模块：[utils-support-datalake-parent](utils-support-datalake-parent/README.md)。
 
-- [utils-support-datalake-cdc-starter](utils-support-datalake-parent/utils-support-datalake-cdc-starter/README.md)：MySQL CDC 事件入站。
-- [utils-support-datalake-mqtt-starter](utils-support-datalake-parent/utils-support-datalake-mqtt-starter/README.md)：MQTT 订阅事件入站。
 - [utils-support-datalake-query-starter](utils-support-datalake-parent/utils-support-datalake-query-starter/README.md)：数据湖查询实现。
 - [utils-support-datalake-sink-starter](utils-support-datalake-parent/utils-support-datalake-sink-starter/README.md)：数据输出端与持久化适配。
 - [utils-support-datalake-starter](utils-support-datalake-parent/utils-support-datalake-starter/README.md)：数据湖运行时与公共模型。

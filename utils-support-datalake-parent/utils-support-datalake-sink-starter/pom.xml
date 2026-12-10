@@ -11,10 +11,22 @@
     </parent>
     <artifactId>utils-support-datalake-sink-starter</artifactId>
     <name>Utils Support Datalake Sink Starter</name>
+    <!-- 门户单元测试随模块执行：本模块的对外入口是 DefaultPipelineEngine.execute -->
+    <properties>
+        <maven.test.skip>false</maven.test.skip>
+        <skipTests>false</skipTests>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+
+        <!-- 门户单元测试：只验证 DefaultPipelineEngine 这一对外执行入口，不针对内部实现类 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

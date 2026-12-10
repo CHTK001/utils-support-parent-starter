@@ -42,7 +42,7 @@ public class LowercaseKeysStandardizer implements StageProcessor {
         if (parsed == null || parsed.isEmpty()) {
             return true;
         }
-        List<Object> skip = StageSupport.list(config, "skip").stream()
+        List<String> skip = StageSupport.list(config, "skip").stream()
                 .map(String::valueOf)
                 .toList();
         Map<String, Object> target = new LinkedHashMap<>();

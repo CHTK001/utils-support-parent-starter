@@ -1,6 +1,6 @@
 # Utils Support Datalake Parent
 
-数据中台父模块：提供数据接入（Webhook / MQTT / MySQL CDC / DataSync 调度）、管线处理、数据下沉（Sink）、实时订阅与统一查询等数据湖/数据中台能力。
+数据中台父模块：提供数据接入（Webhook / 被动采集 / DataSync 调度）、管线处理、数据下沉（Sink）、实时订阅与统一查询等数据湖/数据中台能力。CDC/MQTT 作为 `PassiveCollector` 实现由 debezium/mqtt 模块提供。
 
 > 最后构建: 2026-07-17
 > Java 25 + Maven 3.9
@@ -9,7 +9,7 @@
 
 ## 系统架构
 
-数据中台是「接入 → 管线 → 下沉 / 实时投递 → 查询」的单向数据面。控制面由 `DatalakeServer` 统一装配；接入适配器（webhook / mqtt / cdc）与查询客户端都是独立可选模块，宿主按需实例化或引入。
+数据中台是「接入 → 管线 → 下沉 / 实时投递 → 查询」的单向数据面。控制面由 `DatalakeServer` 统一装配；Webhook 是宿主实例化的可选入站，CDC/MQTT 是 `PassiveCollector` 实现（在 debezium/mqtt 模块），查询客户端独立。
 
 ### 1. 分层与模块依赖（编译期，按 pom 实测）
 
@@ -22,16 +22,19 @@ graph TD
     end
 
     subgraph core["核心（服务端统一装配）"]
-        SINK["datalake-sink-starter<br/>SPI 契约 + 数据模型 + 管线引擎<br/>内置 log / statistic / realtime / jdbc"]
+        SINK["datalake-sink-starter<br/>SPI 契约 + 数据模型 + 管线引擎<br/>ActiveCollector / PassiveCollector"]
         SUB["datalake-subscribe-starter<br/>Subscriber、Registry、SubscriberChannel"]
-        SERVER["datalake-starter<br/>DatalakeServer 装配 + DataSync 执行器"]
+        SERVER["datalake-starter<br/>DatalakeServer + CollectorManager + ServiceLookup"]
     end
 
-    subgraph adapters["可选接入 / 查询（宿主实例化）"]
+    subgraph adapters["可选接入 / 查询"]
         HOOK["datalake-webhook-starter<br/>HTTP 入站"]
-        MQTT["datalake-mqtt-starter<br/>MQTT 5 入站"]
-        CDC["datalake-cdc-starter<br/>MySQL binlog 入站"]
         QUERY["datalake-query-starter<br/>HTTP 查询客户端 + 只读 Engine"]
+    end
+
+    subgraph collectors["被动采集实现（各自模块注册 SPI）"]
+        DBC["utils-support-debezium-starter<br/>DebeziumPassiveCollector<br/>SPI: debezium"]
+        MQC["utils-support-mqtt-starter<br/>MqttV5PassiveCollector<br/>SPI: mqtt-v5"]
     end
 
     SERVER --> COMMON
@@ -44,43 +47,49 @@ graph TD
     SUB -.->|"provided：运行期由服务端/宿主提供"| SINK
     HOOK --> COMMON
     HOOK --> SINK
-    MQTT --> COMMON
-    MQTT -.->|"provided"| SINK
-    CDC --> COMMON
-    CDC -.->|"provided"| SINK
     QUERY --> COMMON
+    DBC -.->|"optional：实现 PassiveCollector"| SINK
+    MQC -.->|"optional：实现 PassiveCollector"| SINK
+    SERVER -.->|"ServiceLookup / CollectorManager"| DBC
+    SERVER -.->|"ServiceLookup / CollectorManager"| MQC
 ```
 
 | 模块 | compile 依赖 | provided / 三方 | 说明 |
 |---|---|---|---|
-| sink | common | lombok | 只定义契约与内置实现，不依赖其它 datalake 模块 |
+| sink | common | lombok | 只定义契约与内置实现，不依赖其它 datalake 模块；含 `ActiveCollector` / `PassiveCollector` |
 | subscribe | common | sink | 订阅端实现 `RealTimeChannel`，Sink 侧不反向依赖订阅模块 |
-| starter | common、sink、subscribe、datasync、datasync-agent、chronicle | — | 装配与 DataSync 执行器；当前 pom **没有** calcite 依赖 |
+| starter | common、sink、subscribe、datasync、datasync-agent、chronicle | — | 装配、`CollectorManager`、`ServiceLookup`（SPI/OSGi/ObjectContext） |
 | webhook | common、sink、jackson-databind | lombok | 基于 JDK `com.sun.net.httpserver.HttpServer` |
-| mqtt | common、paho mqttv5、jackson-databind | sink | MQTT 5.0 客户端 |
-| cdc | common、mysql-binlog-connector-java、jackson-databind | sink | binlog 客户端 |
 | query | common | lombok | 只做 HTTP 客户端，类路径不需要 `DataEnvelope` |
+| debezium（其它 parent） | common、debezium-embedded、debezium-connector-mysql | sink（optional） | CDC 多库被动采集实现，SPI 名 `debezium` |
+| mqtt（其它 parent） | common、paho v3/v5 | sink（optional） | MQTT 5 被动采集实现，SPI 名 `mqtt-v5` |
 
-> 依赖口径：`subscribe` / `mqtt` / `cdc` 对 `sink-starter` 是 `provided`，单独引入时必须由宿主（通常经 `datalake-starter`）带入契约类；`webhook-starter` 是 `compile` 依赖。`query-starter` 与服务端通过 HTTP 解耦，pom 未声明 `sink-starter`。
+> CDC / MQTT 不再属于 datalake 模块：它们作为 `PassiveCollector` 实现分别注册在 `utils-support-debezium-starter` / `utils-support-mqtt-starter`，datalake 通过 `ServiceLookup` 发现并按 `CollectorManager` 启停。
 
 ### 2. 运行时拓扑
 
 ```mermaid
 flowchart TB
-    subgraph IN["接入层（独立实例化，无 Spring 自动装配）"]
+    subgraph IN["接入层（独立实例化）"]
         direction LR
         WH["WebhookInboundAdapter<br/>JDK HttpServer :8700<br/>POST /api/datalake/webhook/{pipelineId}<br/>/batch 与 /health"]
-        MQ["MqttInboundAdapter<br/>Paho MQTT v5<br/>自动重连 + 元数据注入"]
-        CD["MysqlCdcListener<br/>binlog 守护线程<br/>断点续读"]
         DS["DataSync 调度<br/>DatalakeExecutorManager<br/>注回 DefaultDataSyncServer"]
         CL["collect 输出节点<br/>CollectDatalakeExecutor<br/>（宿主 spring-support-collect）"]
         HD["宿主直调<br/>pipelineEngine.execute"]
+    end
+
+    subgraph COLL["被动采集实现（SPI）"]
+        direction LR
+        DBC["DebeziumPassiveCollector<br/>SPI: debezium<br/>MySQL/PostgreSQL/..."]
+        MQC["MqttV5PassiveCollector<br/>SPI: mqtt-v5"]
     end
 
     subgraph CORE["控制面：DatalakeServer（datalake-starter）"]
         BLD["DatalakeServerBuilder<br/>SPI 扫描 DataSink，显式注册优先"]
         PM["PipelineManager<br/>DefaultPipelineManager / JdbcPipelineManager"]
         PE["DefaultPipelineEngine<br/>DSL 编译缓存 + Sink 编译缓存"]
+        CMGR["CollectorManager<br/>去重 / 启停 / 绑定源→管线"]
+        LOOK["ServiceLookup<br/>SPI / OSGi / ObjectContext / Spring"]
         SM["SinkManager<br/>start/stop 单点隔离"]
         SUBM["SubscriberManager<br/>SubscriberRegistry 门面"]
         OFL["OffsetFlow<br/>默认文件存储，可换 OffsetStore"]
@@ -100,7 +109,6 @@ flowchart TB
         SCH["SubscriberChannel<br/>@Spi(subscriber)"]
         REG["SubscriberRegistry<br/>topic 交集过滤"]
         SVR["Subscriber.onPush(PushPayload)<br/>成功后 advance offset"]
-        EVC["eventConsumer 直通<br/>绕过 PipelineEngine"]
     end
 
     subgraph QRY["查询面（API 服务端不在本仓库）"]
@@ -110,14 +118,16 @@ flowchart TB
     end
 
     WH --> PE
-    MQ --> PE
-    CD --> PE
-    CD -.->|"配置 eventConsumer 时"| EVC
     DS --> PE
     CL --> PE
     HD --> PE
+    DBC --> CMGR
+    MQC --> CMGR
+    CMGR --> PE
+    LOOK --> CMGR
     BLD --> PM
     BLD --> PE
+    BLD --> CMGR
     PM --> PE
     PE --> SLOG
     PE --> SSTAT
@@ -251,7 +261,7 @@ HttpDatalakeQueryEngine（实现 Engine）
 
 本仓库只提供数据面与服务端装配，**不注册任何 HTTP 端口**（除 Webhook 适配器自身监听的 8700）。Spring 宿主侧由 `spring-support-parent-starter` 的 `spring-support-datalake-starter` 负责：`datalake.enabled=true` 时条件装配 `DatalakeServer` 与 `/v2/datalake/**` 管理端点，有唯一 `DataSource` 时装配 `JdbcPipelineManager`（表 `sys_datalake_pipeline`）。collect 的 `CollectDatalakeExecutor` 也以 `datalake.enabled=true` 为条件向宿主已有的 `DatalakeServer` 投递。
 
-扩展点（详见[扩展插件的实现和集成](#扩展插件的实现和集成)）：`DataSink`（数据下沉）、`RealTimeChannel`（实时投递通道）、`ActiveCollector` + `DataHandler`（自定义采集协议）、`Subscriber`（业务订阅器）。类级细节、失败语义与各适配器字段见 [`架构图.md`](架构图.md)。
+扩展点（详见[扩展插件的实现和集成](#扩展插件的实现和集成)）：`DataSink`（数据下沉）、`RealTimeChannel`（实时投递通道）、`ActiveCollector`（主动采集）、`PassiveCollector`（被动采集，CDC/MQ）、`Subscriber`（业务订阅器）。类级细节、失败语义与各适配器字段见 [`架构图.md`](架构图.md)。
 
 > 口径说明：当前版本引擎执行「受理 → Sink 投递」主链路；管线 DSL 中的
 > `filter` / `parser` / `cleaner` / `standardizer` 为预留扩展位，暂不参与执行。
@@ -260,53 +270,36 @@ HttpDatalakeQueryEngine（实现 Engine）
 
 ## 数据接入方式
 
-| 方式 | 入口类 | 方向 | 说明 |
+| 方式 | 入口 | 方向 | 说明 |
 |---|---|---|---|
 | **Webhook 推送** | `WebhookInboundAdapter` | 外部 → 服务端 | `POST /api/datalake/webhook/{pipelineId}`（单条）与 `/batch`（批量）；应答状态码反映管线真实结果（`SINK_OK` 才是 200）。默认只绑 `127.0.0.1`，对外暴露必须配 `token` |
-| **MQTT 订阅** | `MqttInboundAdapter` | 服务端 → Broker | MQTT 5.0（paho v5）；JSON 对象直接解析，数组/标量/非 JSON 文本包成 `{"payload": 原文}` |
-| **MySQL CDC** | `MysqlCdcListener` | 服务端 → 数据库 | 读 MySQL binlog 行变更；`tableId` / `tableFilter` 过滤（同时设置取交集），`checkpoint` 在投递成功后回传位点；可配 `eventConsumer` 直通、绕过管线；至少一次 |
+| **被动采集（CDC / MQ）** | `PassiveCollector`（SPI） | 数据源 → 服务端 | 实现由 `utils-support-debezium-starter`（`debezium`）与 `utils-support-mqtt-starter`（`mqtt-v5`）注册；`CollectorManager` 发现后 `start()`，事件经 `DataHandler` 进管线 |
 | **DataSync 调度** | `DatalakeExecutorManager` | 服务端内部 | 注入 `DefaultDataSyncServer`，与数据湖共享 `DispatcherProvider`（Chronicle topic：服务端 `server-{agentId}`、客户端 `consumer-{agentId}-{sinkId}`） |
 | **采集引擎输出** | `CollectDatalakeExecutor`（宿主 `spring-support-collect`） | 服务端内部 | 采集节点把对象/集合逐条投递到已保存管线，按 trace 校验每个 Sink 都成功；`topics=collect` |
 | **宿主直调** | `PipelineEngine.execute(pipelineId, envelope)` | 进程内 | 宿主业务代码直接构造 `DataEnvelope` 投递 |
 
-### 可选适配器的装配归属
+### 被动采集器的装配
 
-Webhook / MQTT / CDC 是**宿主自行实例化的可选适配器**，本仓库不自动装配（无 `@AutoConfiguration`、无 SPI 登记）；DataSync 与 collect 则由宿主装配自动接入。前三个拿到同一个 `PipelineEngine` 即可工作：
+CDC / MQTT 不再是 datalake 模块。它们实现 `PassiveCollector`，注册在各自模块：
+
+| 实现 | 模块 | SPI 名 | 依赖 |
+|---|---|---|---|
+| `DebeziumPassiveCollector` | `utils-support-debezium-starter` | `debezium` | `datalake-sink-starter`（optional）、`debezium-connector-mysql` |
+| `MqttV5PassiveCollector` | `utils-support-mqtt-starter` | `mqtt-v5` | `datalake-sink-starter`（optional）、Paho v5 |
+
+宿主通过 `ServiceLookup` 选择来源：SPI（默认）、`OsgiServiceLookup`（运行时安装/卸载）、`ObjectContextServiceLookup`、Spring（`SpringServiceLookup`）：
 
 ```java
-DatalakeServer server = DatalakeServerBuilder.builder().build();
+DatalakeServer server = DatalakeServerBuilder.builder()
+        .serviceLookup(new OsgiServiceLookup(launcher))   // 或 ObjectContext / Spring 实现
+        .build();
 server.start();
-PipelineEngine engine = server.getPipelineEngine();
 
-// Webhook：自己监听 HTTP 端口（默认 127.0.0.1:8700）
-WebhookInboundAdapter.builder().pipelineEngine(engine).token("secret").build().start();
-
-// MQTT 5：订阅外部 Broker，不监听端口
-MqttInboundAdapter.builder()
-        .brokerUrl("tcp://host:1883")
-        .topic("sensor/+/data")
-        .pipelineId("sensor-pipeline")
-        .pipelineEngine(engine)
-        .build().start();
-
-// MySQL CDC：读 binlog，不监听端口
-MysqlCdcListener.builder()
-        .host("127.0.0.1").port(3306)
-        .username("datalake").password("xxx")   // 需 REPLICATION SLAVE 权限
-        .serverId(1001)                          // 集群内唯一
-        .pipelineId("order-pipeline")
-        .pipelineEngine(engine)
-        .tableFilter("order_db.t_order")
-        .build().start();
+// 采集器由 CollectorManager 发现并启动；源→管线映射由宿主绑定
+server.getCollectorManager().bind("order_db.t_order", "order-pipeline");
 ```
 
-| 模块 | 仓库内装配方 | 现状 |
-|---|---|---|
-| webhook | 无 | 自带 JDK HttpServer，宿主 `new + start` 即用 |
-| mqtt | 无 | 仓库内**零消费方**；功能与 `utils-support-middleware-parent/utils-support-mqtt-starter`（MQTT 3.1.1 服务端/客户端/分发器）部分重叠，本模块是 Paho **v5** 入站适配器 |
-| cdc | `spring-support-datapool-starter`（eventConsumer 模式） | 通用 MySQL binlog 行事件源；另可接 `pipelineEngine` 进入数据湖管线 |
-| DataSync | `datalake-starter` | `DefaultDataSyncServer` 注入执行器管理器，自动接管 |
-| collect | `spring-support-collect-starter` | `datalake.enabled=true` 时作为采集输出节点自动投递 |
+`CollectorManager` 按 `实现类名#protocol` 去重；OSGi 卸载后调用 `refresh()` 会停止并摘除已移除的采集器。
 
 ## 模块结构
 
@@ -315,13 +308,16 @@ utils-support-datalake-parent
 ├── 核心（由 DatalakeServer 统一装配）
 │   ├── utils-support-datalake-sink-starter      ← SPI 契约 + 数据模型 + 管线引擎 + 4 个内置 Sink
 │   ├── utils-support-datalake-subscribe-starter ← 订阅端（Subscriber / Registry / Channel）
-│   └── utils-support-datalake-starter           ← 服务端装配（DatalakeServer/Builder、SinkManager、SubscriberManager、执行器）
-└── 可选接入 / 查询（宿主实例化，本仓库不自动装配）
+│   └── utils-support-datalake-starter           ← 服务端装配（DatalakeServer/Builder、SinkManager、SubscriberManager、CollectorManager）
+└── 可选接入 / 查询
     ├── utils-support-datalake-webhook-starter   ← Webhook HTTP 入站适配器
-    ├── utils-support-datalake-mqtt-starter      ← MQTT 5 入站适配器（仓库内暂无装配方）
-    ├── utils-support-datalake-cdc-starter       ← MySQL binlog 行事件源（管线 / eventConsumer 双出口）
     └── utils-support-datalake-query-starter     ← 查询客户端与 HTTP 查询引擎
 ```
+
+CDC / MQTT 不是 datalake 模块：
+- `utils-support-debezium-starter` 的 `DebeziumPassiveCollector`（SPI `debezium`）
+- `utils-support-mqtt-starter` 的 `MqttV5PassiveCollector`（SPI `mqtt-v5`）
+二者实现 `datalake-sink-starter` 的 `PassiveCollector`，由 `CollectorManager` 通过 `ServiceLookup` 发现。
 
 编写扩展实现只需依赖 `utils-support-datalake-sink-starter` 中的 SPI 契约，无需依赖服务端装配模块。
 
@@ -329,7 +325,7 @@ utils-support-datalake-parent
 
 ```text
 外部数据 / 进程内数据
-  → 接入适配器（Webhook / MQTT / CDC / DataSync / collect / 宿主直调）
+  → 接入（Webhook / PassiveCollector / DataSync / collect / 宿主直调）
   → DataEnvelope { parsed, pipelineId, topics, timestamp, traceId, trace }
   → DefaultPipelineEngine.execute(pipelineId, envelope)
   → 按 DSL 顺序逐个 DataSink.write()
@@ -349,13 +345,15 @@ utils-support-datalake-parent
 
 | 模块 | 说明 |
 |---|---|
-| **utils-support-datalake-sink-starter** | SPI 契约（`DataSink` / `AccessSink` / `RealTimeChannel` / `ActiveCollector` / `PipelineEngine` / `PipelineManager`）、数据模型（`DataEnvelope` / `PipelineState`）、`DefaultPipelineEngine` 与管线管理器、4 个内置 Sink |
-| **utils-support-datalake-starter** | 服务端装配：`DatalakeServer` / `DatalakeServerBuilder`、`SinkManager` / `SubscriberManager`、`DatalakeExecutorManager`（对接 DataSync） |
+| **utils-support-datalake-sink-starter** | SPI 契约（`DataSink` / `AccessSink` / `RealTimeChannel` / `ActiveCollector` / `PassiveCollector` / `PipelineEngine` / `PipelineManager`）、数据模型、`DefaultPipelineEngine` 与管线管理器、4 个内置 Sink |
+| **utils-support-datalake-starter** | 服务端装配：`DatalakeServer` / `DatalakeServerBuilder`、`SinkManager` / `SubscriberManager` / `CollectorManager`、`ServiceLookup`（SPI/OSGi/ObjectContext）、`DatalakeExecutorManager` |
 | **utils-support-datalake-webhook-starter** | HTTP 入站适配器（单条/批量推送、健康检查、token 校验）；宿主实例化，自带 JDK HttpServer |
-| **utils-support-datalake-mqtt-starter** | MQTT 5.0 入站适配器（Broker 订阅 → 管线）；宿主实例化，仓库内暂无装配方 |
-| **utils-support-datalake-cdc-starter** | MySQL binlog 行事件源：管线投递或 `eventConsumer` 直通（datapool CDC 同步在用） |
 | **utils-support-datalake-subscribe-starter** | 订阅端：`Subscriber` / `SubscriberRegistry` / `SubscriberChannel`（`RealTimeChannel` 默认实现）/ `RealTimeDatalakeSubscriber` |
 | **utils-support-datalake-query-starter** | 查询：`DatalakeHttpClient` / `HttpDatalakeQueryEngine`（实现通用 `Engine` 接口，经 HTTP 调数据湖 API 服务端） |
+
+> CDC 实现见 `utils-support-debezium-starter`（`DebeziumPassiveCollector`，SPI `debezium`）；
+> MQTT 实现见 `utils-support-mqtt-starter`（`MqttV5PassiveCollector`，SPI `mqtt-v5`）。
+> 两者只依赖 `PassiveCollector` 契约（optional），不依赖 `datalake-starter`。
 
 ## 关键 SPI 接口
 
