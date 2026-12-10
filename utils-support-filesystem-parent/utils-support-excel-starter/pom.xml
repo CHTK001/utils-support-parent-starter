@@ -30,5 +30,12 @@
             <artifactId>poi</artifactId>
         </dependency>
 
+        <!-- 模板填充门户测试（PoiTemplateFillerTest）：JUnit 5，版本由 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 </project>
