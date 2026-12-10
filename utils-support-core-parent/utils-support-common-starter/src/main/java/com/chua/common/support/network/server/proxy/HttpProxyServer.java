@@ -182,7 +182,11 @@ public class HttpProxyServer extends AbstractProxyServer {
                 handleConnect(clientSocket, in, out, firstHead);
                 return;
             }
-            in.reset();
+            // 首头同样要过安全判定（chunked 走私 / 声明体超限），否则它们会绕过
+            // validateHead 直接进中继，表现为「请求被吞掉、连接无响应」
+            if (!validateHead(clientSocket, firstHead, firstHead.length, out)) {
+                return;
+            }
             InetSocketAddress backend = targetResolver.resolve(null);
             if (backend == null || backend.getPort() <= 0) {
                 respondAndClose(clientSocket, out, 502, "Bad Gateway: backend not resolved");
