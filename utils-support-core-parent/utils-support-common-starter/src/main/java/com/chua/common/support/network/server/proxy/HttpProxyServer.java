@@ -275,6 +275,8 @@ public class HttpProxyServer extends AbstractProxyServer {
         if (log.isDebugEnabled()) {
             log.debug("handleConnection: {}", clientSocket.getRemoteSocketAddress());
         }
+        // 连接亲和：上一条请求用过的后端连接留在手里给下一请求（客户端断开/异常时兜底关闭）
+        Socket carriedBackend = null;
         try (clientSocket) {
             clientSocket.setSoTimeout(readTimeoutMs);
             // BufferedInputStream 包装:readHeader 逐字节读但走内存缓冲,避免原生 read 系统调用开销
@@ -346,7 +348,10 @@ public class HttpProxyServer extends AbstractProxyServer {
                 // 复用池连接可能已被后端关闭（半死连接）：IO 失败时剔除并重试一次新连接
                 for (int attempt = 0; attempt < 2; attempt++) {
                     try {
-                        backendSocket = borrowBackend(backend);
+                        // 连接亲和优先：上一条请求留下的后端连接直接用，避免每请求过一趟池子
+                        // （池子要两次 available() 探测，且存在别人留下的半死连接）
+                        backendSocket = carriedBackend != null ? carriedBackend : borrowBackend(backend);
+                        carriedBackend = null;
                         OutputStream backOut = backendSocket.getOutputStream();
                         InputStream backIn = bufferedInput(backendSocket);
 
@@ -381,8 +386,12 @@ public class HttpProxyServer extends AbstractProxyServer {
                             }
                         }
                         out.flush();
-                        // 响应体完整读完后归还（keep-alive 复用）或关闭
-                        returnBackend(backendSocket, backendKeepAlive);
+                        // 响应体完整读完后按连接亲和保留给下一请求，或归还池子/关闭
+                        if (backendKeepAlive && clientKeepAlive) {
+                            carriedBackend = backendSocket;
+                        } else {
+                            returnBackend(backendSocket, backendKeepAlive);
+                        }
                         backendSocket = null;
                         break;
                     } catch (BodyTooLargeException tooLarge) {
@@ -451,6 +460,11 @@ public class HttpProxyServer extends AbstractProxyServer {
             }
         } catch (IOException e) {
             log.debug("http-proxy 连接异常: {}", e.getMessage());
+        } finally {
+            // 客户端提前断开/异常时，手里还留着的后端连接必须关掉，否则泄漏到 GC
+            if (carriedBackend != null) {
+                closeBackend(carriedBackend);
+            }
         }
     }
 

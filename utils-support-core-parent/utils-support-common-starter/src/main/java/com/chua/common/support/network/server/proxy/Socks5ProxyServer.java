@@ -497,15 +497,7 @@ public class Socks5ProxyServer extends AbstractProxyServer {
         }
         Socket backend;
         try {
-            backend = new Socket();
-            backend.connect(target, connectTimeoutMs);
-            backend.setSoTimeout(readTimeoutMs);
-            // 自建后端 Socket 不会走 AbstractProxyServer 的统一 NODELAY 设置
-            try {
-                backend.setTcpNoDelay(setting.isTcpNoDelay());
-            } catch (java.net.SocketException e) {
-                log.debug("[socks5-proxy] 设置后端 TCP_NODELAY 失败: {}", e.getMessage());
-            }
+            backend = createBackendSocket(target, connectTimeoutMs, readTimeoutMs);
         } catch (IOException e) {
             byte rep;
             if (e instanceof java.net.ConnectException) {

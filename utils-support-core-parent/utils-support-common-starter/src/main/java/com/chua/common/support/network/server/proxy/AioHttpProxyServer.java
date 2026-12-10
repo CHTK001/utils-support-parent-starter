@@ -52,15 +52,15 @@ public class AioHttpProxyServer extends AbstractServer {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
-     * 16K 直接中转缓冲池(Pump/LimitedRelay 复用,避免每连接原生内存分配)。
-     */
-    private static final java.util.concurrent.ConcurrentLinkedQueue<ByteBuffer> RELAY_BUF_POOL =
-            new java.util.concurrent.ConcurrentLinkedQueue<>();
-
-    /**
      * 中转缓冲池上限,超出后交由 GC 释放原生内存。
      */
     private static final int RELAY_BUF_POOL_MAX = 64;
+
+    /**
+     * 16K 直接中转缓冲池(Pump/LimitedRelay 复用,避免每连接原生内存分配)。
+     */
+    private static final RelayBufferPool RELAY_BUFS =
+            new RelayBufferPool(16384, RELAY_BUF_POOL_MAX);
 
     /**
      * 一次后端写最多打包的请求数（向后端管线化发送的批量上限）。
@@ -92,8 +92,7 @@ public class AioHttpProxyServer extends AbstractServer {
      * @return 直接缓冲
      */
     private static ByteBuffer acquireRelayBuf() {
-        ByteBuffer buf = RELAY_BUF_POOL.poll();
-        return buf != null ? buf : ByteBuffer.allocateDirect(16384);
+        return RELAY_BUFS.acquire();
     }
 
     /**
@@ -102,10 +101,7 @@ public class AioHttpProxyServer extends AbstractServer {
      * @param buf 待归还缓冲
      */
     private static void releaseRelayBuf(ByteBuffer buf) {
-        if (buf != null && RELAY_BUF_POOL.size() < RELAY_BUF_POOL_MAX) {
-            buf.clear();
-            RELAY_BUF_POOL.offer(buf);
-        }
+        RELAY_BUFS.release(buf);
     }
 
     /**

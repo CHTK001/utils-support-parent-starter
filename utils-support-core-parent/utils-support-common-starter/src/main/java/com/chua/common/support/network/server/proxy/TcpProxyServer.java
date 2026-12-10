@@ -174,16 +174,7 @@ public class TcpProxyServer extends AbstractProxyServer {
             closeQuietly(clientSocket);
             return;
         }
-        try (Socket backendSocket = new Socket()) {
-            backendSocket.connect(backendAddr, connectTimeoutMs);
-            backendSocket.setSoTimeout(readTimeoutMs);
-            // 自建后端 Socket 不会走 AbstractProxyServer 的统一 NODELAY 设置，
-            // 小包往返会被 Nagle/延迟 ACK 拖慢，这里显式补齐。
-            try {
-                backendSocket.setTcpNoDelay(setting.isTcpNoDelay());
-            } catch (java.net.SocketException e) {
-                log.debug("[tcp-proxy] 设置后端 TCP_NODELAY 失败: {}", e.getMessage());
-            }
+        try (Socket backendSocket = createBackendSocket(backendAddr, connectTimeoutMs, readTimeoutMs)) {
             clientSocket.setSoTimeout(readTimeoutMs);
             log.debug("[tcp-proxy] 代理连接建立: {} -> {}:{}",
                     remote, backendAddr.getHostString(), backendAddr.getPort());

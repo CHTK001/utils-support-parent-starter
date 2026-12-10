@@ -611,6 +611,39 @@ public abstract class AbstractProxyServer extends AbstractServer {
     }
 
     /**
+     * 建立后端连接（统一口径：连接超时、读超时、TCP_NODELAY）。
+     *
+     * <p>代理转发走的是原始 Socket，不会经过 {@link AbstractServer} 的 Socket 选项初始化，
+     * 各子类此前各写一遍「connect + setSoTimeout + setTcpNoDelay」。集中到这里，
+     * 让超时、NODELAY 与失败清理只有一份实现。</p>
+     *
+     * @param target           后端地址
+     * @param connectTimeoutMs 连接超时（毫秒，&le;0 用系统默认）
+     * @param readTimeoutMs    读超时（毫秒，&le;0 表示不设）
+     * @return 已连接的后端 Socket
+     * @throws IOException 连接失败（已关闭半开 Socket）
+     */
+    protected Socket createBackendSocket(InetSocketAddress target, int connectTimeoutMs, int readTimeoutMs)
+            throws IOException {
+        Socket socket = new Socket();
+        try {
+            socket.connect(target, connectTimeoutMs);
+            if (readTimeoutMs > 0) {
+                socket.setSoTimeout(readTimeoutMs);
+            }
+            try {
+                socket.setTcpNoDelay(setting.isTcpNoDelay());
+            } catch (java.net.SocketException e) {
+                log.debug("[proxy] 设置后端 TCP_NODELAY 失败: {}", e.getMessage());
+            }
+            return socket;
+        } catch (IOException e) {
+            closeQuietly(socket);
+            throw e;
+        }
+    }
+
+    /**
      * 安全关闭 Socket。
      * @param socket 方法入参 socket
      */

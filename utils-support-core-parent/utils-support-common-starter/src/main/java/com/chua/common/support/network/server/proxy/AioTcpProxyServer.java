@@ -79,17 +79,7 @@ public class AioTcpProxyServer extends AbstractServer {
     /**
      * 中转缓冲池（实例级：同一服务内缓冲大小一致，跨实例不混用）。
      */
-    private final java.util.concurrent.ConcurrentLinkedQueue<ByteBuffer> relayBufPool =
-            new java.util.concurrent.ConcurrentLinkedQueue<>();
-    /**
-     * 池内块数（{@code ConcurrentLinkedQueue#size()} 是 O(n)，不能用它判上限）。
-     */
-    private final java.util.concurrent.atomic.AtomicInteger relayBufPooled =
-            new java.util.concurrent.atomic.AtomicInteger();
-    /**
-     * 单块中转缓冲大小。
-     */
-    private final int relayBufSize;
+    private final RelayBufferPool relayBufs;
 
     /**
      * 创建 AIO TCP 代理(SPI 入口,目标取 setting host/port)。
@@ -98,7 +88,8 @@ public class AioTcpProxyServer extends AbstractServer {
      */
     public AioTcpProxyServer(ServerSetting setting) {
         super(setting);
-        this.relayBufSize = Math.max(setting.getBufferSize(), RELAY_BUF_MIN);
+        this.relayBufs = new RelayBufferPool(Math.max(setting.getBufferSize(), RELAY_BUF_MIN),
+                RELAY_BUF_POOL_MAX);
     }
 
     /**
@@ -107,12 +98,7 @@ public class AioTcpProxyServer extends AbstractServer {
      * @return 已清空的直接缓冲
      */
     private ByteBuffer acquireRelayBuf() {
-        ByteBuffer buf = relayBufPool.poll();
-        if (buf != null) {
-            relayBufPooled.decrementAndGet();
-            return buf.clear();
-        }
-        return ByteBuffer.allocateDirect(relayBufSize);
+        return relayBufs.acquire();
     }
 
     /**
@@ -121,14 +107,7 @@ public class AioTcpProxyServer extends AbstractServer {
      * @param buf 待归还缓冲
      */
     private void releaseRelayBuf(ByteBuffer buf) {
-        if (buf == null || buf.capacity() != relayBufSize) {
-            return;
-        }
-        if (relayBufPooled.incrementAndGet() <= RELAY_BUF_POOL_MAX) {
-            relayBufPool.offer(buf.clear());
-        } else {
-            relayBufPooled.decrementAndGet();
-        }
+        relayBufs.release(buf);
     }
 
     /**
@@ -545,8 +524,7 @@ public class AioTcpProxyServer extends AbstractServer {
             }
         }
         // 归还池中直接缓冲的引用，让原生内存可被 GC 回收
-        relayBufPool.clear();
-        relayBufPooled.set(0);
+        relayBufs.clear();
         log.info("AIO TcpProxy stopped");
     }
 
