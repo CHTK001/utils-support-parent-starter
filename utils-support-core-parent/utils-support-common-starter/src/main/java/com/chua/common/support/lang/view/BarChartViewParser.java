@@ -73,6 +73,11 @@ public class BarChartViewParser implements ViewParser {
     @SuppressWarnings("unchecked")
     @Override
     public String render(Object data) {
+        // 显式 format=barchart 时调用方会绕过 support() 直接 render，
+        // 方法返回 null 属正常情况，必须按文档降级为占位符而不是抛 NPE
+        if (data == null) {
+            return EMPTY_PLACEHOLDER;
+        }
         Map<Object, Object> map = (Map<Object, Object>) data;
         if (map.isEmpty()) {
             return EMPTY_PLACEHOLDER;

@@ -122,6 +122,10 @@ public class CardViewParser implements ViewParser {
      */
     private static Map<String, String> toKeyValue(Object data) {
         Map<String, String> result = Wraps.linkedMap();
+        if (data == null) {
+            // 显式 format=card 时调用方绕过 support() 直接 render，方法返回 null 属正常情况
+            return result;
+        }
         if (data instanceof Map) {
             for (var entry : ((Map<Object, Object>) data).entrySet()) {
                 result.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));

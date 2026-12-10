@@ -82,6 +82,10 @@ public class ListViewParser implements ViewParser {
      * @return 元素列表（标量会被包装为单元素列表）
      */
     private static List<Object> toList(Object data) {
+        if (data == null) {
+            // 显式 format=list 时调用方绕过 support() 直接 render，方法返回 null 属正常情况
+            return Wraps.list();
+        }
         if (data instanceof Iterable) {
             List<Object> result = Wraps.list();
             ((Iterable<?>) data).forEach(result::add);

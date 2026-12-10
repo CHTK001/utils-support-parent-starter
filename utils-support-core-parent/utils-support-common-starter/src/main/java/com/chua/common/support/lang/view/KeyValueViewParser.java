@@ -60,6 +60,10 @@ public class KeyValueViewParser implements ViewParser {
      * @return 有序键值对映射
      */
     private static Map<String, String> toKeyValue(Object data) {
+        if (data == null) {
+            // 显式 format=kv 时调用方绕过 support() 直接 render，方法返回 null 属正常情况
+            return Wraps.linkedMap();
+        }
         if (data instanceof Map) {
             Map<Object, Object> map = (Map<Object, Object>) data;
             Map<String, String> result = Wraps.linkedMap();
