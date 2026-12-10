@@ -178,12 +178,16 @@ public abstract class AbstractPrefixAccelerator implements UrlAccelerator {
             return true;
         }
         for (String name : CONFIGURABLE_NAMES) {
-            String base = System.getProperty(BASE_PROPERTY_PREFIX + name + ".base");
-            if (StringUtils.isBlank(base)) {
+            String configured = System.getProperty(BASE_PROPERTY_PREFIX + name + ".base");
+            if (StringUtils.isBlank(configured)) {
                 continue;
             }
-            String configuredHost = host(base);
-            if (configuredHost != null && configuredHost.equals(host)) {
+            String prefix = normalize(configured);
+            // 模板型无法做前缀比较，跳过（宁可多包一层也不误判原始地址）
+            if (prefix.isEmpty() || prefix.contains(URL_PLACEHOLDER)) {
+                continue;
+            }
+            if (url.trim().startsWith(prefix)) {
                 return true;
             }
         }

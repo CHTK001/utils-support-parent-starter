@@ -1,6 +1,7 @@
 package com.chua.common.support.network.download;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.network.accelerate.AcceleratePortal;
 import com.chua.common.support.network.download.extractor.Extractor;
 import com.chua.common.support.network.download.extractor.ExtractorFactory;
 import com.chua.common.support.spi.ServiceProvider;
@@ -10,6 +11,8 @@ import java.io.IOException;
 import java.net.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import com.chua.common.support.utils.StringUtils;
 import java.util.function.BooleanSupplier;
@@ -43,6 +46,13 @@ import java.util.function.BooleanSupplier;
  *     .url("https://example.com/large-file.zip")
  *     .target(Path.of("/tmp/downloads"))
  *     .protocol(DownloadProtocol.ARIA2)
+ *     .execute();
+ *
+ * // 经加速节点下载（GitHub 资产；节点失败自动回落候选地址）
+ * Downloader.create()
+ *     .url("https://github.com/o/r/releases/download/v1/a.zip")
+ *     .target(Path.of("/tmp/downloads"))
+ *     .accelerate("gh-proxy")
  *     .execute();
  * </pre>
  *
@@ -129,6 +139,10 @@ public class Downloader {
      * 取消检查
      */
     private BooleanSupplier cancelCheck;
+    /**
+     * 加速器名；null 表示不加速，空串表示使用门户默认节点
+     */
+    private String accelerator;
 
     // ===== 构造 =====
     /**
@@ -363,10 +377,36 @@ public class Downloader {
         return this;
     }
 
+    /**
+     * 使用加速门户的默认节点改写请求地址。
+     *
+     * <p>只对门户支持的地址生效（内置节点仅 GitHub 系），其余地址原样请求；
+     * 下载失败时按门户候选链依次重试，末位回落原始地址。</p>
+     *
+     * @return 当前实例
+     */
+    public Downloader accelerate() {
+        this.accelerator = "";
+        return this;
+    }
+
+    /**
+     * 使用指定加速节点改写请求地址。
+     *
+     * @param accelerator 加速器名（{@code gh-proxy} / {@code gh-proxy-org} / {@code ghfast} / {@code custom}）
+     * @return 当前实例
+     */
+    public Downloader accelerate(String accelerator) {
+        this.accelerator = accelerator == null ? "" : accelerator;
+        return this;
+    }
+
     // ===== 执行下载 =====
 
     /**
      * 执行下载任务。
+     *
+     * <p>配置了加速时按候选地址依次尝试，任一成功即返回；全部失败抛出最后一次异常。</p>
      *
      * @return 下载结果
      * @throws DownloadException 下载失败
@@ -375,13 +415,41 @@ public class Downloader {
     public DownloadResult execute() throws DownloadException, IOException {
         validate();
 
+        List<String> candidates = requestUrls();
+        IOException lastError = null;
+        for (int i = 0; i < candidates.size(); i++) {
+            String requestUrl = candidates.get(i);
+            try {
+                return executeOnce(requestUrl);
+            } catch (IOException ex) {
+                lastError = ex;
+                if (i + 1 < candidates.size()) {
+                    log.warn("[Downloader] 请求失败，切换下一个地址重试: {} -> {}", requestUrl, ex.getMessage());
+                }
+            }
+        }
+        if (lastError instanceof DownloadException downloadException) {
+            throw downloadException;
+        }
+        throw lastError != null ? lastError : new DownloadException("下载失败：无可用请求地址");
+    }
+
+    /**
+     * 用给定请求地址执行一次下载（含 MD5 校验与自动解压）。
+     *
+     * @param requestUrl 实际请求地址（可能是加速地址）
+     * @return 下载结果
+     * @throws DownloadException 下载失败
+     * @throws IOException       文件系统操作失败
+     */
+    private DownloadResult executeOnce(String requestUrl) throws DownloadException, IOException {
         String resolvedFilename = DownloadUtils.resolveFilename(url, filename);
         Path resolvedTargetDir = targetDir != null ? targetDir : Path.of(".");
         Path targetFile = resolvedTargetDir.resolve(resolvedFilename);
 
         // 构建下载配置
         var config = DownloadConfig.builder()
-                .url(url)
+                .url(requestUrl)
                 .targetDir(resolvedTargetDir)
                 .filename(resolvedFilename)
                 .expectedMd5(expectedMd5)
@@ -436,6 +504,32 @@ public class Downloader {
         }
 
         return result;
+    }
+
+    /**
+     * 请求地址候选链：未配置加速时只有原始地址；配置后为
+     * 「指定节点 → 门户候选链 → 原始地址」，去重保序。
+     *
+     * @return 候选地址列表
+     */
+    private List<String> requestUrls() {
+        if (accelerator == null) {
+            return List.of(url);
+        }
+        List<String> candidates = new ArrayList<>();
+        String preferred = AcceleratePortal.accelerate(url, accelerator);
+        if (StringUtils.isNotBlank(preferred) && !preferred.equals(url)) {
+            candidates.add(preferred);
+        }
+        for (String candidate : AcceleratePortal.candidates(url)) {
+            if (StringUtils.isNotBlank(candidate) && !candidates.contains(candidate)) {
+                candidates.add(candidate);
+            }
+        }
+        if (!candidates.contains(url)) {
+            candidates.add(url);
+        }
+        return candidates;
     }
 
     // ======================== 内部方法 ========================
