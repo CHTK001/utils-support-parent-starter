@@ -29,6 +29,10 @@ import com.chua.common.support.utils.StringUtils;
  * 相比垂直站点，通用检索覆盖面更广，可作为垂直数据源未命中时的兜底；
  * 结果取自结果项 {@code a.iusc} 上承载的 {@code m} JSON（原图 / 缩略图 / 来源页 / 标题）。</p>
  *
+ * <p><b>防盗链口径</b>：{@code murl} 指向来源站点（如 {@code pic.nximg.cn}），直接请求普遍
+ * 返回 403 或 HTML 占位页；{@code turl} 由 Bing CDN（{@code ts*.mm.bing.net}）托管，可直下。
+ * 因此 {@code imageUrl} 优先取 CDN 放大版地址，{@code murl} 仅作兜底。</p>
+ *
  * @author CH
  * @since 4.0.0.42
  */
@@ -66,6 +70,16 @@ public class BingEmojiProvider implements EmojiProvider {
      * JSON 映射器
      */
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /**
+     * 可直下的缩略图 CDN 主机名片段
+     */
+    private static final String CDN_HOST = "mm.bing.net";
+
+    /**
+     * 缩略图 CDN 的放大参数（原图缺失时用放大后的缩略图代替）
+     */
+    private static final String CDN_LARGE_PARAMS = "&w=1200&h=1200";
 
     /**
      * HTTP 客户端
@@ -152,17 +166,37 @@ public class BingEmojiProvider implements EmojiProvider {
         }
         try {
             JsonNode node = MAPPER.readTree(meta);
-            String imageUrl = text(node, "murl");
+            String originalUrl = text(node, "murl");
+            String thumbUrl = text(node, "turl");
+            String imageUrl = largeThumb(thumbUrl);
+            if (imageUrl.isBlank()) {
+                imageUrl = originalUrl.isBlank() ? thumbUrl : originalUrl;
+            }
             if (imageUrl.isBlank()) {
                 return null;
             }
             String title = text(node, "t");
-            return new EmojiInfo("", title, imageUrl, text(node, "turl"),
+            return new EmojiInfo("", title, imageUrl, thumbUrl,
                     text(node, "purl"), name(), Collections.emptyList());
         } catch (Exception e) {
             log.debug("[bing] 结果项解析失败: {}", e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * 把 Bing CDN 缩略图放大为可当原图使用的地址。
+     *
+     * <p>非 Bing CDN 地址（或空值）返回 空字符串，由调用方回落源站原图。</p>
+     *
+     * @param thumbUrl 缩略图地址
+     * @return 放大后的 CDN 地址，不适用时返回 空字符串
+     */
+    private static String largeThumb(String thumbUrl) {
+        if (thumbUrl.isBlank() || !thumbUrl.contains(CDN_HOST)) {
+            return "";
+        }
+        return thumbUrl.contains(CDN_LARGE_PARAMS) ? thumbUrl : thumbUrl + CDN_LARGE_PARAMS;
     }
 
     /**

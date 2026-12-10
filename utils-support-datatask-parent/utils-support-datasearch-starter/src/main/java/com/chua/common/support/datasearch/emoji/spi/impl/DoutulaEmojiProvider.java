@@ -27,9 +27,14 @@ import com.chua.common.support.utils.StringUtils;
 /**
  * 基于「斗图啦」垂直站点的表情包提供器。
  *
- * <p>数据源：<a href="http://www.doutula.com">斗图啦</a>，
+ * <p>数据源：<a href="https://www.doutula.com">斗图啦</a>，
  * 通过站内搜索页 {@code /search?keyword={关键词}} 抓取结果卡片，
  * 解析标题、原图地址与详情页地址。</p>
+ *
+ * <p><b>图片地址两种形态都要兼容</b>：站点改版后图片从 {@code data-original} 懒加载属性
+ * 改为 {@code src}（普通 {@code https://img.doutupk.com/...} 地址，免 Referer 可直下），
+ * 详情链接也从相对路径改为绝对 {@code https://www.doutula.com/photo/{id}}；
+ * 旧版 {@code data-original} 与相对链接仍一并支持，避免站点灰度回退时整源抓空。</p>
  *
  * <p>该站搜索接口不区分页码（同一关键词多次请求结果稳定），
  * 因此这里一次性抓取该关键词的全量结果并缓存，再按 {@link #PAGE_SIZE} 在内存中分页，
@@ -67,6 +72,11 @@ public class DoutulaEmojiProvider implements EmojiProvider {
      * 详情页 ID 提取模式
      */
     private static final Pattern ID_PATTERN = Pattern.compile("/photo/(\\d+)");
+
+    /**
+     * 懒加载占位图标志（命中即跳过该条目）
+     */
+    private static final String LOADER_SEGMENT = "/lazyload/";
 
     /**
      * HTTP 客户端
@@ -165,8 +175,7 @@ public class DoutulaEmojiProvider implements EmojiProvider {
     /**
      * 解析单条结果。
      *
-     * <p>结果卡片里混有占位锚点（仅含 loader 图、无 {@code data-original}），
-     * 这类条目会被跳过。</p>
+     * <p>结果卡片里混有占位锚点（仅含 loader 图、无可取地址），这类条目会被跳过。</p>
      *
      * @param item 条目元素
      * @return 表情包信息，条目无效时返回 空
@@ -174,16 +183,79 @@ public class DoutulaEmojiProvider implements EmojiProvider {
     private EmojiInfo parseItem(Element item) {
         Element img = item.selectFirst("img[data-original]");
         if (img == null) {
+            img = item.selectFirst("img[data-backup]");
+        }
+        if (img == null) {
+            img = item.selectFirst("img[src]");
+        }
+        if (img == null) {
             return null;
         }
-        String imageUrl = img.attr("data-original").trim();
-        if (imageUrl.isEmpty()) {
+        String imageUrl = firstNonBlank(img.attr("data-original"), img.attr("src"),
+                img.attr("data-backup"));
+        if (imageUrl.isEmpty() || isLoaderPlaceholder(imageUrl)) {
             return null;
         }
-        String href = item.attr("href");
+        String href = item.attr("href").trim();
+        return new EmojiInfo(extractId(href), titleOf(item, img),
+                imageUrl, imageUrl, absolutize(href), name(), Collections.emptyList());
+    }
+
+    /**
+     * 取条目标题：新版在 {@code img[alt]}，旧版在隐藏段落，最后回落锚点 {@code title}。
+     *
+     * @param item 条目元素
+     * @param img  图片元素
+     * @return 标题，均缺失返回 空字符串
+     */
+    private static String titleOf(Element item, Element img) {
+        String alt = img.attr("alt").trim();
+        if (!alt.isEmpty()) {
+            return alt;
+        }
         Element title = item.selectFirst("p");
-        return new EmojiInfo(extractId(href), title == null ? "" : title.text().trim(),
-                imageUrl, imageUrl, href, name(), Collections.emptyList());
+        if (title != null && !title.text().isBlank()) {
+            return title.text().trim();
+        }
+        return item.attr("title").trim();
+    }
+
+    /**
+     * 把站内相对链接补全为绝对地址。
+     *
+     * @param href 原始链接
+     * @return 绝对地址，空链接返回 空字符串
+     */
+    private static String absolutize(String href) {
+        if (href == null || href.isEmpty()) {
+            return "";
+        }
+        return href.startsWith("http://") || href.startsWith("https://") ? href : BASE_URL + href;
+    }
+
+    /**
+     * 判断是否为懒加载占位图。
+     *
+     * @param imageUrl 图片地址
+     * @return 占位图返回 true
+     */
+    private static boolean isLoaderPlaceholder(String imageUrl) {
+        return imageUrl.contains(LOADER_SEGMENT) || imageUrl.endsWith("transparent.gif");
+    }
+
+    /**
+     * 返回第一个非空白值。
+     *
+     * @param values 候选值
+     * @return 首个非空白值，全为空返回 空字符串
+     */
+    private static String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value.trim();
+            }
+        }
+        return "";
     }
 
     /**

@@ -1,2 +1,3 @@
 com.chua.common.support.datasearch.emoji.spi.impl.DoutulaEmojiProvider
 com.chua.common.support.datasearch.emoji.spi.impl.BingEmojiProvider
+com.chua.common.support.datasearch.emoji.spi.impl.MemecubEmojiProvider

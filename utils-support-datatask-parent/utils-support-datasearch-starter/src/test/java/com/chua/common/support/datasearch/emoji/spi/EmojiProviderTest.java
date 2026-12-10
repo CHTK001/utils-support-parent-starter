@@ -1,5 +1,7 @@
 package com.chua.common.support.datasearch.emoji.spi;
 
+import com.chua.common.support.datasearch.emoji.spi.impl.BingEmojiProvider;
+import com.chua.common.support.datasearch.emoji.spi.impl.DoutulaEmojiProvider;
 import com.chua.common.support.datasearch.emoji.spi.impl.MemecubEmojiProvider;
 
 import com.chua.common.support.datasearch.emoji.model.EmojiInfo;
@@ -8,6 +10,8 @@ import com.chua.common.support.spi.ServiceProvider;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -95,12 +99,16 @@ class EmojiProviderTest {
      */
     @Test
     void spiRegistration() {
-        assertTrue(ServiceProvider.of(EmojiProvider.class).getExtensions()
-                        .contains("MEMECUB"),
-                "getExtensions 应返回大写注册名集合");
+        var extensions = ServiceProvider.of(EmojiProvider.class).getExtensions();
+        assertTrue(extensions.contains("MEMECUB"), "getExtensions 应返回大写注册名集合");
+        assertTrue(extensions.contains("BING"), "bing 应已注册");
+        assertTrue(extensions.contains("DOUTULA"), "doutula 应已注册");
         EmojiProvider provider = ServiceProvider.of(EmojiProvider.class).getExtension("memecub");
         assertNotNull(provider, "小写扩展名应能解析");
         assertInstanceOf(MemecubEmojiProvider.class, provider);
+        assertInstanceOf(DoutulaEmojiProvider.class,
+                ServiceProvider.of(EmojiProvider.class).getExtension("doutula"),
+                "doutula 扩展名应解析到实现");
     }
 
     /**
@@ -229,6 +237,112 @@ class EmojiProviderTest {
     }
 
     /**
+     * doutula：新版结构（src + 绝对详情链接 + alt 标题）能被解析。
+     */
+    @Test
+    void doutulaParseItemMapsCurrentMarkup() throws Exception {
+        DoutulaEmojiProvider provider = new DoutulaEmojiProvider();
+        String html = "<div class=\"pic-content text-center\">"
+                + "<a class=\"col-xs-6 col-md-2\" href=\"https://www.doutula.com/photo/3148044\">"
+                + "<img referrerpolicy=\"no-referrer\" "
+                + "src=\"https://img.doutupk.com/production/uploads/image/x.jpg\" "
+                + "data-backup=\"https://img.doutupk.com/production/uploads/image/x.jpg\" "
+                + "class=\"img-responsive image_dtb\" alt=\"狗子!狗子!\"/></a></div>";
+
+        EmojiInfo info = invokeDoutulaParseItem(provider, doutulaItem(html));
+
+        assertNotNull(info, "新版卡片应解析成功");
+        assertEquals("3148044", info.getId(), "ID 应取自 /photo/ 后的数字");
+        assertEquals("狗子!狗子!", info.getTitle(), "标题应取 img alt");
+        assertEquals("https://img.doutupk.com/production/uploads/image/x.jpg", info.getImageUrl());
+        assertEquals(info.getImageUrl(), info.getThumbUrl(), "该源无独立缩略图，两者同址");
+        assertEquals("https://www.doutula.com/photo/3148044", info.getDetailUrl(),
+                "绝对详情链接应原样保留");
+        assertEquals("doutula", info.getSource());
+    }
+
+    /**
+     * doutula：旧版结构（data-original + 相对链接 + 段落标题）仍兼容，链接补全站点前缀。
+     */
+    @Test
+    void doutulaParseItemSupportsLegacyMarkup() throws Exception {
+        DoutulaEmojiProvider provider = new DoutulaEmojiProvider();
+        String html = "<div class=\"pic-content\">"
+                + "<a href=\"/photo/123\"><img data-original=\"http://img.soutula.com/large/a.gif\"/>"
+                + "<p style=\"display:none\">旧标题</p></a></div>";
+
+        EmojiInfo info = invokeDoutulaParseItem(provider, doutulaItem(html));
+
+        assertNotNull(info, "旧版卡片应解析成功");
+        assertEquals("123", info.getId());
+        assertEquals("旧标题", info.getTitle(), "缺 alt 时取段落标题");
+        assertEquals("http://img.soutula.com/large/a.gif", info.getImageUrl(), "取 data-original");
+        assertEquals("http://www.doutula.com/photo/123", info.getDetailUrl(), "相对链接应补全前缀");
+    }
+
+    /**
+     * doutula：懒加载占位图不被当成表情返回。
+     */
+    @Test
+    void doutulaParseItemSkipsLoaderPlaceholder() throws Exception {
+        DoutulaEmojiProvider provider = new DoutulaEmojiProvider();
+        String html = "<div class=\"pic-content\">"
+                + "<a href=\"/photo/1\"><img src=\"/Public/lazyload/img/transparent.gif\"/></a></div>";
+
+        assertNull(invokeDoutulaParseItem(provider, doutulaItem(html)), "占位图条目应返回空");
+    }
+
+    /**
+     * doutula：空白关键词返回空列表，不触发抓取。
+     */
+    @Test
+    void doutulaBlankKeywordReturnsEmptyList() {
+        DoutulaEmojiProvider provider = new DoutulaEmojiProvider();
+
+        assertTrue(provider.search(null, 1).isEmpty(), "null 关键词应返回空列表");
+        assertTrue(provider.search("  ", 1).isEmpty(), "空白关键词应返回空列表");
+        assertEquals("doutula", provider.name());
+    }
+
+    /**
+     * bing：优先用 CDN 缩略图放大版作为原图，避免源站防盗链。
+     */
+    @Test
+    void bingParseItemPrefersCdnLargeImage() throws Exception {
+        BingEmojiProvider provider = new BingEmojiProvider();
+        String html = "<a class=\"iusc\" m='{\"murl\":\"https://pic.nximg.cn/a.jpg\","
+                + "\"turl\":\"https://ts4.mm.bing.net/th?id=OIP.X&pid=15.1\","
+                + "\"purl\":\"https://www.nipic.com/show/1.html\",\"t\":\"狗 摄影图\"}'></a>";
+
+        EmojiInfo info = invokeBingParseItem(provider, bingItem(html));
+
+        assertNotNull(info, "有效结果项应解析成功");
+        assertEquals("https://ts4.mm.bing.net/th?id=OIP.X&pid=15.1&w=1200&h=1200",
+                info.getImageUrl(), "原图应取 CDN 放大版");
+        assertEquals("https://ts4.mm.bing.net/th?id=OIP.X&pid=15.1", info.getThumbUrl());
+        assertEquals("https://www.nipic.com/show/1.html", info.getDetailUrl());
+        assertEquals("狗 摄影图", info.getTitle());
+        assertEquals("bing", info.getSource());
+    }
+
+    /**
+     * bing：缩略图不是 CDN 地址时回落源站原图；两者都缺失返回空。
+     */
+    @Test
+    void bingParseItemFallsBackToOriginalUrl() throws Exception {
+        BingEmojiProvider provider = new BingEmojiProvider();
+        String nonCdn = "<a class=\"iusc\" m='{\"murl\":\"https://pic/a.jpg\","
+                + "\"turl\":\"https://other/b.jpg\"}'></a>";
+
+        assertEquals("https://pic/a.jpg",
+                invokeBingParseItem(provider, bingItem(nonCdn)).getImageUrl(),
+                "非 CDN 缩略图应回落源站原图");
+
+        String noUrl = "<a class=\"iusc\" m='{\"t\":\"无地址\"}'></a>";
+        assertNull(invokeBingParseItem(provider, bingItem(noUrl)), "无任何地址应返回空");
+    }
+
+    /**
      * encode：空格转 %20，特殊字符按 UTF-8 百分号编码。
      */
     @Test
@@ -283,5 +397,45 @@ class EmojiProviderTest {
         Method method = MemecubEmojiProvider.class.getDeclaredMethod("encode", String.class);
         method.setAccessible(true);
         return (String) method.invoke(null, keyword);
+    }
+
+    /**
+     * 从 HTML 片段取出「斗图啦」结果项。
+     *
+     * @param html HTML 片段
+     * @return 条目元素
+     */
+    private static Element doutulaItem(String html) {
+        return Jsoup.parse(html).selectFirst("div.pic-content a[href]");
+    }
+
+    /**
+     * 从 HTML 片段取出 Bing 结果项。
+     *
+     * @param html HTML 片段
+     * @return 条目元素
+     */
+    private static Element bingItem(String html) {
+        return Jsoup.parse(html).selectFirst("a.iusc");
+    }
+
+    /**
+     * 反射调用「斗图啦」私有 parseItem(Element)。
+     */
+    private static EmojiInfo invokeDoutulaParseItem(DoutulaEmojiProvider provider, Element item)
+            throws Exception {
+        Method method = DoutulaEmojiProvider.class.getDeclaredMethod("parseItem", Element.class);
+        method.setAccessible(true);
+        return (EmojiInfo) method.invoke(provider, item);
+    }
+
+    /**
+     * 反射调用 Bing 私有 parseItem(Element)。
+     */
+    private static EmojiInfo invokeBingParseItem(BingEmojiProvider provider, Element item)
+            throws Exception {
+        Method method = BingEmojiProvider.class.getDeclaredMethod("parseItem", Element.class);
+        method.setAccessible(true);
+        return (EmojiInfo) method.invoke(provider, item);
     }
 }
