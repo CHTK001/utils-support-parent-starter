@@ -65,7 +65,7 @@ public interface FileSystem {
         if (ext.isEmpty()) {
             throw new UnsupportedOperationException("不支持的文件类型: " + file.getName());
         }
-        return switch (ext) {
+        FileSystem fileSystem = switch (ext) {
             case "tsv" -> create("csv");
             case "json5" -> create("json");
             case "yaml", "yml" -> create("yaml");
@@ -73,6 +73,11 @@ public interface FileSystem {
             case "gz" -> create("archive");
             default -> create(ext);
         };
+        if (fileSystem == null) {
+            // 与「扩展名缺失」同口径：返回 null 会让调用方在下一步 NPE，无法定位到文件类型
+            throw new UnsupportedOperationException("不支持的文件类型: " + file.getName() + " (." + ext + ")");
+        }
+        return fileSystem;
     }
 
     /**

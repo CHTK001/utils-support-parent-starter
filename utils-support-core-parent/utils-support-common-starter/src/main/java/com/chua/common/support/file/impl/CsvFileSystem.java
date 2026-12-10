@@ -282,7 +282,11 @@ public class CsvFileSystem implements FileSystem {
          */
         @Override
         public CsvWriteBuilder write(Object data) {
-            if (data instanceof Map || data instanceof List) {
+            // pending 的元素必须是 List：finish()/writeAndFlush() 只遍历 List 项，
+            // 直接塞 Map 会被静默跳过（历史 bug：单行写入产出 0 字节文件）
+            if (data instanceof Map) {
+                pending.add(List.of(data));
+            } else if (data instanceof List) {
                 pending.add(data);
             } else {
                 pending.add(toMapList(data));
