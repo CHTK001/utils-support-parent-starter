@@ -1,5 +1,9 @@
 package com.chua.deeplearning.support.agent.cli;
 
+import com.chua.common.support.ai.agent.AgentDecisionConfig;
+import com.chua.common.support.ai.agent.AgentPermissionPromptTool;
+import com.chua.common.support.ai.agent.AgentTool;
+import com.chua.common.support.ai.chat.DecisionsClient;
 import com.chua.common.support.ai.mcp.AgentToolMcpServer;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.lang.json.JsonNode;
@@ -11,6 +15,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -76,7 +81,27 @@ public class AntigravityAgent extends AbstractCliAgent {
         // 无原生关闭命令工具的开关（权限由用户 settings 决定），也不提供只读工作区沙箱。
         features.remove("shell-control");
         features.remove("native-read-only");
+        // 决策工具经进程内 MCP 桥以 eager 工具下发（与 claude-code / codex-cli 同口径）。
+        features.add("decision-tool");
+        features.add("decision-risk");
         return Set.copyOf(features);
+    }
+
+    /**
+     * 在通用决策工具之后追加权限提示工具（桥内 eager 下发，模型需要审批时调用）。
+     *
+     * @param agentId Agent 标识
+     * @param client  决策客户端，可为 null
+     * @param config  生效的决策配置
+     * @return 本轮要暴露的工具
+     */
+    @Override
+    protected List<AgentTool> decisionTools(String agentId, DecisionsClient client, AgentDecisionConfig config) {
+        List<AgentTool> tools = new ArrayList<>(super.decisionTools(agentId, client, config));
+        if (config != null && config.enabled() && config.riskAssessment()) {
+            tools.add(AgentPermissionPromptTool.create(agentId, riskAdjudicator()));
+        }
+        return tools;
     }
 
     /**

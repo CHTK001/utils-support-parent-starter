@@ -78,6 +78,24 @@ class AntigravityAgentTest {
     }
 
     /**
+     * The adapter declares exactly the capabilities it implements: decision tools
+     * are bridged, while shell control and read-only sandboxing are not claimed.
+     */
+    @Test
+    void declaresDecisionCapabilitiesWithoutShellControl() {
+        ScriptedAntigravityAgent agent = newAgent();
+        try {
+            java.util.Set<String> features = agent.supportedFeatures();
+            assertTrue(features.contains("decision-tool"), "decision-tool: " + features);
+            assertTrue(features.contains("decision-risk"), "decision-risk: " + features);
+            assertFalse(features.contains("shell-control"), "shell-control must not be claimed: " + features);
+            assertFalse(features.contains("native-read-only"), "native-read-only must not be claimed: " + features);
+        } finally {
+            agent.close();
+        }
+    }
+
+    /**
      * Documented headless argv: stream-json on both directions, the pinned model
      * slug, and no skip-permissions unless explicitly enabled.
      */

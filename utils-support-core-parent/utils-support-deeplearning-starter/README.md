@@ -197,7 +197,7 @@ try (ChatClient channel = ChatClient.create(setting);
 
 - 示例执行前须配置上述环境变量，`AGENT_WORKSPACE` 必须是已存在且获授权的工作目录，并引入所选 `ChatClient` 的 SPI 实现模块；适配器不会回落到启动进程的当前目录或本机已有账号。
 - 可执行文件路径用系统属性 `deeplearning.cli.<provider>.bin` 指定（如 `deeplearning.cli.claude-code.bin`）；不执行 npm 的 `.cmd` 包装器，Windows 只认原生 `.exe`。
-- 三个适配器都是 CLI 叶子：`stream`、`native-session`、`mcp`、`skills`、`memory`、`planning`、`plan-task-limit`、`tool-iterations`、`budget`、`retry`、`runtime-state` 与六种 `mode`（`SINGLE` / `AUTO` / `ROUTER` / `PLAN_AND_EXECUTE` / `PIPELINE` / `FAN_OUT`）在适配层兑现；`claude-code` / `codex-cli` 另声明 `native-read-only`、`shell-control`（`antigravity` 不声明这两项，见下），`claude-code` / `codex-cli` 声明 `decision-tool` / `decision-risk`。宿主的 `tool(..)` / `skill(..)` 与决策工具经进程内 MCP 桥交给子进程（执行仍在宿主 JVM），HITL 人工确认恢复（`resume`）仍不支持。
+- 三个适配器都是 CLI 叶子：`stream`、`native-session`、`mcp`、`skills`、`memory`、`planning`、`plan-task-limit`、`tool-iterations`、`budget`、`retry`、`runtime-state` 与六种 `mode`（`SINGLE` / `AUTO` / `ROUTER` / `PLAN_AND_EXECUTE` / `PIPELINE` / `FAN_OUT`）在适配层兑现；`claude-code` / `codex-cli` 另声明 `native-read-only`、`shell-control`（`antigravity` 不声明这两项，见下）；三个适配器都声明 `decision-tool` / `decision-risk`（决策工具与权限提示工具经进程内 MCP 桥下发）。宿主的 `tool(..)` / `skill(..)` 与决策工具经进程内 MCP 桥交给子进程（执行仍在宿主 JVM），HITL 人工确认恢复（`resume`）仍不支持。
 - 模型、endpoint、API Key 来自所选 `ChatClient` 渠道配置；CLI 只在隔离子进程环境中读取，不会沿用本机账号/钥匙串发现。
 - 执行引擎与模型品牌独立，不按 Claude、GPT 或 DeepSeek 等模型名称强制选择引擎。适配器只提取 `ChatClient` 的配置交给 CLI，原生网络请求不经过 `ChatClient` 的协议转换。
 - 当前 `codex-cli` 使用 OpenAI **Responses** 协议，`claude-code` 使用 Anthropic **Messages** 协议。仅支持 Chat Completions 的上游需要相应协议兼容的渠道或网关，不能直接以模型名透传替代协议适配；参数能够传入也不代表任意模型与引擎组合已经实测可用。
