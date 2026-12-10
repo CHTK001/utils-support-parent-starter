@@ -10,19 +10,27 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
- * JDK HTTP 反向代理服务器（基于 {@link AbstractProxyServer} 骨架，短连接）。
+ * JDK HTTP 反向代理服务器（基于 {@link AbstractProxyServer} 骨架）。
  *
- * <p>复用 AbstractProxyServer 的非阻塞批量 accept + 连接限流 + 虚拟线程池；
- * {@link #handleConnection(Socket)} 内完成"读 HTTP 请求 → 解析后端 → 转发 → 回传响应 → 关闭"，
- * 一请求一响应一断。</p>
+ * <p>数据面是<b>字节级中继</b>：请求方向只扫描请求头（判定 431 / 413 / chunked 走私），
+ * 头一通过就把头与体按字节原样写给后端；响应方向完全不解析，读到什么转发什么。
+ * 以前「每请求解析请求头 + 解析响应头 + 池化后端连接」的写法每请求要 3~4 次写系统调用，
+ * 且响应必须按 Content-Length/chunked 精确读完才能归还连接，是吞吐上不去的根因。</p>
  *
- * <p>与 vertx 版 {@code VertxHttpProxyServer}（事件循环异步）对等，本实现为 JDK 阻塞版。</p>
+ * <p>与 {@code aio-http-proxy} / {@code vertx-http-proxy} 的差异只在 I/O 模型：本实现是
+ * 阻塞版（一个客户端连接一条虚拟线程 + 一条响应泵线程），不需要事件循环。</p>
  *
- * <p>热路径口径（2026-11-23 优化）：请求/响应头全程字节级扫描，不落地中间 String、
- * 不做 {@code split} 分配；{@code readHeader} 用线程内可增长缓冲替代逐字节同步的
- * {@code ByteArrayOutputStream}；响应体泵送缓冲线程内复用；DEBUG 日志按需求值。</p>
+ * <p>安全口径：</p>
+ * <ul>
+ *   <li>请求头超过 {@link #MAX_HEADER_SIZE} → 431 并断开（不静默断连）</li>
+ *   <li>声明体超过 {@link #MAX_DECLARED_BODY} → 413（不按声明值分配内存）</li>
+ *   <li>带 {@code Transfer-Encoding: chunked} 的请求体一律 400：本实现按 Content-Length 转发，
+ *       透传 chunked 会让后端把后续请求字节当 chunk 体解析（CL.TE 走私）</li>
+ * </ul>
  *
  * @author CH
  * @since 4.0.0.42
@@ -31,27 +39,18 @@ import java.nio.charset.StandardCharsets;
 @Spi({"http-proxy"})
 public class HttpProxyServer extends AbstractProxyServer {
 
+    /**
+     * 后端目标解析器
+     */
     protected final ProxyTargetResolver<InetSocketAddress> targetResolver;
+    /**
+     * 后端连接超时（毫秒）
+     */
     protected final int connectTimeoutMs;
+    /**
+     * 读超时（毫秒）
+     */
     protected final int readTimeoutMs;
-
-    /**
-     * 后端连接池：复用 keep-alive 后端连接，消除每次请求新建 TCP 连接开销（Reactor+虚拟线程下的吞吐瓶颈）
-     */
-    private final java.util.Queue<Socket> backendPool = new java.util.concurrent.ConcurrentLinkedQueue<>();
-
-    /**
-     * 后端连接的输入流缓冲缓存（Socket → BufferedInputStream）。
-     *
-     * <p>响应头逐字节读，必须走缓冲；同时必须按 Socket 复用同一个实例，
-     * 否则每请求新建会把多读的字节吞掉，keep-alive 复用即错位。</p>
-     */
-    private final java.util.Map<Socket, java.io.InputStream> backendStreams =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    /**
-     * 连接池容量上限
-     */
-    private static final int BACKEND_POOL_MAX = 8;
 
     /**
      * 单个请求声明体的上限（Content-Length 由客户端声明，必须设限）。
@@ -59,43 +58,46 @@ public class HttpProxyServer extends AbstractProxyServer {
     private static final int MAX_DECLARED_BODY = 256 << 20;
 
     /**
-     * 单个请求/响应头的大小上限（64 KB）。
-     *
-     * <p>与 {@code AioHttpProxyServer.HeadParser} 的 64 KB 上限保持一致：低于真实大
-     * Cookie 场景会被误拒，高于此值等于每连接可被占用的缓冲。原为 1 MB，
-     * 每连接理论峰值占用过高且与另外两个实现口径不一致。</p>
+     * 单个请求头的大小上限（64 KB，与另两个 HTTP 代理实现对齐）。
      */
     private static final int MAX_HEADER_SIZE = 65536;
 
     /**
-     * readHeader 的 mark 上限：必须小于 BufferedInputStream 的缓冲（8192），
-     * 否则 mark 后一旦 fill() 冲刷缓冲，reset() 会抛 "Resetting to invalid mark"。
-     * 8 KiB 已远超正常 HTTP 头（典型 200~800 字节）。
+     * 请求方向读缓冲（64 KB）：一次读得越大，聚合写省下的系统调用越多。
      */
-    private static final int HEADER_MARK_LIMIT = 8192 - 512;
+    private static final int READ_CHUNK = 65536;
 
     /**
-     * 空请求体共享实例：GET/HEAD 等无 body 请求避免每次分配。
+     * 请求方向聚合写出缓冲（64 KB）：一次 read 事件里读到的多条请求
+     * 合并成一次 write，而不是「每请求一次头 + 一次体」。
      */
-    private static final byte[] EMPTY_BODY = new byte[0];
+    private static final int OUT_CHUNK = 65536;
+
+    /**
+     * 体块超过该阈值就跳过聚合，直接从读缓冲写出（避免大报文多一次整段拷贝）。
+     */
+    private static final int OUT_DIRECT = 32768;
 
     /**
      * 头名常量（ASCII 小写字节），供字节级扫描做忽略大小写前缀匹配，避免中间 String。
      */
     private static final byte[] H_CONTENT_LENGTH = ascii("content-length:");
-    private static final byte[] H_CONNECTION = ascii("connection:");
     private static final byte[] H_TRANSFER_ENCODING = ascii("transfer-encoding:");
 
     /**
-     * 请求头解析用线程内缓冲（初始 1KB，按需倍增，上限 {@link #MAX_HEADER_SIZE}）。
-     * <p>虚拟线程一连接一线程，缓冲随连接生命周期复用。</p>
+     * 请求方向读缓冲（线程内复用）。
      */
-    private static final ThreadLocal<byte[]> HEADER_BUF = ThreadLocal.withInitial(() -> new byte[1024]);
+    private static final ThreadLocal<byte[]> READ_BUF = ThreadLocal.withInitial(() -> new byte[READ_CHUNK]);
 
     /**
-     * 响应体泵送缓冲（8KB，线程内复用；一连接一线程，无竞争）。
+     * 请求方向聚合写缓冲（线程内复用）。
      */
-    private static final ThreadLocal<byte[]> PIPE_BUF = ThreadLocal.withInitial(() -> new byte[8192]);
+    private static final ThreadLocal<byte[]> OUT_BUF = ThreadLocal.withInitial(() -> new byte[OUT_CHUNK]);
+
+    /**
+     * 请求头累积缓冲（线程内复用，按需倍增到 {@link #MAX_HEADER_SIZE}）。
+     */
+    private static final ThreadLocal<byte[]> HEAD_BUF = ThreadLocal.withInitial(() -> new byte[1024]);
 
     /**
      * 构造方法，创建 HttpProxy服务端 实例。
@@ -147,484 +149,260 @@ public class HttpProxyServer extends AbstractProxyServer {
         return com.chua.common.support.network.ProtocolType.HTTP;
     }
 
-    /**
-     * 借出后端连接：优先复用池中空闲连接，无则新建。
-     * @param backend 方法入参 backend
-     * @return Socket 对象
-     * @throws IOException 异常
-    */
-    private Socket borrowBackend(InetSocketAddress backend) throws IOException {
-        Socket pooled;
-        while ((pooled = backendPool.poll()) != null) {
-            if (pooled.isClosed() || pooled.isInputShutdown() || pooled.isOutputShutdown()) {
-                try {
-                    pooled.close();
-                } catch (IOException e) {
-                    log.debug("[proxy] IO 操作失败，已忽略: {}", e.getMessage());
-                }
-                continue;
-            }
-            // 半死连接甄别：归还时残留字节说明上一轮响应没读干净（客户端提前断开、
-            // 后端多发了字节），复用会把残留当成新响应的状态行 → "unexpected status line"。
-            // 这里只看本地缓冲，不发起任何读。
-            try {
-                if (pooled.getInputStream().available() > 0) {
-                    log.debug("[proxy] 丢弃有残留字节的池化连接");
-                    pooled.close();
-                    continue;
-                }
-            } catch (IOException e) {
-                log.debug("[proxy] 探测池化连接失败，丢弃: {}", e.getMessage());
-                try {
-                    pooled.close();
-                } catch (IOException ignored) {
-                    // 关闭失败无需处理
-                }
-                continue;
-            }
-            return pooled;
-        }
-        Socket s = new Socket();
-        s.connect(backend, connectTimeoutMs);
-        s.setSoTimeout(readTimeoutMs);
-        // 后端必须关 Nagle：请求头与请求体是两次 write，后端默认 Nagle 开启时
-        // 第二个小段要等延迟 ACK（Linux 40ms）才发出去——实测 Linux 上 p50 恰为
-        // 40000µs、只有 495 QPS。AbstractProxyServer 的后端 NODELAY 只管它自己
-        // 创建的 Socket，这里自建 Socket 必须自己设。
-        try {
-            s.setTcpNoDelay(setting.isTcpNoDelay());
-        } catch (java.net.SocketException e) {
-            log.debug("[ProxyServer] 设置后端 Socket 的 TCP_NODELAY 失败: {}", e.getMessage());
-        }
-        return s;
-    }
-
-    /**
-     * 归还后端连接：keep-alive 且池未满才复用，否则关闭。
-     * @param socket 方法入参 socket
-     * @param keepAlive keepAlive（布尔开关）
-     */
-    private void returnBackend(Socket socket, boolean keepAlive) {
-        if (keepAlive && backendPool.size() < BACKEND_POOL_MAX
-                && !socket.isClosed() && !socket.isInputShutdown() && !socket.isOutputShutdown()
-                && isBackendUsable(socket)) {
-            backendPool.offer(socket);
-            return;
-        }
-        closeBackend(socket);
-    }
-
-    /**
-     * 归还前的健康检查：后端可能在没有 {@code Connection: close} 的情况下直接关闭
-     * （HTTP/1.0、某些代理、超时踢连接）。这类连接若被塞回池子，下一次借出写请求后
-     * 读到的是 EOF 或上一条的尾声，表现就是 "unexpected status line"。
-     *
-     * <p>判定只看本地内核状态，不发起阻塞读：有可读字节（残留/EOF 标记）即不可复用。</p>
-     *
-     * @param socket 后端连接
-     * @return true 表示可以放回池中
-     */
-    private boolean isBackendUsable(Socket socket) {
-        try {
-            java.io.InputStream in = socket.getInputStream();
-            // available()>0 在「对端已 FIN」时返回 >0（读到 -1 的 EOF 标记），
-            // 在「有多余字节」时同样 >0——两种情况都不该复用
-            return in.available() <= 0;
-        } catch (IOException e) {
-            return false;
-        }
-    }
-
-    /**
-     * 后端连接的输入流缓冲（按 Socket 缓存）。
-     *
-     * <p>响应头是逐字节读的；直接读原始 <code>SocketInputStream</code> 会变成「每字节一次系统调用」，
-     * 一个响应头 100~200 字节就是 100~200 次 syscall。这里按 Socket 缓存同一个
-     * {@link java.io.BufferedInputStream}，并且<b>必须复用同一个实例</b>：每请求新建会把
-     * 多读出来的字节吞掉，keep-alive 复用即错位。</p>
-     *
-     * @param socket 后端连接
-     * @return 缓冲输入流
-     */
-    private java.io.InputStream bufferedInput(Socket socket) {
-        return backendStreams.computeIfAbsent(socket, s -> {
-            try {
-                return new java.io.BufferedInputStream(s.getInputStream(), 8192);
-            } catch (IOException e) {
-                throw new java.io.UncheckedIOException(e);
-            }
-        });
-    }
-
-    /**
-     * 关闭后端连接，并清掉它的输入流缓存。
-     *
-     * @param socket 连接
-     */
-    private void closeBackend(Socket socket) {
-        backendStreams.remove(socket);
-        try {
-            socket.close();
-        } catch (IOException e) {
-            log.debug("[proxy] 关闭后端连接失败，已忽略: {}", e.getMessage());
-        }
-    }
-
     @Override
     protected void handleConnection(Socket clientSocket) {
         if (log.isDebugEnabled()) {
             log.debug("handleConnection: {}", clientSocket.getRemoteSocketAddress());
         }
-        // 连接亲和：上一条请求用过的后端连接留在手里给下一请求（客户端断开/异常时兜底关闭）
-        Socket carriedBackend = null;
         try (clientSocket) {
             clientSocket.setSoTimeout(readTimeoutMs);
-            // BufferedInputStream 包装:readHeader 逐字节读但走内存缓冲,避免原生 read 系统调用开销
-            InputStream in = new java.io.BufferedInputStream(clientSocket.getInputStream(), 8192);
+            InputStream in = new java.io.BufferedInputStream(clientSocket.getInputStream(), READ_CHUNK);
             OutputStream out = clientSocket.getOutputStream();
 
-            // IP 过滤器（若挂载）：在读取请求前拒绝，避免把请求打到后端
+            // IP 名单/防火墙过滤器（若挂载）：在读取请求前拒绝，避免把请求打到后端
             if (!allowClient(clientSocket)) {
                 writeSimple(out, 403, "Forbidden");
                 return;
             }
+            InetSocketAddress backend = targetResolver.resolve(null);
+            if (backend == null || backend.getPort() <= 0) {
+                writeSimple(out, 502, "Bad Gateway: backend not resolved");
+                return;
+            }
 
-            // keep-alive 循环：同一连接上处理多个 HTTP 请求
-            while (true) {
-                // 读 HTTP 请求头（直到空行）
-                byte[] header;
-                try {
-                    header = readHeader(in);
-                } catch (HeaderTooLargeException tooLarge) {
-                    // 客户端问题（超长头/slowloris 灌头）：回 431 而不是静默断连，
-                    // 否则调用方会误判成网络故障；也不进后端故障分支去重试。
-                    log.debug("[proxy] 拒绝超大请求头: {}", tooLarge.getMessage());
-                    writeSimple(out, 431, "Request Header Fields Too Large");
-                    return;
-                }
-                if (header == null || header.length == 0) {
-                    return;
-                }
-                // 请求行校验（与原 split(" ") 口径一致）：须有 \r\n，且第一个空格后到行尾
-                // 至少还有一个非空格字符（split 会丢弃尾部空串，"GET " 只有一个 token）
-                int crlf = indexOfCrlf(header, header.length);
-                if (crlf <= 0) {
-                    return;
-                }
-                int sp1 = indexOf(header, crlf, ' ', 0);
-                if (sp1 < 0) {
-                    return;
-                }
-                boolean hasSecondToken = false;
-                for (int i = sp1 + 1; i < crlf; i++) {
-                    if (header[i] != ' ') {
-                        hasSecondToken = true;
-                        break;
-                    }
-                }
-                if (!hasSecondToken) {
-                    return;
-                }
-
-                // 客户端是否要求 keep-alive（HTTP/1.1 默认 keep-alive；首条 Connection 头决定）
-                boolean clientKeepAlive = !headerHasToken(header, header.length, H_CONNECTION, "close");
-                // 请求体长度：字节级解析，避免整头 String 化与 split 分配
-                int reqBodyLen = parseContentLength(header, header.length);
-                if (headerHasToken(header, header.length, H_TRANSFER_ENCODING, "chunked")) {
-                    // 请求带 chunked 体但本实现按 Content-Length 读：原样转发会让后端
-                    // 按 chunked 一直等体，把后续请求字节当 chunk 解析（CL.TE 请求走私）。
-                    // 宁可明确拒绝，也不能透传。
-                    writeSimple(out, 400, "Bad Request: chunked request body unsupported");
-                    return;
-                }
-
-                InetSocketAddress backend = targetResolver.resolve(null);
-                if (backend == null || backend.getPort() <= 0) {
-                    writeSimple(out, 502, "Bad Gateway: backend not resolved");
-                    return;
-                }
-
-                Socket backendSocket = null;
-                // 复用池连接可能已被后端关闭（半死连接）：IO 失败时剔除并重试一次新连接
-                for (int attempt = 0; attempt < 2; attempt++) {
-                    try {
-                        // 连接亲和优先：上一条请求留下的后端连接直接用，避免每请求过一趟池子
-                        // （池子要两次 available() 探测，且存在别人留下的半死连接）
-                        backendSocket = carriedBackend != null ? carriedBackend : borrowBackend(backend);
-                        carriedBackend = null;
-                        OutputStream backOut = backendSocket.getOutputStream();
-                        InputStream backIn = bufferedInput(backendSocket);
-
-                        // 转发请求头（保留 method/path/版本，透传其余头）+ body
-                        backOut.write(header);
-                        byte[] body = readBody(in, reqBodyLen);
-                        if (body.length > 0) {
-                            backOut.write(body);
-                        }
-                        backOut.flush();
-
-                        // 回传响应
-                        byte[] respHeader = readHeader(backIn);
-                        boolean backendKeepAlive = false;
-                        if (respHeader != null) {
-                            out.write(respHeader);
-                            out.flush();
-                            if (headerHasToken(respHeader, respHeader.length, H_TRANSFER_ENCODING, "chunked")) {
-                                pipeChunked(backIn, out);
-                                backendKeepAlive = !headerHasToken(respHeader, respHeader.length,
-                                        H_CONNECTION, "close");
-                            } else {
-                                int cl = parseContentLength(respHeader, respHeader.length);
-                                if (cl > 0) {
-                                    pipeN(backIn, out, cl);
-                                    backendKeepAlive = !headerHasToken(respHeader, respHeader.length,
-                                            H_CONNECTION, "close");
-                                } else {
-                                    // 无长度（如 204/close-delimited）：读到 EOF，连接不可复用
-                                    pipeRaw(backIn, out);
-                                }
-                            }
-                        }
-                        out.flush();
-                        // 响应体完整读完后按连接亲和保留给下一请求，或归还池子/关闭
-                        if (backendKeepAlive && clientKeepAlive) {
-                            carriedBackend = backendSocket;
-                        } else {
-                            returnBackend(backendSocket, backendKeepAlive);
-                        }
-                        backendSocket = null;
-                        break;
-                    } catch (BodyTooLargeException tooLarge) {
-                        // 客户端声明体过大：回 413，不能当后端故障重试
-                        log.debug("[proxy] 拒绝超大请求体: {}", tooLarge.getMessage());
-                        if (backendSocket != null) {
-                            closeBackend(backendSocket);
-                            backendSocket = null;
-                        }
-                        try {
-                            writeSimple(out, 413, "Payload Too Large");
-                        } catch (IOException writeEx) {
-                            log.debug("[proxy] 回写 413 失败，已忽略: {}", writeEx.getMessage());
-                        }
-                        return;
-                    } catch (HeaderTooLargeException tooLarge) {
-                        // 后端响应头异常大：这是后端问题（不是客户端），直接 502 且不重试
-                        log.debug("[proxy] 后端响应头超过上限: {}", tooLarge.getMessage());
-                        if (backendSocket != null) {
-                            closeBackend(backendSocket);
-                            backendSocket = null;
-                        }
-                        try {
-                            writeSimple(out, 502, "Bad Gateway: response header too large");
-                        } catch (IOException writeEx) {
-                            log.debug("[proxy] 回写 502 失败，已忽略: {}", writeEx.getMessage());
-                        }
-                        return;
-                    } catch (IOException e) {
-                        // 复用连接失败（坏连接）：关闭并重试一次（新连接）
-                        if (backendSocket != null) {
-                            closeBackend(backendSocket);
-                            backendSocket = null;
-                        }
-                        if (attempt == 0) {
-                            continue;
-                        }
-                        // 两次都失败：后端不可达（拒绝连接/超时）。给客户端一个明确的 502，
-                        // 而不是直接关连接——否则排障时分不清「后端挂了」与「网络断了」。
-                        try {
-                            writeSimple(out, 502, "Bad Gateway: backend unreachable");
-                        } catch (IOException writeEx) {
-                            log.debug("[proxy] 回写 502 失败，已忽略: {}", writeEx.getMessage());
-                        }
-                        throw e;
-                    } finally {
-                        if (backendSocket != null) {
-                            closeBackend(backendSocket);
-                        }
-                    }
-                }
-                if (log.isDebugEnabled()) {
-                    // method/path 仅用于日志，按需解码（热路径零 String 分配）
-                    int sp2 = indexOf(header, crlf, ' ', sp1 + 1);
-                    int pathEnd = (sp2 < 0 ? crlf : sp2);
-                    log.debug("http-proxy: {} {} -> {}: {}",
-                            new String(header, 0, sp1, StandardCharsets.ISO_8859_1),
-                            new String(header, sp1 + 1, pathEnd - sp1 - 1, StandardCharsets.ISO_8859_1),
-                            backend.getHostString(), backend.getPort());
-                }
-
-                // 客户端不要求 keep-alive 或连接已关闭，退出循环
-                if (!clientKeepAlive) {
-                    break;
-                }
+            Socket backendSocket;
+            try {
+                // 一条客户端连接对一条后端连接（连接亲和）：不再维护共享池，
+                // 也就不存在「借到别人留下的半死连接/残留字节」这一类错位。
+                backendSocket = createBackendSocket(backend, connectTimeoutMs, readTimeoutMs);
+            } catch (IOException e) {
+                log.debug("[http-proxy] 连接后端失败 {}:{} — {}",
+                        backend.getHostString(), backend.getPort(), e.getMessage());
+                writeSimple(out, 502, "Bad Gateway: backend unreachable");
+                return;
+            }
+            try {
+                relay(clientSocket, in, out, backendSocket);
+            } finally {
+                closeQuietly(backendSocket);
             }
         } catch (IOException e) {
             log.debug("http-proxy 连接异常: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 双向中继：请求方向本线程扫描请求头后按字节转发，响应方向交给一条泵线程整段直通。
+     *
+     * @param clientSocket 客户端连接
+     * @param clientIn     客户端输入（已缓冲）
+     * @param clientOut    客户端输出
+     * @param backend      后端连接
+     */
+    private void relay(Socket clientSocket, InputStream clientIn, OutputStream clientOut, Socket backend) {
+        OutputStream backOut;
+        InputStream backIn;
+        try {
+            backOut = backend.getOutputStream();
+            backIn = backend.getInputStream();
+        } catch (IOException e) {
+            log.debug("[http-proxy] 获取后端流失败: {}", e.getMessage());
+            return;
+        }
+        // 响应方向：不解析响应，读到什么转发什么；结束即关两端（与 tcp-proxy 同模型）
+        CompletableFuture<Void> responsePump = CompletableFuture.runAsync(() -> {
+            try {
+                forward(backIn, clientOut);
+            } catch (Exception ignored) {
+                // forward 自身已吞异常
+            } finally {
+                closeQuietly(clientSocket);
+                closeQuietly(backend);
+            }
+        }, pumpPool);
+        try {
+            forwardRequests(clientIn, backOut, clientOut);
+        } catch (IOException e) {
+            if (log.isDebugEnabled()) {
+                log.debug("[http-proxy] 请求方向结束: {}", e.getMessage());
+            }
         } finally {
-            // 客户端提前断开/异常时，手里还留着的后端连接必须关掉，否则泄漏到 GC
-            if (carriedBackend != null) {
-                closeBackend(carriedBackend);
+            // 客户端方向结束：关后端输出让后端收尾响应，再等响应泵退出
+            try {
+                backend.shutdownOutput();
+            } catch (IOException ignored) {
+                // 已关闭
             }
+        }
+        try {
+            responsePump.get(Math.max(1, readTimeoutMs), TimeUnit.MILLISECONDS);
+        } catch (Exception ignored) {
+            // 超时/中断：下面的 close 会解除泵的阻塞
+        } finally {
+            closeQuietly(clientSocket);
+            closeQuietly(backend);
         }
     }
 
     /**
-     * 读 HTTP 头（直到 \r\n\r\n），BufferedInputStream 包装后逐字节读已足够快且不吞 body。
-     * <p>原实现逐字节 {@code ByteArrayOutputStream.write}（内部 synchronized），
-     * 一个 100~200 字节的头就是同数量级的监视器获取；这里改为线程内普通数组 +
-     * 按需倍增，热路径无锁、无每请求分配（缓冲随线程复用，返回值为精确长度副本）。</p>
+     * 请求方向转发：扫描请求头做安全判定，头通过后把头与体按字节写给后端。
      *
-     * @param in 方法入参 in
-     * @return 头字节（精确长度）；流起始即 EOF 时返回 null
-     * @throws IOException 异常
+     * <p>聚合写：一次 {@code read} 事件里读到的全部字节（头 + 体，可能跨多条管线化请求）
+     * 先累积到线程内缓冲，事件末尾一次 {@code write} 发出去。这是与 {@code tcp-proxy}
+     * 对齐的关键——旧实现「每请求写头 + 写体」在 depth=4 下要 8 次写，这里只要 1 次。</p>
+     *
+     * @param clientIn  客户端输入
+     * @param backOut   后端输出
+     * @param clientOut 客户端输出（仅用于回写 400/413/431）
+     * @throws IOException 读失败或客户端按规矩被拒绝
      */
-    private byte[] readHeader(InputStream in) throws IOException {
-        byte[] buf = HEADER_BUF.get();
-        // 块读 + mark/reset：先 mark，块读一段，找到头结束位置后 reset 并顺序读回
-        // 恰好 [0, headEnd) 字节。这样「头之后多读到的体内字节」仍完整留在流里，
-        // 后续 readBody / 下一个请求的 readHeader 照常从同一个流取——不会吞请求体。
-        // 相比原来「每字节一次 read() + 末尾 copyOf」，省掉逐字节调用与一次整头拷贝。
-        in.mark(HEADER_MARK_LIMIT);
-        int pos = 0;
-        int prevPrev = -1;
-        int prev = -1;
-        int headEnd = -1;
-        final int chunk = 1024;
-        while (headEnd < 0) {
-            if (pos + chunk > HEADER_MARK_LIMIT) {
-                // 超过 mark 上限：reset 后按旧实现逐字节继续（保证大头的正确性）
-                in.reset();
-                return readHeaderBytewise(in, buf, pos);
-            }
-            if (pos + chunk > buf.length) {
-                int want = Math.min(buf.length + chunk, MAX_HEADER_SIZE);
-                buf = java.util.Arrays.copyOf(buf, want);
-                HEADER_BUF.set(buf);
-            }
-            int n = in.read(buf, pos, chunk);
+    private void forwardRequests(InputStream clientIn, OutputStream backOut, OutputStream clientOut)
+            throws IOException {
+        byte[] readBuf = READ_BUF.get();
+        byte[] outBuf = OUT_BUF.get();
+        byte[] head = HEAD_BUF.get();
+        int headLen = 0;
+        long bodyLeft = 0;
+        boolean inHead = true;
+        while (true) {
+            int n = clientIn.read(readBuf, 0, readBuf.length);
             if (n < 0) {
-                if (pos == 0) {
-                    return null;
+                return;
+            }
+            int pos = 0;
+            int outLen = 0;
+            while (pos < n) {
+                if (!inHead) {
+                    int take = (int) Math.min(bodyLeft, (long) (n - pos));
+                    if (take >= OUT_DIRECT) {
+                        // 大块体直接写，避免多一次整段拷贝
+                        if (outLen > 0) {
+                            backOut.write(outBuf, 0, outLen);
+                            outLen = 0;
+                        }
+                        backOut.write(readBuf, pos, take);
+                    } else {
+                        if (outLen + take > outBuf.length) {
+                            backOut.write(outBuf, 0, outLen);
+                            outLen = 0;
+                        }
+                        outLen = append(outBuf, outLen, readBuf, pos, take);
+                    }
+                    pos += take;
+                    bodyLeft -= take;
+                    if (bodyLeft == 0) {
+                        inHead = true;
+                    }
+                    continue;
                 }
-                byte[] partial = new byte[pos];
-                System.arraycopy(buf, 0, partial, 0, pos);
-                return partial;
-            }
-            int end = pos + n;
-            for (int i = pos; i < end; i++) {
-                int b = buf[i] & 0xFF;
-                if (b == '\n' && prev == '\r' && prevPrev == '\n') {
-                    headEnd = i + 1;
-                    break;
+                // 头：逐字节并入累积缓冲，直到 \r\n\r\n
+                int end = -1;
+                while (pos < n) {
+                    byte b = readBuf[pos++];
+                    if (headLen == head.length) {
+                        if (headLen >= MAX_HEADER_SIZE) {
+                            // 客户端问题：回 431 再断开，不静默断连
+                            log.debug("[http-proxy] 请求头超过 {} 字节，回 431", MAX_HEADER_SIZE);
+                            writeSimple(clientOut, 431, "Request Header Fields Too Large");
+                            throw new IOException("请求头超过上限");
+                        }
+                        head = java.util.Arrays.copyOf(head, Math.min(head.length * 2, MAX_HEADER_SIZE));
+                        HEAD_BUF.set(head);
+                    }
+                    head[headLen++] = b;
+                    if (headLen >= 4 && b == '\n' && head[headLen - 2] == '\r'
+                            && head[headLen - 3] == '\n' && head[headLen - 4] == '\r') {
+                        end = pos;
+                        break;
+                    }
                 }
-                prevPrev = prev;
-                prev = b;
+                if (end < 0) {
+                    // 头还没结束：本次读事件已消费完，继续读下一段
+                    continue;
+                }
+                if (!validateHead(head, headLen, clientOut)) {
+                    throw new IOException("非法或不被支持的请求头");
+                }
+                if (headLen >= outBuf.length) {
+                    if (outLen > 0) {
+                        backOut.write(outBuf, 0, outLen);
+                        outLen = 0;
+                    }
+                    backOut.write(head, 0, headLen);
+                } else if (outLen + headLen > outBuf.length) {
+                    backOut.write(outBuf, 0, outLen);
+                    System.arraycopy(head, 0, outBuf, 0, headLen);
+                    outLen = headLen;
+                } else {
+                    System.arraycopy(head, 0, outBuf, outLen, headLen);
+                    outLen += headLen;
+                }
+                bodyLeft = parseContentLength(head, headLen);
+                headLen = 0;
+                inHead = bodyLeft == 0;
             }
-            pos = end;
-        }
-        // 把多读的字节退回流里，再顺序读回恰好 headEnd 字节
-        in.reset();
-        if (buf.length < headEnd) {
-            buf = java.util.Arrays.copyOf(buf, headEnd);
-            HEADER_BUF.set(buf);
-        }
-        int read = 0;
-        while (read < headEnd) {
-            int n = in.read(buf, read, headEnd - read);
-            if (n < 0) {
-                throw new IOException("连接提前关闭");
+            if (outLen > 0) {
+                backOut.write(outBuf, 0, outLen);
             }
-            read += n;
+            backOut.flush();
         }
-        byte[] exact = new byte[headEnd];
-        System.arraycopy(buf, 0, exact, 0, headEnd);
-        return exact;
     }
 
     /**
-     * 读取请求体（按调用方已解析的 Content-Length）。
-     * @param in 方法入参 in
-     * @param len 请求体长度（&le;0 表示无请求体）
-     * @return 请求体字节；无请求体时返回共享空数组
-     * @throws IOException 异常
-     */
-    /**
-     * 超大请求头的兜底：逐字节读到头结束（与块读之前的行为一致）。
+     * 请求头安全判定（请求行合法、无 chunked 体、声明体不超限）。
      *
-     * <p>只有在头超过 {@link #HEADER_MARK_LIMIT} 时才会走到，正常请求永不进入。
-     * 调用前已 {@code in.reset()}，且 {@code already}/{@code buf} 里的前若干字节
-     * 需要保留——这里直接从头重新逐字节读，语义与旧实现相同。</p>
-     *
-     * @param in     输入流（已 reset 到起点）
-     * @param scratch 复用缓冲
-     * @param lookbehind 预留（未使用，保持签名一致）
-     * @return 头字节
-     * @throws IOException 读失败
+     * @param head      头字节（含末尾空行）
+     * @param headLen   头长度
+     * @param clientOut 客户端输出
+     * @return true 表示可以转发；false 表示非法（已按需要回 400）
+     * @throws IOException 回写失败
      */
-    private byte[] readHeaderBytewise(InputStream in, byte[] scratch, int lookbehind) throws IOException {
-        byte[] buf = scratch;
-        int pos = 0;
-        int prevPrev = -1;
-        int prev = -1;
-        int b;
-        while ((b = in.read()) != -1) {
-            if (pos == buf.length) {
-                if (pos >= MAX_HEADER_SIZE) {
-                    throw new HeaderTooLargeException();
-                }
-                buf = java.util.Arrays.copyOf(buf, Math.min(buf.length * 2, MAX_HEADER_SIZE));
-                HEADER_BUF.set(buf);
-            }
-            buf[pos++] = (byte) b;
-            if (b == '\n' && prev == '\r' && prevPrev == '\n') {
+    private boolean validateHead(byte[] head, int headLen, OutputStream clientOut) throws IOException {
+        // 请求行校验（与旧 split(" ") 口径一致）：须有 \r\n，且第一个空格后到行尾
+        // 至少还有一个非空格字符（split 会丢弃尾部空串，"GET " 只有一个 token）
+        int crlf = indexOfCrlf(head, headLen);
+        if (crlf <= 0) {
+            return false;
+        }
+        int sp1 = indexOf(head, crlf, ' ', 0);
+        if (sp1 < 0) {
+            return false;
+        }
+        boolean hasSecondToken = false;
+        for (int i = sp1 + 1; i < crlf; i++) {
+            if (head[i] != ' ') {
+                hasSecondToken = true;
                 break;
             }
-            prevPrev = prev;
-            prev = b;
         }
-        return pos == 0 ? null : java.util.Arrays.copyOf(buf, pos);
-    }
-
-    private byte[] readBody(InputStream in, int len) throws IOException {
-        if (len > 0) {
-            if (len > MAX_DECLARED_BODY) {
-                // Content-Length 由客户端声明：不设限时 new byte[len] 可直接 OOM
-                throw new BodyTooLargeException(len);
-            }
-            byte[] body = new byte[len];
-            int read = 0;
-            while (read < len) {
-                int r = in.read(body, read, len - read);
-                if (r == -1) {
-                    break;
-                }
-                read += r;
-            }
-            return body;
+        if (!hasSecondToken) {
+            return false;
         }
-        return EMPTY_BODY;
+        if (headerHasToken(head, headLen, H_TRANSFER_ENCODING, "chunked")) {
+            // 按 CL 转发却透传 chunked = CL.TE 请求走私；宁可明确拒绝
+            writeSimple(clientOut, 400, "Bad Request: chunked request body unsupported");
+            throw new IOException("chunked 请求体不支持");
+        }
+        if (parseContentLength(head, headLen) > MAX_DECLARED_BODY) {
+            writeSimple(clientOut, 413, "Payload Too Large");
+            throw new IOException("声明体过大");
+        }
+        return true;
     }
 
     /**
-     * 声明体长超过上限（客户端侧问题，应回 413 而不是当成后端故障）。
-     */
-    static final class BodyTooLargeException extends IOException {
-        BodyTooLargeException(int len) {
-            super("请求体声明过大: " + len);
-        }
-    }
-
-    /**
-     * 请求/响应头超过 {@link #MAX_HEADER_SIZE}。
+     * 把一段字节追加到聚合缓冲（不做溢出处理，调用方保证不会溢出）。
      *
-     * <p>必须与普通 IO 异常区分开：请求头超限是客户端问题（回 431），丢进
-     * 「后端故障」分支会误报 502 并重试一次；响应头超限是后端问题（回 502
-     * 且不重试）。</p>
+     * @param outBuf 聚合缓冲
+     * @param outLen 当前长度
+     * @param src    源数组
+     * @param off    源起点
+     * @param len    长度
+     * @return 追加后的长度
      */
-    static final class HeaderTooLargeException extends IOException {
-        HeaderTooLargeException() {
-            super("HTTP 头超过 " + MAX_HEADER_SIZE + " 字节");
-        }
+    private static int append(byte[] outBuf, int outLen, byte[] src, int off, int len) {
+        System.arraycopy(src, off, outBuf, outLen, len);
+        return outLen + len;
     }
 
     /**
@@ -665,10 +443,6 @@ public class HttpProxyServer extends AbstractProxyServer {
     /**
      * 首个以 {@code name} 开头的头行是否含 token（忽略大小写）。
      *
-     * <p>口径与原 {@code connectionClose} 一致：由<b>第一条</b>同名头决定结果。
-     * {@code transfer-encoding} 亦按行匹配（原 containsIgnoreCase 对
-     * "gzip, chunked" 这类多编码值会漏判，此处按值内 token 判定更准确）。</p>
-     *
      * @param h     头字节
      * @param len   有效长度
      * @param name  头名（含冒号，ASCII 小写）
@@ -693,8 +467,6 @@ public class HttpProxyServer extends AbstractProxyServer {
 
     /**
      * 解析首个 Content-Length 头的值；缺失/非法/溢出/负数一律返回 0。
-     * <p>与原实现口径一致：原 {@code Integer.parseInt} 抛异常归 0、负值在调用方
-     * {@code >0} 判定下与 0 等价；这里直接收敛为 0。</p>
      *
      * @param h   头字节
      * @param len 有效长度
@@ -823,103 +595,17 @@ public class HttpProxyServer extends AbstractProxyServer {
     }
 
     /**
-     * 头名常量转 ASCII 字节数组。
+     * ASCII 字符串转字节（仅用于头名常量）。
      *
      * @param s ASCII 字符串
      * @return 字节数组
      */
     private static byte[] ascii(String s) {
         byte[] b = new byte[s.length()];
-        for (int i = 0; i < s.length(); i++) {
+        for (int i = 0; i < b.length; i++) {
             b[i] = (byte) s.charAt(i);
         }
         return b;
-    }
-
-    /**
-     * 原样泵送响应体（close-delimited，读到 EOF）。
-     * @param in 方法入参 in
-     * @param out 方法入参 out
-     * @throws IOException 异常
-     */
-    private void pipeRaw(InputStream in, OutputStream out) throws IOException {
-        byte[] buffer = PIPE_BUF.get();
-        int n;
-        while ((n = in.read(buffer)) != -1) {
-            out.write(buffer, 0, n);
-            out.flush();
-        }
-    }
-
-    /**
-     * 精确读取并转发 {@code length} 字节（Content-Length 响应体，避免 keep-alive 连接阻塞到超时）。
-     * @param in 方法入参 in
-     * @param length 长度
-     * @param out 方法入参 out
-     * @throws IOException 异常
-     */
-    private void pipeN(InputStream in, OutputStream out, int length) throws IOException {
-        byte[] buffer = PIPE_BUF.get();
-        int remaining = length;
-        while (remaining > 0) {
-            int n = in.read(buffer, 0, Math.min(buffer.length, remaining));
-            if (n == -1) {
-                return;
-            }
-            out.write(buffer, 0, n);
-            remaining -= n;
-        }
-        out.flush();
-    }
-
-    /**
-     * 按 chunked 编码解析并转发响应体（直到 0 长度 chunk 后的终止 CRLF）。
-     * @param in 方法入参 in
-     * @param out 方法入参 out
-     * @throws IOException 异常
-     */
-    private void pipeChunked(InputStream in, OutputStream out) throws IOException {
-        byte[] buffer = PIPE_BUF.get();
-        while (true) {
-            // 读 chunk 大小行（hex + CRLF）
-            int size = 0;
-            boolean sizeParsed = false;
-            while (!sizeParsed) {
-                int b = in.read();
-                if (b == -1) {
-                    return;
-                }
-                if (b == '\r') {
-                    in.read(); // \n
-                    sizeParsed = true;
-                } else if (b >= '0' && b <= '9') {
-                    size = size * 16 + (b - '0');
-                } else if (b >= 'a' && b <= 'f') {
-                    size = size * 16 + (b - 'a' + 10);
-                } else if (b >= 'A' && b <= 'F') {
-                    size = size * 16 + (b - 'A' + 10);
-                }
-            }
-            if (size <= 0) {
-                // 0 长度 chunk：读终止 CRLF
-                in.read();
-                in.read();
-                return;
-            }
-            // 转发 chunk 数据
-            int remaining = size;
-            while (remaining > 0) {
-                int n = in.read(buffer, 0, Math.min(buffer.length, remaining));
-                if (n == -1) {
-                    return;
-                }
-                out.write(buffer, 0, n);
-                remaining -= n;
-            }
-            in.read(); // chunk 后的 CR
-            in.read(); // LF
-            out.flush();
-        }
     }
 
     /**
