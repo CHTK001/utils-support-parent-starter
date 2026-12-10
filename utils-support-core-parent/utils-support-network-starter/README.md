@@ -58,11 +58,42 @@ pom 描述原文：《网络通信模块：Vert.x HTTP/WebSocket、Socket、Serv
 
 ---
 
-## 2.1 代理能力矩阵（全部 7 个实现）
+## 2.1 服务端（Server）能力矩阵
 
-> 完整矩阵（能力位、安全口径、健壮性、未实测边界）见
-> [`D:\ch\验收报告\代理实现能力矩阵.md`](D:/ch/验收报告/代理实现能力矩阵.md)。
-> 吞吐为 cancon 8 核算力节点、64 连接、每格 3 次重复的算术平均；**同一节点内比较才有效**。
+> 全部 28 个 `Server` 实现（代理只是其中 7 个）。完整矩阵含能力位、安全口径、未实测边界：
+> [`D:\ch\验收报告\服务端实现能力矩阵.md`](D:/ch/验收报告/服务端实现能力矩阵.md)。
+> 吞吐为 cancon 8 核算力节点实测，**必须同时给「连接数 + 深度 + QPS」，跨节点不可比**。
+
+| 实现 | SPI | 协议 | I/O 模型 | 吞吐 |
+|---|---|---|---|---|
+| `NioHttpServer` | `nio` | HTTP/1.1 | NIO selector + worker | **136~138K**（8c/64 连接） |
+| `AioHttpServer` | `aio` | HTTP/1.1 | AIO 回调 | **136~139K**（8c，eventLoops=4） |
+| `VertxHttpServer` | `vertx-http` | HTTP/1.1 | Vert.x 多实例 | 17.9K（4c Windows）；Linux 未实测 |
+| `NettyHttpServer` | `netty` | HTTP/1.1 | Netty pipeline | 97.7K（raw 参考基线） |
+| `JdkHttpServer` | `jdk` | HTTP/1.1 | `com.sun.net.httpserver` | 未实测 |
+| `JdkTcpServer` | `jdk-tcp` | TCP 帧 | 批量读 + 虚拟线程 | **123K**（8c/64 连接） |
+| `AioTcpServer` | `aio-tcp` | TCP 帧 | AIO 回调 | **124.8K** / 管道 122.1K |
+| `VertxTcpServer` | `vertx-tcp` | TCP | Vert.x NetServer | 未实测（代理版见下） |
+| `JdkTelnetServer` | `jdk-telnet` | Telnet | 阻塞 | 未实测 |
+| `JdkUdpServer` | `jdk-udp` | UDP | 阻塞 DatagramChannel | 未实测 |
+| `JdkWebSocketServer` | `jdk-websocket` | WebSocket | JDK 原生 | 未实测 |
+| `VertxWebSocketServer` | `vertx-websocket` | WebSocket | Vert.x（**不接 TLS**） | 未实测 |
+| `ProtocolSniffingTcpServer` | — | TCP + 嗅探 | 阻塞 + 分发 | 未实测 |
+| `FtpServer` | — | FTP | 双通道 | 未实测 |
+| `FrpServer` | — | FRP | 控制帧 + 转发 | 未实测（隧道整链曾验收） |
+| `SipServer` | — | SIP | 阻塞 | 未实测 |
+| `SyslogServer` | — | Syslog | 阻塞/UDP | 未实测 |
+| `WebDavServer` | — | WebDAV | 复用 HTTP 解析 | 未实测 |
+| `IpcServer` | — | 本地 IPC | 命名管道 | 未实测 |
+| `HttpSyncServer` | `http` | HTTP 同步 | SyncServer | 未实测 |
+| `WebSocketSyncServer` | `websocket` | WS 同步 | SyncServer | 未实测 |
+| `NettyWebSocketSyncServer` | `netty-websocket` | WS 同步 | Netty | 未实测 |
+| `UdpScatterNodeServer` | — | UDP scatter | Scatter 节点 | 未实测 |
+
+- TLS 不在服务端做：代理族显式 `rejectStreamEncryption`；HTTP/TCP 服务端由 `ServerSetting` 决定（未逐实现实测）。全部实现均为 HTTP/1.1 族，不支持 HTTP/2。
+- 「未实测」的实现只有源码级能力判断（协议/模型/依赖），**不得引用为容量数据**。
+
+### 2.1.1 代理子集（已做完整验收）
 
 | 实现（SPI 名） | 模块 | 协议 | 语义 | 安全口径 | 吞吐 d1 / d2 / d4 |
 |---|---|---|---|---|---|
