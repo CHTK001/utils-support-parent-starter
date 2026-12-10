@@ -21,5 +21,16 @@
             <groupId>org.eclipse.paho</groupId>
             <artifactId>org.eclipse.paho.client.mqttv3</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.eclipse.paho</groupId>
+            <artifactId>org.eclipse.paho.mqttv5.client</artifactId>
+        </dependency>
+        <!-- 被动采集契约（PassiveCollector / DataHandler / DataEnvelope）：
+             仅 MqttV5PassiveCollector 使用，不向所有 MQTT 消费方强制传递 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+            <optional>true</optional>
+        </dependency>
     </dependencies>
 </project>

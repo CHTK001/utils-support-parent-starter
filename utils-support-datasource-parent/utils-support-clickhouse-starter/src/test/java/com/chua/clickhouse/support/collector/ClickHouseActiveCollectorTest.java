@@ -80,6 +80,21 @@ class ClickHouseActiveCollectorTest {
     }
 
     /**
+     * 从信封里按列名取值（忽略 H2/ClickHouse 的列名大小写差异）。
+     */
+    private static String value(DataEnvelope envelope, String column) {
+        Object value = envelope.getParsed().get(column);
+        if (value == null) {
+            value = envelope.getParsed().entrySet().stream()
+                    .filter(e -> e.getKey().equalsIgnoreCase(column))
+                    .map(Map.Entry::getValue)
+                    .findFirst()
+                    .orElse(null);
+        }
+        return value == null ? null : value.toString();
+    }
+
+    /**
      * 映射登记：空白忽略、非法 topic 拒绝、注销同时清游标。
      */
     @Test
@@ -114,14 +129,14 @@ class ClickHouseActiveCollectorTest {
 
             assertEquals(3, collector.pollOnce(), "首批必须交付全部 3 行");
             assertEquals(0, collector.pollOnce(), "游标已到边界，第二轮不得重投");
-            List<String> names = handler.received.stream().map(e -> String.valueOf(e.getParsed().get("name"))).toList();
+            List<String> names = handler.received.stream().map(e -> value(e, "name")).toList();
             assertEquals(List.of("a", "b", "c"), names, "交付顺序必须按游标升序");
             assertEquals("pipe-1", handler.pipelineIds.get(0));
             assertTrue(handler.received.get(0).getTopics().contains("metric_events"));
 
             engine.getExecutor().execute("insert into metric_events (ts, name) values (4, 'd')");
             assertEquals(1, collector.pollOnce(), "追加的行必须被交付");
-            assertEquals("d", handler.received.get(3).getParsed().get("name"));
+            assertEquals("d", value(handler.received.get(3), "name"));
         }
         engine.close();
     }

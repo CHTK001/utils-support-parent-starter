@@ -1,0 +1,7 @@
+com.chua.datalake.support.stage.filter.NullFilter
+com.chua.datalake.support.stage.filter.FieldFilter
+com.chua.datalake.support.stage.parser.JsonParser
+com.chua.datalake.support.stage.cleaner.TrimCleaner
+com.chua.datalake.support.stage.cleaner.DropEmptyCleaner
+com.chua.datalake.support.stage.standardizer.RenameStandardizer
+com.chua.datalake.support.stage.standardizer.LowercaseKeysStandardizer

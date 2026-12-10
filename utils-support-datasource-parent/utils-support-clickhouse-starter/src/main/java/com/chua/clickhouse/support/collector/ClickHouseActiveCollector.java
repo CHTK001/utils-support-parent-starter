@@ -484,6 +484,29 @@ public class ClickHouseActiveCollector implements ActiveCollector, AutoCloseable
     }
 
     /**
+     * 从结果行中按列名取值（忽略驱动返回键的大小写差异）。
+     *
+     * <p>ClickHouse 驱动按列定义的原文返回列名，而 H2 等库返回大写；这里做大小写不敏感
+     * 回退，避免「有数据却全部被判为缺游标列」。</p>
+     *
+     * @param row    结果行
+     * @param column 目标列名
+     * @return 列值，取不到返回 {@code null}
+     */
+    private static Object pick(Map<String, Object> row, String column) {
+        Object value = row.get(column);
+        if (value != null) {
+            return value;
+        }
+        for (Map.Entry<String, Object> entry : row.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(column)) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    /**
      * 归一化 topic：去空白；校验「表名」或「库.表」形态。
      *
      * <p>topic 会拼进 SQL 文本，必须白名单校验，不接受任意表达式。</p>
