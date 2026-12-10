@@ -1,8 +1,8 @@
 package com.chua.image.support.filter;
 
 import com.chua.image.support.constant.Position;
-import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.spi.annotations.SpiDescribe;
+import com.chua.common.support.spi.annotations.SpiIgnore;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.experimental.Accessors;
@@ -66,7 +66,7 @@ import javax.imageio.ImageIO;
  */
 @EqualsAndHashCode(callSuper = true)
 @Data
-@Spi("logowater")
+@SpiIgnore
 @SpiDescribe("Logo平铺水印滤镜")
 @Accessors(chain = true)
 public class LogoWaterImageFilter extends AbstractImageFilter {

@@ -34,7 +34,6 @@ inferno=com.chua.image.support.filter.InfernoImageFilter
 lama=com.chua.image.support.filter.lama.LaMaImageFilter
 laplace=com.chua.image.support.filter.LaplaceImageFilter
 lineart=com.chua.image.support.filter.LineArtImageFilter
-logowater=com.chua.image.support.filter.LogoWaterImageFilter
 minecraft=com.chua.image.support.filter.MinecraftStyleImageFilter
 mosaic-art-circular=com.chua.image.support.filter.MosaicArtCircularImageFilter
 mosaic-art=com.chua.image.support.filter.MosaicArtImageFilter

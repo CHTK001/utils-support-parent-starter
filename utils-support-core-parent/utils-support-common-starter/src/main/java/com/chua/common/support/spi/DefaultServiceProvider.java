@@ -560,7 +560,12 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
     public Map<String, T> list() {
         Map<String, T> result = new LinkedHashMap<>();
         for (ServiceDefinition definition : currentNamedDefinitions().values()) {
-            result.put(definition.getName(), definition.getObj(serviceAutowire));
+            T object = definition.getObj(serviceAutowire);
+            // 与 list(Object...) 同口径：实例化失败的实现不进入结果，
+            // 否则调用方遍历 values() 会拿到 null 并抛 NPE（缺失依赖/无无参构造的注册项）
+            if (object != null) {
+                result.put(definition.getName(), object);
+            }
         }
         return Collections.unmodifiableMap(result);
     }
