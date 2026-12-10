@@ -1,0 +1,13 @@
+# SPI 配置文件 - 由 utils-support 扩展点登记
+# 契约已下沉到 com.chua.common.support.network.ip.pool.ProxyFetcher（与 IpCollector 同包），
+# 默认采集器 ProxyFetcherIpCollector 按该接口聚合，故索引文件名用下沉后的全名。
+databay=com.chua.common.support.datasearch.network.proxy.DatabayFetcher
+free-proxy-list=com.chua.common.support.datasearch.network.proxy.FreeProxyListFetcher
+getfreeproxy=com.chua.common.support.datasearch.network.proxy.GetFreeProxyFetcher
+monosans=com.chua.common.support.datasearch.network.proxy.MonosansProxyFetcher
+netvortex=com.chua.common.support.datasearch.network.proxy.NetVortexFetcher
+openproxylist=com.chua.common.support.datasearch.network.proxy.OpenProxyListFetcher
+proxifly=com.chua.common.support.datasearch.network.proxy.ProxiflyProxyFetcher
+proxy-scrape=com.chua.common.support.datasearch.network.proxy.ProxyScrapeFetcher
+scdn=com.chua.common.support.datasearch.network.proxy.ScdnProxyFetcher
+thespeedx=com.chua.common.support.datasearch.network.proxy.TheSpeedXProxyFetcher

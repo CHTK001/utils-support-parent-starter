@@ -1,18 +1,13 @@
 package com.chua.common.support.datasearch.network.proxy;
 
-import java.util.concurrent.ThreadLocalRandom;
 import com.chua.common.support.collection.wrap.Wraps;
-import java.util.concurrent.ThreadLocalRandom;
 import com.chua.common.support.spi.ServiceProvider;
-import java.util.concurrent.ThreadLocalRandom;
+
 import java.util.List;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.Map;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Supplier;
 
 /**
@@ -27,7 +22,6 @@ import java.util.function.Supplier;
  *
  * // 轮询获取
  * String proxy = ProxyFetcherFlow.of("free-api").roundRobin().fetchOne();
- * }</pre>cherFlow.of("free-api").roundRobin().fetchOne();
  * }</pre>
  *
  * @author CH

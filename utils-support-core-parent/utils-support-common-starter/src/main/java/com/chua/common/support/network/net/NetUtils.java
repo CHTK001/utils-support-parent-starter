@@ -274,4 +274,141 @@ public final class NetUtils {
         }
         return LOCALHOST;
     }
+
+    /**
+     * 判断 HTTP 响应状态行是否表示成功（2xx / 3xx）。
+     *
+     * <p>代理校验、连通性探测等场景都按「能拿到 2xx/3xx 响应」判为可达，
+     * 统一在此实现，避免各处重复解析状态行。</p>
+     *
+     * @param statusLine 响应状态行，形如 {@code HTTP/1.1 200 OK}，允许为 null
+     * @return true 表示成功
+     */
+    public static boolean isHttpSuccess(String statusLine) {
+        if (statusLine == null || !statusLine.startsWith("HTTP/")) {
+            return false;
+        }
+        int space = statusLine.indexOf(' ');
+        if (space < 0 || space + 2 > statusLine.length()) {
+            return false;
+        }
+        char first = statusLine.charAt(space + 1);
+        return first == '2' || first == '3';
+    }
+
+    /**
+     * 判断 HTTP 状态行是否为 200（隧道建立、严格成功口径）。
+     *
+     * @param statusLine 响应状态行，允许为 null
+     * @return true 表示 200
+     */
+    public static boolean isHttpOk(String statusLine) {
+        if (statusLine == null) {
+            return false;
+        }
+        return statusLine.startsWith("HTTP/1.1 200") || statusLine.startsWith("HTTP/1.0 200");
+    }
+
+    /**
+     * 从响应头文本中取状态行（第一行）。
+     *
+     * @param head 响应头文本，允许为 null
+     * @return 状态行；无法取得时返回空串
+     */
+    public static String statusLineOf(String head) {
+        if (head == null || head.isEmpty()) {
+            return "";
+        }
+        int cr = head.indexOf('\r');
+        return cr > 0 ? head.substring(0, cr) : head.trim();
+    }
+
+    /**
+     * 解析 URL 的主机与端口（仅字符串解析，不发起请求）。
+     *
+     * <p>支持 {@code http://} 默认 80、{@code https://} 默认 443，以及显式端口；
+     * 未写协议时按 {@code host[:port]} 处理。</p>
+     *
+     * @param url 目标地址
+     * @return 长度为 2 的数组 {@code [host, port]}，无法解析时返回 null
+     */
+    public static String[] resolveHostAndPort(String url) {
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        String value = url.trim();
+        boolean https = value.regionMatches(true, 0, "https://", 0, 8);
+        boolean http = value.regionMatches(true, 0, "http://", 0, 7);
+        String rest = value;
+        if (https) {
+            rest = value.substring(8);
+        } else if (http) {
+            rest = value.substring(7);
+        }
+        int slash = rest.indexOf('/');
+        String authority = slash >= 0 ? rest.substring(0, slash) : rest;
+        if (authority.isEmpty()) {
+            return null;
+        }
+        int at = authority.lastIndexOf('@');
+        if (at >= 0) {
+            authority = authority.substring(at + 1);
+        }
+        int colon = authority.lastIndexOf(':');
+        String host = colon > 0 ? authority.substring(0, colon) : authority;
+        if (host.isEmpty()) {
+            return null;
+        }
+        String port = colon > 0 ? authority.substring(colon + 1) : (https ? "443" : "80");
+        return new String[]{host, port};
+    }
+
+    /**
+     * 直连探测目标是否可达（不经代理），按能否拿到 2xx/3xx 响应判定。
+     *
+     * <p>用于区分「目标站本身不通」与「代理不可用」：目标本身不可达时，
+     * 任何代理都会被判失败，此时应先修正探测地址而不是判定代理全部失效。</p>
+     *
+     * @param url           目标地址
+     * @param timeoutMillis 超时（毫秒），{@code <= 0} 时用 5000
+     * @return true 表示本机可直连到该目标
+     */
+    public static boolean isReachable(String url, int timeoutMillis) {
+        String[] hostPort = resolveHostAndPort(url);
+        if (hostPort == null) {
+            return false;
+        }
+        int timeout = timeoutMillis > 0 ? timeoutMillis : 5000;
+        int port;
+        try {
+            port = Integer.parseInt(hostPort[1]);
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        try (Socket socket = new Socket()) {
+            socket.connect(new java.net.InetSocketAddress(hostPort[0], port), timeout);
+            socket.setSoTimeout(timeout);
+            String value = url.trim();
+            String path = "/";
+            int schemeEnd = value.indexOf("://");
+            if (schemeEnd >= 0) {
+                int slash = value.indexOf('/', schemeEnd + 3);
+                if (slash >= 0) {
+                    path = value.substring(slash);
+                }
+            }
+            socket.getOutputStream().write(("GET " + path + " HTTP/1.1\r\nHost: " + hostPort[0]
+                    + "\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            byte[] buf = new byte[32];
+            int n = socket.getInputStream().read(buf);
+            if (n <= 0) {
+                return false;
+            }
+            return isHttpSuccess(statusLineOf(new String(buf, 0, n,
+                    java.nio.charset.StandardCharsets.US_ASCII)));
+        } catch (Exception e) {
+            return false;
+        }
+    }
 }

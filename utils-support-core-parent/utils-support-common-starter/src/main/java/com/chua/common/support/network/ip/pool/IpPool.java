@@ -195,6 +195,16 @@ public final class IpPool implements AutoCloseable {
     private List<IpCollector> collectors;
 
     /**
+     * 可用性校验器（null 表示不校验，直接信任采集结果）。
+     */
+    private ProxyProber prober;
+
+    /**
+     * 最近一次校验报告（启用校验器且执行过刷新时非空）。
+     */
+    private volatile ProxyCheckReport lastReport;
+
+    /**
      * 最近一轮采集实际提供的条目 key 集合（维护清扫的判定依据）。
      */
     private Set<String> lastCollectedKeys = Set.of();
@@ -258,9 +268,35 @@ public final class IpPool implements AutoCloseable {
      */
     public IpPool(List<IpEntry> entries, Strategy strategy, int maxFails, List<IpCollector> collectors,
                   boolean autoMaintain, long intervalMillis, long idleTtlMillis, int staleRounds) {
+        this(entries, strategy, maxFails, collectors, autoMaintain, intervalMillis, idleTtlMillis, staleRounds,
+                null);
+    }
+
+    /**
+     * 全参构造（含可用性校验器）：手工注入或带采集器注入，并可选启用自动维护。
+     *
+     * <p>传入 {@code prober} 后，池在 {@code refresh()} 时会先按校验器过滤候选，
+     * 只把真正能转发请求的条目入池——校验与并发度都由池内部统一管理，
+     * 调用方无需自己先跑一遍校验。</p>
+     *
+     * @param entries 初始条目，允许为空
+     * @param strategy 轮换策略，为 null 时回落 {@link Strategy#ROUND_ROBIN}
+     * @param maxFails 连续失败剔除阈值，{@code <= 0} 时回落 3
+     * @param collectors 采集器清单，null/空表示手工池（不重查、不自动维护）
+     * @param autoMaintain true 时按 intervalMillis 周期自动执行 {@link #maintain()}
+     * @param intervalMillis 自动维护周期（毫秒），{@code <= 0} 时回落
+     *                       {@link #DEFAULT_MAINTAIN_INTERVAL_MILLIS}
+     * @param idleTtlMillis 空闲剔除 TTL（毫秒），0 表示不按空闲剔除
+     * @param staleRounds 陈旧轮数阈值，{@code <= 0} 时回落 {@link #DEFAULT_STALE_ROUNDS}
+     * @param prober 可用性校验器，null 表示不校验（直接信任采集结果）
+     */
+    public IpPool(List<IpEntry> entries, Strategy strategy, int maxFails, List<IpCollector> collectors,
+                  boolean autoMaintain, long intervalMillis, long idleTtlMillis, int staleRounds,
+                  ProxyProber prober) {
         this.strategy = strategy != null ? strategy : Strategy.ROUND_ROBIN;
         this.maxFails = maxFails > 0 ? maxFails : 3;
         this.collectors = collectors != null ? List.copyOf(collectors) : List.of();
+        this.prober = prober;
         if (entries != null) {
             for (IpEntry entry : entries) {
                 put(entry, true, 0);
@@ -286,9 +322,24 @@ public final class IpPool implements AutoCloseable {
      * @return IP 池
      */
     public static IpPool create(Strategy strategy, int maxFails) {
+        return create(strategy, maxFails, null);
+    }
+
+    /**
+     * SPI 聚合构造（可指定校验器）。
+     *
+     * <p>传入 {@code prober} 时池内会真实校验后才入池；传 null 则信任采集器结果
+     * （{@code ProxyFetcherIpCollector} 自身已带校验）。</p>
+     *
+     * @param strategy 轮换策略
+     * @param maxFails 连续失败剔除阈值
+     * @param prober   校验器，null 表示不校验
+     * @return IP 池
+     */
+    public static IpPool create(Strategy strategy, int maxFails, ProxyProber prober) {
         IpPool pool = new IpPool(null, strategy, maxFails,
                 ServiceProvider.of(IpCollector.class).getNewExtensions(null),
-                true, 0L, 0L, 0);
+                true, 0L, 0L, 0, prober);
         pool.refresh();
         return pool;
     }
@@ -476,6 +527,9 @@ public final class IpPool implements AutoCloseable {
      *
      * <p>单个采集器抛异常或返回空时跳过该采集器；已剔除条目不复活。
      * 本方法只合并不剔除——剔除由 {@link #maintain()} 按陈旧轮数执行。</p>
+     *
+     * <p>启用校验器（{@link Builder#prober}）时，采集结果会先经过真实转发校验，
+     * 只有能用的条目才入池，校验报告可从 {@link #lastReport()} 查看。</p>
      */
     public synchronized void refresh() {
         Set<String> seen = new HashSet<>();
@@ -489,7 +543,8 @@ public final class IpPool implements AutoCloseable {
             if (collected == null) {
                 continue;
             }
-            for (IpEntry entry : collected) {
+            List<IpEntry> verified = verify(collected);
+            for (IpEntry entry : verified) {
                 seen.add(entry.key());
                 PooledEntry existing = entries.get(entry.key());
                 if (existing == null) {
@@ -590,6 +645,365 @@ public final class IpPool implements AutoCloseable {
         }
         synchronized (TASK_LOCK) {
             TASKS.remove(this);
+        }
+    }
+
+    /**
+     * 池中是否启用可用性校验。
+     *
+     * @return true 表示刷新时会真实校验
+     */
+    public synchronized boolean isVerifyEnabled() {
+        return prober != null;
+    }
+
+    /**
+     * 最近一次校验报告（启用校验且已刷新过时非空）。
+     *
+     * @return 校验报告；未启用或未刷新时为空报告
+     */
+    public ProxyCheckReport lastReport() {
+        ProxyCheckReport r = lastReport;
+        return r != null ? r : ProxyCheckReport.of(
+                prober != null ? prober.getProbeUrl() : ProxyProber.DEFAULT_PROBE_URL, List.of(), 0L);
+    }
+
+    /**
+     * 手动校验一批条目（不写池），用于复验已有 IP 是否仍然可用。
+     *
+     * <p>未配置校验器时按默认校验器执行，保证手动校验始终可用。</p>
+     *
+     * @param candidates 待校验条目
+     * @return 校验报告
+     */
+    public ProxyCheckReport checkEntries(List<IpEntry> candidates) {
+        ProxyProber p = prober;
+        return (p != null ? p : new ProxyProber()).check(candidates);
+    }
+
+    /**
+     * 记录一次校验报告（供 Builder 在手工条目校验后回填）。
+     *
+     * @param report 校验报告
+     */
+    void recordReport(ProxyCheckReport report) {
+        if (report != null) {
+            this.lastReport = report;
+        }
+    }
+
+    /**
+     * 执行校验并按报告返回可用条目（供刷新路径使用）。
+     *
+     * @param candidates 候选条目
+     * @return 通过校验的条目
+     */
+    private List<IpEntry> verify(List<IpEntry> candidates) {
+        if (prober == null) {
+            return candidates;
+        }
+        ProxyCheckReport report = prober.check(candidates);
+        lastReport = report;
+        return report.usableEntries();
+    }
+
+    /**
+     * 创建链式构造器。
+     *
+     * @return 构造器
+     */
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    /**
+     * IP 池链式构造器：把轮换策略、失败阈值、采集器、自动维护与可用性校验收敛到一处配置。
+     *
+     * <pre>{@code
+     * try (IpPool pool = IpPool.builder()
+     *         .strategy(IpPool.Strategy.ROUND_ROBIN)
+     *         .maxFails(3)
+     *         .collector("proxy-fetcher")
+     *         .autoMaintain(true)
+     *         .prober(new ProxyProber("https://www.google.com/search?q=s", 6000, 64))
+     *         .build()) {
+     *     IpEntry ip = pool.borrow();
+     * }
+     * }</pre>
+     *
+     * @author CH
+     * @since 4.0.0.51
+     */
+    public static final class Builder {
+
+        /**
+         * 初始条目。
+         */
+        private List<IpEntry> entries;
+
+        /**
+         * 轮换策略。
+         */
+        private Strategy strategy = Strategy.ROUND_ROBIN;
+
+        /**
+         * 失败剔除阈值。
+         */
+        private int maxFails = 3;
+
+        /**
+         * 采集器 SPI 名。
+         */
+        private List<String> collectorNames;
+
+        /**
+         * 采集器实例。
+         */
+        private List<IpCollector> collectors;
+
+        /**
+         * 是否使用全部已注册采集器。
+         */
+        private boolean useAll;
+
+        /**
+         * 自动维护开关。
+         */
+        private boolean autoMaintain = true;
+
+        /**
+         * 自动维护周期（毫秒）。
+         */
+        private long intervalMillis;
+
+        /**
+         * 空闲剔除 TTL（毫秒）。
+         */
+        private long idleTtlMillis;
+
+        /**
+         * 陈旧轮数阈值。
+         */
+        private int staleRounds;
+
+        /**
+         * 可用性校验器。
+         */
+        private ProxyProber prober;
+
+        /**
+         * 是否启用校验（默认 true：出池条目必须验证过）。
+         */
+        private boolean verify = true;
+
+        /**
+         * 私有构造（经 {@link IpPool#builder()} 获取）。
+         */
+        private Builder() {
+        }
+
+        /**
+         * 设置初始条目。
+         *
+         * @param entries 条目
+         * @return this
+         */
+        public Builder entries(List<IpEntry> entries) {
+            this.entries = entries;
+            return this;
+        }
+
+        /**
+         * 设置轮换策略。
+         *
+         * @param strategy 策略
+         * @return this
+         */
+        public Builder strategy(Strategy strategy) {
+            this.strategy = strategy;
+            return this;
+        }
+
+        /**
+         * 设置失败剔除阈值。
+         *
+         * @param maxFails 阈值
+         * @return this
+         */
+        public Builder maxFails(int maxFails) {
+            this.maxFails = maxFails;
+            return this;
+        }
+
+        /**
+         * 按 SPI 名装载单个采集器（与 {@link #collectors} / {@link #allCollectors()} 互斥，后设者生效）。
+         *
+         * @param name SPI 名，为空或未注册时回落默认采集器
+         * @return this
+         */
+        public Builder collector(String name) {
+            this.collectorNames = List.of(name == null ? "" : name);
+            this.collectors = null;
+            this.useAll = false;
+            return this;
+        }
+
+        /**
+         * 直接注入采集器实例。
+         *
+         * @param collectors 采集器
+         * @return this
+         */
+        public Builder collectors(List<IpCollector> collectors) {
+            this.collectors = collectors;
+            this.collectorNames = null;
+            this.useAll = false;
+            return this;
+        }
+
+        /**
+         * 使用全部已注册采集器（SPI 聚合）。
+         *
+         * @return this
+         */
+        public Builder allCollectors() {
+            this.collectorNames = null;
+            this.collectors = null;
+            this.useAll = true;
+            return this;
+        }
+
+        /**
+         * 设置自动维护开关（默认开启）。
+         *
+         * @param autoMaintain 是否自动维护
+         * @return this
+         */
+        public Builder autoMaintain(boolean autoMaintain) {
+            this.autoMaintain = autoMaintain;
+            return this;
+        }
+
+        /**
+         * 设置自动维护周期。
+         *
+         * @param intervalMillis 周期（毫秒）
+         * @return this
+         */
+        public Builder maintainInterval(long intervalMillis) {
+            this.intervalMillis = intervalMillis;
+            return this;
+        }
+
+        /**
+         * 设置空闲剔除 TTL。
+         *
+         * @param idleTtlMillis TTL（毫秒），0 表示不按空闲剔除
+         * @return this
+         */
+        public Builder idleTtl(long idleTtlMillis) {
+            this.idleTtlMillis = idleTtlMillis;
+            return this;
+        }
+
+        /**
+         * 设置陈旧轮数阈值。
+         *
+         * @param staleRounds 轮数
+         * @return this
+         */
+        public Builder staleRounds(int staleRounds) {
+            this.staleRounds = staleRounds;
+            return this;
+        }
+
+        /**
+         * 启用可用性校验（真实转发验证，只放行能用的条目）。
+         *
+         * @param prober 校验器
+         * @return this
+         */
+        public Builder prober(ProxyProber prober) {
+            this.prober = prober;
+            this.verify = prober != null;
+            return this;
+        }
+
+        /**
+         * 关闭校验（默认开启）：信任采集结果与注入条目，不再真实探测。
+         *
+         * <p>仅在「上游已保证可信」时使用（如自建独享代理、内网服务）；
+         * 免费名单场景必须保持开启，否则会把大量失效 IP 放进池。</p>
+         *
+         * @return this
+         */
+        public Builder noVerify() {
+            this.verify = false;
+            this.prober = null;
+            return this;
+        }
+
+        /**
+         * 用指定校验地址启用校验（超时与并发取默认）。
+         *
+         * @param probeUrl 校验地址，如 {@code https://www.google.com/search?q=s}
+         * @return this
+         */
+        public Builder probeUrl(String probeUrl) {
+            this.prober = new ProxyProber(probeUrl, 0, 0);
+            this.verify = true;
+            return this;
+        }
+
+        /**
+         * 构建池：带采集器时立即采集一次，启用校验时同步校验（含手工注入条目）。
+         *
+         * @return IP 池
+         */
+        public IpPool build() {
+            ProxyProber effective = verify ? (prober != null ? prober : new ProxyProber()) : null;
+            List<IpEntry> verifiedEntries = entries;
+            ProxyCheckReport entriesReport = null;
+            if (effective != null && entries != null && !entries.isEmpty()) {
+                // 手工注入的条目同样必须验证，保证「出池必为有效」
+                entriesReport = effective.check(entries);
+                verifiedEntries = entriesReport.usableEntries();
+            }
+            List<IpCollector> resolved = resolveCollectors();
+            boolean hasCollector = !resolved.isEmpty();
+            IpPool pool = new IpPool(verifiedEntries, strategy, maxFails, resolved,
+                    autoMaintain && hasCollector, intervalMillis, idleTtlMillis, staleRounds, effective);
+            pool.recordReport(entriesReport);
+            if (hasCollector) {
+                pool.refresh();
+            }
+            return pool;
+        }
+
+        /**
+         * 解析最终采集器清单。
+         *
+         * @return 采集器
+         */
+        private List<IpCollector> resolveCollectors() {
+            if (collectors != null) {
+                return collectors;
+            }
+            ServiceProvider<IpCollector> provider = ServiceProvider.of(IpCollector.class);
+            if (useAll) {
+                return provider.getNewExtensions(null);
+            }
+            if (collectorNames != null && !collectorNames.isEmpty()) {
+                List<IpCollector> result = new ArrayList<>();
+                for (String name : collectorNames) {
+                    IpCollector c = provider.getExtension(name);
+                    if (c != null) {
+                        result.add(c);
+                    }
+                }
+                return result;
+            }
+            return List.of();
         }
     }
 

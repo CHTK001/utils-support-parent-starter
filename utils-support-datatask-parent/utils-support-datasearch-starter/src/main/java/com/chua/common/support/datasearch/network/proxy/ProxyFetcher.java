@@ -1,28 +1,17 @@
 package com.chua.common.support.datasearch.network.proxy;
 
-import java.util.List;
-
 /**
- * 代理获取器 SPI 接口。
+ * 兼容别名：代理获取器 SPI 契约已下沉到
+ * {@code com.chua.common.support.network.ip.pool.ProxyFetcher}（与 {@code IpCollector} 同包，
+ * 供默认采集器 {@code ProxyFetcherIpCollector} 直接使用，避免 utils 层成环依赖）。
  *
- * <p>定义从代理源获取代理列表的核心行为，供数据搜索等模块使用。</p>
+ * <p>datasearch 内的各源实现继续实现本接口即可——它继承自下沉后的
+ * {@link com.chua.common.support.network.ip.pool.ProxyFetcher}，因此会被采集器经 SPI 聚合到。
+ * 新代码请直接使用下沉后的接口。</p>
  *
  * @author CH
  * @since 4.0.0.42
+ * @see com.chua.common.support.network.ip.pool.ProxyFetcher
  */
-public interface ProxyFetcher {
-
-    /**
-     * 获取代理列表。
-     *
-     * @return 代理地址列表，格式为 "主机:端口"
-     */
-    List<String> fetchProxies();
-
-    /**
-     * 获取代理源名称。
-     *
-     * @return 代理源名称
-     */
-    String getSourceName();
+public interface ProxyFetcher extends com.chua.common.support.network.ip.pool.ProxyFetcher {
 }
