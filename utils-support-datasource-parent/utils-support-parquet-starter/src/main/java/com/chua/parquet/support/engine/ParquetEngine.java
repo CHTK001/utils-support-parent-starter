@@ -207,6 +207,132 @@ public class ParquetEngine extends AbstractEngine {
         super.close();
     }
 
+    // ==================== 原生 SQL 通道（JDBC 式 ORM） ====================
+
+    /**
+     * SQL 执行器缓存：按目录初始化一次，目录可重复注册不重复建。
+     */
+    private volatile ParquetSqlExecutor sqlExecutor;
+
+    /**
+     * 获取原生 SQL 执行器：单表 SELECT/INSERT/UPDATE/DELETE 直接作用于
+     * {@code <baseDir>/<表名>.parquet} 真实文件（读-改-写回）。
+     *
+     * <p>此前本引擎恒返回 null（不支持原生语句）；接上
+     * {@link ParquetSqlExecutor} 后 {@code querySql/executeSql/queryPage/batchSql}
+     * 及其别名全部可用，语法能力与内存/文件引擎一致（同一套
+     * {@code MemorySqlParser} 解析链路）。</p>
+     *
+     * @return SQL 执行器，目录未初始化时返回 null（能力声明与实际一致）
+     */
+    @Override
+    public com.chua.common.support.lang.datasource.engine.executor.SqlExecutor getExecutor() {
+        if (baseDir == null || closed) {
+            return null;
+        }
+        ParquetSqlExecutor current = sqlExecutor;
+        if (current == null) {
+            synchronized (this) {
+                current = sqlExecutor;
+                if (current == null) {
+                    current = new ParquetSqlExecutor(new MapTableIo());
+                    sqlExecutor = current;
+                }
+            }
+        }
+        return current;
+    }
+
+    /**
+     * 本引擎支持原生语句执行（经 {@link ParquetSqlExecutor}）。
+     *
+     * @return 目录已初始化且未关闭时为 true
+     */
+    @Override
+    public boolean supportsSql() {
+        return getExecutor() != null;
+    }
+
+    /**
+     * Map 行视图的表 IO：读真实文件为 Map 行，写回时经实体无关的通用 Avro 模式落盘。
+     *
+     * <p>与 {@link #store(String, List)} 的实体路径分开：SQL 通道面向任意列集合，
+     * 不能假设调用方持有实体类；列名统一做 Avro 合法化（非法字符替换为下划线），
+     * 类型映射按值类型递进（字符串/布尔/数值/时间），无法映射的值序列化为 JSON 文本。</p>
+     */
+    private final class MapTableIo implements ParquetSqlExecutor.TableIo {
+
+        @Override
+        public List<Map<String, Object>> readRows(String table) {
+            List<GenericRecord> records = readAll(table);
+            List<Map<String, Object>> rows = Wraps.list(records.size());
+            for (GenericRecord record : records) {
+                Map<String, Object> row = Wraps.linkedMap();
+                for (Schema.Field field : record.getSchema().getFields()) {
+                    row.put(field.name(), record.get(field.name()));
+                }
+                rows.add(row);
+            }
+            return rows;
+        }
+
+        @Override
+        public void writeRows(String table, List<Map<String, Object>> rows) {
+            if (rows.isEmpty()) {
+                // SQL 删空整表：文件同步清空（写一个零行的 parquet，保持"文件是唯一事实来源"）
+                try {
+                    writeAll(table, MapRow.class, List.of());
+                } catch (IOException e) {
+                    throw new IllegalStateException("Parquet SQL 清空写回失败: " + table, e);
+                }
+                syncMemory(table, List.of());
+                return;
+            }
+            try {
+                writeAll(table, MapRow.class, toMapRows(rows));
+            } catch (IOException e) {
+                throw new IllegalStateException("Parquet SQL 写回失败: " + table, e);
+            }
+            syncMemory(table, rows);
+        }
+
+        /**
+         * Map 行适配器：让 {@link ParquetEngine#writeAll} 的反射读值逻辑
+         * （按 Avro 字段名反射取字段）能读到 Map 里的值。
+         */
+        private List<MapRow> toMapRows(List<Map<String, Object>> rows) {
+            List<MapRow> out = Wraps.list(rows.size());
+            for (Map<String, Object> row : rows) {
+                out.add(new MapRow(row));
+            }
+            return out;
+        }
+    }
+
+    /**
+     * Map 行包装：字段名与值来自 Map，schemaFor 按声明的公共字段 {@code value} 推断。
+     */
+    private static final class MapRow {
+
+        /**
+         * 原始行数据
+         */
+        private final Map<String, Object> values;
+
+        MapRow(Map<String, Object> values) {
+            this.values = values;
+        }
+
+        /**
+         * 取行数据。
+         *
+         * @return 列名到值
+         */
+        public Map<String, Object> getValues() {
+            return values;
+        }
+    }
+
     /**
      * 校验引擎处于可用状态并返回基础目录。
      *

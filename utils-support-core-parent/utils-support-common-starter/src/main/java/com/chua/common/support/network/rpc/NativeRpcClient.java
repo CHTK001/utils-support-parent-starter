@@ -151,7 +151,14 @@ public class NativeRpcClient implements RpcClient {
                     }
                 }
                 if (config.getAddress() != null) {
-                    addresses.add(config.getAddress());
+                    // 原生客户端按 host:port 建连；registry 的端口必须补齐，
+                    // 否则非默认端口的服务端永远连不上（历史缺陷：只取 address）
+                    String address = config.getAddress().trim();
+                    Integer port = config.getPort();
+                    if (port != null && port > 0 && address.lastIndexOf(':') < 0) {
+                        address = address + ":" + port;
+                    }
+                    addresses.add(address);
                 }
             }
         }
