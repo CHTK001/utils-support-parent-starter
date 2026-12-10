@@ -23,7 +23,7 @@ import java.util.Map;
  * @author CH
  * @since 4.0.0.51
  */
-@Spi("cleaner:drop-empty")
+@Spi("cleaner-drop-empty")
 public class DropEmptyCleaner implements StageProcessor {
 
     @Override

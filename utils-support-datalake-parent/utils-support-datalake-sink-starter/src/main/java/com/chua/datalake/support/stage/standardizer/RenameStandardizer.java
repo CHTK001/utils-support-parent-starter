@@ -23,7 +23,7 @@ import java.util.Map;
  * @author CH
  * @since 4.0.0.51
  */
-@Spi("standardizer:rename")
+@Spi("standardizer-rename")
 public class RenameStandardizer implements StageProcessor {
 
     @Override

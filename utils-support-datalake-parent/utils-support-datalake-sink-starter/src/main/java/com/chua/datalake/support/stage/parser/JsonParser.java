@@ -27,7 +27,7 @@ import java.util.Map;
  * @author CH
  * @since 4.0.0.51
  */
-@Spi("parser:json")
+@Spi("parser-json")
 public class JsonParser implements StageProcessor {
 
     /**

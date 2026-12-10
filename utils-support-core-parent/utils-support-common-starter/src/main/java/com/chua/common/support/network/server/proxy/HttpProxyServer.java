@@ -170,14 +170,15 @@ public class HttpProxyServer extends AbstractProxyServer {
                 return;
             }
             // 首个请求头先读出来判定：CONNECT 走隧道分支（TLS/HTTPS 流量靠它穿透），
-            // 其它请求保持字节级中继。这里 mark 一个头长度的回看窗口，读完判定后 reset，
-            // 普通请求的完整字节流仍从同一个流读出。
-            in.mark(MAX_HEADER_SIZE);
-            byte[] firstHead = readFirstHead(in);
+            // 其它请求把已读到的头字节直接交给中继继续用——不做 mark/reset：
+            // mark 会让 BufferedInputStream 在 marklimit 内放弃缓冲前移（实测 d2/d4 −10%），
+            // 且头超过 marklimit 时 reset 会抛 "Resetting to invalid mark"。
+            byte[] firstHead = readFirstHead(clientSocket, in, out);
             if (firstHead == null) {
                 return;
             }
-            if (startsWithIgnoreCase(firstHead, 0, firstHead.length, B_CONNECT)) {                // CONNECT 是正向代理语义：目标由请求行给出，不走 targetResolver
+            if (startsWithIgnoreCase(firstHead, 0, firstHead.length, B_CONNECT)) {
+                // CONNECT 是正向代理语义：目标由请求行给出，不走 targetResolver
                 handleConnect(clientSocket, in, out, firstHead);
                 return;
             }
@@ -200,7 +201,7 @@ public class HttpProxyServer extends AbstractProxyServer {
                 return;
             }
             try {
-                relay(clientSocket, in, out, backendSocket);
+                relay(clientSocket, in, out, backendSocket, firstHead);
             } finally {
                 closeQuietly(backendSocket);
             }
@@ -210,19 +211,24 @@ public class HttpProxyServer extends AbstractProxyServer {
     }
 
     /**
-     * 读第一个请求头（到 {@code \r\n\r\n}）；EOF/超限返回 null（调用方直接断开）。
+     * 读第一个请求头（到 {@code \r\n\r\n}），超限回 431、EOF 直接断开。
      *
-     * @param in 客户端输入（已 mark）
-     * @return 头字节；流起始即 EOF 时 null
-     * @throws IOException 读失败
+     * @param client 客户端连接（回写错误用）
+     * @param in     客户端输入
+     * @param out    客户端输出
+     * @return 头字节；EOF 返回 null
+     * @throws IOException 读写失败
      */
-    private byte[] readFirstHead(InputStream in) throws IOException {
+    private byte[] readFirstHead(Socket client, InputStream in, OutputStream out) throws IOException {
         byte[] buf = new byte[1024];
         int len = 0;
         int b;
         while ((b = in.read()) != -1) {
             if (len == buf.length) {
                 if (len >= MAX_HEADER_SIZE) {
+                    // 与中继续上的超限口径一致：回 431 而不是静默断连
+                    log.debug("[http-proxy] 首个请求头超过 {} 字节，回 431", MAX_HEADER_SIZE);
+                    respondAndClose(client, out, 431, "Request Header Fields Too Large");
                     return null;
                 }
                 buf = java.util.Arrays.copyOf(buf, Math.min(buf.length * 2, MAX_HEADER_SIZE));
@@ -230,10 +236,12 @@ public class HttpProxyServer extends AbstractProxyServer {
             buf[len++] = (byte) b;
             if (len >= 4 && b == '\n' && buf[len - 2] == '\r'
                     && buf[len - 3] == '\n' && buf[len - 4] == '\r') {
-                return buf;
+                // 必须返回精确长度：直接返回 1KB 原数组会把未填充的 0 字节一起写进后端，
+                // 后端读到垃圾头后立刻断开（表现为 curl 000 / 整条连接被重置）
+                return java.util.Arrays.copyOf(buf, len);
             }
         }
-        return len == 0 ? null : buf;
+        return len == 0 ? null : java.util.Arrays.copyOf(buf, len);
     }
 
     /**
@@ -385,8 +393,10 @@ public class HttpProxyServer extends AbstractProxyServer {
      * @param clientIn     客户端输入（已缓冲）
      * @param clientOut    客户端输出
      * @param backend      后端连接
+     * @param firstHead    已预读的首个请求头（CONNECT 判定用过的，继续转发给后端）
      */
-    private void relay(Socket clientSocket, InputStream clientIn, OutputStream clientOut, Socket backend) {
+    private void relay(Socket clientSocket, InputStream clientIn, OutputStream clientOut,
+                       Socket backend, byte[] firstHead) {
         OutputStream backOut;
         InputStream backIn;
         try {
@@ -394,6 +404,14 @@ public class HttpProxyServer extends AbstractProxyServer {
             backIn = backend.getInputStream();
         } catch (IOException e) {
             log.debug("[http-proxy] 获取后端流失败: {}", e.getMessage());
+            return;
+        }
+        // 预读的首个头先行发出（安全判定已通过）
+        try {
+            backOut.write(firstHead, 0, firstHead.length);
+            backOut.flush();
+        } catch (IOException e) {
+            log.debug("[http-proxy] 写首个请求头失败: {}", e.getMessage());
             return;
         }
         // 响应方向：不解析响应，读到什么转发什么；结束即关两端（与 tcp-proxy 同模型）

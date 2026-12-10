@@ -97,6 +97,79 @@ class SubAgentOrchestrationTest {
     }
 
     /**
+     * FAN_OUT：两个子 Agent 并行，各自收到同一份初始输入（不串联）。
+     */
+    @Test
+    void fanOutRunsSubAgentsWithSameInput() {
+        try (Agent main = newRecording(temp.resolve("main-state"))) {
+            main.mode(AgentMode.FAN_OUT);
+            main.subAgent(definition("first"));
+            main.subAgent(definition("second"));
+            main.chatClient("first", new AgentBackedChatClient(
+                    () -> newRecording(temp.resolve("first-state")), "first"));
+            main.chatClient("second", new AgentBackedChatClient(
+                    () -> newRecording(temp.resolve("second-state")), "second"));
+
+            java.util.List<com.chua.common.support.ai.agent.AgentStreamEvent> events =
+                    main.runStream("FAN-TOKEN").collectList()
+                            .block(java.time.Duration.ofSeconds(60));
+            assertNotNull(events, "FAN_OUT 必须产出事件");
+            java.util.List<String> inputs = new java.util.ArrayList<>();
+            java.util.List<String> outputs = new java.util.ArrayList<>();
+            for (com.chua.common.support.ai.agent.AgentStreamEvent event : events) {
+                if (event.getType() == com.chua.common.support.ai.agent.AgentStreamEvent.Type.TOOL_START) {
+                    inputs.add(event.getToolInput() == null ? "" : event.getToolInput());
+                } else if (event.getType() == com.chua.common.support.ai.agent.AgentStreamEvent.Type.TOOL_RESULT) {
+                    outputs.add(event.getToolOutput() == null ? "" : event.getToolOutput());
+                }
+            }
+            assertEquals(2, inputs.size(), "两个子 Agent 都要收到输入: " + inputs);
+            assertEquals(2, outputs.size(), "两个子 Agent 都要产出结果: " + outputs);
+            assertEquals("FAN-TOKEN", inputs.get(0).trim(), "并行分支都收到初始输入: " + inputs.get(0));
+            assertEquals("FAN-TOKEN", inputs.get(1).trim(), "并行分支不串联: " + inputs.get(1));
+            assertEquals(2, RecordingCliAgent.recordedSessions().size(),
+                    "两个子 Agent 各执行一轮");
+        }
+    }
+
+    /**
+     * AUTO：主回合输出委派标记时，转交子 Agent 执行。
+     */
+    @Test
+    void autoDelegatesWhenMainEmitsMarker() {
+        try (Agent main = newRecording(temp.resolve("main-state"))) {
+            main.mode(AgentMode.AUTO);
+            main.subAgent(definition("researcher"));
+            main.chatClient("researcher", new AgentBackedChatClient(
+                    () -> newRecording(temp.resolve("sub-state")), "researcher"));
+
+            AgentResponse response = main.run("分析这份季度报告");
+            assertEquals("researcher", response.getSelectedAgent(),
+                    "AUTO 命中委派标记时必须交给 researcher: " + response.getOutput());
+            assertTrue(response.getOutput() != null && response.getOutput().contains("PROMPT<<"),
+                    "输出必须是子 Agent 的答复: " + response.getOutput());
+            assertTrue(response.getOutput().contains("分析这份季度报告"),
+                    "委派输入是原始用户输入: " + response.getOutput());
+        }
+    }
+
+    /**
+     * PLAN_AND_EXECUTE：主回合只出计划，第二回合按计划执行，最终答复来自执行回合。
+     */
+    @Test
+    void planAndExecuteRunsTwoTurns() {
+        try (Agent main = newRecording(temp.resolve("main-state"))) {
+            main.mode(AgentMode.PLAN_AND_EXECUTE);
+
+            AgentResponse response = main.run("请先规划再执行");
+            assertTrue(response.getOutput() != null && response.getOutput().contains("EXEC-ANSWER"),
+                    "最终答复必须来自执行回合: " + response.getOutput());
+            assertEquals(2, RecordingCliAgent.recordedSessions().size(),
+                    "规划与执行各起一轮子进程");
+        }
+    }
+
+    /**
      * PIPELINE + 同一实现：两个子 Agent 都是同一 CLI 适配器，前序输出串进后续输入。
      */
     @Test

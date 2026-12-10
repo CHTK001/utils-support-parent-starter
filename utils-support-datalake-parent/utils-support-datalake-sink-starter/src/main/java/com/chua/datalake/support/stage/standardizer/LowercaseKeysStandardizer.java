@@ -23,7 +23,7 @@ import java.util.Map;
  * @author CH
  * @since 4.0.0.51
  */
-@Spi("standardizer:lowercase-keys")
+@Spi("standardizer-lowercase-keys")
 public class LowercaseKeysStandardizer implements StageProcessor {
 
     @Override

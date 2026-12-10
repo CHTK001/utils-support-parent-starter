@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
  * @author CH
  * @since 4.0.0.51
  */
-@Spi("filter:field")
+@Spi("filter-field")
 public class FieldFilter implements StageProcessor {
 
     @Override

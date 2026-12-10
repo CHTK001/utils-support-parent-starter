@@ -16,9 +16,10 @@ import java.util.Map;
  *   <li>{@code standardizer} — 标准化，统一字段名与大小写</li>
  * </ol>
  *
- * <p>实现类标注 {@code @Spi("段名:实现名")}（如 {@code filter:null}），并把全限定类名写入
+ * <p>实现类标注 {@code @Spi("段名-实现名")}（如 {@code filter-null}），并把全限定类名写入
  * {@code META-INF/extensions/com.chua.datalake.support.spi.stage.StageProcessor}。
- * 管线 DSL 里的 {@code {"name": "null-filter"}} 按「段名 + 实现名」查找。</p>
+ * 管线 DSL 里 filter 段的 {@code {"name": "null"}} 按「段名 + '-' + 实现名」查找，
+ * 即 {@code filter-null}；沿用短横线是因为 SPI 名称里的冒号优先被解析为「描述类型」分隔符。</p>
  *
  * <p><b>返回语义</b>：返回 {@code false} 表示该条数据在本段被丢弃，引擎停止后续段与 Sink；
  * 抛出异常表示本段执行失败，同样不再进入后续段。实现方应把丢弃原因写入

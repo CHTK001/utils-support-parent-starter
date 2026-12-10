@@ -1,6 +1,7 @@
 package com.chua.datalake.support.engine;
 
 import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
+import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datalake.support.model.DataEnvelope;
 import com.chua.datalake.support.model.PipelineState;
 import com.chua.datalake.support.pipeline.DefaultPipelineManager;
@@ -9,8 +10,10 @@ import com.chua.datalake.support.spi.pipeline.PipelineConfig.PipelineStageConfig
 import com.chua.datalake.support.spi.pipeline.PipelineEngine;
 import com.chua.datalake.support.spi.pipeline.PipelineManager;
 import com.chua.datalake.support.spi.sink.DataSink;
+import com.chua.datalake.support.spi.stage.StageProcessor;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -92,6 +95,16 @@ public class DefaultPipelineEngine implements PipelineEngine {
      * 因此并发读取是安全的。</p>
      */
     private final Map<String, DataSink> sinkRegistry;
+
+    /**
+     * 已注册的处理段实现（{@code 段名-实现名} → 实例）。
+     *
+     * <p>filter / parser / cleaner / standardizer 四段共用一张表：DSL 里
+     * {@code {"name": "null"}} 在 filter 段编译为 {@code filter-null} 键查找。
+     * 运行期可被 {@link #registerStageProcessor} 增补（OSGi/插件后装），
+     * 编译缓存对未解析到的段不落缓存，因此补装后下一次执行自动生效。</p>
+     */
+    private final Map<String, StageProcessor> stageRegistry;
 
     /**
      * 数据分发器。

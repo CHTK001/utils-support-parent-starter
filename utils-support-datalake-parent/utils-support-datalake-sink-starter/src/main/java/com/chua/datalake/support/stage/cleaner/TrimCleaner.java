@@ -23,7 +23,7 @@ import java.util.Map;
  * @author CH
  * @since 4.0.0.51
  */
-@Spi("cleaner:trim")
+@Spi("cleaner-trim")
 public class TrimCleaner implements StageProcessor {
 
     @Override
