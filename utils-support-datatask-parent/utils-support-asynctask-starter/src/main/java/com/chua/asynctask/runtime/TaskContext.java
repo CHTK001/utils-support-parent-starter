@@ -221,7 +221,7 @@ public final class TaskContext {
      */
     public void log(String line) {
         events.accept(new TaskEvent(task.taskId(), task.taskTraceId(), TaskEventType.LOG, task.state(),
-                task.attempt(), percent, phase, line, System.currentTimeMillis()));
+                task.attempt(), percent, phase, line, System.currentTimeMillis(), 0L));
     }
 
     /**
@@ -317,6 +317,6 @@ public final class TaskContext {
         percent = bounded;
         phase = name;
         events.accept(new TaskEvent(task.taskId(), task.taskTraceId(), TaskEventType.PROGRESS, task.state(),
-                task.attempt(), bounded, name, message, now));
+                task.attempt(), bounded, name, message, now, 0L));
     }
 }

@@ -1008,7 +1008,8 @@ public final class DefaultTaskEngine implements TaskEngine {
             }
         }
         publish(new TaskEvent(task.taskId(), task.taskTraceId(), TaskEventType.COMPLETE, state,
-                task.attempt(), state == TaskState.SUCCEEDED ? 100 : -1, null, reason, System.currentTimeMillis()));
+                task.attempt(), state == TaskState.SUCCEEDED ? 100 : -1, null, reason,
+                System.currentTimeMillis(), 0L));
         metrics.record(task.spec().handlerName(), task.costMs(), state);
         persist(task);
         completedAt.put(task.taskId(), System.currentTimeMillis());
@@ -1126,7 +1127,7 @@ public final class DefaultTaskEngine implements TaskEngine {
             }
         }
         publish(new TaskEvent(context.taskId(), context.taskTraceId(), TaskEventType.START, context.state(),
-                0, 0, null, null, System.currentTimeMillis()));
+                0, 0, null, null, System.currentTimeMillis(), 0L));
     }
 
     /**
@@ -1143,7 +1144,7 @@ public final class DefaultTaskEngine implements TaskEngine {
             }
         }
         publish(new TaskEvent(context.taskId(), context.taskTraceId(), TaskEventType.EXECUTE, context.state(),
-                context.attempt(), -1, null, null, System.currentTimeMillis()));
+                context.attempt(), -1, null, null, System.currentTimeMillis(), 0L));
     }
 
     /**
