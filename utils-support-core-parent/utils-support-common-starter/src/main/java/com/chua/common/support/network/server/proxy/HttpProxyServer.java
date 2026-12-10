@@ -406,7 +406,9 @@ public class HttpProxyServer extends AbstractProxyServer {
             log.debug("[http-proxy] 获取后端流失败: {}", e.getMessage());
             return;
         }
-        // 预读的首个头先行发出（安全判定已通过）
+        // 预读的首个头先行发出（安全判定已通过），并把它的请求体长度作为中继初始状态：
+        // 否则 forwardRequests 会以 inHead=true 起步，把首个请求的体当成下一个请求头解析
+        long firstBody = parseContentLength(firstHead, firstHead.length);
         try {
             backOut.write(firstHead, 0, firstHead.length);
             backOut.flush();
@@ -426,7 +428,7 @@ public class HttpProxyServer extends AbstractProxyServer {
             }
         }, pumpPool);
         try {
-            forwardRequests(clientSocket, clientIn, backOut, clientOut);
+            forwardRequests(clientSocket, clientIn, backOut, clientOut, firstBody);
         } catch (IOException e) {
             if (log.isDebugEnabled()) {
                 log.debug("[http-proxy] 请求方向结束: {}", e.getMessage());
@@ -459,16 +461,18 @@ public class HttpProxyServer extends AbstractProxyServer {
      * @param clientIn  客户端输入
      * @param backOut   后端输出
      * @param clientOut 客户端输出（仅用于回写 400/413/431）
+     * @param firstBody 首个请求头已发出的请求体长度（作为中继初始状态）
      * @throws IOException 读失败或客户端按规矩被拒绝
      */
     private void forwardRequests(Socket client, InputStream clientIn, OutputStream backOut,
-                                 OutputStream clientOut) throws IOException {
+                                 OutputStream clientOut, long firstBody) throws IOException {
         byte[] readBuf = READ_BUF.get();
         byte[] outBuf = OUT_BUF.get();
         byte[] head = HEAD_BUF.get();
         int headLen = 0;
-        long bodyLeft = 0;
-        boolean inHead = true;
+        // 首个头已由 relay 发出：从中继它的体开始，而不是重新找头
+        long bodyLeft = firstBody;
+        boolean inHead = firstBody <= 0;
         while (true) {
             int n = clientIn.read(readBuf, 0, readBuf.length);
             if (n < 0) {

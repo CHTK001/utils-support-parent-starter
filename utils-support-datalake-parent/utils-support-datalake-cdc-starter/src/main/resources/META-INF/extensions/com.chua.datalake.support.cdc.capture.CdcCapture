@@ -1,2 +1,0 @@
-mysql=com.chua.datalake.support.cdc.capture.MysqlCdcCapture
-postgresql=com.chua.datalake.support.cdc.capture.PostgresqlCdcCapture

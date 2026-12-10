@@ -142,6 +142,11 @@ public class DefaultPipelineEngine implements PipelineEngine {
      */
     private static final String TRACE_SINK_OK_PREFIX = "[Sink] written to type=";
     private static final String TRACE_SINK_FAIL_PREFIX = "[Sink][ERROR] "; // 追踪sink失败前缀
+    /**
+     * 处理段丢弃前缀（过滤未通过、实现抛异常、声明了未注册的实现）
+     */
+    private static final String TRACE_STAGE_DROP_PREFIX = "[Stage][DROP] ";
+    private static final String TRACE_STAGE_FAIL_PREFIX = "[Stage][ERROR] ";
 
     /**
      * 构建默认管线执行引擎。
@@ -157,13 +162,86 @@ public class DefaultPipelineEngine implements PipelineEngine {
             PipelineManager pipelineManager,
             Map<String, DataSink> sinkRegistry,
             DispatcherProvider dispatcher) {
+        this(pipelineManager, sinkRegistry, dispatcher, loadStageProcessors());
+    }
+
+    /**
+     * 构建默认管线执行引擎，显式指定处理段注册表。
+     *
+     * <p>宿主已有 Spring / OSGi 托管的处理段实例时走这个构造器，避免重复实例化；
+     * 自行发现的 SPI 实现仍会被追加进来（同名以后者为准的场景由调用方保证）。</p>
+     *
+     * @param pipelineManager 管线配置管理器
+     * @param sinkRegistry    Sink 注册表
+     * @param dispatcher      数据分发器
+     * @param stageRegistry   处理段注册表（{@code 段名-实现名} → 实例），null 时走 SPI 发现
+     */
+    public DefaultPipelineEngine(
+            PipelineManager pipelineManager,
+            Map<String, DataSink> sinkRegistry,
+            DispatcherProvider dispatcher,
+            Map<String, StageProcessor> stageRegistry) {
         this.pipelineManager = pipelineManager;
         this.sinkRegistry = sinkRegistry;
         this.dispatcher = dispatcher;
- // 绑定失效通知：管线重存后必须丢掉本引擎的 Sink 编译缓存，否则新配置永不生效
+        this.stageRegistry = stageRegistry == null
+                ? new ConcurrentHashMap<>()
+                : new ConcurrentHashMap<>(stageRegistry);
+        // 绑定失效通知：管线重存后必须丢掉本引擎的 Sink 编译缓存，否则新配置永不生效
         if (pipelineManager instanceof DefaultPipelineManager) {
             ((DefaultPipelineManager) pipelineManager).setEngine(this);
         }
+    }
+
+    /**
+     * 从 SPI 索引加载全部处理段实现。
+     *
+     * <p>索引站不住脚（实现缺失/未注册）时返回空表：管线里若声明了处理段，
+     * 编译会标记 incomplete，执行时按「丢弃 + 留痕」处理，不会静默放行脏数据。</p>
+     *
+     * @return 处理段注册表
+     */
+    private static Map<String, StageProcessor> loadStageProcessors() {
+        Map<String, StageProcessor> registry = new ConcurrentHashMap<>();
+        try {
+            ServiceProvider<StageProcessor> provider = ServiceProvider.of(StageProcessor.class);
+            for (String extension : provider.getExtensions()) {
+                StageProcessor processor = provider.getNewExtension(extension);
+                if (processor != null) {
+                    registry.putIfAbsent(stageKey(processor.stage(), processor.type()), processor);
+                }
+            }
+        } catch (Throwable t) {
+            log.warn("[datalake-pipeline] 处理段 SPI 加载失败，编排将只执行 Sink: {}", t.getMessage());
+        }
+        return registry;
+    }
+
+    /**
+     * 注册（或替换）一个处理段实现。
+     *
+     * <p>供 OSGi 后装或宿主自定义扩展使用；注册后需调用 {@link #invalidateAllSinkCache()}
+     * 让之前因缺实现而标记 incomplete 的管线重新编译。</p>
+     *
+     * @param processor 处理段实现
+     */
+    public void registerStageProcessor(StageProcessor processor) {
+        if (processor == null || processor.stage() == null || processor.type() == null) {
+            return;
+        }
+        stageRegistry.put(stageKey(processor.stage(), processor.type()), processor);
+        invalidateAllSinkCache();
+    }
+
+    /**
+     * 拼接处理段注册键。
+     *
+     * @param stage 段名
+     * @param type  实现名
+     * @return {@code 段名-实现名}
+     */
+    private static String stageKey(String stage, String type) {
+        return stage.toLowerCase() + '-' + type.toLowerCase();
     }
 
     /**
@@ -225,18 +303,24 @@ public class DefaultPipelineEngine implements PipelineEngine {
             return;
         }
 
-        // ── 步骤3：获取或编译 Sink 列表 ────────────────────────────────
-        // 从编译缓存读取，未命中则编译；不完整的编译结果不落缓存，等 Sink 补齐后自愈
+        // ── 步骤3：获取或编译处理段与 Sink 列表 ──────────────────────────
+        // 从编译缓存读取，未命中则编译；不完整的编译结果不落缓存，等实现补齐后自愈
         CompiledPipeline compiled = sinkCompileCache.get(pipelineId);
         if (compiled == null) {
-            compiled = compileSinks(stage);
+            compiled = compile(stage);
             if (compiled.complete) {
                 sinkCompileCache.put(pipelineId, compiled);
             }
         }
+
+        // ── 步骤4：串联执行 filter → parser → cleaner → standardizer ─────
+        // 任一段返回 false（或抛异常）即丢弃该条数据，不再进入后续段与 Sink
+        if (!runStages(pipelineId, compiled, envelope)) {
+            return;
+        }
         CompiledSink[] compiledSinks = compiled.sinks;
 
-        // ── 步骤4：依次执行每个 Sink ────────────────────────────────────
+        // ── 步骤5：依次执行每个 Sink ────────────────────────────────────
  // 使用预编译的 compiledsink 数组，无 映射 查找开销
         for (CompiledSink cs : compiledSinks) {
             try {
@@ -265,6 +349,109 @@ public class DefaultPipelineEngine implements PipelineEngine {
             envelope.addTrace(TRACE_SINK_FAIL_PREFIX + "no sink resolved for pipeline=" + pipelineId);
             envelope.setState(PipelineState.SINK_FAIL);
         }
+    }
+
+    /**
+     * 串联执行处理段。
+     *
+     * <p>顺序固定为 filter → parser → cleaner → standardizer（编译期已按此顺序展开）。
+     * 任一处理器返回 {@code false} 或抛异常即视为该条数据被丢弃，停止后续段与 Sink，
+     * 并在信封上留下状态与痕迹。</p>
+     *
+     * <p>管线声明了未注册的处理段时<b>丢弃</b>而不是跳过：跳过过滤器会让本该丢弃的脏数据
+     * 直接落库，属于静默错误，代价远高于丢一批数据。</p>
+     *
+     * @param pipelineId 管线标识（仅用于留痕）
+     * @param compiled   编译结果
+     * @param envelope   数据信封
+     * @return true 表示全部段通过，可继续写 Sink
+     */
+    private boolean runStages(String pipelineId, CompiledPipeline compiled, DataEnvelope envelope) {
+        if (!compiled.stagesComplete) {
+            envelope.addTrace(TRACE_STAGE_FAIL_PREFIX + "存在未注册的处理段，已丢弃: pipeline=" + pipelineId);
+            envelope.setState(PipelineState.FILTERED);
+            return false;
+        }
+        for (CompiledStage stage : compiled.stages) {
+            try {
+                if (!stage.processor.process(envelope, stage.config)) {
+                    envelope.addTrace(TRACE_STAGE_DROP_PREFIX + stage.kind + "-" + stage.type);
+                    envelope.setState(PipelineState.FILTERED);
+                    return false;
+                }
+                envelope.setState(stage.state);
+            } catch (Exception e) {
+                // 单条数据的处理异常不能抛给调用方：采集线程会把整批数据停掉
+                envelope.addTrace(TRACE_STAGE_FAIL_PREFIX + stage.kind + "-" + stage.type + ": " + e.getMessage());
+                envelope.setState(PipelineState.FILTERED);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 把管线阶段配置编译为「处理段数组 + Sink 数组」。
+     *
+     * <p>编译期展开而不是运行期查找，避免每条数据为四段各做一次 Map 查找；
+     * 未解析到的处理器会让 {@code stagesComplete}/{@code complete} 为 false，
+     * 该结果不落缓存，补注册实现后下一次执行自动重编译。</p>
+     *
+     * @param stage 管线阶段配置
+     * @return 编译结果
+     */
+    private CompiledPipeline compile(PipelineStageConfig stage) {
+        List<CompiledStage> stages = new ArrayList<>();
+        boolean stagesComplete = true;
+        stagesComplete &= collectStages(stage.getFilter(), "filter", PipelineState.FILTERED, stages);
+        stagesComplete &= collectStages(stage.getParser(), "parser", PipelineState.PARSED, stages);
+        stagesComplete &= collectStages(stage.getCleaner(), "cleaner", PipelineState.CLEANED, stages);
+        stagesComplete &= collectStages(stage.getStandardizer(), "standardizer",
+                PipelineState.STANDARDIZED, stages);
+
+        CompiledPipeline sinkView = compileSinks(stage);
+        return new CompiledPipeline(
+                stages.toArray(new CompiledStage[0]),
+                stagesComplete,
+                sinkView.sinks,
+                sinkView.declaredSinks,
+                sinkView.complete && stagesComplete);
+    }
+
+    /**
+     * 编译单个处理段的声明列表。
+     *
+     * @param declared 声明的处理器配置列表
+     * @param kind     段名（filter / parser / cleaner / standardizer）
+     * @param state    该段通过后写入信封的状态
+     * @param target   编译输出
+     * @return true 表示全部声明都解析到实现
+     */
+    private boolean collectStages(List<Map<String, Object>> declared,
+                                  String kind,
+                                  PipelineState state,
+                                  List<CompiledStage> target) {
+        if (declared == null || declared.isEmpty()) {
+            return true;
+        }
+        boolean complete = true;
+        for (Map<String, Object> item : declared) {
+            Object nameValue = item == null ? null : item.get("name");
+            if (!(nameValue instanceof String) || ((String) nameValue).isBlank()) {
+                log.warn("[datalake-pipeline] {} 段配置缺少 name: {}", kind, item);
+                complete = false;
+                continue;
+            }
+            String name = (String) nameValue;
+            StageProcessor processor = stageRegistry.get(stageKey(kind, name));
+            if (processor == null) {
+                log.warn("[datalake-pipeline] 未注册的处理段: {}-{}", kind, name);
+                complete = false;
+                continue;
+            }
+            target.add(new CompiledStage(kind, name, processor, item, state));
+        }
+        return complete;
     }
 
     /**
@@ -358,21 +545,83 @@ public class DefaultPipelineEngine implements PipelineEngine {
      * 这种结果不写缓存，从而让运行期补齐的 Sink 在下一次执行时自动生效。</p>
      */
     private static final class CompiledPipeline {
+        /**
+         * 按执行顺序展开的处理段（filter → parser → cleaner → standardizer）
+         */
+        final CompiledStage[] stages;
+        /**
+         * 全部声明的处理段是否都解析到了实现
+         */
+        final boolean stagesComplete;
         final CompiledSink[] sinks;
         final boolean declaredSinks;
         final boolean complete;
 
         /**
+         * 仅 Sink 的编译结果（处理段为空），供内部复用。
+         *
+         * @param sinks         sink 数组
+         * @param declaredSinks 是否声明了 sink
+         * @param complete      是否完整
+         */
+        CompiledPipeline(CompiledSink[] sinks, boolean declaredSinks, boolean complete) {
+            this(new CompiledStage[0], true, sinks, declaredSinks, complete);
+        }
+
+        /**
          * Compiled Pipeline
+         * @param stages 处理段数组
+         * @param stagesComplete 处理段是否全部解析
          * @param complete 布尔值
          * @param declaredSinks 布尔值
          * @param sinks 参数
          * @return 返回值
         */
-        CompiledPipeline(CompiledSink[] sinks, boolean declaredSinks, boolean complete) {
+        CompiledPipeline(CompiledStage[] stages,
+                         boolean stagesComplete,
+                         CompiledSink[] sinks,
+                         boolean declaredSinks,
+                         boolean complete) {
+            this.stages = stages;
+            this.stagesComplete = stagesComplete;
             this.sinks = sinks;
             this.declaredSinks = declaredSinks;
             this.complete = complete;
+        }
+    }
+
+    /**
+     * 编译后的单个处理段。
+     *
+     * <p>{@code state} 是该段通过后写入信封的 {@link PipelineState}，
+     * 与 {@code PipelineState} 里的 FILTERED/PARSED/CLEANED/STANDARDIZED 一一对应。</p>
+     */
+    private static final class CompiledStage {
+        final String kind;
+        final String type;
+        final StageProcessor processor;
+        final Map<String, Object> config;
+        final PipelineState state;
+
+        /**
+         * Compiled Stage
+         * @param kind 段名
+         * @param type 实现名
+         * @param processor 处理器实例
+         * @param config DSL 参数
+         * @param state 通过后的状态
+         * @return 返回值
+        */
+        CompiledStage(String kind,
+                      String type,
+                      StageProcessor processor,
+                      Map<String, Object> config,
+                      PipelineState state) {
+            this.kind = kind;
+            this.type = type;
+            this.processor = processor;
+            this.config = config;
+            this.state = state;
         }
     }
 

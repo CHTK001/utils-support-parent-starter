@@ -14,7 +14,7 @@ import java.util.Map;
  * @author CH
  * @since 4.0.0.51
  */
-final class StageSupport {
+public final class StageSupport {
 
     private StageSupport() {
     }
@@ -27,7 +27,7 @@ final class StageSupport {
      * @param defaultValue 默认值
      * @return 参数值
      */
-    static String str(Map<String, Object> config, String key, String defaultValue) {
+    public static String str(Map<String, Object> config, String key, String defaultValue) {
         Object value = config == null ? null : config.get(key);
         if (value == null) {
             return defaultValue;
@@ -44,7 +44,7 @@ final class StageSupport {
      * @param defaultValue 默认值
      * @return 参数值
      */
-    static boolean bool(Map<String, Object> config, String key, boolean defaultValue) {
+    public static boolean bool(Map<String, Object> config, String key, boolean defaultValue) {
         Object value = config == null ? null : config.get(key);
         if (value == null) {
             return defaultValue;
@@ -62,7 +62,7 @@ final class StageSupport {
      * @param key    参数名
      * @return 参数列表
      */
-    static List<Object> list(Map<String, Object> config, String key) {
+    public static List<Object> list(Map<String, Object> config, String key) {
         Object value = config == null ? null : config.get(key);
         if (value instanceof Collection) {
             return List.copyOf((Collection<?>) value);
@@ -81,7 +81,7 @@ final class StageSupport {
      * @return 嵌套参数
      */
     @SuppressWarnings("unchecked")
-    static Map<String, Object> map(Map<String, Object> config, String key) {
+    public static Map<String, Object> map(Map<String, Object> config, String key) {
         Object value = config == null ? null : config.get(key);
         if (value instanceof Map) {
             return (Map<String, Object>) value;
@@ -99,7 +99,7 @@ final class StageSupport {
      * @param path 点号路径，可为单层字段名
      * @return 字段值，缺失返回 null
      */
-    static Object resolve(Map<String, Object> root, String path) {
+    public static Object resolve(Map<String, Object> root, String path) {
         if (root == null || path == null || path.isBlank()) {
             return null;
         }
@@ -122,7 +122,7 @@ final class StageSupport {
      * @param value 待判定值
      * @return true 表示空
      */
-    static boolean isEmptyValue(Object value) {
+    public static boolean isEmptyValue(Object value) {
         if (value == null) {
             return true;
         }
