@@ -42,6 +42,7 @@ GreptimeDB 时序数据库集成模块：**写入**走官方 gRPC Ingester SDK�
 | 类/接口 | 说明 |
 |---------|------|
 | `GreptimeDbEngine` | GreptimeDB 引擎实现：gRPC 异步写入 + MySQL 协议真实 SQL 查询/删除（全量下推，含分页与 COUNT）。(SPI: `greptimedb`) |
+| `GreptimeDbSeriesEngine` | 时序存储实现（`SeriesEngine`）：建表带 `TIME INDEX` + `PRIMARY KEY (monitor_id, metric)`，曲线用 `date_bin + AVG` 库侧聚合。(SPI: `greptimedb`) |
 | `GreptimeDbEngineDataSource` | 数据源封装，持有 `GreptimeDB` gRPC 客户端、端点/库名/鉴权信息；`close()` 后拒绝再次使用 |
 | `GreptimeDbClient` | GreptimeDB gRPC 客户端工厂（基于官方 Ingester SDK，端点与库名校验后建连） |
 | `GreptimeJdbcClient` | MySQL 协议 SQL 客户端：`PreparedStatement` 参数绑定、连接失效自动重建、关闭后拒绝复用 |
@@ -103,6 +104,28 @@ int deleted = engine.delete(Metric.class).lt("ts", cutoffMillis).remove();
 > `update(Class)…update()` 与时序库语义冲突（相同 tag + 时间戳重新 `write` 即为覆盖 upsert）；
 > `store(name, data)` 是内存旁路写入，会造成"看似成功、进程退出即丢失"的假持久化，本引擎直接禁止。
 > 两者均抛出带说明的 `UnsupportedOperationException`，不会静默返回 0 制造"写入成功"假象。
+
+## 时序引擎（SeriesEngine，SPI 键 `greptimedb`）
+
+monitor 的 `plugin.monitor.timeseries.engine=greptimedb` 会经 SPI 取本实现：
+
+```java
+Properties props = new Properties();
+props.setProperty("url", "127.0.0.1:4001");   // gRPC 端点，或直接给 jdbc:mysql://host:4002/db
+props.setProperty("database", "public");
+SeriesEngine series = ServiceProvider.of(SeriesEngine.class).getNewExtension("greptimedb", props);
+
+series.writePoint("monitor_metric", 1L, "cpu_usage", 25.5, System.currentTimeMillis());
+List<List<Object>> curve = series.series("monitor_metric", 1L, "cpu_usage", 1, "5m");
+```
+
+- **建表**：`CREATE TABLE IF NOT EXISTS <target> (ts TIMESTAMP TIME INDEX, monitor_id BIGINT, metric VARCHAR, value DOUBLE, PRIMARY KEY (monitor_id, metric))`，每个 target 只执行一次 DDL；
+- **聚合下推**：曲线用 `date_bin(INTERVAL '<n> SECOND', ts, TIMESTAMP '1970-01-01 00:00:00') + AVG(value)`，只回聚合点；
+- **清理**：`DELETE FROM <target> WHERE ts < ?`（可加 monitor/metric 条件），返回服务端影响行数；
+- **表不存在**：`metrics/series/purge` 按空数据/0 处理，其余异常抛 `IllegalStateException`。
+
+> **未实测**：本机无 GreptimeDB 实例，`date_bin` 聚合与 `PRIMARY KEY` 建表按官方文档口径编写，
+> 真实链路（写入/曲线/清理）**尚未联调验证**；单元测试用 JDBC 客户端替身验证 SQL 拼装、结果映射与错误分支。
 
 ---
 

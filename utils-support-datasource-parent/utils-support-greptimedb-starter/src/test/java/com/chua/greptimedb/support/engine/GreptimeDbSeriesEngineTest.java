@@ -41,7 +41,7 @@ class GreptimeDbSeriesEngineTest {
         private int updateResult = 1;
 
         RecordingClient() {
-            super("jdbc:mysql://127.0.0.1:4002/public");
+            super("jdbc:mysql://127.0.0.1:4002/public", null, null);
         }
 
         @Override

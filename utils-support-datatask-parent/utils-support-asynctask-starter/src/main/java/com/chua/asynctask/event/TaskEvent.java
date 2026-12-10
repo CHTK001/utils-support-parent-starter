@@ -16,6 +16,7 @@ import com.chua.asynctask.runtime.TaskState;
  * @param phase       阶段名，可为空
  * @param message     消息/日志正文，可为空
  * @param timestamp   事件时间戳（毫秒）
+ * @param seq         事件序号（单调递增，SSE 断线续传的游标）
  * @since 4.0.0.51
  * @author CH
  */
@@ -28,5 +29,16 @@ public record TaskEvent(
         int percent,
         String phase,
         String message,
-        long timestamp) {
+        long timestamp,
+        long seq) {
+
+    /**
+     * 补上序号。
+     *
+     * @param value 序号
+     * @return 新事件
+     */
+    public TaskEvent withSeq(long value) {
+        return new TaskEvent(taskId, taskTraceId, type, state, attempt, percent, phase, message, timestamp, value);
+    }
 }

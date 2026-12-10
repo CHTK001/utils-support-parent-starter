@@ -89,6 +89,15 @@ public interface TaskEngine extends AutoCloseable {
     Flux<TaskEvent> events();
 
     /**
+     * 补发某任务在给定序号之后的事件（SSE 断线续传）。
+     *
+     * @param taskId 任务标识
+     * @param after  上次收到的序号，-1 表示全量
+     * @return 事件列表（旧→新），超出环形容量时只返回保留窗口内的
+     */
+    java.util.List<TaskEvent> eventsSince(String taskId, long after);
+
+    /**
      * 注册处理器。
      *
      * @param handler 处理器

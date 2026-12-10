@@ -65,6 +65,13 @@
             <artifactId>protobuf-java</artifactId>
         </dependency>
 
+        <!-- 时序引擎门户测试（GreptimeDbSeriesEngineTest）：JUnit 5，版本由 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
     <build>

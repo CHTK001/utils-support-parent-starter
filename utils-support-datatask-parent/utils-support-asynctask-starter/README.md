@@ -136,7 +136,24 @@ TaskResult result = engine.run(TaskSpec.builder("export-orders").build());
 engine.cancel(ref.taskId());
 ```
 
-## 9. 台账（可选持久化）
+## 9. 脚本任务
+
+任务正文可以不写 Java，直接给一段脚本：
+
+```java
+engine.run(TaskSpec.builder("script:groovy")
+        .script("groovy", "log.accept('hi'); return [success: true, payload: 'ok']")
+        .build());
+```
+
+- 引擎经仓库公共 SPI `ScriptProvider` 解析（`ScriptProviders.resolve(engine)`），**本模块不依赖任何脚本引擎**；宿主要装对应 starter（如 `utils-support-groovy-starter`）才有该引擎
+- 可用引擎：`ScriptTaskHandler.engines()`（**返回大写**，`getExtension` 大小写不敏感）
+- 脚本可见变量：`task`（`TaskContext`）、`param`、`progress`（`(int,String)` 的 Consumer）、`log`（`String` 的 Consumer）、`cancelled`（BooleanSupplier）；Groovy 里用 `log.accept("x")` / `progress.accept(50, "p")`
+- 返回值：`null`/`true` = 成功；`false` = 失败；`TaskResult` 原样采用；`Map` 取 `success/message/payload`；其它当 payload
+- 正文按 SHA-256 落临时文件复用同一路径，才能命中引擎的编译缓存
+- **脚本任务不可重启恢复**：台账只存 handler 名（`script:groovy`），正文不落库
+
+## 10. 台账（可选持久化）
 
 `engine.setStore(TaskStore)` 后：受理即落、终态即更新、`stored(id)` / `storedRecent(state, n)` 可查历史；
 `resume(snapshot)` 按原 taskId / 链路 / 参数重新入队（处理器未注册则跳过并告警）。
@@ -144,11 +161,11 @@ engine.cancel(ref.taskId());
 
 默认实现 `InMemoryTaskStore`；跨重启查询用装配层的 `MybatisTaskStore`（`sys_async_task`）。
 
-## 10. 指标
+## 11. 指标
 
 `engine.metrics()` 返回线程安全的 `TaskMetrics`：按处理器记录总次数 / 成功 / 失败（含超时）/ 取消跳过，耗时保留最近 256 个样本算 avg / p50 / p95 / p99 与成功率。终态落库时记录（`costMs` 取任务全程耗时，含重播）。端点 `GET /v2/asynctask/metrics`。
 
-## 11. 配置（core 由装配层绑定）
+## 12. 配置（core 由装配层绑定）
 
 | 项 | 默认 | 说明 |
 |---|---|---|
@@ -158,7 +175,7 @@ engine.cancel(ref.taskId());
 | `retainCompleted` | 1000 | 完成记录保留条数（超限淘汰最旧） |
 | `nodeId` | `local` | 节点标识 |
 
-## 12. 已知边界
+## 13. 已知边界
 
 - **单机**：不做跨实例去重，多实例想「同一任务只跑一次」用 job 的选主。
 - **进度帧不持久化**：只在内存，重启后只能拿到终态。

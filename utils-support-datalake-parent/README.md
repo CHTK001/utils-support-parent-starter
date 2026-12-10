@@ -286,6 +286,7 @@ CDC / MQTT 不再是 datalake 模块。它们实现 `PassiveCollector`，注册�
 |---|---|---|---|
 | `DebeziumPassiveCollector` | `utils-support-debezium-starter` | `debezium` | `datalake-sink-starter`（optional）、`debezium-connector-mysql` |
 | `MqttV5PassiveCollector` | `utils-support-mqtt-starter` | `mqtt-v5` | `datalake-sink-starter`（optional）、Paho v5 |
+| `HttpInboundCollector` | `spring-support-datalake-starter` | `HTTP` | Spring Bean；数据经 `POST /v2/datalake/ingest/{source}` 投喂 |
 
 宿主通过 `ServiceLookup` 选择来源：SPI（默认）、`OsgiServiceLookup`（运行时安装/卸载）、`ObjectContextServiceLookup`、Spring（`SpringServiceLookup`）：
 

@@ -142,6 +142,12 @@ public final class DefaultTaskEngine implements TaskEngine {
     private final TaskMetrics metrics = new TaskMetrics();
 
     /**
+     * 事件环形缓冲（SSE 断线续传）
+     */
+    private final com.chua.asynctask.event.TaskEventBuffer eventBuffer =
+            new com.chua.asynctask.event.TaskEventBuffer();
+
+    /**
      * 脚本处理器缓存（引擎名+正文 → 处理器）
      */
     private final Map<String, TaskHandler> scripts = new ConcurrentHashMap<>();
@@ -1083,14 +1089,27 @@ public final class DefaultTaskEngine implements TaskEngine {
      * @param event 事件
      */
     private void publish(TaskEvent event) {
+        TaskEvent stamped = eventBuffer.append(event);
         for (TaskListener listener : listeners) {
             try {
-                listener.onEvent(event);
+                listener.onEvent(stamped);
             } catch (Throwable error) {
                 log.debug("[asynctask] 事件回调异常 listener={} cause={}", listener, error.getMessage());
             }
         }
-        events.tryEmitNext(event);
+        events.tryEmitNext(stamped);
+    }
+
+    /**
+     * 补发某任务在给定序号之后的事件（SSE 断线续传）。
+     *
+     * @param taskId 任务标识
+     * @param after  上次收到的序号，-1 表示全量
+     * @return 事件列表（旧→新）
+     */
+    @Override
+    public java.util.List<TaskEvent> eventsSince(String taskId, long after) {
+        return eventBuffer.since(taskId, after);
     }
 
     /**

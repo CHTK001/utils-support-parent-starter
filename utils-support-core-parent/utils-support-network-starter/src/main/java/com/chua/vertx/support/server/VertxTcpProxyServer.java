@@ -247,10 +247,34 @@ public class VertxTcpProxyServer extends AbstractServer {
         front.pause();
         Future<NetSocket> connectFuture = netClient.connect(backend.getPort(), backend.getHostString());
         connectFuture.onSuccess(back -> {
- // 双向 管道转为:背压由 Vert.x 自动处理,事件循环零拷贝泵送。
-            // pipeTo 在源端 EOF 时自动 end 目标端(自带关闭传播),无需手动级联 close
-            front.pipeTo(back);
-            back.pipeTo(front);
+            // 双向字节泵：显式 handler + 背压（与 VertxHttpProxyServer 同构）。
+            // 不用 pipeTo：它的流管道状态机在 1KiB 小包下比直接 write 多一层开销，
+            // 而这里只需要「读到就写、写不动就 pause、drain 后 resume」这一条最小回路。
+            front.handler(buf -> {
+                back.write(buf);
+                if (back.writeQueueFull()) {
+                    front.pause();
+                    back.drainHandler(v -> front.resume());
+                }
+            });
+            back.handler(buf -> {
+                front.write(buf);
+                if (front.writeQueueFull()) {
+                    back.pause();
+                    front.drainHandler(v -> back.resume());
+                }
+            });
+            // 关闭传播：任一端关闭/异常即关两端（pipeTo 的 EOF 语义由 closeHandler 承担）
+            front.closeHandler(v -> back.close());
+            back.closeHandler(v -> front.close());
+            front.exceptionHandler(e -> {
+                front.close();
+                back.close();
+            });
+            back.exceptionHandler(e -> {
+                front.close();
+                back.close();
+            });
             front.resume();
             log.debug("vertx-tcp-proxy: {} -> {}:{}", front.remoteAddress(), backend.getHostString(),
                       backend.getPort());
