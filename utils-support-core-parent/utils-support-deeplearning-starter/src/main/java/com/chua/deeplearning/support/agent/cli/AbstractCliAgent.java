@@ -5,6 +5,7 @@ import com.chua.common.support.ai.agent.Agent;
 import com.chua.common.support.ai.agent.AgentBudget;
 import com.chua.common.support.ai.agent.AgentCancellationToken;
 import com.chua.common.support.ai.agent.AgentCompressionConfig;
+import com.chua.common.support.ai.agent.AgentContextCompressionService;
 import com.chua.common.support.ai.agent.AgentContentGuard;
 import com.chua.common.support.ai.agent.AgentDebugHook;
 import com.chua.common.support.ai.agent.AgentDecisionConfig;
@@ -26,6 +27,7 @@ import com.chua.common.support.ai.agent.DecisionsAgentRiskAdjudicator;
 import com.chua.common.support.ai.agent.DecisionsAgentTool;
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ChatClientSetting;
+import com.chua.common.support.ai.chat.ChatMessage;
 import com.chua.common.support.ai.chat.ChatSyncResponse;
 import com.chua.common.support.ai.chat.DecisionsClient;
 import com.chua.common.support.ai.mcp.AgentToolMcpServer;
@@ -79,6 +81,9 @@ public abstract class AbstractCliAgent implements Agent {
 
     /** 宿主记忆检索时最多注入的条目数。 */
     private static final int MEMORY_SEARCH_LIMIT = 5;
+
+    /** 压缩服务输出的早期上下文标记（与 {@code AgentContextCompressionService} 同口径）。 */
+    private static final String COMPRESSED_PREFIX = "[COMPRESSED_CONTEXT]";
 
     /** Default bounded duration even when the caller has no time budget. */
     private static final long DEFAULT_TIMEOUT_MILLIS = 300_000;
@@ -168,6 +173,15 @@ public abstract class AbstractCliAgent implements Agent {
     /** 由 {@link #hostMemoryConfig} 惰性创建的记忆管理器。 */
     private volatile com.chua.common.support.ai.memory.MemoryManager hostMemory;
 
+    /** 宿主侧上下文压缩配置；启用时由本类重建对话上下文，不续接原生会话。 */
+    private volatile AgentCompressionConfig hostCompression;
+
+    /** 压缩模式下的宿主对话记录（仅在 {@link #hostCompression} 启用时使用）。 */
+    private final List<ChatMessage> hostTranscript = java.util.Collections.synchronizedList(new ArrayList<>());
+
+    /** 按 {@link #hostCompression} 惰性创建的压缩服务。 */
+    private volatile AgentContextCompressionService hostCompressionService;
+
     /** 是否允许把宿主 MCP/技能/工具经桥交给子进程。 */
     private volatile boolean mcpEnabled = true;
 
@@ -245,7 +259,7 @@ public abstract class AbstractCliAgent implements Agent {
                 "stream", "native-session", "native-read-only",
                 "shell-control", "mcp", "skills", "memory", "planning",
                 "plan-task-limit", "tool-iterations", "budget", "retry",
-                "runtime-state");
+                "compression", "runtime-state");
     }
 
     /** @return true when an existing native executable can be used directly */
@@ -715,6 +729,12 @@ public abstract class AbstractCliAgent implements Agent {
                     CliAgentProtocol protocol = new CliAgentProtocol(displayId, receiver, channel.key());
                     // 宿主侧长期记忆：命中则把相关记忆注入本轮输入（不改原生历史）。
                     String effectiveInput = injectMemory(input);
+                    // 压缩模式：宿主用压缩上下文重建本轮输入，并关闭原生会话续接，
+                    // 否则原生历史与压缩上下文叠加，压缩等于无效。
+                    if (compressionEnabled()) {
+                        effectiveInput = compressInput(effectiveInput, root);
+                        previous = null;
+                    }
                     AgentBudget budget = hostBudget;
                     long startedAt = System.currentTimeMillis();
                     java.util.concurrent.atomic.AtomicLong toolCalls =
@@ -763,6 +783,9 @@ public abstract class AbstractCliAgent implements Agent {
                     }
                     if (businessId != null && protocol.sessionId() != null) {
                         stateLease.saveSessionId(AgentRuntimeStateProvider.requireSessionId(protocol.sessionId()));
+                    }
+                    if (compressionEnabled()) {
+                        recordCompressedTurn(answerText.toString());
                     }
                     receiver.accept(AgentStreamEvent.builder().type(AgentStreamEvent.Type.COMPLETE)
                             .agentId(displayId).usage(protocol.usage()).timestamp(System.currentTimeMillis()).build());
@@ -1365,10 +1388,20 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param value host compression configuration @return this Agent */
     @Override
     public Agent compressionConfig(AgentCompressionConfig value) {
-        if (value != null && value.isEnabled()) {
-            throw unsupported("host compression configuration");
+        // CLI 自管原生历史，宿主无法改写；启用压缩时改由本类重建对话上下文
+        // （摘要 + 最近消息）并关闭原生会话续接，见 runTurn 的 compression 分支。
+        this.hostCompression = value == null || !value.isEnabled() ? null : value;
+        this.hostCompressionService = null;
+        if (this.hostCompression == null) {
+            this.hostTranscript.clear();
         }
         return this;
+    }
+
+    /** @return host compression configuration, or null when disabled */
+    @Override
+    public AgentCompressionConfig compressionConfig() {
+        return hostCompression;
     }
 
     /** @param value host budget @return this Agent */
@@ -1544,6 +1577,90 @@ public abstract class AbstractCliAgent implements Agent {
     }
 
     // ==================== 宿主侧长期记忆与预算 ====================
+
+    /**
+     * 是否启用宿主侧上下文压缩。
+     *
+     * @return true 表示由适配器自管压缩上下文
+     */
+    private boolean compressionEnabled() {
+        AgentCompressionConfig config = hostCompression;
+        return config != null && config.isEnabled();
+    }
+
+    /**
+     * 用压缩后的对话上下文重建本轮输入。
+     *
+     * <p>原生 CLI 自管历史，宿主无法改写；启用压缩后改由适配器维护对话记录，
+     * 每轮把「早期摘要 + 最近消息 + 本轮输入」作为完整提示发送，并关闭原生会话续接。</p>
+     *
+     * @param input     本轮用户输入（含已注入的长期记忆）
+     * @param workspace 授权工作目录
+     * @return 压缩后的完整提示
+     */
+    private String compressInput(String input, Path workspace) {
+        AgentContextCompressionService service = compressionService(hostCompression, workspace);
+        List<ChatMessage> compressed = service.compressContext(new ArrayList<>(hostTranscript));
+        StringBuilder prompt = new StringBuilder();
+        for (ChatMessage message : compressed) {
+            if (message == null) {
+                continue;
+            }
+            String content = message.getContent();
+            if (content == null || content.isBlank()) {
+                continue;
+            }
+            if ("system".equalsIgnoreCase(message.getRole())) {
+                String text = content.startsWith(COMPRESSED_PREFIX)
+                        ? content.substring(COMPRESSED_PREFIX.length()).trim() : content;
+                prompt.append("【早期对话摘要】\n").append(text).append("\n\n");
+            } else if ("assistant".equalsIgnoreCase(message.getRole())) {
+                prompt.append("助手: ").append(content).append('\n');
+            } else {
+                prompt.append("用户: ").append(content).append('\n');
+            }
+        }
+        prompt.append("\n【本轮】\n").append(input);
+        // 以压缩后的列表作为下一轮基底（摘要 + 保留消息），控制上下文长期增长。
+        synchronized (hostTranscript) {
+            hostTranscript.clear();
+            hostTranscript.addAll(compressed);
+        }
+        return prompt.toString();
+    }
+
+    /**
+     * 记录本轮答复到压缩模式的对话记录。
+     *
+     * @param output 本轮答复
+     */
+    private void recordCompressedTurn(String output) {
+        if (output == null || output.isBlank()) {
+            return;
+        }
+        hostTranscript.add(ChatMessage.builder().role("assistant").content(output).build());
+    }
+
+    /**
+     * 惰性创建压缩服务。
+     *
+     * @param config    压缩配置
+     * @param workspace 授权工作目录
+     * @return 压缩服务
+     */
+    private AgentContextCompressionService compressionService(AgentCompressionConfig config, Path workspace) {
+        AgentContextCompressionService current = hostCompressionService;
+        if (current != null) {
+            return current;
+        }
+        synchronized (this) {
+            if (hostCompressionService == null) {
+                hostCompressionService = new AgentContextCompressionService(config, null,
+                        workspace == null ? null : workspace.toAbsolutePath().toString());
+            }
+            return hostCompressionService;
+        }
+    }
 
     /**
      * 把命中的长期记忆注入本轮输入。

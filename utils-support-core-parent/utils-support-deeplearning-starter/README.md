@@ -197,7 +197,8 @@ try (ChatClient channel = ChatClient.create(setting);
 
 - 示例执行前须配置上述环境变量，`AGENT_WORKSPACE` 必须是已存在且获授权的工作目录，并引入所选 `ChatClient` 的 SPI 实现模块；适配器不会回落到启动进程的当前目录或本机已有账号。
 - 可执行文件路径用系统属性 `deeplearning.cli.<provider>.bin` 指定（如 `deeplearning.cli.claude-code.bin`）；不执行 npm 的 `.cmd` 包装器，Windows 只认原生 `.exe`。
-- 三个适配器都是 CLI 叶子：`stream`、`native-session`、`mcp`、`skills`、`memory`、`planning`、`plan-task-limit`、`tool-iterations`、`budget`、`retry`、`runtime-state` 与六种 `mode`（`SINGLE` / `AUTO` / `ROUTER` / `PLAN_AND_EXECUTE` / `PIPELINE` / `FAN_OUT`）在适配层兑现；`claude-code` / `codex-cli` 另声明 `native-read-only`、`shell-control`（`antigravity` 不声明这两项，见下）；三个适配器都声明 `decision-tool` / `decision-risk`（决策工具与权限提示工具经进程内 MCP 桥下发）。宿主的 `tool(..)` / `skill(..)` 与决策工具经进程内 MCP 桥交给子进程（执行仍在宿主 JVM），HITL 人工确认恢复（`resume`）仍不支持。
+- 三个适配器都是 CLI 叶子：`stream`、`native-session`、`mcp`、`skills`、`memory`、`planning`、`plan-task-limit`、`tool-iterations`、`budget`、`retry`、`compression`、`runtime-state` 与六种 `mode`（`SINGLE` / `AUTO` / `ROUTER` / `PLAN_AND_EXECUTE` / `PIPELINE` / `FAN_OUT`）在适配层兑现；`claude-code` / `codex-cli` 另声明 `native-read-only`、`shell-control`（`antigravity` 不声明这两项，见下）；三个适配器都声明 `decision-tool` / `decision-risk`（决策工具与权限提示工具经进程内 MCP 桥下发）。宿主的 `tool(..)` / `skill(..)` 与决策工具经进程内 MCP 桥交给子进程（执行仍在宿主 JVM），HITL 人工确认恢复（`resume`）仍不支持。
+- `compression` 的口径：原生 CLI 自管历史，宿主无法改写；启用后改由适配器维护对话记录，每轮把「早期摘要 + 最近消息 + 本轮输入」作为完整提示发送，并**关闭 `--conversation` 原生续接**（摘要与裁剪由 `AgentContextCompressionService` 按 `contextCompressionThreshold` / `retainMessages` 生成）。未启用时保持原生会话行为不变。
 - 模型、endpoint、API Key 来自所选 `ChatClient` 渠道配置；CLI 只在隔离子进程环境中读取，不会沿用本机账号/钥匙串发现。
 - 执行引擎与模型品牌独立，不按 Claude、GPT 或 DeepSeek 等模型名称强制选择引擎。适配器只提取 `ChatClient` 的配置交给 CLI，原生网络请求不经过 `ChatClient` 的协议转换。
 - 当前 `codex-cli` 使用 OpenAI **Responses** 协议，`claude-code` 使用 Anthropic **Messages** 协议。仅支持 Chat Completions 的上游需要相应协议兼容的渠道或网关，不能直接以模型名透传替代协议适配；参数能够传入也不代表任意模型与引擎组合已经实测可用。
@@ -210,7 +211,7 @@ try (ChatClient channel = ChatClient.create(setting);
 - Antigravity 用本机登录凭据（keyring）鉴权，**不读渠道 API Key**，因此该适配器的 `requiresChannelKey()=false`：`ChatClient` 只作为模型/系统提示/代理的配置来源，`AGENT_API_KEY` 可留空；未登录的机器在 headless 下直接报 `authentication required`。
 - 进程内 MCP 桥通过工作区 `.agents/mcp_config.json` 注入：`mcpServers.<name>` 用 `serverUrl` + `Authorization` Bearer，并把桥里每个工具标为 `"eager": true`，模型可直接调用 `mcp_<server>_<tool>`（默认懒加载只给工具名、还要读 schema 文件经 `call_mcp_tool` 转发）；回合结束按“只回滚本会话条目”的规则还原文件，用户自己的其它 MCP 条目不受影响。
 - 权限默认沿用用户 `settings.json`：默认不传 `--dangerously-skip-permissions`，需要自动放行时才设 `-Ddeeplearning.cli.antigravity.skip-permissions=true`；`-Ddeeplearning.cli.antigravity.sandbox=true` 打开终端沙箱。
-- 不声明 `shell-control`（没有关闭命令工具的开关，权限归用户设置）与 `native-read-only`（`--sandbox` 限制终端，不是只读工作区保证）；其余 `AbstractCliAgent` 能力位（stream、native-session、mcp、skills、memory、planning、budget、retry、六种 mode）与其它 CLI 叶子一致。
+- 不声明 `shell-control`（没有关闭命令工具的开关，权限归用户设置）与 `native-read-only`（`--sandbox` 限制终端，不是只读工作区保证）；其余 `AbstractCliAgent` 能力位（stream、native-session、mcp、skills、memory、planning、budget、retry、compression、decision-tool、decision-risk、六种 mode）与其它 CLI 叶子一致。
 
 ### OpenCode 项目配置（OpencodeProjectConfig）
 

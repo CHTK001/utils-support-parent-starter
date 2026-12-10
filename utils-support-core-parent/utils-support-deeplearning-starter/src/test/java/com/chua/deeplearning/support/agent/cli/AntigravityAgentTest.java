@@ -78,6 +78,38 @@ class AntigravityAgentTest {
     }
 
     /**
+     * Host-side compression rebuilds the prompt from its own transcript: once the
+     * threshold is reached the older turn becomes a summary block and the native
+     * conversation is not resumed.
+     */
+    @Test
+    void compressesHostHistoryAcrossTurns() {
+        ScriptedAntigravityAgent agent = newAgent();
+        try {
+            agent.compressionConfig(com.chua.common.support.ai.agent.AgentCompressionConfig.builder()
+                    .enabled(true)
+                    .contextCompressionThreshold(2)
+                    .retainMessages(1)
+                    .build());
+            agent.sessionId("business-compress");
+            String first = agent.run("TURN_ONE").getOutput();
+            assertTrue(first.contains("TURN_ONE"), "first turn prompt: " + first);
+            assertFalse(first.contains("【早期对话摘要】"), "no summary before threshold: " + first);
+
+            String second = agent.run("TURN_TWO").getOutput();
+            assertTrue(second.contains("TURN_TWO"), "second turn prompt: " + second);
+
+            String third = agent.run("TURN_THREE").getOutput();
+            assertTrue(third.contains("【早期对话摘要】"), "third turn must compress: " + third);
+            assertTrue(third.contains("TURN_THREE"), "current turn stays in prompt: " + third);
+            assertFalse(agent.lastArgv().contains("--conversation"),
+                    "compressed mode must not resume the native conversation: " + agent.lastArgv());
+        } finally {
+            agent.close();
+        }
+    }
+
+    /**
      * The adapter declares exactly the capabilities it implements: decision tools
      * are bridged, while shell control and read-only sandboxing are not claimed.
      */
