@@ -525,6 +525,19 @@ public final class HttpChatClientIndicator implements ChatClientIndicator {
         if (IndicatorJsonSupport.containsText(capabilities, "web_search")) {
             metrics.put("web_search", true);
         }
+        // 4.1) 布尔形态的 capabilities（Coarena 的 /api/v1/models：capabilities.tools /
+        //     capabilities.vision / capabilities.reasoning_text 是真布尔，不是字符串数组；
+        //     按数组口径读会漏掉工具调用与图片输入能力）。
+        //     只在值为 true 时置位：这些是「是否支持某能力」的正向信号，false 与「上游没给」
+        //     同义（界面按未知处理）；反过来用 false 覆盖别处已置的 true 会把模型误判成不支持
+        if (capabilities != null && capabilities.isObject()) {
+            markTrue(metrics, "function_calling", capabilities, "tools");
+            markTrue(metrics, "function_calling", capabilities, "tool_calling");
+            markTrue(metrics, "reasoning", capabilities, "reasoning");
+            markTrue(metrics, "reasoning", capabilities, "reasoning_text");
+            markTrue(metrics, "image_input", capabilities, "vision");
+            markTrue(metrics, "structured_output", capabilities, "json_schema");
+        }
         if (metrics.containsKey("price_web_search_per_unit")) {
             metrics.put("web_search", true);
         }
@@ -825,6 +838,24 @@ public final class HttpChatClientIndicator implements ChatClientIndicator {
         JsonNode value = model.get(field);
         if (value != null && value.isBoolean()) {
             target.put(key, value.asBoolean());
+        }
+    }
+
+    /**
+     * 布尔能力位：只有上游明确给 true 才置位。
+     *
+     * <p>用于「是否支持某能力」的正向信号（Coarena 的 capabilities.tools / vision 等）。
+     * 值为 false 与「上游没给」同义（界面按未知处理），不用它覆盖别处已置的 true。</p>
+     *
+     * @param target 目标指标
+     * @param key    指标键
+     * @param node   节点
+     * @param field  字段名
+     */
+    private static void markTrue(Map<String, Object> target, String key, JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value != null && value.isBoolean() && value.asBoolean()) {
+            target.put(key, Boolean.TRUE);
         }
     }
 

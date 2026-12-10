@@ -8,6 +8,9 @@ import com.chua.common.support.network.server.Server;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datalake.support.engine.DefaultPipelineEngine;
 import com.chua.datalake.support.executor.DatalakeExecutorManager;
+import com.chua.datalake.support.lookup.ServiceLookup;
+import com.chua.datalake.support.lookup.SpiServiceLookup;
+import com.chua.datalake.support.manager.CollectorManager;
 import com.chua.datalake.support.manager.SinkManager;
 import com.chua.datalake.support.manager.SubscriberManager;
 import com.chua.datalake.support.pipeline.DefaultPipelineManager;
@@ -67,6 +70,11 @@ public class DatalakeServerBuilder {
      * 宿主注入的 API 服务端；未注入时构建结果为空，数据湖服务本身不监听任何端口
      */
     private Server apiServer;
+
+    /**
+     * 服务查找器：OSGi / ObjectContext / Spring / SPI；未注入时用 SPI
+     */
+    private ServiceLookup serviceLookup;
 
     /**
      * 私有构造，强制使用 {@link #builder()} 创建。
@@ -150,6 +158,20 @@ public class DatalakeServerBuilder {
     }
 
     /**
+     * 注入服务查找器。
+     *
+     * <p>传 {@code OsgiServiceLookup} 支持运行时安装/卸载；传 Spring 侧实现则从
+     * {@code ListableBeanFactory} 取采集器 Bean；不注入时默认走 SPI。</p>
+     *
+     * @param serviceLookup 服务查找器
+     * @return 当前构建器
+     */
+    public DatalakeServerBuilder serviceLookup(ServiceLookup serviceLookup) {
+        this.serviceLookup = serviceLookup;
+        return this;
+    }
+
+    /**
      * 构建 数据湖服务端 实例
      *
      * @return 已配置的服务器
@@ -185,6 +207,8 @@ public class DatalakeServerBuilder {
 
         SinkManager sinkManager = new SinkManager(sinkRegistry);
         SubscriberManager subscriberManager = new SubscriberManager();
+        CollectorManager collectorManager = new CollectorManager(
+                serviceLookup != null ? serviceLookup : new SpiServiceLookup());
 
         if (dataSyncServer instanceof DefaultDataSyncServer) {
             DefaultDataSyncServer defaultServer = (DefaultDataSyncServer) dataSyncServer;
@@ -203,6 +227,7 @@ public class DatalakeServerBuilder {
                 dispatcher,
                 sinkManager,
                 subscriberManager,
+                collectorManager,
                 offsetFlow,
                 apiServer);
     }

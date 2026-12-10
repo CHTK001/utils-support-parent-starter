@@ -1,11 +1,8 @@
 package com.chua.common.support.concurrent.dispatcher.message;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 内存死信存储（默认实现）。
@@ -24,13 +21,11 @@ public class InMemoryDeadLetterStore implements DeadLetterStore {
      */
     public static final int DEFAULT_CAPACITY = 10_000;
 
+    /** 最大记录数。 */
     private final int capacity;
 
-    private final Map<String, DeadLetterRecord> records = new ConcurrentHashMap<>();
-
-    private final ConcurrentLinkedQueue<String> order = new ConcurrentLinkedQueue<>();
-
-    private final AtomicInteger size = new AtomicInteger();
+    /** 按进入顺序保存记录，所有访问均由当前实例的监视器保护。 */
+    private final LinkedHashMap<String, DeadLetterRecord> records = new LinkedHashMap<>();
 
     /**
      * 使用默认容量。
@@ -49,81 +44,55 @@ public class InMemoryDeadLetterStore implements DeadLetterStore {
     }
 
     @Override
-    public void save(DeadLetterRecord record) {
+    public synchronized void save(DeadLetterRecord record) {
         if (record == null || record.id() == null) {
             return;
         }
         if (records.putIfAbsent(record.id(), record) == null) {
-            order.add(record.id());
-            size.incrementAndGet();
-            evictIfNeeded();
+            if (records.size() > capacity) {
+                records.pollFirstEntry();
+            }
         }
     }
 
     @Override
-    public List<DeadLetterRecord> list(int offset, int limit) {
+    public synchronized List<DeadLetterRecord> list(int offset, int limit) {
         int start = Math.max(0, offset);
         int max = Math.max(1, limit);
         List<DeadLetterRecord> result = new ArrayList<>(Math.min(max, 256));
         int index = 0;
-        for (String id : order) {
+        for (DeadLetterRecord record : records.reversed().values()) {
             if (index++ < start) {
                 continue;
             }
-            DeadLetterRecord record = records.get(id);
-            if (record != null) {
-                result.add(record);
-                if (result.size() >= max) {
-                    break;
-                }
+            result.add(record);
+            if (result.size() >= max) {
+                break;
             }
         }
         return result;
     }
 
     @Override
-    public DeadLetterRecord find(String id) {
+    public synchronized DeadLetterRecord find(String id) {
         return id == null ? null : records.get(id);
     }
 
     @Override
-    public boolean remove(String id) {
+    public synchronized boolean remove(String id) {
         if (id == null) {
             return false;
         }
-        DeadLetterRecord removed = records.remove(id);
-        if (removed == null) {
-            return false;
-        }
-        order.remove(id);
-        size.decrementAndGet();
-        return true;
+        return records.remove(id) != null;
     }
 
     @Override
-    public void clear() {
+    public synchronized void clear() {
         records.clear();
-        order.clear();
-        size.set(0);
     }
 
     @Override
-    public int count() {
-        return size.get();
-    }
-
-    /**
-     * 超出容量时淘汰最旧记录。
-     */
-    private void evictIfNeeded() {
-        while (size.get() > capacity) {
-            String oldest = order.poll();
-            if (oldest == null) {
-                return;
-            }
-            if (records.remove(oldest) != null) {
-                size.decrementAndGet();
-            }
-        }
+    public synchronized int count() {
+        return records.size();
     }
 }

@@ -1,6 +1,7 @@
 package com.chua.datasource.support.document;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.lang.document.*;
 import com.chua.common.support.spi.annotations.Spi;
 
@@ -59,7 +60,7 @@ public class DatabaseDocumentParser implements DocumentParser {
             }
         }
 
-        try (Connection conn = DriverManager.getConnection(url, username, password)) {
+        try (Connection conn = JdbcUtils.getConnection(url, username, password)) {
             return parseMetadata(config, conn);
         } catch (SQLException e) {
             throw new RuntimeException("Failed to parse database metadata: " + url, e);

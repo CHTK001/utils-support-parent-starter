@@ -3,6 +3,7 @@ package com.chua.datalake.support.server;
 import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
 import com.chua.common.support.concurrent.offset.OffsetFlow;
 import com.chua.common.support.network.server.Server;
+import com.chua.datalake.support.manager.CollectorManager;
 import com.chua.datalake.support.manager.SinkManager;
 import com.chua.datalake.support.manager.SubscriberManager;
 import com.chua.datalake.support.spi.pipeline.PipelineEngine;
@@ -49,6 +50,11 @@ public class DatalakeServer {
     private final SubscriberManager subscriberManager;
 
     /**
+     * 被动采集器管理器
+     */
+    private final CollectorManager collectorManager;
+
+    /**
      * 偏移量 门面
      */
     private final OffsetFlow offsetFlow;
@@ -70,6 +76,7 @@ public class DatalakeServer {
      * @param dispatcher        数据分发器
      * @param sinkManager       Sink 管理器
      * @param subscriberManager 订阅管理器
+     * @param collectorManager  被动采集器管理器
      * @param offsetFlow        位点门面
      * @param apiServer         对外 API 服务端
      */
@@ -79,6 +86,7 @@ public class DatalakeServer {
             DispatcherProvider dispatcher,
             SinkManager sinkManager,
             SubscriberManager subscriberManager,
+            CollectorManager collectorManager,
             OffsetFlow offsetFlow,
             Server apiServer) {
         this.pipelineManager = pipelineManager;
@@ -86,8 +94,13 @@ public class DatalakeServer {
         this.dispatcher = dispatcher;
         this.sinkManager = sinkManager;
         this.subscriberManager = subscriberManager;
+        this.collectorManager = collectorManager;
         this.offsetFlow = offsetFlow;
         this.apiServer = apiServer;
+        if (collectorManager != null) {
+            // 采集器统一走管线：事件到达后由引擎分发到 DSL 声明的 Sink
+            collectorManager.setHandler(pipelineEngine::execute);
+        }
     }
 
     /**
@@ -100,6 +113,9 @@ public class DatalakeServer {
         log.info("[datalake-server] DatalakeServer 启动中");
         sinkManager.start();
         subscriberManager.start();
+        if (collectorManager != null) {
+            collectorManager.start();
+        }
         if (apiServer != null) {
             apiServer.start();
         }
@@ -116,6 +132,9 @@ public class DatalakeServer {
         log.info("[datalake-server] DatalakeServer 停止中");
         if (apiServer != null) {
             apiServer.stop();
+        }
+        if (collectorManager != null) {
+            collectorManager.stop();
         }
         subscriberManager.stop();
         sinkManager.stop();
@@ -158,5 +177,14 @@ public class DatalakeServer {
      */
     public SubscriberManager getSubscriberManager() {
         return subscriberManager;
+    }
+
+    /**
+     * 返回被动采集器管理器
+     *
+     * @return 采集器管理器；未注入时为 null
+     */
+    public CollectorManager getCollectorManager() {
+        return collectorManager;
     }
 }

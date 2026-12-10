@@ -2,7 +2,7 @@
 
 > utils 数据湖家族的**查询客户端**模块：把「数据湖-启动」API 服务端的 `POST {baseUrl}/query` 查询端点，包装成 common 体系标准的 `Engine` / `SqlExecutor` **只读**查询入口。
 >
-> 版本：`4.0.0.51`｜JDK：`25`（继承根 pom `maven.compiler.source/target=25`）｜包名：`com.chua.datalake.support`（子包 `client`、`engine`）
+> 版本：`4.0.0.51`｜JDK：`25`（继承根 pom `maven.compiler.source/target=25`）｜包名：`com.chua.datalake.support`（子包 `client`、`query`）
 
 ---
 
@@ -257,8 +257,9 @@ public class DatalakeQueryDemo {
 | 依赖 | Scope | 用途 |
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | compile | `Engine` / `SqlExecutor` 契约、`Wraps`、`Json`、`StringUtils` 等公共能力 |
-| `com.chua:utils-support-datalake-sink-starter` | provided | 数据湖家族模块，由宿主运行环境提供 |
-| `org.projectlombok:lombok` | provided | 编译期注解（`@Slf4j`） |
+| `org.projectlombok:lombok` | provided | 编译期注解（`@Slf4j`），由父 POM `<dependencies>` 继承 |
+
+> 本模块 pom **只声明 `utils-support-common-starter`**；查询与服务端通过 HTTP 解耦，类路径不需要 `datalake-sink-starter`。
 
 编译验证：
 

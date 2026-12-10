@@ -222,7 +222,7 @@ mvn -o -q compile -DskipTests
 | 能力 | 归属 |
 | --- | --- |
 | `DataEnvelope` / `PipelineState` / `PipelineEngine` / `PipelineManager` / `PipelineConfig` 的定义 | `utils-support-datalake-sink-starter` |
-| 管线 DSL、Filter / Parser / Cleaner / Standardizer 阶段与 Log / Jdbc / Stats / Redis 等 Sink 实现 | `utils-support-datalake-starter` 及其 Sink 模块 |
+| 管线 DSL、Filter / Parser / Cleaner / Standardizer 阶段与 Log / Jdbc / Statistic / RealTime 等 Sink 实现 | `utils-support-datalake-sink-starter`（引擎与 Sink）；`utils-support-datalake-starter` 只做装配 |
 | 主动采集（客户端推 `Collector`、订阅 MQ 的 `ActiveCollector`、定时拉取的 `ScheduledCollector`） | datalake 体系对应模块 |
 | topic 路由 | 不在本模块：请求体即业务数据，没有 topic 通道，声明了 topics 的订阅器不会命中 Webhook 推送的数据；需要按 topic 路由时应改用管线内的其他 Sink |
 | Spring Boot 自动装配 / 配置绑定 | 本模块不是 Spring starter，无自动配置类与配置键 |

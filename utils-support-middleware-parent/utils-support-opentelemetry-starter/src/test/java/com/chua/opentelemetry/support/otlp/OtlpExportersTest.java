@@ -1,0 +1,187 @@
+package com.chua.opentelemetry.support.otlp;
+
+import com.chua.opentelemetry.support.LocalHttpStub;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.sdk.common.CompletableResultCode;
+import io.opentelemetry.sdk.resources.Resource;
+import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.data.SpanData;
+import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
+import io.opentelemetry.sdk.trace.export.SpanExporter;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * OTLP 导出门户测试。
+ * <p>
+ * 被测能力挂在门户 {@link OtlpExporters} 上：真实 HTTP 请求发到本地桩，断言
+ * 端点路径、认证头与 OTLP/JSON 报文形状（不 mock 产品逻辑，也不依赖外网）。
+ * </p>
+ *
+ * @author CH
+ * @since 4.0.0.51
+ */
+class OtlpExportersTest {
+
+    /**
+     * JSON 解析器
+     */
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /**
+     * 本地桩
+     */
+    private LocalHttpStub stub;
+
+    @AfterEach
+    void tearDown() {
+        if (stub != null) {
+            stub.close();
+            stub = null;
+        }
+    }
+
+    @Test
+    void genericEndpointAppendsTracesPathAndSendsValidPayload() throws Exception {
+        stub = new LocalHttpStub().respond("/v1/traces", 200, "{}");
+        OtlpSetting setting = new OtlpSetting(stub.base(), OtlpSetting.PROTOCOL_JSON,
+                Map.of(), "", "", "", 5_000L);
+        SpanExporter exporter = OtlpExporters.exporter(setting);
+        SpanData data = sampleSpan();
+
+        CompletableResultCode result = exporter.export(List.of(data));
+
+        assertTrue(result.isSuccess(), "导出应成功");
+        assertEquals("/v1/traces", stub.lastPath(), "通用端点应自动补 /v1/traces");
+        assertNull(stub.header("Authorization"), "未配置凭据时不应发送认证头");
+
+        JsonNode span = firstSpan(stub.lastBodyString());
+        assertEquals(data.getTraceId(), span.path("traceId").asText(), "traceId 应为十六进制字符串");
+        assertEquals(data.getSpanId(), span.path("spanId").asText(), "spanId 应为十六进制字符串");
+        assertEquals("demo.call", span.path("name").asText());
+        assertEquals(2, span.path("kind").asInt(), "SERVER 应映射为 OTLP 枚举 2");
+        assertEquals(String.valueOf(data.getStartEpochNanos()), span.path("startTimeUnixNano").asText(),
+                "纳秒时间应为十进制字符串");
+        assertEquals(2, span.path("status").path("code").asInt(), "ERROR 应映射为 OTLP 枚举 2");
+        assertTrue(span.path("attributes").toString().contains("gen_ai.request.model"),
+                "业务属性必须原样透传");
+    }
+
+    @Test
+    void basicAuthHeaderIsSentWhenCredentialsConfigured() throws Exception {
+        stub = new LocalHttpStub().respond("/v1/traces", 200, "{}");
+        OtlpSetting setting = new OtlpSetting(stub.base(), OtlpSetting.PROTOCOL_JSON, Map.of(),
+                "user-test", "pass-test", "", 5_000L);
+        SpanExporter exporter = OtlpExporters.exporter(setting);
+
+        assertTrue(exporter.export(List.of(sampleSpan())).isSuccess(), "配置凭据后仍应导出成功");
+
+        String expected = "Basic " + Base64.getEncoder()
+                .encodeToString("user-test:pass-test".getBytes(StandardCharsets.UTF_8));
+        assertEquals(expected, stub.header("Authorization"), "配置凭据时必须发送 Basic 认证头");
+    }
+
+    @Test
+    void exportFailureIsReportedNotThrown() throws Exception {
+        stub = new LocalHttpStub().respond("/v1/traces", 500, "{\"error\":\"boom\"}");
+        SpanExporter exporter = OtlpExporters.exporter(new OtlpSetting(stub.base(),
+                OtlpSetting.PROTOCOL_JSON, Map.of(), "", "", "", 5_000L));
+
+        CompletableResultCode result = exporter.export(List.of(sampleSpan()));
+
+        assertFalse(result.isSuccess(), "非 2xx 必须返回失败结果");
+    }
+
+    @Test
+    void emptyExportSkipsNetwork() throws Exception {
+        stub = new LocalHttpStub();
+
+        assertTrue(OtlpExporters.exporter(new OtlpSetting(stub.base(), OtlpSetting.PROTOCOL_JSON,
+                Map.of(), "", "", "", 5_000L)).export(List.of()).isSuccess());
+        assertEquals(0, stub.requests(), "空集合不应发请求");
+    }
+
+    @Test
+    void batchProcessorExportsSpans() throws Exception {
+        stub = new LocalHttpStub().respond("/v1/traces", 200, "{}");
+        io.opentelemetry.sdk.trace.SpanProcessor processor = OtlpExporters.processor(
+                new OtlpSetting(stub.base(), OtlpSetting.PROTOCOL_JSON, Map.of(), "", "", "", 5_000L));
+        SdkTracerProvider provider = SdkTracerProvider.builder().addSpanProcessor(processor).build();
+        try {
+            provider.get("demo", "1.0").spanBuilder("batch.call").startSpan().end();
+            assertTrue(provider.forceFlush().join(5, java.util.concurrent.TimeUnit.SECONDS).isSuccess(),
+                    "批量处理器应在 forceFlush 后完成导出");
+            assertEquals(1, stub.requests(), "自动装配用的批量路径必须真的发出请求");
+            assertEquals("/v1/traces", stub.lastPath());
+        } finally {
+            provider.shutdown();
+        }
+    }
+
+    @Test
+    void protobufAndGrpcProtocolsAreRejected() throws Exception {
+        stub = new LocalHttpStub();
+
+        assertThrows(IllegalArgumentException.class, () -> OtlpExporters.exporter(new OtlpSetting(
+                stub.base(), "http/protobuf", Map.of(), "", "", "", 5_000L)));
+        assertThrows(IllegalArgumentException.class, () -> OtlpExporters.exporter(new OtlpSetting(
+                stub.base(), "grpc", Map.of(), "", "", "", 5_000L)));
+    }
+
+    /**
+     * 生成真实 SDK Span（经 InMemorySpanExporter 取回 SpanData）
+     *
+     * @return SpanData
+     */
+    private static SpanData sampleSpan() {
+        InMemorySpanExporter memory = InMemorySpanExporter.create();
+        SdkTracerProvider provider = SdkTracerProvider.builder()
+                .setResource(Resource.create(Attributes.of(
+                        AttributeKey.stringKey("service.name"), "test-service")))
+                .addSpanProcessor(SimpleSpanProcessor.create(memory))
+                .build();
+        try {
+            var span = provider.get("demo", "1.0")
+                    .spanBuilder("demo.call")
+                    .setSpanKind(SpanKind.SERVER)
+                    .setAttribute(AttributeKey.stringKey("gen_ai.request.model"), "gpt-6-luna")
+                    .startSpan();
+            span.setStatus(StatusCode.ERROR, "boom");
+            span.end();
+            return memory.getFinishedSpanItems().get(0);
+        } finally {
+            provider.shutdown();
+        }
+    }
+
+    /**
+     * 取报文里的第一个 Span 节点
+     *
+     * @param body 响应体
+     * @return JSON 节点
+     * @throws Exception 解析失败
+     */
+    private static JsonNode firstSpan(String body) throws Exception {
+        return MAPPER.readTree(body)
+                .path("resourceSpans").path(0)
+                .path("scopeSpans").path(0)
+                .path("spans").path(0);
+    }
+}

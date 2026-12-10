@@ -1,12 +1,12 @@
 package com.chua.wechat.support.restore.memory;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.database.JdbcUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.File;
 import java.nio.file.Files;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -97,7 +97,7 @@ public final class WechatMemoryRebuilder {
             tableNames.put(key, name);
         }
 
-        try (Connection connection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath())) {
+        try (Connection connection = JdbcUtils.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath())) {
             connection.setAutoCommit(false);
             for (Map.Entry<String, List<WechatMemoryExtractor.ExtractedRecord>> entry : grouped.entrySet()) {
                 String table = tableNames.get(entry.getKey());

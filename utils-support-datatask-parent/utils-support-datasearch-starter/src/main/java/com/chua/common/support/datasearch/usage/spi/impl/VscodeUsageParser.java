@@ -9,7 +9,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -106,7 +106,7 @@ public class VscodeUsageParser extends BaseUsageParser {
             return List.of();
         }
         List<AiUsage> result = Wraps.list();
-        try (Connection conn = DriverManager.getConnection("jdbc:sqlite:" + dbPath);
+        try (Connection conn = JdbcUtils.getConnection("jdbc:sqlite:" + dbPath);
              PreparedStatement stmt = conn.prepareStatement(SQL_USAGE_EVENTS);
              ResultSet rs = stmt.executeQuery()) {
             while (rs.next()) {

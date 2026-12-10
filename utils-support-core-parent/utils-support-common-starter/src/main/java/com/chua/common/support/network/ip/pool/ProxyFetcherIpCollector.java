@@ -193,7 +193,7 @@ public final class ProxyFetcherIpCollector implements IpCollector {
      */
     private void ensureStarted() {
         if (started.compareAndSet(false, true)) {
-            scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
                 Thread t = new Thread(r, "ip-pool-proxy-refresh");
                 t.setDaemon(true);
                 return t;

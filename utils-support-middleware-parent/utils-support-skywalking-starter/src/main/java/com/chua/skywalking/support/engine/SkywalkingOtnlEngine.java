@@ -1573,7 +1573,9 @@ public class SkywalkingOtnlEngine implements OtnlEngine {
                         thread.setDaemon(true);
                         return thread;
                     };
-                    current = Executors.newFixedThreadPool(ENRICH_PARALLELISM, factory);
+                    current = new java.util.concurrent.ThreadPoolExecutor(
+                            ENRICH_PARALLELISM, ENRICH_PARALLELISM, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                            new java.util.concurrent.LinkedBlockingQueue<>(), factory);
                     executor = current;
                 }
             }

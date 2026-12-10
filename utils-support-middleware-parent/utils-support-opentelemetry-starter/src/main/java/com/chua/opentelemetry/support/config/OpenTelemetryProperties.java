@@ -1,5 +1,6 @@
 package com.chua.opentelemetry.support.config;
 
+import com.chua.opentelemetry.support.otlp.OtlpSetting;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -46,6 +47,51 @@ public class OpenTelemetryProperties {
 
     /**
      * OTLP/日志接收地址, 当前版本作参数占位, 实际 Span 缓存到内存
+     *
+     * @deprecated 由 {@link #otlp} 取代；保留字段只为兼容旧配置，装配时不再读取
      */
+    @Deprecated(since = "4.0.0.51")
     private String url;
+
+    /**
+     * OTLP 导出配置
+     */
+    private Otlp otlp = new Otlp();
+
+    /**
+     * OTLP 导出配置
+     */
+    @Data
+    public static class Otlp {
+
+        /**
+         * 是否启用 OTLP 外发。false（默认）时维持内存导出 + 本地查询。
+         */
+        private boolean enabled = false;
+
+        /**
+         * OTLP/HTTP 基础地址或完整 traces 地址。留空表示不导出。
+         */
+        private String endpoint;
+
+        /**
+         * Basic 认证用户名，可空
+         */
+        private String publicKey;
+
+        /**
+         * Basic 认证口令，可空
+         */
+        private String secretKey;
+
+        /**
+         * 压缩方式：{@code gzip} 或空
+         */
+        private String compression;
+
+        /**
+         * 单次导出超时毫秒
+         */
+        private long timeoutMs = OtlpSetting.DEFAULT_TIMEOUT;
+    }
 }

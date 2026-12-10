@@ -322,6 +322,12 @@
                 <artifactId>utils-support-ast-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- 拼音转换（TinyPinyin） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-tinypinyin-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <!-- Chronicle 队列/日志 -->
             <dependency>
                 <groupId>com.chua</groupId>
@@ -344,6 +350,12 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-datasync-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 异步任务执行底座 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-asynctask-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- ONNX 引擎 -->
@@ -2531,6 +2543,12 @@
                 <version>3.6.3.Final</version>
             </dependency>
             <dependency>
+                <groupId>io.debezium</groupId>
+                <artifactId>debezium-connector-mysql</artifactId>
+                <!-- 版本单源：被动采集 CDC 原生连接器，与 debezium-embedded 同版本 -->
+                <version>3.6.3.Final</version>
+            </dependency>
+            <dependency>
                 <groupId>io.greptime</groupId>
                 <artifactId>ingester-all</artifactId>
                 <!-- 版本单源：原 utils-support-greptimedb-starter 内联声明 -->
@@ -2551,8 +2569,9 @@
             <dependency>
                 <groupId>io.opentelemetry</groupId>
                 <artifactId>opentelemetry-sdk-trace</artifactId>
-                <!-- 版本单源：原 utils-support-opentelemetry-starter 内联声明 -->
-                <version>1.62.0</version>
+                <!-- 版本单源：与 opentelemetry-sdk 带入的 sdk-common 1.68 对齐
+                     （1.62 的 SimpleSpanProcessor 依赖 sdk-common 1.62 的 SemConvAttributes，1.68 已删除） -->
+                <version>1.68.0</version>
             </dependency>
             <dependency>
                 <groupId>io.perfmark</groupId>
@@ -2721,6 +2740,18 @@
                 <artifactId>onnxruntime_gpu</artifactId>
                 <!-- 版本单源：onnx-starter 的 gpu profile 使用（与 cpu 版 onnxruntime 同版本线） -->
                 <version>1.30.0</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.biezhi</groupId>
+                <artifactId>TinyPinyin</artifactId>
+                <!-- 版本单源：utils-support-tinypinyin-starter 使用（jcenter 停服后的 Central 可用 Java 移植版） -->
+                <version>2.0.3.RELEASE</version>
+            </dependency>
+            <dependency>
+                <groupId>org.ahocorasick</groupId>
+                <artifactId>ahocorasick</artifactId>
+                <!-- 版本单源：TinyPinyin 传递依赖的 trie 引擎 -->
+                <version>0.4.0</version>
             </dependency>
             </dependencies>
     </dependencyManagement>

@@ -1,6 +1,7 @@
 package com.chua.common.support.datasearch.conversation.spi.impl;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.datasearch.conversation.ConversationMessage;
 import com.chua.common.support.datasearch.conversation.spi.ConversationParser;
 import com.chua.common.support.lang.json.Json;
@@ -128,7 +129,7 @@ public class CrushConversationParser implements ConversationParser {
      */
     private Flux<ConversationMessage> streamDatabase(Path db) {
         return Flux.<ConversationMessage>create(sink -> {
-            try (Connection conn = DriverManager.getConnection("jdbc:sqlite:" + db);
+            try (Connection conn = JdbcUtils.getConnection("jdbc:sqlite:" + db);
                  PreparedStatement stmt = conn.prepareStatement(SQL_MESSAGES);
                  ResultSet rs = stmt.executeQuery()) {
                 while (rs.next() && !sink.isCancelled()) {

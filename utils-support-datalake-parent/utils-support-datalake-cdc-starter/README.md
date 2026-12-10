@@ -37,11 +37,11 @@
 | 维度 | 是 | 不是 |
 | --- | --- | --- |
 | 定位 | MySQL binlog 的 CDC **被动推送**入站适配器：数据库变更实时推给管线 | 不是主动拉取采集器（`Collector` / `ScheduledCollector` 不在本模块） |
-| 职责 | 行级事件 → `DataEnvelope` → `PipelineEngine.execute(pipelineId, envelope)` | 不做过滤、解析、清洗、标准化、下沉（管线层与 Sink 在 `utils-support-datalake-sink-starter`） |
+| 职责 | 行级事件 → `DataEnvelope` → `PipelineEngine.execute(pipelineId, envelope)`；或经 `eventConsumer` 直通行事件 | 不做过滤、解析、清洗、标准化、下沉（管线层与 Sink 在 `utils-support-datalake-sink-starter`） |
 | 投递语义 | **至少一次**：先投递成功再推进断点，重启最坏是重复消费，不会跳过事件 | 不提供精确一次（exactly-once），不做幂等去重 |
 | 形态 | 纯 Java 库，`Builder` 构造，守护线程承载 binlog 流 | 不是 Spring Boot starter：无自动配置、无配置属性文件 |
 | 范围 | 仅 MySQL | 不支持其它数据库的 CDC（PostgreSQL/Oracle 等；Debezium 通用 CDC 在 `utils-support-debezium-starter`） |
-| 数据形态 | 行数据按 binlog 原始 `Serializable[]` 传递，附加 `_cdc_op` / `_cdc_table_id` / `_cdc_ts` 元数据 | 不做列名映射、不做表结构（Schema）解析 |
+| 数据形态 | 行数据按 binlog 原始 `Serializable[]` 传递，附加 `_cdc_op` / `_cdc_table_id` / `_cdc_ts` / `_cdc_db` / `_cdc_table` 元数据 | 不做列名映射、不做表结构（Schema）解析 |
 
 本模块只有一个公开类：`MysqlCdcListener`（含内嵌 `MysqlCdcListener.Builder`），底层使用 `com.zendesk:mysql-binlog-connector-java:0.25.6` 的 `BinaryLogClient`。
 
@@ -77,11 +77,13 @@
 | `password(String)` | 空字符串 | 复制账号密码 |
 | `serverId(int)` | `1` | 服务器标识，集群内唯一 |
 | `tableId(Long)` | `null`（全部表） | 只监听指定 binlog 表 id 的事件 |
+| `tableFilter(String)` | `null`（不过滤） | 按表名过滤：`db.table` 或单表名，大小写不敏感；表 id 在表重建后会变，常驻监听建议按名过滤；与 `tableId` 同时设置时取交集 |
 | `pipelineId(String)` | 无（**必填**） | 目标管线标识 |
 | `pipelineEngine(PipelineEngine)` | 无（**必填**） | 管线引擎 |
+| `eventConsumer(Consumer<Map<String,Object>>)` | `null`（走管线） | 事件直通回调；设置后事件不再进入 `PipelineEngine`，供只需要行数据的消费方使用 |
 | `resumeFrom(String file, long position)` | 未设置 | 恢复起点：binlog 文件名与位点，必须成对给出，否则从服务端当前位置开始 |
 | `connectTimeout(long)` | `5000`（毫秒） | 建立连接的等待上限 |
-| `checkpoint(BiConsumer<String, Long>)` | `null` | 断点回调：每次事件成功进入管线后回传 `(binlog 文件名, 位点)` |
+| `checkpoint(BiConsumer<String, Long>)` | `null` | 断点回调：每次事件投递成功（管线或 `eventConsumer`）后回传 `(binlog 文件名, 位点)` |
 | `build()` | — | 校验必填项后构建；`pipelineId`/`pipelineEngine` 缺失，或只给 `resumeFrom` 文件名而位点非正数，抛 `IllegalArgumentException` |
 
 ### 2.4 常见能力速查
@@ -91,7 +93,8 @@
 | 创建监听器 | `MysqlCdcListener.builder()...build()` | `pipelineId` 与 `pipelineEngine` 必填 |
 | 启动监听 | `start()` | 阻塞至连接建立，失败抛 `IllegalStateException` |
 | 停止监听 | `stop()` | 幂等，可重复调用 |
-| 只监听某张表 | `Builder.tableId(Long)` | 按 binlog 表 id 过滤；`null` = 全部表 |
+| 只监听某张表 | `Builder.tableId(Long)` / `Builder.tableFilter(String)` | 表 id 或表名过滤；同时设置取交集 |
+| 事件直通（不走管线） | `Builder.eventConsumer(...)` | 消费方直接拿到行事件；抛异常同样不推进断点 |
 | 断点续传 | `Builder.checkpoint(...)` + `Builder.resumeFrom(file, position)` | 先持久化断点，重启时续读 |
 | 查看处理量 / 失败量 | `getEventCount()` / `getFailureCount()` | 失败事件不推进断点 |
 | 查看当前位点 | `currentBinlogFile()` / `currentBinlogPosition()` | 供断点持久化与监控使用 |
@@ -155,17 +158,38 @@ MysqlCdcListener listener = MysqlCdcListener.builder()
 listener.start();
 ```
 
+### 3.4 事件直通（不接管线）
+
+只需要行数据、不打算维护管线 DSL 时，用 `eventConsumer` 直接消费；事件不再构造 `DataEnvelope`，也不会进入 `PipelineEngine`：
+
+```java
+MysqlCdcListener listener = MysqlCdcListener.builder()
+        .host("127.0.0.1").port(3306)
+        .username("datalake").password("xxx")
+        .serverId(1001)
+        .tableFilter("order_db.t_order")       // 或 tableId(...)
+        .pipelineId("unused")                  // 构建器仍要求非空
+        .pipelineEngine((id, envelope) -> { }) // 构建器仍要求非空；eventConsumer 优先
+        .eventConsumer(event -> applyRow(event)) // 抛异常 → 本事件不推进断点
+        .checkpoint((file, position) -> saveCheckpoint(file, position))
+        .build();
+listener.start();
+```
+
+宿主 `spring-support-datapool-starter` 的 CDC 同步模式即此用法：按「有界窗口」读一段 binlog（单轮 15s、静默 1.2s 停、首事件等待 4s），行落库成功后再回写位点。
+
 ---
 
 ## 4. 事件数据结构
 
-binlog 的 `WriteRows` / `UpdateRows` / `DeleteRows` 事件被转换为 `Map<String, Object>`，作为 `DataEnvelope.parsed` 进入管线：
+binlog 的 `WriteRows` / `UpdateRows` / `DeleteRows` 事件被转换为 `Map<String, Object>`，作为 `DataEnvelope.parsed` 进入管线（配置 `eventConsumer` 时直接交给回调，不构造信封）：
 
 | 键 | 类型 | 出现于 | 说明 |
 | --- | --- | --- | --- |
 | `_cdc_op` | `String` | 全部操作 | `INSERT` / `UPDATE` / `DELETE` |
 | `_cdc_table_id` | `long` | 全部操作 | binlog 表 id |
 | `_cdc_ts` | `long` | 全部操作 | 事件头时间戳 |
+| `_cdc_db` / `_cdc_table` | `String` | TableMap 已知时 | 来源库名 / 表名（由 `TableMapEventData` 缓存得到） |
 | `row` | `Serializable[]` | INSERT / DELETE | 行数据（binlog 原始列值数组） |
 | `before` / `after` | `Serializable[]` | UPDATE | 变更前 / 变更后的行数据 |
 
@@ -183,14 +207,14 @@ envelope.addTrace("[CDC] op=" + data.get("_cdc_op"));   // 首条迹信息
 pipelineEngine.execute(pipelineId, envelope);           // 交给管线执行
 ```
 
-> 本模块**不做列名映射与表结构解析**：`row` / `before` / `after` 保持 binlog 驱动给出的原始 `Serializable[]`，列语义由下游管线阶段处理。
+> 本模块**不做列名映射与表结构解析**：`row` / `before` / `after` 保持 binlog 驱动给出的原始 `Serializable[]`，列语义由下游消费方（管线阶段或 `eventConsumer`）处理。
 
 ---
 
 ## 5. 断点与至少一次语义
 
-- **先投递、后记断点**：只有 `pipelineEngine.execute(...)` 成功返回后，才以 `checkpoint.accept(currentBinlogFile(), currentBinlogPosition())` 回调位点；由调用方决定如何持久化。
-- **失败不推进断点**：进入管线失败的事件计入 `getFailureCount()`，断点保持原位，重启后最坏是**重复消费**，不会跳过未处理事件（至少一次投递）。
+- **先投递、后记断点**：只有 `eventConsumer.accept(...)` 或 `pipelineEngine.execute(...)` 成功返回后，才以 `checkpoint.accept(currentBinlogFile(), currentBinlogPosition())` 回调位点；由调用方决定如何持久化。
+- **失败不推进断点**：投递失败的事件计入 `getFailureCount()`，断点保持原位，重启后最坏是**重复消费**，不会跳过未处理事件（至少一次投递）。
 - **恢复必须成对**：`resumeFrom(file, position)` 需同时给出文件名与正数位点；只给文件名而位点非正数时 `build()` 直接抛 `IllegalArgumentException`；两者都未设置时从服务端当前位置开始。
 - **单事件失败不中断流**：事件处理或反序列化失败仅记录 `[datalake-cdc]` 错误日志，不会断开 binlog 流。
 

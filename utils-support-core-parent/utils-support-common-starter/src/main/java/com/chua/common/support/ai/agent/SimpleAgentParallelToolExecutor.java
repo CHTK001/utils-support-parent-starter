@@ -39,7 +39,9 @@ public class SimpleAgentParallelToolExecutor implements AgentParallelToolExecuto
     public SimpleAgentParallelToolExecutor(int parallelism) {
         int size = parallelism > 0 ? parallelism : Runtime.getRuntime().availableProcessors();
         this.parallelism = size;
-        this.executor = Executors.newFixedThreadPool(size, runnable -> {
+        this.executor = new java.util.concurrent.ThreadPoolExecutor(
+                size, size, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>(), runnable -> {
             Thread thread = new Thread(runnable, "agent-parallel-tool-" + POOL_SEQ.incrementAndGet());
             thread.setDaemon(true);
             return thread;

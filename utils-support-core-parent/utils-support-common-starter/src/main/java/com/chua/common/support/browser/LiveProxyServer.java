@@ -112,7 +112,9 @@ public class LiveProxyServer {
             return;
         }
         HttpServer created = HttpServer.create(new InetSocketAddress(0), 0);
-        created.setExecutor(Executors.newCachedThreadPool(r -> {
+        created.setExecutor(new java.util.concurrent.ThreadPoolExecutor(
+                0, Integer.MAX_VALUE, 60L, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.SynchronousQueue<>(), r -> {
             Thread t = new Thread(r, "live-proxy-" + RANDOM.nextInt(10000));
             t.setDaemon(true);
             return t;

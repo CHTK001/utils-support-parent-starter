@@ -27,6 +27,7 @@
 | [otp](utils-support-otp-starter/README.md) | 一次性密码消息推送及记录；基于 `MessagePush` / `MessageEnvironment` |
 | [tika](utils-support-tika-starter/README.md) | 文档文本提取 |
 | [video-processor](utils-support-video-processor-starter/README.md) | Rust JNI 视频转 HLS |
+| [tinypinyin](utils-support-tinypinyin-starter/README.md) | TinyPinyin 汉字转拼音 SPI 实现 |
 | [zstd](utils-support-zstd-starter/README.md) | SipStreamCompressor 的 Zstd 扩展；未登记到本父 POM |
 
 ## 安装与选择

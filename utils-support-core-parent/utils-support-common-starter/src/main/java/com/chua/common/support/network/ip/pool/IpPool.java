@@ -217,7 +217,7 @@ public final class IpPool implements AutoCloseable {
     /**
      * 进程内共享的守护调度器：所有池共用一个线程，避免池数量增长线程数。
      */
-    private static final ScheduledExecutorService SCHEDULER = Executors.newSingleThreadScheduledExecutor(r -> {
+    private static final ScheduledExecutorService SCHEDULER = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
         Thread thread = new Thread(r, "ip-pool-maintenance");
         thread.setDaemon(true);
         return thread;

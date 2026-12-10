@@ -155,7 +155,7 @@ public class DeadLetterTemplate implements MessageQueueTemplate {
         this.messageTemplate = messageTemplate;
         this.dlqMessageTemplate = dlqMessageTemplate;
         this.config = config;
-        this.scheduler = Executors.newScheduledThreadPool(2, r -> {
+        this.scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(2, r -> {
             Thread t = new Thread(r, "dlq-scheduler");
             t.setDaemon(true);
             return t;

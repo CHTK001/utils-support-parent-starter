@@ -50,10 +50,12 @@ public class ArtificialAnalysisModelMetricsProvider extends AbstractModelMetrics
     private static final String LOGO_BASE = "https://artificialanalysis.ai";
 
     /**
-     * 记录锚点：转义形态的 \"模型\":{\"slug\":\"xxx\"
-    */
+     * 记录锚点：模型记录起始。2026-12 页面结构为
+     * {@code \"model\":{\"release\":{\"slug\":\"xxx\"},\"isOpenWeights\":...}
+     * 旧结构 {@code \"model\":{\"slug\":\"xxx\"}} 一并兼容。
+     */
     private static final Pattern ANCHOR =
-            Pattern.compile("\\\\\"model\\\\\":\\{\\\\\"slug\\\\\":\\\\\\\"");
+            Pattern.compile("\\\\\"model\\\\\":\\{\\\\\"");
 
     /**
      * 目录条目：{"slug":"x","名称":"y",...,"creator":{"标识":"...","名称":"z","logo":"/img/logos/x.SVG"}}
@@ -145,29 +147,34 @@ public class ArtificialAnalysisModelMetricsProvider extends AbstractModelMetrics
             }
 
             BigDecimal intelligence = num(win, "intelligenceIndex\\\\\\\":");
-            BigDecimal hle = num(win, "hle\\\\\\\":");
             BigDecimal omniscience = num(win, "omniscience\\\\\\\":");
-            BigDecimal gpqaScore = num(win, "gpqa\\\\\\\":");
-            BigDecimal aime25Score = num(win, "aime25\\\\\\\":");
-            BigDecimal livecodebenchScore = num(win, "livecodebench\\\\\\\":");
-            BigDecimal scicodeScore = num(win, "scicode\\\\\\\":");
-            BigDecimal ifbenchScore = num(win, "ifbench\\\\\\\":");
-            BigDecimal critptScore = num(win, "critpt\\\\\\\":");
-            BigDecimal mmmuProScore = num(win, "mmmuPro\\\\\\\":");
-            BigDecimal tau2Score = num(win, "tau2\\\\\\\":");
-            BigDecimal tauBankingScore = num(win, "tauBanking\\\\\\\":");
-            BigDecimal lcrScore = num(win, "lcr\\\\\\\":");
-            BigDecimal terminalbenchHardScore = num(win, "terminalbenchHard\\\\\\\":");
-            BigDecimal terminalBench21Score = num(win, "terminalBench21\\\\\\\":");
-            BigDecimal terminalBench40Score = num(win, "terminalBench40\\\\\\\":");
-            BigDecimal automationBenchScore = num(win, "automationBench\\\\\\\":");
-            BigDecimal gdpvalNormalizedScore = num(win, "gdpvalNormalized\\\\\\\":");
-            BigDecimal briefcaseScore = num(win, "briefcase\\\\\\\":");
-            BigDecimal harveyLabScore = num(win, "harveyLab\\\\\\\":");
-            BigDecimal apexAgentsScore = num(win, "apexAgents\\\\\\\":");
-            BigDecimal itbenchSreScore = num(win, "itbenchSre\\\\\\\":");
-            BigDecimal omniscienceAccuracy = num(win, "omniscienceAccuracy\\\\\\\":");
-            BigDecimal omniscienceNonHallucination = num(win, "omniscienceNonHallucination\\\\\\\":");
+            // 基准分数集中在 \"scores\":{...}，键为连字符小写（2026-12 结构）
+            BigDecimal gpqaScore = scoreOf(win, "gpqa");
+            BigDecimal aime25Score = scoreOf(win, "aime-2025", "aime25");
+            BigDecimal livecodebenchScore = scoreOf(win, "livecodebench");
+            BigDecimal scicodeScore = scoreOf(win, "scicode");
+            BigDecimal ifbenchScore = scoreOf(win, "ifbench");
+            BigDecimal critptScore = scoreOf(win, "critpt-v2-hard", "critpt");
+            BigDecimal mmmuProScore = scoreOf(win, "mmmu-pro", "mmmuPro");
+            BigDecimal tau2Score = scoreOf(win, "tau2", "tau-2");
+            BigDecimal tauBankingScore = scoreOf(win, "tau-banking", "tau2-banking");
+            BigDecimal lcrScore = scoreOf(win, "lcr", "mlcr-aa");
+            BigDecimal terminalbenchHardScore = scoreOf(win, "terminalbench-hard", "terminal-bench-hard");
+            BigDecimal terminalBench21Score = scoreOf(win, "terminalbench-2-1", "terminal-bench-2-1");
+            BigDecimal terminalBench40Score = scoreOf(win, "terminalbench-4-1", "terminal-bench-4-1", "terminalbench-4");
+            BigDecimal automationBenchScore = scoreOf(win, "automationbench-aa", "automationbench");
+            BigDecimal gdpvalNormalizedScore = scoreOf(win, "gdp-pdf", "gdpval-normalized", "gdpval");
+            BigDecimal briefcaseScore = scoreOf(win, "aa-briefcase", "briefcase");
+            BigDecimal harveyLabScore = scoreOf(win, "harvey-lab-aa", "harvey-lab");
+            BigDecimal apexAgentsScore = scoreOf(win, "apex-agents", "apexagents");
+            BigDecimal itbenchSreScore = scoreOf(win, "itbench-sre", "itbenchsre");
+            BigDecimal omniscienceAccuracy = scoreOf(win, "omniscience-accuracy");
+            BigDecimal omniscienceNonHallucination = scoreOf(win, "omniscience-non-hallucination");
+            // 旧结构用 hle 键；新结构无 HLE，改由 hle-diamond 分数
+            BigDecimal hle = num(win, "hle\\\\\\\":");
+            if (hle == null) {
+                hle = scoreOf(win, "hle-diamond");
+            }
             BigDecimal elo = num(win, "elo\\\\\\\":");
             BigDecimal costPerTask = num(win, "costPerTask\\\\\\\":");
             Boolean jsonMode = null;
@@ -190,9 +197,19 @@ public class ArtificialAnalysisModelMetricsProvider extends AbstractModelMetrics
             BigDecimal cacheHit = num(win, "cacheHitPrice\\\\\\\":");
             BigDecimal cacheWrite = num(win, "cacheWritePrice\\\\\\\":");
             BigDecimal context = num(win, "contextWindowTokens\\\\\\\":");
+            // 速度/延迟：旧结构 median*，新结构 performance.outputSpeed / timeToFirstToken
             BigDecimal speed = num(win, "medianOutputTokensPerSecond\\\\\\\":");
+            if (speed == null) {
+                speed = num(win, "outputSpeed\\\\\\\":");
+            }
             BigDecimal ttft = num(win, "medianTimeToFirstTokenSeconds\\\\\\\":");
+            if (ttft == null) {
+                ttft = num(win, "timeToFirstToken\\\\\\\":");
+            }
             BigDecimal e2e = num(win, "medianEndToEndResponseTimeSeconds\\\\\\\":");
+            if (e2e == null) {
+                e2e = num(win, "timeToFirstAnswerToken\\\\\\\":");
+            }
             Boolean reasoning = null;
             String r = group1(win, "reasoningModel\\\\\\\":(true|false)");
             if (r != null) {
@@ -219,6 +236,12 @@ public class ArtificialAnalysisModelMetricsProvider extends AbstractModelMetrics
             String[] catInfo = catalog.get(slug);
             String displayName = catInfo != null ? catInfo[0] : slug;
             String creatorName = catInfo != null ? catInfo[1] : slug;
+            // 2026-12 新结构：creator 在模型记录内部、无 id 字段，形如
+            // \"creator\":{\"name\":\"MiniMax\",\"logo\":\"/img/logos/minimax.svg\"}
+            String creatorWin = group1(win, "creator\\\\\\\":\\{\\\\\"name\\\\\\\":\\\\\\\"([^\\\\\"]+)");
+            if (StringUtils.isNotEmpty(creatorWin)) {
+                creatorName = creatorWin;
+            }
             // 模型记录内的 creator.logo(每个模型记录都有,无 id 字段),catalog 作兜底
             String logoPath = group1(win, "logo\\\\\\\":\\\\\\\"([^\\\\]+)");
             if (logoPath == null && catInfo != null) {
@@ -339,6 +362,33 @@ public class ArtificialAnalysisModelMetricsProvider extends AbstractModelMetrics
             result.putIfAbsent(m.group(1), m.group(2));
         }
         return result;
+    }
+
+    /**
+     * 提取 scores 段里的分数（键为连字符小写）。
+     *
+     * <p>新结构把基准分数集中在 {@code \"scores\":{"aa-briefcase":1629,...}}，
+     * 按候选键依次尝试，命中即返回；都没有返回 {@code null}。</p>
+     *
+     * @param window 窗口文本
+     * @param keys   候选分数键（连字符形式，如 {@code mmmu-pro}）
+     * @return 分数，缺失返回 {@code null}
+     */
+    private BigDecimal scoreOf(String window, String... keys) {
+        // 先把转义形态反斜杠+引号 还原成引号，再按普通 JSON 键匹配（2026-12 结构）
+        String plain = window.replace("\\\"", "\"");
+        for (String key : keys) {
+            Matcher m = Pattern.compile("\"" + Pattern.quote(key)
+                    + "\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)").matcher(plain);
+            if (m.find()) {
+                try {
+                    return new BigDecimal(m.group(1)).setScale(4, RoundingMode.HALF_UP).stripTrailingZeros();
+                } catch (NumberFormatException e) {
+                    return null;
+                }
+            }
+        }
+        return null;
     }
 
     /**

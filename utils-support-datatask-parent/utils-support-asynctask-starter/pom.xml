@@ -1,0 +1,26 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-datatask-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-asynctask-starter</artifactId>
+    <description>异步任务执行底座: 状态机 + 任务链 + reactor 受理 + 虚拟线程执行 + 超时取消 + 重播冷却 + 过滤器链</description>
+
+    <dependencies>
+        <!-- 冷却闸门 CooldownGate / Backoff、时间轮 HashedWheelTimer、Json、IdUtils 等基础工具 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+
+        <!-- 任务受理与派发: Sinks 收录、flatMap 并发、虚拟线程 Scheduler -->
+        <dependency>
+            <groupId>io.projectreactor</groupId>
+            <artifactId>reactor-core</artifactId>
+        </dependency>
+    </dependencies>
+</project>

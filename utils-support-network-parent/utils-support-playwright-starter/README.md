@@ -49,7 +49,9 @@
 | `screenshot` | `PlaywrightScreenshot`（含 `ScreenshotConfig`） | URL 截图、长截图、加载等待、浏览器手动安装指引 |
 | `spider` | `PlaywrightFetcher` | 爬虫浏览器渲染抓取器（SPI `playwright`） |
 | `spider` | `PlaywrightParser` | 爬虫浏览器渲染解析器（SPI `playwright`） |
-| `browser` | `PlaywrightBrowserEngine`（含 `PlaywrightPageAdapter`） | 通用 `BrowserEngine` SPI 的 Playwright 实现 |
+| `browser` | `PlaywrightBrowserEngine` | 通用 `BrowserEngine` SPI 的本机 Playwright 实现（SPI `playwright`） |
+| `browser` | `HyperbrowserBrowserEngine` / `HyperbrowserSetting` | 通用 `BrowserEngine` SPI 的 Hyperbrowser 云端会话实现（SPI `hyperbrowser`） |
+| `browser` | `PlaywrightPageAdapter` | `BrowserPage` 适配器，本机与云端引擎共用一份页面逻辑 |
 | `qwen` | `QwenBrowserSession` / `QwenProxyChatClient` | 通义千问浏览器会话与逆向对话客户端（SPI `qwen-proxy`） |
 | `doubao` | `DoubaoBrowserSession` / `DoubaoProxyChatClient` | 豆包浏览器会话与逆向对话客户端（SPI `doubao-proxy`） |
 | `vidu` | `ViduBrowserSession` / `ViduProxyChatClient` | Vidu 浏览器会话与文生视频客户端（SPI `vidu-proxy`，仅 `generateVideo`） |
@@ -160,7 +162,7 @@ try (BrowserEngine engine = BrowserEngine.of("playwright")) {
 }
 ```
 
-> `BrowserEngine.of(name)` 定义在 common 的 `BrowserEngine` 接口中；`PlaywrightBrowserEngine` 在首次 `openPage` 时按需启动 Chromium，支持 `headless`、`args`、`executablePath`。注意：`fetchStream` 在该实现中抛出 `UnsupportedOperationException`；`setCookies` / `cookies()` 为空实现（源码注释说明本次 SPI 只用于解析/注册，未做细粒度 cookie 实现）。
+> `BrowserEngine.of(name)` 定义在 common 的 `BrowserEngine` 接口中；`PlaywrightBrowserEngine` 在首次 `openPage` 时按需启动 Chromium，支持 `headless`、`args`、`executablePath`。本机实现经 `PlaywrightPageAdapter` 提供与 `cdp` 引擎对齐的完整 `BrowserPage`：`fetchStream` 用页面内 `fetch` 逐片回传（事件协议与 `cdp` 引擎一致）、`setCookies` / `setCookiesForUrl` / `cookies()` / `clearCookies` 走 `BrowserContext` 的 Cookie API、`waitForResponse` 走 `page.waitForResponse`；输入族（`click(x,y)` / `type` / `pressKey` / `insertText`）与鼠标族（`mouseMove` / `mouseDown` / `mouseUp` / `mouseWheel`）走 Playwright 原生输入（isTrusted=true）；`onDialog` 经 `page.onDialog` 适配（重复注册自动替换，不会叠加）；`startScreencast` / `warmFrame` 经 CDP session（`Page.startScreencast` / 低成本截帧）实现，推流参数与 `cdp` 引擎共用 `chua.browser.screencast.*` 系统属性。
 
 ### 3.4 通义千问 / 豆包 Cookie 逆向对话
 
@@ -221,11 +223,49 @@ benchmark.run();   // 返回 BenchmarkSummary，并写出 HTML 报告
 
 指标口径与接口压测一致：总执行数、错误率、成功率、RPS（业务/秒）、平均耗时、标准差、p50 / p95 / p99 / p99.9、最大耗时；报告内含测试参数、测试点清单、最近一次运行的步骤明细与 Base64 内嵌业务截图。
 
+### 3.7 Hyperbrowser 云端浏览器
+
+`hyperbrowser` 与 `playwright` / `cdp` / `headless` 是同一 `BrowserEngine` SPI 下的并列实现：会话在 Hyperbrowser 云端创建，本地用 Playwright `connectOverCDP` 接入，因此出口 IP、TLS 指纹与浏览器版本都不在本机。
+
+```java
+import com.chua.common.support.browser.BrowserEngine;
+import com.chua.common.support.browser.BrowserOptions;
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.playwright.support.browser.HyperbrowserSetting;
+
+// 方式一：读系统属性 plugin.browser.hyperbrowser.api-key 或环境变量 HYPERBROWSER_API_KEY
+try (BrowserEngine engine = BrowserEngine.of("hyperbrowser")) {
+    // ...
+}
+
+// 方式二：显式配置（会话创建参数走 HyperbrowserSetting，不塞进 BrowserOptions）
+HyperbrowserSetting setting = HyperbrowserSetting.builder()
+        .apiKey("hb_xxx")
+        .timeoutMinutes(15)
+        .useStealth(true)
+        .build();
+try (BrowserEngine engine = ServiceProvider.of(BrowserEngine.class)
+        .getNewExtension("hyperbrowser", setting)) {
+    var page = engine.openPage(new BrowserOptions().setWidth(1440).setHeight(900));
+    page.navigate("https://example.com");
+    System.out.println(page.title());
+}
+```
+
+使用要点：
+
+- 会话按毫秒计费，`close()` 会先断开 Playwright 再调用 `PUT /api/session/{id}/stop`；创建成功但连接失败时会立刻停止会话，不留计费孤儿。
+- 会话到期或关闭最后一个页面后会被服务端回收，下一次 `openPage` 自动重建会话。
+- 云端固定无头，`BrowserOptions` 的 `headless` / `executablePath` / `userDataDir` / `userAgent` / `locale` / `timezoneId` 不生效，只取视口尺寸与 `launchTimeout`。
+- `BrowserOptions#setProxy(...)` 是本机代理地址，云端无法使用，传入直接抛 `IllegalArgumentException`；需要云端出口代理请用 `HyperbrowserSetting` 的 `useProxy` / `proxyCountry`。
+- 会话状态可用 `HyperbrowserBrowserEngine#getSessionId()` / `getLiveUrl()` 读取（需先窄化到实现类型）。
+- 本模块未提供真实 API Key，Hyperbrowser 侧的真实会话创建 / 出网行为**未实测**，仅完成契约实现与编译验证。
+
 ---
 
 ## 4. 配置项
 
-本模块为**零配置模块**：不引入 Spring Boot 自动配置，`src/main/resources` 下没有任何 properties/yml 配置文件，也没有可用的外部配置键。所有行为参数均通过 Java API 传入。
+本模块为**零配置模块**：不引入 Spring Boot 自动配置，`src/main/resources` 下没有任何 properties/yml 配置文件。所有行为参数均通过 Java API 传入；唯一例外是 `HyperbrowserSetting` 会按「系统属性 → 环境变量 → 默认值」的顺序读两个配置键（见 4.4），仍不依赖任何外部配置文件。
 
 ### 4.1 PlaywrightScreenshot.ScreenshotConfig（截图参数）
 
@@ -266,6 +306,28 @@ benchmark.run();   // 返回 BenchmarkSummary，并写出 HTML 报告
 - 深度思考 / 联网搜索：`thinking(boolean)` / `smartSearch(boolean)`；豆包的 `use_deep_think` / `use_auto_cot` 等也可经 `extraBody(Map)` 透传。
 - 浏览器侧固定参数（源码常量，不可配）：千问页面加载 60s、响应等待 120s；豆包启动/导航 60s、默认用户数据目录 `./.doubao_browser_data`；两者均带反检测启动参数（`--disable-blink-features=AutomationControlled` 等）与 Chrome/130 UA。
 
+### 4.4 HyperbrowserSetting（云端会话创建参数）
+
+只描述「创建会话」这一步；页面级参数（视口、连接超时）仍由 `BrowserOptions` 表达。
+
+| 参数 | 默认值 | 系统属性 / 环境变量 | 说明 |
+| --- | --- | --- | --- |
+| `apiKey` | 无（必填） | `plugin.browser.hyperbrowser.api-key` / `HYPERBROWSER_API_KEY` | 以 `x-api-key` 请求头下发 |
+| `baseUrl` | `https://api.hyperbrowser.ai` | `plugin.browser.hyperbrowser.base-url` / `HYPERBROWSER_BASE_URL` | 服务地址，结尾斜杠会被去掉 |
+| `timeoutMinutes` | `30` | — | 会话最长存活分钟数，创建时固定，取值 `1~1440` |
+| `useStealth` | `false` | — | 标准反检测 |
+| `solveCaptchas` | `false` | — | 自动尝试解决验证码（收费计划） |
+| `acceptCookies` | `false` | — | 自动接受站点 Cookie 提示 |
+| `adblock` | `false` | — | 拦截广告 |
+| `trackers` | `false` | — | 拦截追踪器 |
+| `region` | 无 | — | 会话区域，如 `us`，留空由服务端决定 |
+| `browserMemorySize` | 无 | — | `small` / `medium` / `large`，留空为 `small` |
+| `useProxy` | `false` | — | 给云端会话挂服务端代理 |
+| `proxyCountry` | 无 | — | 代理出口国家（ISO 3166-1 两位），`useProxy=true` 时生效 |
+| `requestTimeoutSeconds` | `30` | — | 创建 / 停止会话的 HTTP 超时 |
+
+`credentials`、`enableWebMcp`、`proxyRoutes`、`allowOut` / `denyOut`、`startFromSnapshot`、`browserArgs` 等仅创建时可传的参数当前不暴露，避免把未验证的行为写进配置面。
+
 ---
 
 ## 5. SPI 扩展点
@@ -280,8 +342,9 @@ benchmark.run();   // 返回 BenchmarkSummary，并写出 HTML 报告
 | `com.chua.common.support.ai.chat.ChatClient`（common-starter） | `qwen-proxy` | `QwenProxyChatClient` |
 | `com.chua.common.support.ai.chat.ChatClient`（common-starter） | `vidu-proxy` | `ViduProxyChatClient` |
 | `com.chua.common.support.browser.BrowserEngine`（common-starter） | `playwright` | `PlaywrightBrowserEngine` |
+| `com.chua.common.support.browser.BrowserEngine`（common-starter） | `hyperbrowser` | `HyperbrowserBrowserEngine` |
 
-`META-INF/extensions/com.chua.common.support.browser.BrowserEngine` 已登记 `playwright=...PlaywrightBrowserEngine`，`BrowserEngine.of("playwright")` 可直接取到实现；`@ConditionalOnClass` 保证 classpath 缺少 Playwright 时自动跳过。
+`META-INF/extensions/com.chua.common.support.browser.BrowserEngine` 已登记 `playwright=...PlaywrightBrowserEngine` 与 `hyperbrowser=...HyperbrowserBrowserEngine`，`BrowserEngine.of("playwright")` / `BrowserEngine.of("hyperbrowser")` 可直接取到实现；`@ConditionalOnClass` 保证 classpath 缺少 Playwright 时自动跳过。
 
 GraalVM native-image 配置（`META-INF/native-image/com.chua/utils-support-playwright-starter/`）：
 
@@ -315,4 +378,4 @@ utils-support-playwright-starter
 | `QwenChatResult` / `DoubaoChatResult` / `DoubaoConstants` | `utils-support-common-starter`（`browser.chat` 包） |
 | HTTP 静态抓取、代理、下载 | `utils-support-common-starter`（`network` 包）及对应 HTTP starter |
 | Spring Boot 自动配置、配置文件属性 | 无（本模块零配置，参数仅经 API 传入） |
-| 浏览器二进制分发 | 由 Playwright 依赖的下载机制负责，本模块不打包浏览器 |
+| 浏览器二进制分发 | 由 Playwright 依赖的下载机制负责，本模块不打包浏览器；仅用 `connectOverCDP`（`hyperbrowser`）或显式 `executablePath` 时无需本机浏览器，后台场景设 `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` 跳过自动下载 |

@@ -9,69 +9,254 @@
 
 ## 系统架构
 
+数据中台是「接入 → 管线 → 下沉 / 实时投递 → 查询」的单向数据面。控制面由 `DatalakeServer` 统一装配；接入适配器（webhook / mqtt / cdc）与查询客户端都是独立可选模块，宿主按需实例化或引入。
+
+### 1. 分层与模块依赖（编译期，按 pom 实测）
+
+```mermaid
+graph TD
+    subgraph base["基础契约（utils 底层）"]
+        COMMON["utils-support-common-starter<br/>ServiceProvider(SPI)、DispatcherProvider<br/>OffsetFlow、Engine / SqlExecutor"]
+        CHRONICLE["utils-support-chronicle-starter<br/>ChronicleDispatcherProvider"]
+        DATASYNC["utils-support-datasync-starter<br/>utils-support-datasync-agent-starter<br/>DataSyncServer、ReactorDataSyncExecutor"]
+    end
+
+    subgraph core["核心（服务端统一装配）"]
+        SINK["datalake-sink-starter<br/>SPI 契约 + 数据模型 + 管线引擎<br/>内置 log / statistic / realtime / jdbc"]
+        SUB["datalake-subscribe-starter<br/>Subscriber、Registry、SubscriberChannel"]
+        SERVER["datalake-starter<br/>DatalakeServer 装配 + DataSync 执行器"]
+    end
+
+    subgraph adapters["可选接入 / 查询（宿主实例化）"]
+        HOOK["datalake-webhook-starter<br/>HTTP 入站"]
+        MQTT["datalake-mqtt-starter<br/>MQTT 5 入站"]
+        CDC["datalake-cdc-starter<br/>MySQL binlog 入站"]
+        QUERY["datalake-query-starter<br/>HTTP 查询客户端 + 只读 Engine"]
+    end
+
+    SERVER --> COMMON
+    SERVER --> SINK
+    SERVER --> SUB
+    SERVER --> CHRONICLE
+    SERVER --> DATASYNC
+    SINK --> COMMON
+    SUB --> COMMON
+    SUB -.->|"provided：运行期由服务端/宿主提供"| SINK
+    HOOK --> COMMON
+    HOOK --> SINK
+    MQTT --> COMMON
+    MQTT -.->|"provided"| SINK
+    CDC --> COMMON
+    CDC -.->|"provided"| SINK
+    QUERY --> COMMON
+```
+
+| 模块 | compile 依赖 | provided / 三方 | 说明 |
+|---|---|---|---|
+| sink | common | lombok | 只定义契约与内置实现，不依赖其它 datalake 模块 |
+| subscribe | common | sink | 订阅端实现 `RealTimeChannel`，Sink 侧不反向依赖订阅模块 |
+| starter | common、sink、subscribe、datasync、datasync-agent、chronicle | — | 装配与 DataSync 执行器；当前 pom **没有** calcite 依赖 |
+| webhook | common、sink、jackson-databind | lombok | 基于 JDK `com.sun.net.httpserver.HttpServer` |
+| mqtt | common、paho mqttv5、jackson-databind | sink | MQTT 5.0 客户端 |
+| cdc | common、mysql-binlog-connector-java、jackson-databind | sink | binlog 客户端 |
+| query | common | lombok | 只做 HTTP 客户端，类路径不需要 `DataEnvelope` |
+
+> 依赖口径：`subscribe` / `mqtt` / `cdc` 对 `sink-starter` 是 `provided`，单独引入时必须由宿主（通常经 `datalake-starter`）带入契约类；`webhook-starter` 是 `compile` 依赖。`query-starter` 与服务端通过 HTTP 解耦，pom 未声明 `sink-starter`。
+
+### 2. 运行时拓扑
+
 ```mermaid
 flowchart TB
-    subgraph inbound["接入层 — 数据如何进来"]
+    subgraph IN["接入层（独立实例化，无 Spring 自动装配）"]
         direction LR
-        WH["WebhookInboundAdapter<br/>HTTP POST /api/datalake/webhook/{pipelineId}"]
-        MQA["MqttInboundAdapter<br/>订阅 MQTT Broker（paho v5）"]
-        CDC["MysqlCdcListener<br/>MySQL binlog CDC"]
-        DSS["DataSync 调度<br/>DatalakeExecutorManager"]
+        WH["WebhookInboundAdapter<br/>JDK HttpServer :8700<br/>POST /api/datalake/webhook/{pipelineId}<br/>/batch 与 /health"]
+        MQ["MqttInboundAdapter<br/>Paho MQTT v5<br/>自动重连 + 元数据注入"]
+        CD["MysqlCdcListener<br/>binlog 守护线程<br/>断点续读"]
+        DS["DataSync 调度<br/>DatalakeExecutorManager<br/>注回 DefaultDataSyncServer"]
+        CL["collect 输出节点<br/>CollectDatalakeExecutor<br/>（宿主 spring-support-collect）"]
+        HD["宿主直调<br/>pipelineEngine.execute"]
     end
 
-    subgraph control["控制面 — DatalakeServer"]
-        direction TB
-        BLD["DatalakeServerBuilder<br/>SPI 扫描注册 Sink、装配 Dispatcher 与 OffsetFlow"]
-        PM["PipelineManager<br/>DefaultPipelineManager（内存）/ JdbcPipelineManager（落库）"]
-        PE["DefaultPipelineEngine<br/>DSL 编译缓存 + Sink 顺序投递"]
-        SM["SinkManager"]
-        SUBM["SubscriberManager → SubscriberRegistry"]
+    subgraph CORE["控制面：DatalakeServer（datalake-starter）"]
+        BLD["DatalakeServerBuilder<br/>SPI 扫描 DataSink，显式注册优先"]
+        PM["PipelineManager<br/>DefaultPipelineManager / JdbcPipelineManager"]
+        PE["DefaultPipelineEngine<br/>DSL 编译缓存 + Sink 编译缓存"]
+        SM["SinkManager<br/>start/stop 单点隔离"]
+        SUBM["SubscriberManager<br/>SubscriberRegistry 门面"]
+        OFL["OffsetFlow<br/>默认文件存储，可换 OffsetStore"]
+        DISP["DispatcherProvider<br/>默认 Chronicle，仅 DataSync 使用"]
     end
 
-    subgraph sinks["下沉层 — DataSink（SPI）"]
+    subgraph SINKL["下沉层：DataSink（SPI）"]
         direction LR
-        LOG["LogSink<br/>type=log"]
-        STAT["StatisticSink<br/>type=statistic"]
-        RTS["RealTimeSink<br/>type=realtime"]
-        JDBC["JdbcSink<br/>type=jdbc"]
+        SLOG["LogSink<br/>type=log"]
+        SSTAT["StatisticSink<br/>type=statistic"]
+        SJDBC["JdbcSink<br/>type=jdbc"]
+        SRT["RealTimeSink<br/>type=realtime"]
     end
 
-    subgraph subs["订阅链路"]
-        direction TB
-        CH["RealTimeChannel（SPI）<br/>内置 SubscriberChannel"]
-        REG["SubscriberRegistry"]
-        SUB["Subscriber 业务订阅器<br/>OffsetFlow 持久化 offset"]
+    subgraph SUBS["实时投递：RealTimeChannel（SPI）"]
+        CHS["通道列表<br/>按实现类去重"]
+        SCH["SubscriberChannel<br/>@Spi(subscriber)"]
+        REG["SubscriberRegistry<br/>topic 交集过滤"]
+        SVR["Subscriber.onPush(PushPayload)<br/>成功后 advance offset"]
+        EVC["eventConsumer 直通<br/>绕过 PipelineEngine"]
     end
 
-    subgraph query["查询链路"]
-        direction LR
-        QE["HttpDatalakeQueryEngine"]
-        HC["DatalakeHttpClient"]
-        API["ApiServer（可选注入）"]
+    subgraph QRY["查询面（API 服务端不在本仓库）"]
+        QE["HttpDatalakeQueryEngine<br/>Engine + SqlExecutor，只读"]
+        QC["DefaultDatalakeHttpClient<br/>POST /query，text/plain"]
+        QAPI["数据湖 API 服务端<br/>返回 JSON 数组行"]
     end
 
     WH --> PE
-    MQA --> PE
-    CDC --> PE
-    DSS --> PE
-    BLD --> control
+    MQ --> PE
+    CD --> PE
+    CD -.->|"配置 eventConsumer 时"| EVC
+    DS --> PE
+    CL --> PE
+    HD --> PE
+    BLD --> PM
+    BLD --> PE
     PM --> PE
-    SM -.-> sinks
-    PE --> LOG
-    PE --> STAT
-    PE --> JDBC
-    PE --> RTS
-    RTS --> CH
-    CH --> REG
-    REG --> SUB
-    QE --> HC
-    HC --> API
+    PE --> SLOG
+    PE --> SSTAT
+    PE --> SJDBC
+    PE --> SRT
+    SRT --> CHS
+    CHS --> SCH
+    SCH --> REG
+    REG --> SVR
+    SVR --> OFL
+    SUBM -.-> REG
+    DISP -.-> DS
+    QE --> QC
+    QC --> QAPI
 ```
 
-扩展点（详见[扩展插件的实现和集成](#扩展插件的实现和集成)）：`DataSink`（数据下沉）、`RealTimeChannel`（实时投递通道）、`ActiveCollector` + `DataHandler`（自定义采集协议）、`Subscriber`（业务订阅器）。
+### 3. 管线执行与状态（DefaultPipelineEngine）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant IN as 接入适配器 / 宿主
+    participant PE as DefaultPipelineEngine
+    participant PM as PipelineManager
+    participant SK as DataSink
+
+    IN->>PE: execute(pipelineId, DataEnvelope)
+    PE->>PE: envelope 为空直接返回
+    PE->>PM: getCompiledPipeline(id)
+    alt 编译缓存未命中
+        PM->>PM: Json.fromJson(dsl) 并回填缓存
+    end
+    PM-->>PE: PipelineConfig
+    Note over PE: 无 default 阶段 / DSL 缺失 → 直接返回，state 不变
+    PE->>PE: 读 sinkCompileCache，未命中 compileSinks
+    loop 按 DSL 顺序
+        PE->>SK: write(envelope, config)
+        SK-->>PE: true → SINK_OK / false 或异常 → SINK_FAIL
+        PE->>PE: addTrace + setState
+    end
+    Note over PE: 单个 Sink 失败不中断其余；<br/>state 只保留最后一次结果，<br/>整条是否全部成功要看 trace 计数
+```
+
+关键行为（源码实测）：
+
+| 场景 | 行为 |
+|---|---|
+| `envelope == null` | 直接返回，不产生 trace |
+| 管线 DSL 不存在 / 解析失败 / 无 `default` 阶段 | 直接返回，`state` 保持原值 |
+| 某个 `sink[].type` 缺失或未注册 | 跳过该 Sink，本次编译标记为「不完整」且**不写缓存**，晚注册后下次执行自动生效 |
+| 阶段声明了 Sink 但一个都没解析到 | 追加 `[Sink][ERROR] no sink resolved` 并置 `SINK_FAIL` |
+| 单条数据命中多个 Sink | 依次执行；`state` 会被后续 Sink 覆盖，判断整条结果应看 trace 中 `[Sink] written to type=` 数量与是否存在 `[Sink][ERROR]`（`CollectDatalakeExecutor` 即按此判定） |
+
+### 4. 实时投递与订阅（至少一次）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant PE as DefaultPipelineEngine
+    participant RTS as RealTimeSink
+    participant CH as RealTimeChannel
+    participant REG as SubscriberRegistry
+    participant SUB as Subscriber
+    participant OF as OffsetFlow
+
+    PE->>RTS: write(envelope, config)
+    Note over RTS: topics 以 log 开头 → 视为日志型，直接返回 true
+    RTS->>RTS: 取通道列表；为空则 SPI 重新发现并按实现类去重
+    RTS->>CH: deliver(envelope) 逐个通道
+    CH->>REG: SubscriberChannel.dispatch(envelope)
+    REG->>REG: topics 过滤（空订阅 = 全量；非空需交集）
+    REG->>SUB: onPush(PushPayload.of(id, envelope))
+    SUB->>SUB: consumer.accept(envelope)
+    SUB->>OF: advance() 仅在消费成功后推进
+    Note over REG,OF: 单个订阅器抛异常只影响自己，位点不推进、可重投
+    Note over RTS: 无通道或全部拒收 → false → 引擎记 SINK_FAIL
+```
+
+补充口径：
+
+- `PushPayload.offset` 取 `envelope.timestamp`（受理时刻，毫秒），不是队列偏移号；`pushBatch` 内部 `concatMap` 串行消费，避免快的先推进位点。
+- 实时通道按 `channel.getClass().getName()` 去重：同一实现可能同时被「SPI 文件登记名」和「注解别名」解析出来，不去重会重复投递。
+- **topic 路由现状**：只有 collect 输出节点会写 `topics=collect`；Webhook / MQTT / CDC / DataSync 构造的信封都不带 topics。因此声明了 topics 的订阅器收不到这些入口的数据，只有全量订阅器（空 topics）能收到。
+
+### 5. 缓存与失效
+
+| 缓存 | 位置 | 写入时机 | 失效条件 |
+|---|---|---|---|
+| DSL 原文 `store` | `DefaultPipelineManager` | `savePipeline` | `deletePipeline` |
+| 编译后 `PipelineConfig` | `DefaultPipelineManager.compiledCache` | `savePipeline` 同步编译；读未命中时回填 | `deletePipeline` / `clearCompiledCache()` |
+| Sink 编译数组 | `DefaultPipelineEngine.sinkCompileCache` | 首次 `execute` 且全部 Sink 已解析 | 重新 `savePipeline` 触发 `invalidateSinkCache`；`invalidateAllSinkCache()` |
+| 实时通道列表 | `RealTimeSink.channels`（volatile） | 首次 `start()`；运行期列表为空时重发现 | 无显式失效（SPI 动态增删依赖「列表为空」重建） |
+
+`JdbcPipelineManager` 在上述内存缓存之上做写穿：`savePipeline`/`deletePipeline` 先落库（失败即抛，内存不产生幻影数据），再更新内存；构造时建表并全表预载，数据库不可达时**降级为纯内存**并记录 error（不阻断启动）。
+
+### 6. 生命周期
+
+```text
+DatalakeServerBuilder.build()
+  ├─ pipelineManager 缺省 → new DefaultPipelineManager()
+  ├─ dispatcher 缺省 → ChronicleDispatcherProvider(dataPath=datalake-dispatch).start()
+  ├─ offsetFlow 缺省 → OffsetFlow.create().start()
+  ├─ SPI 扫描 DataSink → putIfAbsent(type, sink)（显式 registerSink 优先）
+  ├─ new DefaultPipelineEngine(manager, sinkRegistry, dispatcher)
+  ├─ new SinkManager(sinkRegistry) / new SubscriberManager()
+  └─ DataSyncServer 是 DefaultDataSyncServer 时：
+       DatalakeExecutorManager(engine, sinkRegistry, dispatcher) → setExecutorManager
+
+DatalakeServer.start()  幂等：SinkManager.start → SubscriberManager.start → apiServer.start（未注入则不开端口）
+DatalakeServer.stop()   幂等：apiServer.stop → SubscriberManager.stop（清空注册表）→ SinkManager.stop
+                              → dispatcher.close → offsetFlow.close
+```
+
+### 7. 查询面
+
+`datalake-query-starter` 是**只读**适配器，不参与数据面：
+
+```text
+HttpDatalakeQueryEngine（实现 Engine）
+  └─ HttpSqlExecutor（实现 SqlExecutor）
+       └─ DefaultDatalakeHttpClient
+            └─ POST {baseUrl}/query  (Content-Type: text/plain)
+                 └─ 响应必须是 JSON 数组，每个元素是对象 → List<Map<String,Object>>
+```
+
+- `addDataSource` / `store` / Lambda 增删改 / `meta()` 一律 `UnsupportedOperationException`；`supportsMeta=false`、`getDialect=null`。
+- `?` 绑定参数与 `batch` 被显式拒绝（端点没有参数通道）；`queryPage` 是**整表取回后客户端切片**，`total` 为实际行数。
+- 非 2xx 抛 `IOException`（响应体回显 ≤512 字符）；响应不是 JSON 数组抛 `IllegalArgumentException`，不会用空列表冒充「没有数据」。
+
+### 8. 与宿主的关系
+
+本仓库只提供数据面与服务端装配，**不注册任何 HTTP 端口**（除 Webhook 适配器自身监听的 8700）。Spring 宿主侧由 `spring-support-parent-starter` 的 `spring-support-datalake-starter` 负责：`datalake.enabled=true` 时条件装配 `DatalakeServer` 与 `/v2/datalake/**` 管理端点，有唯一 `DataSource` 时装配 `JdbcPipelineManager`（表 `sys_datalake_pipeline`）。collect 的 `CollectDatalakeExecutor` 也以 `datalake.enabled=true` 为条件向宿主已有的 `DatalakeServer` 投递。
+
+扩展点（详见[扩展插件的实现和集成](#扩展插件的实现和集成)）：`DataSink`（数据下沉）、`RealTimeChannel`（实时投递通道）、`ActiveCollector` + `DataHandler`（自定义采集协议）、`Subscriber`（业务订阅器）。类级细节、失败语义与各适配器字段见 [`架构图.md`](架构图.md)。
 
 > 口径说明：当前版本引擎执行「受理 → Sink 投递」主链路；管线 DSL 中的
 > `filter` / `parser` / `cleaner` / `standardizer` 为预留扩展位，暂不参与执行。
+> `DispatcherProvider` 只用于 DataSync 的跨进程 topic（Chronicle），`DefaultPipelineEngine` 的 dispatcher 参数当前保留未用；Sink 不经 dispatcher 发布。
+> 内置 4 个 Sink 的 `getDataSource()` 均返回 `null`，本仓库不做 Calcite 聚合；查询面由外部 API 服务端提供。
 
 ## 数据接入方式
 
@@ -79,51 +264,86 @@ flowchart TB
 |---|---|---|---|
 | **Webhook 推送** | `WebhookInboundAdapter` | 外部 → 服务端 | `POST /api/datalake/webhook/{pipelineId}`（单条）与 `/batch`（批量）；应答状态码反映管线真实结果（`SINK_OK` 才是 200）。默认只绑 `127.0.0.1`，对外暴露必须配 `token` |
 | **MQTT 订阅** | `MqttInboundAdapter` | 服务端 → Broker | MQTT 5.0（paho v5）；JSON 对象直接解析，数组/标量/非 JSON 文本包成 `{"payload": 原文}` |
-| **MySQL CDC** | `MysqlCdcListener` | 服务端 → 数据库 | 监听 MySQL binlog 变更进入管线 |
-| **DataSync 调度** | `DatalakeExecutorManager` | 服务端内部 | 注入 `DefaultDataSyncServer`，与数据湖共享 `DispatcherProvider` |
+| **MySQL CDC** | `MysqlCdcListener` | 服务端 → 数据库 | 读 MySQL binlog 行变更；`tableId` / `tableFilter` 过滤（同时设置取交集），`checkpoint` 在投递成功后回传位点；可配 `eventConsumer` 直通、绕过管线；至少一次 |
+| **DataSync 调度** | `DatalakeExecutorManager` | 服务端内部 | 注入 `DefaultDataSyncServer`，与数据湖共享 `DispatcherProvider`（Chronicle topic：服务端 `server-{agentId}`、客户端 `consumer-{agentId}-{sinkId}`） |
+| **采集引擎输出** | `CollectDatalakeExecutor`（宿主 `spring-support-collect`） | 服务端内部 | 采集节点把对象/集合逐条投递到已保存管线，按 trace 校验每个 Sink 都成功；`topics=collect` |
 | **宿主直调** | `PipelineEngine.execute(pipelineId, envelope)` | 进程内 | 宿主业务代码直接构造 `DataEnvelope` 投递 |
+
+### 可选适配器的装配归属
+
+Webhook / MQTT / CDC 是**宿主自行实例化的可选适配器**，本仓库不自动装配（无 `@AutoConfiguration`、无 SPI 登记）；DataSync 与 collect 则由宿主装配自动接入。前三个拿到同一个 `PipelineEngine` 即可工作：
+
+```java
+DatalakeServer server = DatalakeServerBuilder.builder().build();
+server.start();
+PipelineEngine engine = server.getPipelineEngine();
+
+// Webhook：自己监听 HTTP 端口（默认 127.0.0.1:8700）
+WebhookInboundAdapter.builder().pipelineEngine(engine).token("secret").build().start();
+
+// MQTT 5：订阅外部 Broker，不监听端口
+MqttInboundAdapter.builder()
+        .brokerUrl("tcp://host:1883")
+        .topic("sensor/+/data")
+        .pipelineId("sensor-pipeline")
+        .pipelineEngine(engine)
+        .build().start();
+
+// MySQL CDC：读 binlog，不监听端口
+MysqlCdcListener.builder()
+        .host("127.0.0.1").port(3306)
+        .username("datalake").password("xxx")   // 需 REPLICATION SLAVE 权限
+        .serverId(1001)                          // 集群内唯一
+        .pipelineId("order-pipeline")
+        .pipelineEngine(engine)
+        .tableFilter("order_db.t_order")
+        .build().start();
+```
+
+| 模块 | 仓库内装配方 | 现状 |
+|---|---|---|
+| webhook | 无 | 自带 JDK HttpServer，宿主 `new + start` 即用 |
+| mqtt | 无 | 仓库内**零消费方**；功能与 `utils-support-middleware-parent/utils-support-mqtt-starter`（MQTT 3.1.1 服务端/客户端/分发器）部分重叠，本模块是 Paho **v5** 入站适配器 |
+| cdc | `spring-support-datapool-starter`（eventConsumer 模式） | 通用 MySQL binlog 行事件源；另可接 `pipelineEngine` 进入数据湖管线 |
+| DataSync | `datalake-starter` | `DefaultDataSyncServer` 注入执行器管理器，自动接管 |
+| collect | `spring-support-collect-starter` | `datalake.enabled=true` 时作为采集输出节点自动投递 |
 
 ## 模块结构
 
 ```
 utils-support-datalake-parent
-├── utils-support-datalake-sink-starter      ← SPI 契约 + 数据模型 + 管线引擎 + 4 个内置 Sink
-├── utils-support-datalake-starter           ← 服务端装配（DatalakeServer/Builder、SinkManager、SubscriberManager、执行器）
-├── utils-support-datalake-webhook-starter   ← Webhook HTTP 入站适配器
-├── utils-support-datalake-mqtt-starter      ← MQTT 入站适配器
-├── utils-support-datalake-cdc-starter       ← MySQL CDC 监听
-├── utils-support-datalake-subscribe-starter ← 订阅端（Subscriber / Registry / Channel）
-└── utils-support-datalake-query-starter     ← 查询客户端与 HTTP 查询引擎
+├── 核心（由 DatalakeServer 统一装配）
+│   ├── utils-support-datalake-sink-starter      ← SPI 契约 + 数据模型 + 管线引擎 + 4 个内置 Sink
+│   ├── utils-support-datalake-subscribe-starter ← 订阅端（Subscriber / Registry / Channel）
+│   └── utils-support-datalake-starter           ← 服务端装配（DatalakeServer/Builder、SinkManager、SubscriberManager、执行器）
+└── 可选接入 / 查询（宿主实例化，本仓库不自动装配）
+    ├── utils-support-datalake-webhook-starter   ← Webhook HTTP 入站适配器
+    ├── utils-support-datalake-mqtt-starter      ← MQTT 5 入站适配器（仓库内暂无装配方）
+    ├── utils-support-datalake-cdc-starter       ← MySQL binlog 行事件源（管线 / eventConsumer 双出口）
+    └── utils-support-datalake-query-starter     ← 查询客户端与 HTTP 查询引擎
 ```
 
 编写扩展实现只需依赖 `utils-support-datalake-sink-starter` 中的 SPI 契约，无需依赖服务端装配模块。
 
-## 数据流
+## 端到端数据流
 
-```mermaid
-sequenceDiagram
-    participant IN as 接入适配器<br/>(Webhook/MQTT/CDC/DataSync)
-    participant PE as DefaultPipelineEngine
-    participant SK as 存储 Sink<br/>(Jdbc/Log/Statistic)
-    participant RTS as RealTimeSink
-    participant CH as RealTimeChannel<br/>(SubscriberChannel)
-    participant SUB as Subscriber
-
-    IN->>PE: execute(pipelineId, DataEnvelope)
-    PE->>PE: 读取管线配置（编译缓存优先，未命中编译 DSL）
-    loop 按配置顺序投递各 Sink
-        PE->>SK: write(envelope, config)
-        SK-->>PE: true=SINK_OK / false或异常=SINK_FAIL
-    end
-    PE->>RTS: write(envelope, config)
-    RTS->>CH: deliver(envelope)
-    CH->>SUB: SubscriberRegistry.dispatch → onPush(PushPayload)
-    Note over SUB: onPush 抛异常则 offset 不推进，该条可重投
+```text
+外部数据 / 进程内数据
+  → 接入适配器（Webhook / MQTT / CDC / DataSync / collect / 宿主直调）
+  → DataEnvelope { parsed, pipelineId, topics, timestamp, traceId, trace }
+  → DefaultPipelineEngine.execute(pipelineId, envelope)
+  → 按 DSL 顺序逐个 DataSink.write()
+       ├─ jdbc      → 参数化 INSERT（表名/列名白名单，值全部占位符绑定）
+       ├─ log       → 日志输出（审计）
+       ├─ statistic → 内存 LongAdder 计数（total / countOf）
+       └─ realtime  → RealTimeChannel(S) → SubscriberRegistry → Subscriber
+  → 存储型 Sink 可经 getDataSource() 暴露数据源（当前 4 个内置实现均返回 null）
 ```
 
 - `DataEnvelope` 携带 `parsed`（业务数据）、`pipelineId`、`topics`（路由过滤，`log` 前缀视为日志型）、`timestamp`（受理时刻，即订阅 offset 取值）、`traceId` 与 `trace` 轨迹。
 - 单个 Sink 失败不影响其余 Sink；`write` 返回 `false` 或抛异常记为 `SINK_FAIL`。
-- 订阅器必须登记进 `SubscriberRegistry` 才会被投递链路命中。
+- 订阅器必须登记进 `SubscriberRegistry` 才会被投递链路命中；投递失败位点不推进。
+- 管线执行与订阅投递的时序、缓存与失败语义见上文「系统架构 §3、§4」。
 
 ## 模块说明
 
@@ -131,9 +351,9 @@ sequenceDiagram
 |---|---|
 | **utils-support-datalake-sink-starter** | SPI 契约（`DataSink` / `AccessSink` / `RealTimeChannel` / `ActiveCollector` / `PipelineEngine` / `PipelineManager`）、数据模型（`DataEnvelope` / `PipelineState`）、`DefaultPipelineEngine` 与管线管理器、4 个内置 Sink |
 | **utils-support-datalake-starter** | 服务端装配：`DatalakeServer` / `DatalakeServerBuilder`、`SinkManager` / `SubscriberManager`、`DatalakeExecutorManager`（对接 DataSync） |
-| **utils-support-datalake-webhook-starter** | HTTP 入站适配器（单条/批量推送、健康检查、token 校验） |
-| **utils-support-datalake-mqtt-starter** | MQTT 5.0 入站适配器（Broker 订阅 → 管线） |
-| **utils-support-datalake-cdc-starter** | MySQL CDC 监听（binlog → 管线） |
+| **utils-support-datalake-webhook-starter** | HTTP 入站适配器（单条/批量推送、健康检查、token 校验）；宿主实例化，自带 JDK HttpServer |
+| **utils-support-datalake-mqtt-starter** | MQTT 5.0 入站适配器（Broker 订阅 → 管线）；宿主实例化，仓库内暂无装配方 |
+| **utils-support-datalake-cdc-starter** | MySQL binlog 行事件源：管线投递或 `eventConsumer` 直通（datapool CDC 同步在用） |
 | **utils-support-datalake-subscribe-starter** | 订阅端：`Subscriber` / `SubscriberRegistry` / `SubscriberChannel`（`RealTimeChannel` 默认实现）/ `RealTimeDatalakeSubscriber` |
 | **utils-support-datalake-query-starter** | 查询：`DatalakeHttpClient` / `HttpDatalakeQueryEngine`（实现通用 `Engine` 接口，经 HTTP 调数据湖 API 服务端） |
 
@@ -153,8 +373,9 @@ com.chua.datalake.support.spi.sink.DataSink
 
 ```
 com.chua.datalake.support.spi.sink.AccessSink（仅标记，继承 DataSink）
-  实现它的 Sink 会被 DispatcherProvider 绑定到 topic "#"：
-  每条数据即时感知、无落盘（LogSink / RealTimeSink / StatisticSink 均属此类）。
+  标记「无落盘、即时处理」型 Sink：getDataSource() 返回 null，
+  SinkManager.storeSinks() 会排除它们；引擎仍按 DSL 顺序直接调用 write()。
+  内置 LogSink / RealTimeSink / StatisticSink 均属此类。
 ```
 
 ### RealTimeChannel — 实时投递通道
@@ -411,7 +632,7 @@ public class AlarmSubscriber implements Subscriber {
 ### 7. Spring 宿主集成
 
 1. **引入依赖**：宿主按需依赖 `utils-support-datalake-starter`（服务端核心）与 `webhook` / `mqtt` / `cdc` / `subscribe` / `query` 子模块；
-2. **开启开关**：宿主配置 `datalake.enabled=true`，api 仓 `DatalakeAutoConfiguration` 构建并同步启动 `DatalakeServer`（该装配不注入 API 服务端，不开设任何 HTTP 端口；需要查询面时经 `DatalakeServerBuilder.apiServer(Server)` 自行注入）；
+2. **开启开关**：宿主配置 `datalake.enabled=true`，由 `spring-support-parent-starter` 的 `spring-support-datalake-starter`（`DatalakeManageAutoConfiguration`）构建并同步启动 `DatalakeServer`（不注入 API 服务端、不开设独立 HTTP 端口；需要查询面时经 `DatalakeServerBuilder.apiServer(Server)` 自行注入）；
 3. **管线落库**：宿主存在 `DataSource` 且未自定义 `PipelineManager` 时，`DatalakeManageAutoConfiguration` 自动装配 `JdbcPipelineManager`，管线配置落库 `sys_datalake_pipeline`，重启不丢；
 4. **管理端点**：`DatalakeManageController` 暴露 `/v2/datalake/**`（鉴权走宿主统一接口鉴权）：
    - `GET /v2/datalake/pipelines`、`GET /v2/datalake/pipelines/{id}` — 管线查询（含 DSL 原文与运行计数）
@@ -425,20 +646,19 @@ public class AlarmSubscriber implements Subscriber {
 
 | 中间件 | 集成点 | 说明 |
 |---|---|---|
-| Kafka | `KafkaDispatcherProvider`（`utils-support-kafka-starter`） | 作为 `DispatcherProvider` 注入 `DatalakeServerBuilder`，替代默认实现 |
-| RabbitMQ | `RabbitmqDispatcherProvider`（`utils-support-rabbitmq-starter`） | 同上 |
-| Chronicle | `ChronicleDispatcherProvider`（默认） | 基于共享目录的跨进程分发，`dataPath` 指定目录 |
+| Chronicle | `ChronicleDispatcherProvider`（默认） | Builder 内部按 `dataPath` 创建并 `start()`；只用于 DataSync 的跨进程 topic，不参与 Sink 投递 |
+| Kafka / RabbitMQ | `utils-support-kafka-starter` / `-rabbitmq-starter` | **未接入本仓库**：`DatalakeServerBuilder` 没有 dispatcher setter；管线执行直接调用 Sink，不经 DispatcherProvider |
 | MQTT | `MqttInboundAdapter`（datalake-mqtt-starter） | 订阅 Broker → 管线 |
 | MySQL | `MysqlCdcListener` / `JdbcSink` / `JdbcPipelineManager` | CDC 接入、数据落盘、管线配置持久化 |
 | HTTP | `WebhookInboundAdapter`（datalake-webhook-starter） | 外部系统推送 |
-| 数据同步 | `DataSyncServer` + `DatalakeExecutorManager` | 与 datasync 共享 DispatcherProvider 与执行器 |
+| 数据同步 | `DataSyncServer` + `DatalakeExecutorManager` | 与 datasync 共享 Chronicle DispatcherProvider 与执行器 |
 | 查询 | `DatalakeHttpClient` / `HttpDatalakeQueryEngine`（datalake-query-starter） | 实现通用 `Engine` 接口，经 HTTP 走数据湖 API |
 
 ## 参考实现
 
 | 想了解 | 看这个类 |
 |---|---|
-| 最简 Sink（AccessSink，纯转发） | `com.chua.datalake.support.sink.LogSink` |
+| 最简 Sink（AccessSink，无落盘，仅打印） | `com.chua.datalake.support.sink.LogSink` |
 | 存储型 Sink（表名/列名白名单 + 参数化写入） | `com.chua.datalake.support.sink.JdbcSink` |
 | 实时投递链路 | `RealTimeSink` → `SubscriberChannel` → `SubscriberRegistry` |
 | DSL 编译缓存与 Sink 投递语义 | `com.chua.datalake.support.engine.DefaultPipelineEngine` |

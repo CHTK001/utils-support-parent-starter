@@ -33,7 +33,7 @@ import java.util.concurrent.locks.ReentrantLock;
  *       .build();
  *
  *   ObjectFactory<Connection> factory = new ObjectFactory<>() {
- *       public Connection create() { return DriverManager.getConnection(url); }
+ *       public Connection create() { return JdbcUtils.getConnection(url); }
  *       public void destroy(Connection c) { c.close(); }
  *       public boolean validate(Connection c) { return !c.isClosed(); }
  *   };

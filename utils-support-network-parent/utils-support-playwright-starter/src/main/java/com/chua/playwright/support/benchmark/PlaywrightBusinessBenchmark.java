@@ -643,7 +643,13 @@ public class PlaywrightBusinessBenchmark {
                 launchOptions.setExecutablePath(Path.of(executablePath));
             }
             try (Browser browser = playwright.chromium().launch(launchOptions)) {
-                ExecutorService pool = Executors.newFixedThreadPool(concurrency);
+                ExecutorService pool = new java.util.concurrent.ThreadPoolExecutor(
+                        concurrency, concurrency, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                        new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
+                    Thread t = new Thread(r, "playwright-benchmark");
+                    t.setDaemon(true);
+                    return t;
+                });
                 CountDownLatch ready = new CountDownLatch(concurrency);
                 CountDownLatch start = new CountDownLatch(1);
                 CountDownLatch done = new CountDownLatch(concurrency);

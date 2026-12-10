@@ -1,6 +1,7 @@
 package com.chua.filestorage.support.preview.provider;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.filestorage.support.preview.FileStoragePreviewProvider;
@@ -8,7 +9,6 @@ import com.chua.filestorage.support.preview.PreviewResult;
 
 import java.io.IOException;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
@@ -69,7 +69,7 @@ public class ParquetPreviewProvider implements FileStoragePreviewProvider {
      */
     private String previewParquet(String path, long fileSize) throws SQLException {
         String sqlPath = "'" + path + "'";
-        try (Connection conn = DriverManager.getConnection("jdbc:duckdb:");
+        try (Connection conn = JdbcUtils.getConnection("jdbc:duckdb:");
              Statement stmt = conn.createStatement()) {
             // 读取列名
             // sqlPath 为代码内生成的临时文件绝对路径（Files.createTempFile），非外部输入

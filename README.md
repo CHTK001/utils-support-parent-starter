@@ -204,7 +204,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-baidu-starter](utils-support-cloud-parent/utils-support-baidu-starter/README.md)：百度 BOS、短信与文心 AI 接口。
 - [utils-support-bilibili-starter](utils-support-cloud-parent/utils-support-bilibili-starter/README.md)：Index-Translate 翻译客户端。
 - [utils-support-claude-starter](utils-support-cloud-parent/utils-support-claude-starter/README.md)：Anthropic Claude 对话。
-- [utils-support-cloudflare-starter](utils-support-cloud-parent/utils-support-cloudflare-starter/README.md)：Cloudflare D1 与 DNS 管理。
+- [utils-support-cloudflare-starter](utils-support-cloud-parent/utils-support-cloudflare-starter/README.md)：Cloudflare API v4 全量客户端（Zone/DNS/D1/KV/R2/Workers/Pages/Tunnel/User/Cache）、D1 引擎与 DNS 管理。
 - [utils-support-dingding-starter](utils-support-cloud-parent/utils-support-dingding-starter/README.md)：钉钉 Bot、AI 助理与消息推送。
 - [utils-support-doubao-starter](utils-support-cloud-parent/utils-support-doubao-starter/README.md)：火山方舟 Ark 对话。
 - [utils-support-feishu-starter](utils-support-cloud-parent/utils-support-feishu-starter/README.md)：飞书 Bot 与事件接收。
@@ -266,7 +266,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-undertow-starter](utils-support-middleware-parent/utils-support-undertow-starter/README.md)：嵌入式 Undertow 容器。
 - [utils-support-zookeeper-starter](utils-support-middleware-parent/utils-support-zookeeper-starter/README.md)：ZooKeeper 服务发现。
 
-### 扩展工具（22）
+### 扩展工具（23）
 
 父模块：[utils-support-extra-parent](utils-support-extra-parent/README.md)。
 
@@ -291,6 +291,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-serialize-starter](utils-support-extra-parent/utils-support-serialize-starter/README.md)：Kryo、JSON、Java 序列化适配。
 - [utils-support-tika-starter](utils-support-extra-parent/utils-support-tika-starter/README.md)：Tika 文档文本提取。
 - [utils-support-video-processor-starter](utils-support-extra-parent/utils-support-video-processor-starter/README.md)：Rust JNI 视频转 HLS。
+- [utils-support-tinypinyin-starter](utils-support-extra-parent/utils-support-tinypinyin-starter/README.md)：TinyPinyin 汉字转拼音 SPI 实现。
 - [utils-support-zstd-starter](utils-support-extra-parent/utils-support-zstd-starter/README.md)：Zstd 流压缩 SPI；**未登记**。
 
 ### 运行时与插桩（8）

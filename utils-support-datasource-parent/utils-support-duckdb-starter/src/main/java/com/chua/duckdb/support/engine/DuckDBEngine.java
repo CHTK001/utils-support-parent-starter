@@ -1,6 +1,7 @@
 package com.chua.duckdb.support.engine;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.lang.datasource.dialect.Dialect;
 import com.chua.common.support.lang.datasource.engine.Engine;
@@ -254,7 +255,7 @@ public class DuckDBEngine extends JdbcEngine {
             }
             Connection current = sharedConnection;
             if (current == null || current.isClosed()) {
-                Connection opened = DriverManager.getConnection(jdbcUrl, username, password);
+                Connection opened = JdbcUtils.getConnection(jdbcUrl, username, password);
                 sharedConnection = opened;
                 sharedHandle = closeIgnoredHandle(opened);
             }

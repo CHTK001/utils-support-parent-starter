@@ -1,5 +1,6 @@
 package com.chua.calcite.support.conversion;
 
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.datasource.support.engine.DataSourceConversion;
 import com.chua.datasource.support.engine.DataSourceEnvironment;
@@ -10,7 +11,6 @@ import org.apache.calcite.schema.SchemaPlus;
 import javax.sql.DataSource;
 import java.io.PrintWriter;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -135,7 +135,7 @@ public class CalciteDataSourceConversion implements DataSourceConversion {
         public Connection getConnection() throws SQLException {
             Properties info = new Properties();
             info.put(CALCITE_LEX, CALCITE_LEX_MYSQL);
-            Connection connection = DriverManager.getConnection(CALCITE_URL, info);
+            Connection connection = JdbcUtils.getConnection(CALCITE_URL, info);
             CalciteConnection calciteConn = connection.unwrap(CalciteConnection.class);
             SchemaPlus rootSchema = calciteConn.getRootSchema();
 

@@ -441,7 +441,7 @@ public class BenchmarkReportServerFilter implements ServerFilter, ReactiveServer
         if (intervalSec <= 0 || scheduler != null) {
             return;
         }
-        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
+        ScheduledExecutorService executor = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
             Thread t = new Thread(r, "server-benchmark-report");
             t.setDaemon(true);
             return t;

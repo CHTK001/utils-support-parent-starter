@@ -1,5 +1,6 @@
 package com.chua.duckdb.support.sink;
 
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.lang.datasource.engine.EngineDataSource;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.datalake.support.model.DataEnvelope;
@@ -7,7 +8,6 @@ import com.chua.datalake.support.spi.sink.DataSink;
 import lombok.extern.slf4j.Slf4j;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.util.Map;
@@ -90,7 +90,7 @@ public class DuckDbLogSink implements DataSink {
     @Override
     public void start() {
         try {
-            connection = DriverManager.getConnection(jdbcUrl);
+            connection = JdbcUtils.getConnection(jdbcUrl);
             try (Statement stmt = connection.createStatement()) {
                 stmt.execute(TABLE_DDL);
             }

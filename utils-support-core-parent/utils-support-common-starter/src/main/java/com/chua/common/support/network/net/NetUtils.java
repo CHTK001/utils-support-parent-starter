@@ -364,6 +364,132 @@ public final class NetUtils {
     }
 
     /**
+     * 解析目标站点可用的 favicon / 触屏图标地址（供自定义供应商自动取图标）。
+     *
+     * <p>做法：按 {@code baseUrl} 解析主机与端口，依次探测
+     * {@code /favicon.ico}、{@code /apple-touch-icon.png}、{@code /favicon.png}，
+     * 命中 2xx/3xx 即返回该绝对地址；同时尝试去掉一级子域（{@code api.foo.com → foo.com}）
+     * 以覆盖「API 子域无图标、主站有图标」的常见情况。全部探测失败返回 {@code null}。</p>
+     *
+     * <p>本方法会发起真实网络请求（每个候选一次短连接），调用方应仅在保存渠道等低频场景使用，
+     * 并自行决定超时；{@code timeoutMillis <= 0} 时按 1200ms。</p>
+     *
+     * @param baseUrl       供应商基础地址（如 {@code https://api.example.com/v1}）
+     * @param timeoutMillis 单个候选的探测超时（毫秒）
+     * @return 可用图标绝对地址；无法解析或均不可达时返回 {@code null}
+     */
+    public static String resolveFaviconUrl(String baseUrl, int timeoutMillis) {
+        String[] hostPort = resolveHostAndPort(baseUrl);
+        if (hostPort == null) {
+            return null;
+        }
+        int timeout = timeoutMillis > 0 ? timeoutMillis : 1200;
+        boolean https = baseUrl.trim().regionMatches(true, 0, "https://", 0, 8);
+        String host = hostPort[0];
+        String port = hostPort[1];
+        String origin = originOf(https, host, port);
+        String rootHost = rootHostOf(host);
+        String rootOrigin = rootHost == null ? null : originOf(https, rootHost, port);
+        String[] paths = {"/favicon.ico", "/apple-touch-icon.png", "/favicon.png"};
+        for (String path : paths) {
+            String candidate = origin + path;
+            if (isIconReachable(candidate, timeout)) {
+                return candidate;
+            }
+        }
+        if (rootOrigin != null && !rootOrigin.equals(origin)) {
+            for (String path : paths) {
+                String candidate = rootOrigin + path;
+                if (isIconReachable(candidate, timeout)) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 探测图标地址是否可用（HTTP/HTTPS 均可，走 {@link java.net.HttpURLConnection}）。
+     *
+     * <p>不能用 {@link #isReachable(String, int)}：它用裸 Socket 发明文请求，
+     * 对 HTTPS 站点（443）不会做 TLS 握手，必然探测失败。这里按 2xx/3xx 视为可用，
+     * 不做内容类型强校验（favicon 常见 {@code image/x-icon}、{@code image/png}）。</p>
+     *
+     * @param url           图标地址
+     * @param timeoutMillis 连接/读取超时（毫秒）
+     * @return 可用返回 true
+     */
+    private static boolean isIconReachable(String url, int timeoutMillis) {
+        java.net.HttpURLConnection conn = null;
+        try {
+            conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            conn.setConnectTimeout(timeoutMillis);
+            conn.setReadTimeout(timeoutMillis);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            conn.setRequestMethod("HEAD");
+            int code = conn.getResponseCode();
+            if (code == 405 || code == 501) {
+                // 部分站点不允许 HEAD，退回 GET（只读状态码，不读完整响应体）
+                conn.disconnect();
+                conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                conn.setConnectTimeout(timeoutMillis);
+                conn.setReadTimeout(timeoutMillis);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+                conn.setRequestProperty("Range", "bytes=0-0");
+                code = conn.getResponseCode();
+            }
+            return code >= 200 && code < 400;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignored) {
+                    // 忽略关闭异常
+                }
+            }
+        }
+    }
+
+    /**
+     * 拼装协议 + 主机 + 端口（默认端口省略）。
+     *
+     * @param https 是否 https
+     * @param host  主机
+     * @param port  端口
+     * @return 站点根地址
+     */
+    private static String originOf(boolean https, String host, String port) {
+        String scheme = https ? "https://" : "http://";
+        String defaultPort = https ? "443" : "80";
+        boolean omitPort = port == null || port.isBlank() || defaultPort.equals(port);
+        return scheme + host + (omitPort ? "" : ":" + port);
+    }
+
+    /**
+     * 去掉一级子域（{@code api.foo.com → foo.com}；IP 或两段主机原样返回）。
+     *
+     * @param host 主机名
+     * @return 根域主机名；无法推导时返回 {@code null}
+     */
+    private static String rootHostOf(String host) {
+        if (host == null || host.isBlank()) {
+            return null;
+        }
+        if (host.matches("\\d+(\\.\\d+){3}")) {
+            return host;
+        }
+        String[] parts = host.split("\\.");
+        if (parts.length < 3) {
+            return host;
+        }
+        return String.join(".", java.util.Arrays.copyOfRange(parts, 1, parts.length));
+    }
+
+    /**
      * 直连探测目标是否可达（不经代理），按能否拿到 2xx/3xx 响应判定。
      *
      * <p>用于区分「目标站本身不通」与「代理不可用」：目标本身不可达时，

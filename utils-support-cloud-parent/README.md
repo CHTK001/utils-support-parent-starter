@@ -11,7 +11,7 @@
 | [baidu](utils-support-baidu-starter/README.md) | 文心对话/生图、BOS 与短信 |
 | [bilibili](utils-support-bilibili-starter/README.md) | Index-Translate 翻译 |
 | [claude](utils-support-claude-starter/README.md) | Claude Messages 对话、上下文与思考 |
-| [cloudflare](utils-support-cloudflare-starter/README.md) | D1 HTTP SQL 客户端与 DNS 记录管理 |
+| [cloudflare](utils-support-cloudflare-starter/README.md) | Cloudflare API v4 全量客户端（Zone/DNS/D1/KV/R2/Workers/Pages/Tunnel/User/Cache）、D1 引擎与 DNS 记录管理 |
 | [dingding](utils-support-dingding-starter/README.md) | 钉钉 AI 对话、机器人与 Webhook 推送 |
 | [doubao](utils-support-doubao-starter/README.md) | 火山方舟 Ark 对话 |
 | [feishu](utils-support-feishu-starter/README.md) | 飞书机器人长连接/Webhook 与消息收发 |

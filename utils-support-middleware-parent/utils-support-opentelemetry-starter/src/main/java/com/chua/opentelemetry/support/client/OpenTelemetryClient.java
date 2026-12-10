@@ -16,6 +16,7 @@ import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.SdkTracerProviderBuilder;
+import io.opentelemetry.sdk.trace.SpanProcessor;
 import io.opentelemetry.sdk.trace.SpanLimits;
 import io.opentelemetry.sdk.trace.data.EventData;
 import io.opentelemetry.sdk.trace.data.SpanData;
@@ -546,6 +547,7 @@ public class OpenTelemetryClient implements AutoCloseable {
         private Sampler sampler = DEFAULT_SAMPLER;
         private SpanLimits spanLimits = SpanLimits.getDefault();
         private SpanExporter spanExporter;
+        private SpanProcessor spanProcessor;
 
         /**
          * 设置服务名
@@ -628,6 +630,17 @@ public class OpenTelemetryClient implements AutoCloseable {
         }
 
         /**
+         * 设置已组装好的处理器（如 OTLP 的 BatchSpanProcessor），优先级高于 {@link #spanExporter}
+         *
+         * @param spanProcessor 处理器
+         * @return this
+         */
+        public OpenTelemetryClientBuilder spanProcessor(SpanProcessor spanProcessor) {
+            this.spanProcessor = spanProcessor;
+            return this;
+        }
+
+        /**
          * 设置 Span 限制
          *
          * @param spanLimits Span 限制
@@ -658,7 +671,11 @@ public class OpenTelemetryClient implements AutoCloseable {
         if (builder.attributes != null) {
             providerBuilder.setResource(builder.resource.toBuilder().putAll(builder.attributes).build());
         }
-        if (builder.spanExporter != null) {
+        if (builder.spanProcessor != null) {
+            // 已组装的处理器（OTLP 批量导出）：进入传输模式，不保留内存导出器
+            this.spanExporter = null;
+            providerBuilder.addSpanProcessor(builder.spanProcessor);
+        } else if (builder.spanExporter != null) {
             // 传输模式: 使用外部导出器
             this.spanExporter = null;
             providerBuilder.addSpanProcessor(SimpleSpanProcessor.create(builder.spanExporter));

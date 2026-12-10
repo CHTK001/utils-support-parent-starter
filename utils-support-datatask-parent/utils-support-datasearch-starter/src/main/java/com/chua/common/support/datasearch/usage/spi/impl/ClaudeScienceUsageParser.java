@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -108,7 +108,7 @@ public class ClaudeScienceUsageParser extends BaseUsageParser {
             return List.of();
         }
         List<AiUsage> result = Wraps.list();
-        try (Connection conn = DriverManager.getConnection("jdbc:sqlite:" + dbPath)) {
+        try (Connection conn = JdbcUtils.getConnection("jdbc:sqlite:" + dbPath)) {
             List<String> present = collectPresentColumns(conn);
             if (present.isEmpty()) {
                 log.debug("[claude-science] frames 表不存在或无令牌列: {}", dbPath);

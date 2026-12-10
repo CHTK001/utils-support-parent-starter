@@ -1,6 +1,7 @@
 package com.chua.calcite.support.datasource;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.spi.annotations.SpiDefault;
 import com.chua.datasource.support.datasource.DataScheme;
@@ -16,7 +17,6 @@ import org.apache.calcite.schema.impl.AbstractSchema;
 import javax.sql.DataSource;
 import java.io.PrintWriter;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.*;
 import java.util.logging.Logger;
@@ -214,7 +214,7 @@ public class CalciteDataSourceCreator implements DataSourceCreator {
         */
         @Override
         public Connection getConnection() throws SQLException {
-            Connection connection = DriverManager.getConnection("jdbc:calcite:", calciteProps);
+            Connection connection = JdbcUtils.getConnection("jdbc:calcite:", calciteProps);
             CalciteConnection calciteConn = connection.unwrap(CalciteConnection.class);
             SchemaPlus rootSchema = calciteConn.getRootSchema();
 

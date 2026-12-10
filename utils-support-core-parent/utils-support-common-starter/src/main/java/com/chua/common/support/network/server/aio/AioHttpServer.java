@@ -1870,7 +1870,7 @@ public class AioHttpServer extends AbstractServer {
             return;
         }
         long periodMs = Math.max(200L, Math.min(1000L, timeoutMs / 2));
-        writeWatchdog = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+        writeWatchdog = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
             Thread t = new Thread(r, "aio-write-watchdog");
             t.setDaemon(true);
             return t;

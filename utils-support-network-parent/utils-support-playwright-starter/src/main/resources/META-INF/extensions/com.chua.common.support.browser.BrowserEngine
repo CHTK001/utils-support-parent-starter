@@ -1,1 +1,2 @@
 playwright=com.chua.playwright.support.browser.PlaywrightBrowserEngine
+hyperbrowser=com.chua.playwright.support.browser.HyperbrowserBrowserEngine

@@ -182,7 +182,7 @@ utils-support-datalake-mqtt-starter
 | 能力 | 归属 |
 | --- | --- |
 | MQTT 主动客户端、嵌入式 Broker、`MqttSubscriber` SPI | `utils-support-middleware-parent/utils-support-mqtt-starter` |
-| 管线引擎实现、Filter/Parser/Cleaner/Sink、死信队列 | `utils-support-datalake-starter` / `utils-support-datalake-sink-starter` |
+| 管线引擎实现、Filter/Parser/Cleaner/Sink 的具体执行、死信队列 | `utils-support-datalake-sink-starter`（引擎与内置 Sink；当前只执行 sink 阶段，无死信队列） |
 | `PipelineEngine`、`DataEnvelope` 等 SPI 与模型定义 | `utils-support-datalake-sink-starter` |
 | 定时拉取、HTTP/TCP 采集等其它入站方式 | datalake 体系对应 collector 模块 |
 | Spring Boot 自动装配 / 配置文件绑定 | 源码未提供 |

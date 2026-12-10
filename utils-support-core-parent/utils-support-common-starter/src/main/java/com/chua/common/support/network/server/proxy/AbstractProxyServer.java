@@ -267,7 +267,9 @@ public abstract class AbstractProxyServer extends AbstractServer {
             running = true;
             proxyPool = Executors.newVirtualThreadPerTaskExecutor();
 // 转发泵用平台线程：绕开虚拟线程阻塞 I/O 的共享 poller；空闲 60s 回收
-            pumpPool = Executors.newCachedThreadPool(r -> {
+            pumpPool = new java.util.concurrent.ThreadPoolExecutor(
+                    0, Integer.MAX_VALUE, 60L, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.SynchronousQueue<>(), r -> {
                 // 线程工厂必须返回 Thread 实例
                 Thread t = new Thread(r, "proxy-pump");
                 t.setDaemon(true);

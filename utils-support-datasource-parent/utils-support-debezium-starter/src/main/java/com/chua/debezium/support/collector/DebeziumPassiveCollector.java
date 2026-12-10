@@ -1,0 +1,467 @@
+package com.chua.debezium.support.collector;
+
+import com.chua.common.support.spi.annotations.Spi;
+import com.chua.datalake.support.model.DataEnvelope;
+import com.chua.datalake.support.spi.collection.DataHandler;
+import com.chua.datalake.support.spi.collection.PassiveCollector;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.debezium.engine.ChangeEvent;
+import io.debezium.engine.DebeziumEngine;
+import io.debezium.engine.format.Json;
+import lombok.extern.slf4j.Slf4j;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * 基于 Debezium 的多数据库 CDC 被动采集器。
+ *
+ * <p>实现 {@link PassiveCollector}：数据源主动推送变更事件（binlog / WAL），
+ * 本类把 Debezium 的原始 JSON 归一化成 {@link DataEnvelope} 后交给
+ * {@link DataHandler}，由管线完成后续处理。</p>
+ *
+ * <h2>为什么用 Debezium</h2>
+ * <p>Debezium 的 connector 覆盖 MySQL / PostgreSQL / Oracle / SQL Server / MongoDB，
+ * 一个实现即可支撑多库 CDC，不必为每个数据库手写日志解析。数据库差异由
+ * {@code connector.class} 选择，事件格式统一为 Debezium JSON。</p>
+ *
+ * <h2>位点</h2>
+ * <p>Debezium 用 Kafka Connect 的 {@code OffsetBackingStore} 管理位点。本实现注入
+ * {@link DebeziumOffsetStore}：启动时把 {@link #resumeFrom(String)} 给出的位点作为种子，
+ * 引擎提交位点时回调 {@link DebeziumOffsetStore.Listener}，由调用方持久化。
+ * 未设置监听器时位点只留在内存，进程重启会从头开始（最坏重复消费）。</p>
+ *
+ * <h2>事件格式</h2>
+ * <p>{@code parsed} 中的键：</p>
+ * <ul>
+ *   <li>{@code _cdc_op}：{@code INSERT} / {@code UPDATE} / {@code DELETE}（由 {@code op} 的 c/u/d 归一）</li>
+ *   <li>{@code _cdc_db} / {@code _cdc_table}：来源库 / 表</li>
+ *   <li>{@code _cdc_ts}：事件时间戳（毫秒）</li>
+ *   <li>{@code before} / {@code after}：变更前 / 后的整行（列名 → 值），仅对应操作有值</li>
+ *   <li>原始 JSON 完整保留在 {@code _cdc_raw} 中，供需要更多字段的消费方读取</li>
+ * </ul>
+ *
+ * <h2>注册</h2>
+ * <pre>
+ * META-INF/extensions/com.chua.datalake.support.spi.collection.PassiveCollector
+ *   mysql=com.chua.debezium.support.collector.DebeziumPassiveCollector
+ * </pre>
+ *
+ * @author CH
+ * @since 4.0.0.51
+ */
+@Slf4j
+@Spi("debezium")
+public class DebeziumPassiveCollector implements PassiveCollector {
+
+    /**
+     * 默认连接器（MySQL）。
+     */
+    public static final String DEFAULT_CONNECTOR = "io.debezium.connector.mysql.MySqlConnector";
+
+    /**
+     * JSON 解析器。
+     */
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /**
+     * 协议名。
+     */
+    private final String protocol;
+
+    /**
+     * Debezium 引擎属性。
+     */
+    private final Properties properties;
+
+    /**
+     * 监听路径（Debezium 的 {@code database.server.name} / {@code topic.prefix}）。
+     */
+    private final String listenPath;
+
+    /**
+     * 续读起点（Debezium offset JSON），可为空。
+     */
+    private final String resumePosition;
+
+    /**
+     * 引擎。
+     */
+    private volatile DebeziumEngine<ChangeEvent<String, String>> engine;
+
+    /**
+     * 引擎执行器。
+     */
+    private volatile ExecutorService executor;
+
+    /**
+     * 位点存储（登记实例）。
+     */
+    private final DebeziumOffsetStore offsetStore;
+
+    /**
+     * 位点登记键（写入 Debezium 属性，供反射实例找到登记实例）。
+     */
+    private final String offsetStoreKey;
+
+    /**
+     * 数据处理器。
+     */
+    private volatile DataHandler handler;
+
+    /**
+     * 源 → 管线映射（表名或 topic）。
+     */
+    private final Map<String, String> mappings = new ConcurrentHashMap<>();
+
+    /**
+     * 已订阅源集合。
+     */
+    private final Set<String> sources = new CopyOnWriteArraySet<>();
+
+    /**
+     * 运行状态。
+     */
+    private volatile boolean running;
+
+    /**
+     * 事件计数。
+     */
+    private final AtomicLong eventCount = new AtomicLong();
+
+    /**
+     * 失败计数。
+     */
+    private final AtomicLong failureCount = new AtomicLong();
+
+    /**
+     * 已交付到 handler 的事件序号（drain 判定用）。
+     */
+    private final AtomicLong deliveredCount = new AtomicLong();
+
+    /**
+     * 构造采集器（默认监听 MySQL）。
+     *
+     * @param protocol       协议名（用于日志与状态）
+     * @param listenPath     监听路径（Debezium 的 server name / topic prefix）
+     * @param properties     Debezium 属性（含 connector.class 与连接参数）
+     * @param resumePosition 续读位点 JSON，可为空
+     * @param offsetListener 位点提交回调，可为空
+     */
+    public DebeziumPassiveCollector(String protocol,
+                                    String listenPath,
+                                    Properties properties,
+                                    String resumePosition,
+                                    DebeziumOffsetStore.Listener offsetListener) {
+        this.protocol = protocol;
+        this.listenPath = listenPath;
+        this.properties = withDefaults(properties);
+        this.resumePosition = resumePosition;
+        this.offsetStore = new DebeziumOffsetStore(offsetListener);
+        this.offsetStoreKey = offsetStore.register();
+    }
+
+    /**
+     * 补齐 Debezium Engine 必需属性：
+     *
+     * <ul>
+     *   <li>{@code connector.class}：缺省 MySQL 连接器（本模块目前随包携带 MySQL connector）</li>
+     *   <li>{@code schema.history.internal}：MySQL 需要 schema history 才能启动，
+     *       用 {@code FileSchemaHistory} 写到临时目录，避免启动即失败</li>
+     *   <li>{@code offset.flush.interval.ms}：默认 1s 提交一次位点</li>
+     *   <li>{@code snapshot.mode}：默认 {@code schema_only}（不重做全量快照，
+     *       续读语义由调用方控制；需要全量时显式传 {@code initial}）</li>
+     *   <li>{@code name}：引擎名，缺省用 listenPath</li>
+     * </ul>
+     *
+     * @param source 调用方给的属性，可为 null
+     * @return 补齐后的属性（新对象）
+     */
+    private static Properties withDefaults(Properties source) {
+        Properties props = source == null ? new Properties() : new Properties();
+        if (source != null) {
+            props.putAll(source);
+        }
+        props.putIfAbsent("connector.class", DEFAULT_CONNECTOR);
+        props.putIfAbsent("name", "debezium-passive");
+        props.putIfAbsent("offset.flush.interval.ms", "1000");
+        props.putIfAbsent("snapshot.mode", "schema_only");
+        if ("io.debezium.connector.mysql.MySqlConnector".equals(props.getProperty("connector.class"))
+                && !props.containsKey("schema.history.internal")) {
+            java.nio.file.Path history;
+            try {
+                history = java.nio.file.Files.createTempFile("debezium-schema-history", ".json");
+                // 引擎持有它直到 stop；进程退出时由 JVM 清理临时目录
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("无法创建 schema history 临时文件", e);
+            }
+            props.setProperty("schema.history.internal",
+                    "io.debezium.storage.file.history.FileSchemaHistory");
+            props.setProperty("schema.history.internal.file.filename", history.toString());
+        }
+        return props;
+    }
+
+    @Override
+    public String protocol() {
+        return protocol;
+    }
+
+    @Override
+    public boolean supports(String databaseProduct) {
+        if (databaseProduct == null || databaseProduct.isBlank()) {
+            return false;
+        }
+        String normalized = databaseProduct.trim().toLowerCase(java.util.Locale.ROOT);
+        String connector = properties == null ? DEFAULT_CONNECTOR : properties.getProperty("connector.class");
+        if (DEFAULT_CONNECTOR.equals(connector)) {
+            // MySQL 家族
+            return normalized.contains("mysql") || normalized.contains("mariadb") || normalized.contains("tidb");
+        }
+        // 其他 connector 按类名前缀粗判，够路由用
+        return connector != null && connector.toLowerCase(java.util.Locale.ROOT)
+                .contains(normalized.replace(" ", ""));
+    }
+
+    @Override
+    public synchronized void start() throws Exception {
+        if (running) {
+            return;
+        }
+        if (handler == null) {
+            throw new IllegalStateException("未注入 DataHandler，无法启动采集器: " + protocol);
+        }
+        if (properties == null || properties.isEmpty()) {
+            throw new IllegalStateException("缺少 Debezium 属性，无法启动采集器: " + protocol);
+        }
+        Properties props = new Properties();
+        props.putAll(properties);
+        props.setProperty("offset.storage", DebeziumOffsetStore.class.getName());
+        props.setProperty(DebeziumOffsetStore.KEY_PROPERTY, offsetStoreKey);
+        if (resumePosition != null && !resumePosition.isBlank()) {
+            byte[] seed = resumePosition.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            offsetStore.seed(Map.of(java.nio.ByteBuffer.wrap(listenPath.getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8)), java.nio.ByteBuffer.wrap(seed)));
+        }
+        engine = DebeziumEngine.create(Json.class)
+                .using(props)
+                .notifying(this::onEvent)
+                .build();
+        executor = Executors.newSingleThreadExecutor(r -> {
+            Thread thread = new Thread(r, "debezium-" + listenPath);
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.execute(engine);
+        running = true;
+        log.info("[debezium-collector] 已启动: protocol={}, listenPath={}, connector={}",
+                protocol, listenPath, props.getProperty("connector.class"));
+    }
+
+    @Override
+    public boolean drain(long timeoutMillis) {
+        if (!running) {
+            return true;
+        }
+        // 引擎单线程顺序投递：已交付计数停止前进即认为排空。
+        // deliveredCount 在 onEvent 的 handler.handle 之后递增；
+        // engine 关闭标志未变时此循环最多等 timeoutMillis。
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+        long last = deliveredCount.get();
+        long idleMillis = 0;
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            long current = deliveredCount.get();
+            if (current == last) {
+                idleMillis += 50;
+                if (idleMillis >= 300) {
+                    return true;
+                }
+            } else {
+                idleMillis = 0;
+                last = current;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 处理一条 Debezium 变更事件。
+     *
+     * @param record 变更记录
+     */
+    private void onEvent(ChangeEvent<String, String> record) {
+        String value = record == null ? null : record.value();
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        try {
+            JsonNode root = MAPPER.readTree(value);
+            Map<String, Object> data = toRow(root);
+            String table = String.valueOf(data.get("_cdc_table"));
+            String pipelineId = resolvePipeline(table);
+            if (pipelineId == null) {
+                log.debug("[debezium-collector] 未配置的源，跳过: table={}", table);
+                return;
+            }
+            DataEnvelope envelope = new DataEnvelope(data);
+            envelope.setPipelineId(pipelineId);
+            envelope.setTimestamp(System.currentTimeMillis());
+            envelope.setTopics(Set.of(protocol.toLowerCase()));
+            envelope.setTraceId("cdc-" + eventCount.incrementAndGet());
+            envelope.addTrace("[CDC] op=" + data.get("_cdc_op"));
+            handler.handle(pipelineId, envelope);
+            deliveredCount.incrementAndGet();
+        } catch (Exception e) {
+            failureCount.incrementAndGet();
+            log.error("[debezium-collector] 事件处理失败: {}", e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 解析管线标识：先精确匹配 {@code 库.表}，再匹配裸表名。
+     *
+     * @param table 表名
+     * @return 管线标识，未配置返回 null
+     */
+    private String resolvePipeline(String table) {
+        String exact = mappings.get(table);
+        if (exact != null) {
+            return exact;
+        }
+        int dot = table == null ? -1 : table.indexOf('.');
+        return dot > 0 ? mappings.get(table.substring(dot + 1)) : mappings.get(table);
+    }
+
+    /**
+     * Debezium JSON → 行数据。
+     *
+     * <p>{@code before}/{@code after} 只在对应操作上有值；{@code stamp}/{@code ts_ms}
+     * 取事件时间；原始 JSON 保留在 {@code _cdc_raw}。</p>
+     *
+     * @param root 根节点
+     * @return 行数据
+     */
+    private static Map<String, Object> toRow(JsonNode root) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        String op = root.path("op").asText("");
+        data.put("_cdc_op", switch (op) {
+            case "c" -> "INSERT";
+            case "u" -> "UPDATE";
+            case "d" -> "DELETE";
+            default -> op;
+        });
+        long ts = root.hasNonNull("ts_ms") ? root.get("ts_ms").asLong() : System.currentTimeMillis();
+        data.put("_cdc_ts", ts);
+        JsonNode source = root.path("source");
+        if (source.isObject()) {
+            data.put("_cdc_db", source.path("db").asText(""));
+            data.put("_cdc_table", source.path("table").asText(""));
+        }
+        if (root.hasNonNull("before")) {
+            data.put("before", MAPPER.convertValue(root.get("before"), Map.class));
+        }
+        if (root.hasNonNull("after")) {
+            data.put("after", MAPPER.convertValue(root.get("after"), Map.class));
+        }
+        data.put("_cdc_raw", root.toString());
+        return data;
+    }
+
+    @Override
+    public synchronized void stop() {
+        if (!running) {
+            return;
+        }
+        // 先排空在途事件，再关闭引擎，避免最后一批变更丢失
+        drain(2000L);
+        running = false;
+        DebeziumEngine<ChangeEvent<String, String>> current = engine;
+        engine = null;
+        if (current != null) {
+            try {
+                current.close();
+            } catch (Exception e) {
+                log.debug("[debezium-collector] 关闭引擎失败: {}", e.getMessage());
+            }
+        }
+        ExecutorService pool = executor;
+        executor = null;
+        if (pool != null) {
+            pool.shutdownNow();
+            try {
+                pool.awaitTermination(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        offsetStore.stop();
+        offsetStore.unregister();
+        log.info("[debezium-collector] 已停止: protocol={}, events={}, failures={}",
+                protocol, eventCount.get(), failureCount.get());
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
+    @Override
+    public void setHandler(DataHandler handler) {
+        this.handler = handler;
+    }
+
+    @Override
+    public void registerMapping(String source, String pipelineId) {
+        if (source == null || source.isBlank() || pipelineId == null || pipelineId.isBlank()) {
+            return;
+        }
+        mappings.put(source, pipelineId);
+        sources.add(source);
+    }
+
+    @Override
+    public void unregisterMapping(String source) {
+        if (source != null) {
+            mappings.remove(source);
+            sources.remove(source);
+        }
+    }
+
+    @Override
+    public Map<String, String> getMappings() {
+        return Map.copyOf(mappings);
+    }
+
+    @Override
+    public Set<String> subscribedSources() {
+        return Set.copyOf(sources);
+    }
+
+    @Override
+    public Map<String, Object> getStatus() {
+        Map<String, Object> status = new LinkedHashMap<>();
+        status.put("protocol", protocol);
+        status.put("running", running);
+        status.put("mappings", mappings.size());
+        status.put("sources", sources);
+        status.put("eventCount", eventCount.get());
+        status.put("failureCount", failureCount.get());
+        status.put("offset", offsetStore.currentOffset());
+        return status;
+    }
+}

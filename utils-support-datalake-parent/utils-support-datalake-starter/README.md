@@ -190,9 +190,9 @@ public class DatalakeQuickStart {
 
 ### 5.3 PipelineEngine / PipelineManager — 管线契约
 
-- `com.chua.datalake.support.spi.pipeline.PipelineEngine`：`execute(String pipelineId, DataEnvelope envelope)`，按 Filter → Parser → Cleaner → Standardizer → Sink 顺序执行。
+- `com.chua.datalake.support.spi.pipeline.PipelineEngine`：`execute(String pipelineId, DataEnvelope envelope)`。契约语义按 Filter → Parser → Cleaner → Standardizer → Sink 描述；内置 `DefaultPipelineEngine` **当前只读取并执行 `stages.default.sink`**，前置阶段是预留位。
 - `com.chua.datalake.support.spi.pipeline.PipelineManager`：`savePipeline` / `getPipeline` / `deletePipeline` / `pipelineIds`，负责管线 JSON-DSL 的持久化与查询。
-- 本模块默认装配 `DefaultPipelineEngine` 与 `DefaultPipelineManager`（来自 `utils-support-datalake-query-starter` 等兄弟模块），可经构建器整体替换。
+- 本模块默认装配 `DefaultPipelineEngine` 与 `DefaultPipelineManager`（均来自 `utils-support-datalake-sink-starter`），可经构建器整体替换。
 
 ---
 
@@ -207,15 +207,13 @@ mvn -o -q compile -DskipTests
 | 依赖 | 作用域 | 用途 |
 | --- | --- | --- |
 | `utils-support-common-starter` | compile | 契约层：`ServiceProvider`、`DispatcherProvider`、`OffsetFlow`、`Server` 等公共 SPI |
-| `utils-support-datalake-sink-starter` | compile | Datalake SPI：`DataSink` / `AccessSink` / `PipelineEngine` / `PipelineManager` / `DataEnvelope` |
+| `utils-support-datalake-sink-starter` | compile | Datalake SPI：`DataSink` / `AccessSink` / `PipelineEngine` / `PipelineManager` / `DataEnvelope`，以及 `DefaultPipelineEngine` / `DefaultPipelineManager` |
 | `utils-support-datalake-subscribe-starter` | compile | 订阅：`Subscriber` / `SubscriberRegistry` / `PushPayload` |
-| `utils-support-datalake-query-starter` | compile | 管线执行：`DefaultPipelineEngine` / `DefaultPipelineManager` |
 | `utils-support-datasync-starter` | compile | `DataSyncServer` / `DefaultDataSyncServer` / `ExecutorManager` 契约 |
 | `utils-support-datasync-agent-starter` | compile | `ReactorDataSyncExecutor` 等执行器基类 |
 | `utils-support-chronicle-starter` | compile | `ChronicleDispatcherProvider` 跨进程分发 |
-| `utils-support-calcite-starter` | provided | Calcite SQL 查询引擎（可选） |
 
-同父模块下的兄弟模块：`utils-support-datalake-sink-starter`（SPI 与模型）、`utils-support-datalake-subscribe-starter`（订阅器）、`utils-support-datalake-query-starter`（查询/管线）、`utils-support-datalake-mqtt-starter`、`utils-support-datalake-webhook-starter`、`utils-support-datalake-cdc-starter`。
+同父模块下的兄弟模块：`utils-support-datalake-sink-starter`（SPI、模型与引擎）、`utils-support-datalake-subscribe-starter`（订阅器）、`utils-support-datalake-query-starter`（查询客户端）、`utils-support-datalake-mqtt-starter`、`utils-support-datalake-webhook-starter`、`utils-support-datalake-cdc-starter`。
 
 ---
 
@@ -223,10 +221,9 @@ mvn -o -q compile -DskipTests
 
 | 能力 | 归属 |
 | --- | --- |
-| 具体 Sink 实现（JDBC / Redis / 日志 / 统计等） | `utils-support-datalake-sink-starter` 及各中间件 `*-starter` |
-| 具体订阅通道（MQTT / Webhook / CDC） | `utils-support-datalake-mqtt-starter` / `-webhook-starter` / `-cdc-starter` |
-| 管线 DSL 解析与默认执行实现 | `utils-support-datalake-query-starter` |
-| Calcite SQL 查询引擎 | `utils-support-calcite-starter`（本模块仅 provided 引用） |
+| 具体 Sink 实现（JDBC / 日志 / 统计 / 实时） | `utils-support-datalake-sink-starter` |
+| 入站适配器（Webhook / MQTT / CDC） | `utils-support-datalake-webhook-starter` / `-mqtt-starter` / `-cdc-starter` |
+| 管线 DSL 解析与默认执行实现 | `utils-support-datalake-sink-starter`（`DefaultPipelineManager` / `DefaultPipelineEngine`） |
 | DataSync 服务端与采集调度本身 | `utils-support-datasync-starter` / `-agent-starter`（本模块只注入执行器管理器） |
 | HTTP API 路由与端口监听 | 宿主应用；必须经 `builder.apiServer(Server)` 注入，本模块不登记任何路由 |
 | Spring 自动装配 | 无；本模块是纯 Java 装配库，按 `DatalakeServerBuilder` 显式构建 |

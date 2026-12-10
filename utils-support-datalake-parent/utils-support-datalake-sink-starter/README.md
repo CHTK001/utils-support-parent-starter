@@ -80,7 +80,7 @@
 | `write(envelope, config)` | 处理一条信封；返回 `true` 表示成功，`false` 表示失败 |
 | `getDataSource()` | 接口约定存储型返回 `EngineDataSource`、访问型返回 `null`；当前 4 个内置实现均返回 `null`，`JdbcSink` 通过 `withDataSource` 直接持有 `javax.sql.DataSource` |
 
-`AccessSink` 是标记接口（无额外方法）：访问型 Sink 不落盘，javadoc 注明会被 `DispatcherProvider` 自动绑定到 topic `#`，管线下发的每条数据都会被立即感知处理。
+`AccessSink` 是标记接口（无额外方法）：表示「不落盘、即时处理」，`SinkManager.storeSinks()` 会排除它们；引擎仍按 DSL 顺序直接调用 `write()`，不存在 `DispatcherProvider` 自动绑定 topic `#` 的机制（旧 javadoc 口径已过时）。
 
 ### 2.3 管线执行行为（DefaultPipelineEngine）
 

@@ -32,7 +32,7 @@ Jvppeteer 浏览器自动化：URL 截图、长截图、页面加载等待 + 爬
 
 截图和爬虫提供与 Playwright 模块相近的入口；对话 SPI 使用 `jvppeteer-` 前缀，爬虫 SPI 使用 `jvppeteer`，通用浏览器 SPI 使用 `pupper` / `jvppeteer`。不同 SPI 接口的同名实现分别解析。
 
-通用浏览器适配器目前只实现页面导航、标题、HTML、脚本求值、请求头和截图：`setCookies` / `setCookiesForUrl` 尚无写入逻辑，`cookies()` 返回空映射，`fetchStream()` 抛 `UnsupportedOperationException`；`screenshot(boolean)` 的两个分支均调用普通截图，不能据 `fullPage=true` 推断已截整页。需要长截图时使用下面的专用截图工具。对话客户端使用自己的站点会话实现，不能据此推导通用适配器也支持 Cookie 与流式 fetch。
+通用浏览器适配器已与 `cdp` 引擎对齐：页面导航（含 `navigateEarly` / `goBack` / `goForward` / `reload`）、标题、HTML、脚本求值、请求头、`setCookies` / `setCookiesForUrl` / `cookies()` / `clearCookies`、`waitForResponse`、`fetchStream`（页面内 `fetch` 分片回传，事件协议与 `cdp` 一致）、输入族（`click(x,y)` / `type` / `pressKey` / `insertText`）、鼠标族（`mouseMove` / `mouseDown` / `mouseUp` / `mouseWheel`）、`onDialog`（换处理器自动替换旧监听）、`addInitScript`、`bringToFront`、`warmFrame` 与 `startScreencast`（CDP `Page.startScreencast`，推流参数与 `cdp` 引擎共用 `chua.browser.screencast.*`），`screenshot(boolean)` 区分视口与整页（`fullPage` 生效）。
 
 ---
 
@@ -132,7 +132,7 @@ if (engine != null) {
 }
 ```
 
-该适配器的能力边界见上文：Cookie 读写与 `fetchStream` 尚未实现，截图不区分整页。
+该适配器的能力与上文「快速开始」中描述一致；脚本求值同时接受表达式与多语句脚本（内部显式按字符串求值，规避 jvppeteer 对含 `=>` 脚本的函数误判）。
 
 ---
 

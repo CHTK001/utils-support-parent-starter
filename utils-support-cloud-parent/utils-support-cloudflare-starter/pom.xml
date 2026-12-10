@@ -10,11 +10,18 @@
     </parent>
     <artifactId>utils-support-cloudflare-starter</artifactId>
     <name>Utils Support Cloudflare Starter</name>
-    <description>Cloudflare 集成：D1 SQLite Engine 客户端（HTTP API v4）</description>
+    <description>Cloudflare 集成：API v4 全量客户端（Zone/DNS/D1/KV/R2/Workers/Pages/Tunnel/User/Cache）、D1 SQLite Engine 与 DNS Provider SPI</description>
     <dependencies>
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+
+        <!-- 单元测试：JUnit 5，版本由根 POM 导入的 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

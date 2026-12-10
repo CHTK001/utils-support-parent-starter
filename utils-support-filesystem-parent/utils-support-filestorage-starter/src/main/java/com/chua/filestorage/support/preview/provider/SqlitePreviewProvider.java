@@ -1,6 +1,7 @@
 package com.chua.filestorage.support.preview.provider;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.utils.StringUtils;
@@ -12,7 +13,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
@@ -110,7 +110,7 @@ public class SqlitePreviewProvider implements FileStoragePreviewProvider {
      */
     private Connection openConnection(Path path) throws SQLException {
         String url = "jdbc:sqlite:file:" + path.toAbsolutePath() + "?mode=ro";
-        Connection conn = DriverManager.getConnection(url);
+        Connection conn = JdbcUtils.getConnection(url);
         conn.setAutoCommit(true);
         return conn;
     }

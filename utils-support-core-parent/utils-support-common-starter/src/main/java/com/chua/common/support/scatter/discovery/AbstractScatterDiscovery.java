@@ -125,7 +125,9 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
     /**
      * 心跳探活线程池（控制面条目可能较多，串行探活会把发现轮拖成 N×超时）
      */
-    private static final ExecutorService HEARTBEAT_POOL = Executors.newFixedThreadPool(4, r -> {
+    private static final ExecutorService HEARTBEAT_POOL = new java.util.concurrent.ThreadPoolExecutor(
+            4, 4, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
         Thread t = new Thread(r, "scatter-heartbeat");
         t.setDaemon(true);
         return t;

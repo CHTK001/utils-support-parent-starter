@@ -58,7 +58,7 @@ public final class RecordingCliAgent extends AbstractCliAgent {
     }
 
     @Override
-    protected List<String> command(Path executable, Channel channel, String nativeSession) {
+    protected List<String> command(Path executable, Channel channel, String nativeSession, Path stateDirectory) {
         SESSIONS.add(nativeSession);
         List<String> argv = new ArrayList<>();
         argv.add(interpreter.toString());

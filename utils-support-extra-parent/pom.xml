@@ -36,5 +36,6 @@
         <module>utils-support-date-starter</module>
         <module>utils-support-tika-starter</module>
         <module>utils-support-video-processor-starter</module>
+        <module>utils-support-tinypinyin-starter</module>
     </modules>
 </project>

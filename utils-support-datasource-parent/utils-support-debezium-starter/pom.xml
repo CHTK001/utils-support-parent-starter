@@ -17,6 +17,13 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
+        <!-- 被动采集契约（PassiveCollector / DataHandler）与数据模型：仅本模块的 Debezium 采集器实现使用，
+             不向所有 debezium 消费方强制传递，故 optional；宿主（datalake/datapool）自行提供 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+            <optional>true</optional>
+        </dependency>
         <dependency>
             <groupId>io.debezium</groupId>
             <artifactId>debezium-api</artifactId>
@@ -24,6 +31,11 @@
         <dependency>
             <groupId>io.debezium</groupId>
             <artifactId>debezium-embedded</artifactId>
+        </dependency>
+        <!-- 原生 CDC 连接器实现：没有它 Debezium Engine 找不到 connector.class -->
+        <dependency>
+            <groupId>io.debezium</groupId>
+            <artifactId>debezium-connector-mysql</artifactId>
         </dependency>
     </dependencies>
 </project>

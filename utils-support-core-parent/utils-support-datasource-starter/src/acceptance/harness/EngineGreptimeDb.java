@@ -23,7 +23,7 @@ import java.util.logging.Logger;
  *
  * <p>本机没有 GreptimeDB 服务端。但该引擎的查询/分页/计数/删除全部走
  * <b>MySQL 协议 JDBC</b>（{@link GreptimeJdbcClient}，内部是
- * {@code DriverManager.getConnection(url)}），而 JDBC 的
+ * {@code JdbcUtils.getConnection(url)}），而 JDBC 的
  * {@link Connection} / {@link PreparedStatement} / {@link ResultSet} /
  * {@link ResultSetMetaData} 全是接口。因此验收里向 {@link DriverManager}
  * 注册一个<b>只认 {@code jdbc:greptimefake:} 前缀</b>的假 {@link Driver}：

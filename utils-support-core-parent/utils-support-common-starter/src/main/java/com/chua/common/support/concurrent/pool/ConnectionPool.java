@@ -1,6 +1,7 @@
 package com.chua.common.support.concurrent.pool;
 
 import lombok.extern.slf4j.Slf4j;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.reflection.ReflectUtils;
 
 import java.lang.reflect.Proxy;
@@ -9,7 +10,6 @@ import java.lang.reflect.Method;
 import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -352,7 +352,7 @@ public class ConnectionPool extends GenericObjectPool<Connection> {
             if (builder.driverProperties != null) {
                 props.putAll(builder.driverProperties);
             }
-            return DriverManager.getConnection(builder.url, props);
+            return JdbcUtils.getConnection(builder.url, props);
         }
 
         /**

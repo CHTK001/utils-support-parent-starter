@@ -1,6 +1,7 @@
 package com.chua.wechat.support.restore.jdbc;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.file.FileSystem;
 import com.chua.common.support.lang.datasource.dialect.SqlName;
 import com.chua.common.support.task.restore.DataRestoreConfig;
@@ -17,7 +18,6 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
@@ -179,11 +179,11 @@ public final class WechatJdbcExporter {
         SQLiteConfig readOnly = new SQLiteConfig();
         readOnly.setReadOnly(true);
         try {
-            return DriverManager.getConnection(JDBC_URL_PREFIX + dbFile.getAbsolutePath(),
+            return JdbcUtils.getConnection(JDBC_URL_PREFIX + dbFile.getAbsolutePath(),
                     readOnly.toProperties());
         } catch (SQLException e) {
             log.debug("以只读模式打开失败，回退读写模式: {} - {}", dbFile.getName(), e.getMessage());
-            return DriverManager.getConnection(JDBC_URL_PREFIX + dbFile.getAbsolutePath());
+            return JdbcUtils.getConnection(JDBC_URL_PREFIX + dbFile.getAbsolutePath());
         }
     }
 

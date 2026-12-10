@@ -93,7 +93,7 @@ public class DispatcherTemplate implements MessageQueueTemplate {
         this.ownsProvider = ownsProvider;
         this.delayThreads = Math.max(1, delayThreads);
         ThreadFactory factory = Thread.ofVirtual().name("queue-delay-", 0).factory();
-        this.delayScheduler = Executors.newScheduledThreadPool(this.delayThreads, factory);
+        this.delayScheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(this.delayThreads, factory);
         if (ownsProvider) {
             provider.start();
         }

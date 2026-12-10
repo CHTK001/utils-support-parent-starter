@@ -1,6 +1,7 @@
 package com.chua.common.support.datasearch.usage.spi.impl;
 
 import com.chua.common.support.ai.AiUsage;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.datasearch.usage.spi.BaseUsageParser;
 import com.chua.common.support.spi.annotations.Spi;
 import reactor.core.publisher.Flux;
@@ -224,7 +225,7 @@ public class OpencodeUsageParser extends BaseUsageParser {
      */
     private static Connection openConnection(Path dbPath) {
         try {
-            return DriverManager.getConnection("jdbc:sqlite:" + dbPath);
+            return JdbcUtils.getConnection("jdbc:sqlite:" + dbPath);
         } catch (SQLException e) {
             throw new IllegalStateException("打开 opencode 数据库失败: " + dbPath, e);
         }

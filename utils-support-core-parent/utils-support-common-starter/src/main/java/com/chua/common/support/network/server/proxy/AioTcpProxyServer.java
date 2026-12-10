@@ -155,7 +155,7 @@ public class AioTcpProxyServer extends AbstractServer {
                     setting.resolveBacklog(MIN_BACKLOG));
             setting.setPort(((InetSocketAddress) serverChannel.getLocalAddress()).getPort());
             executor = Executors.newVirtualThreadPerTaskExecutor();
-            connectTimer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            connectTimer = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
                 Thread t = new Thread(r, "aio-tcpproxy-connect-timeout");
                 t.setDaemon(true);
                 return t;

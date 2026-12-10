@@ -1,10 +1,10 @@
 package com.chua.greptimedb.support.client;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.lang.datasource.dialect.SqlName;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -185,9 +185,9 @@ public class GreptimeJdbcClient implements AutoCloseable {
         }
         if (connection == null || connection.isClosed()) {
             if (StringUtils.isNotEmpty(user)) {
-                connection = DriverManager.getConnection(jdbcUrl, user, password);
+                connection = JdbcUtils.getConnection(jdbcUrl, user, password);
             } else {
-                connection = DriverManager.getConnection(jdbcUrl);
+                connection = JdbcUtils.getConnection(jdbcUrl);
             }
         }
         return connection;

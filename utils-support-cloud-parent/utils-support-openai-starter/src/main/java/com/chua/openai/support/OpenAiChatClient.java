@@ -842,6 +842,8 @@ public class OpenAiChatClient implements ChatClient {
                                 .outputTokens((int) usage.completionTokens())
                                 .totalTokens((int) usage.totalTokens())
                                 .cacheTokens(extractCacheTokens(usage));
+                        // 流式末帧仍可能带 usage.cost_micros；routing 单价拿不到（chunk 不回）就跳过
+                        AiUsageCostSupport.apply(usageBuilder, usage, null, model);
                     }
                     List<ChatCompletionChunk.Choice> choices = chunk.choices();
                     if (CollectionUtils.isNotEmpty(choices)) {
@@ -975,6 +977,8 @@ public class OpenAiChatClient implements ChatClient {
                             .outputTokens((int) usage.completionTokens())
                             .totalTokens((int) usage.totalTokens())
                             .cacheTokens(extractCacheTokens(usage));
+                    // 上游自报花费 / 路由观测单价（中转网关常无价目表，见 AiUsageCostSupport）
+                    AiUsageCostSupport.apply(usageBuilder, usage, completion._additionalProperties(), model);
                 }
             }
 

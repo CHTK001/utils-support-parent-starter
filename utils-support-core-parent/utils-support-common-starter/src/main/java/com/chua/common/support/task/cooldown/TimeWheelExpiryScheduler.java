@@ -69,7 +69,9 @@ public final class TimeWheelExpiryScheduler implements ExpiryScheduler {
      * 创建调度器并启动派发线程。
      */
     public TimeWheelExpiryScheduler() {
-        this.dispatcher = Executors.newSingleThreadExecutor(runnable -> {
+        this.dispatcher = new java.util.concurrent.ThreadPoolExecutor(
+                1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>(), runnable -> {
             var thread = new Thread(runnable, "cooldown-recovery");
             thread.setDaemon(true);
             return thread;

@@ -1,6 +1,7 @@
 package com.chua.common.support.datasearch.conversation.spi.impl;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.datasearch.conversation.ConversationMessage;
 import com.chua.common.support.datasearch.conversation.spi.ConversationParser;
 import com.chua.common.support.lang.json.Json;
@@ -91,7 +92,7 @@ public class GooseConversationParser implements ConversationParser {
             return Flux.empty();
         }
         return Flux.<ConversationMessage>create(sink -> {
-            try (Connection conn = DriverManager.getConnection("jdbc:sqlite:" + dbPath);
+            try (Connection conn = JdbcUtils.getConnection("jdbc:sqlite:" + dbPath);
                  PreparedStatement stmt = conn.prepareStatement(SQL_MESSAGES);
                  ResultSet rs = stmt.executeQuery()) {
                 while (rs.next() && !sink.isCancelled()) {

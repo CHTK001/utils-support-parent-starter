@@ -4,6 +4,7 @@ import com.chua.ast.support.annotation.AutoSpi;
 import com.chua.common.support.language.pinyin.Pinyin;
 import com.chua.common.support.language.pinyin.PinyinFactory;
 import com.chua.common.support.language.pinyin.PinyinItem;
+import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.spi.annotations.Spi;
 
 import java.util.ArrayList;
@@ -17,10 +18,10 @@ import java.util.List;
  * {@code META-INF/extensions/com.chua.common.support.language.pinyin.PinyinFactory}
  * SPI 索引，使 {@link PinyinFactory#getDefault()} 能够加载本实现。</p>
  *
- * <p>转换规则：逐字符处理输入字符串，每个中文字符调用 TinyPinyin 引擎得到无音调拼音，
- * 组装为一个 {@link Pinyin}；非中文字符直接以其自身作为拼音项，保证
- * {@code transferSplit} 对混合字符串输出可读结果。TinyPinyin 引擎不提供声调信息，
- * 因此 {@link PinyinItem#mark()} 恒为 {@code null}。</p>
+ * <p>转换规则：逐字符处理输入字符串，每个中文字符调用 TinyPinyin 引擎得到无音调拼音
+ * （引擎输出大写，按契约统一转小写），组装为一个 {@link Pinyin}；非中文字符直接以其自身
+ * 作为拼音项，保证 {@code transferSplit} 对混合字符串输出可读结果。TinyPinyin 引擎不提供
+ * 声调信息，因此 {@link PinyinItem#mark()} 恒为 {@code null}。</p>
  *
  * @author CH
  * @since 4.0.0.51
@@ -59,6 +60,10 @@ public class TinyPinyinFactory implements PinyinFactory {
         if (pinyin == null || pinyin.isEmpty()) {
             return new Pinyin(text, text);
         }
-        return new Pinyin(new PinyinItem[]{new PinyinItem(pinyin, text, pinyin.substring(0, 1), null)}, text);
+        // TinyPinyin 引擎输出大写拼音，契约约定小写拼写，统一转小写
+        String lower = pinyin.toLowerCase();
+        List<PinyinItem> items = Wraps.list();
+        items.add(new PinyinItem(lower, text, lower.substring(0, 1), null));
+        return new Pinyin(text, items);
     }
 }

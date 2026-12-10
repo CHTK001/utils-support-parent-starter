@@ -4,6 +4,7 @@ import com.chua.common.support.ai.AiUsage;
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ChatCall;
 import com.chua.common.support.ai.chat.LocalCapacityException;
+import com.chua.common.support.ai.chat.MemberCapacityException;
 import com.chua.common.support.ai.chat.ChatClientSetting;
 import com.chua.common.support.ai.chat.ChatMessage;
 import com.chua.common.support.ai.chat.ChatResponse;
@@ -203,6 +204,49 @@ public abstract class SwitchingChatClient implements ChatClient {
     }
 
     /**
+     * 一次调用成功后上报用量（token / 成本），供成员限额与智能策略使用。
+     *
+     * <p>默认空实现（不需要用量的子类不关心）；{@link MultiKeyChatClient} 据此累计每个 Key
+     * 的 token 与成本，用于「token 上限」「余额上限」与智能挑选。</p>
+     *
+     * @param member  成功的成员
+     * @param prompt  用户输入
+     * @param usage   本次用量（可为 null）
+     */
+    protected void recordUsage(SwitchingMember member, String prompt, AiUsage usage) {
+    }
+
+    /**
+     * 选中成员后、发起调用前获取本地准入；返回的句柄在调用结束时归还。
+     *
+     * <p>默认不限制（返回 null）。{@link MultiKeyChatClient} 用它实现「按 Key 的并发上限」：
+     * 取不到名额抛 {@link MemberCapacityException}，基类据此换下一个成员且不计冷却。</p>
+     *
+     * @param member 选中的成员
+     * @return 归还句柄；null 表示无需归还
+     * @throws Exception 本地容量不足或获取失败
+     */
+    protected AutoCloseable enter(SwitchingMember member) throws Exception {
+        return null;
+    }
+
+    /**
+     * 静默关闭准入句柄。
+     *
+     * @param gate 句柄（可 null）
+     */
+    protected static void release(AutoCloseable gate) {
+        if (gate == null) {
+            return;
+        }
+        try {
+            gate.close();
+        } catch (Exception ignored) {
+            // 归还失败不影响调用结果
+        }
+    }
+
+    /**
      * 是否把这次失败当作「该成员暂时不可用」。
      *
      * <p>默认：401/403/429/余额/网络等一律算；参数错误（400、invalid_request）这类
@@ -265,17 +309,28 @@ public abstract class SwitchingChatClient implements ChatClient {
             picked.used().incrementAndGet();
             long start = System.currentTimeMillis();
             try {
-                ChatSyncResponse response = picked.client().chatSyncWithResponse(prompt);
-                onSuccess(picked, prompt, System.currentTimeMillis() - start);
-                return response;
-            } catch (Exception e) {
+                AutoCloseable gate = enter(picked);
+                try {
+                    ChatSyncResponse response = picked.client().chatSyncWithResponse(prompt);
+                    onSuccess(picked, prompt, System.currentTimeMillis() - start);
+                    recordUsage(picked, prompt, response == null ? null : response.getUsage());
+                    return response;
+                } finally {
+                    release(gate);
+                }
+            } catch (RuntimeException e) {
                 last = e;
                 if (Thread.currentThread().isInterrupted() || e instanceof java.util.concurrent.CancellationException) throw e;
-                if (isMemberUnavailable(e)) {
+                if (MemberCapacityException.isMember(e)) {
+                    // 本地容量：换成员，不把上游当失败、也不冷却
+                    log.warn("[{}] 成员 {} 本地容量不足，换下一个", kind(), picked.label());
+                } else if (isMemberUnavailable(e)) {
                     onFailure(picked, prompt, e);
                 }
                 log.warn("[{}] 成员 {} 调用失败（第 {} 次），尝试下一个: {}",
                         kind(), picked.label(), attempt + 1, e.getMessage());
+            } catch (Exception e) {
+                throw new IllegalStateException("[" + kind() + "] 成员本地准入失败", e);
             }
         }
         throw new IllegalStateException("[" + kind() + "] 全部成员调用失败", last);
@@ -350,13 +405,39 @@ public abstract class SwitchingChatClient implements ChatClient {
                     return;
                 }
             }
-            SwitchingMember picked = attempted < attempts ? select(pending, prompt, attempted++) : null;
+            SwitchingMember picked = null;
+            AutoCloseable gate = null;
+            while (attempted < attempts) {
+                SwitchingMember candidate = select(pending, prompt, attempted++);
+                if (candidate == null) {
+                    attempted = attempts;
+                    break;
+                }
+                try {
+                    AutoCloseable acquired = enter(candidate);
+                    picked = candidate;
+                    gate = acquired;
+                    break;
+                } catch (Exception e) {
+                    if (MemberCapacityException.isMember(e)) {
+                        log.warn("[{}] 成员 {} 本地容量不足，换下一个", kind(), candidate.label());
+                        pending.remove(candidate);
+                        continue;
+                    }
+                    if (e instanceof RuntimeException runtime) {
+                        throw runtime;
+                    }
+                    throw new IllegalStateException("获取成员本地准入失败", e);
+                }
+            }
             if (picked == null) {
                 Throwable failure = last != null ? last : new IllegalStateException("[" + kind() + "] 全部成员调用失败");
                 root.fail(failure);
                 failed.accept(failure);
                 return;
             }
+            final SwitchingMember chosen = picked;
+            final AutoCloseable holdGate = gate;
             pending.remove(picked);
             picked.used().incrementAndGet();
             long start = System.currentTimeMillis();
@@ -364,10 +445,19 @@ public abstract class SwitchingChatClient implements ChatClient {
             AtomicBoolean output = new AtomicBoolean();
             ChatCall attempt = new ChatCall(picked.client(), error -> { });
             root.onCancel(attempt::cancel);
+            root.onCancel(() -> release(holdGate));
             Consumer<Throwable> error = failure -> {
                 if (!terminal.compareAndSet(false, true) || root.isFinished()) return;
                 attempt.fail(failure);
-                if (isMemberUnavailable(failure)) onFailure(picked, prompt, failure);
+                if (MemberCapacityException.isMember(failure)) {
+                    // 本地容量：换成员，不算上游失败也不冷却
+                    if (!output.get() && !LocalCapacityException.isCancellation(failure)) {
+                        next(failure);
+                        return;
+                    }
+                } else if (isMemberUnavailable(failure)) {
+                    onFailure(chosen, prompt, failure);
+                }
                 if (!output.get() && !LocalCapacityException.isCancellation(failure)) {
                     next(failure);
                 } else {
@@ -379,7 +469,8 @@ public abstract class SwitchingChatClient implements ChatClient {
                 if (!terminal.compareAndSet(false, true) || root.isFinished()) return;
                 attempt.close();
                 root.close();
-                onSuccess(picked, prompt, System.currentTimeMillis() - start);
+                release(holdGate);
+                onSuccess(chosen, prompt, System.currentTimeMillis() - start);
                 try { consumer.accept(ChatResponse.builder().state(ChatResponse.State.STOP).build()); }
                 finally { done.run(); }
             };
@@ -392,7 +483,9 @@ public abstract class SwitchingChatClient implements ChatClient {
                         if (!terminal.compareAndSet(false, true)) return;
                         attempt.close();
                         root.close();
-                        onSuccess(picked, prompt, System.currentTimeMillis() - start);
+                        release(holdGate);
+                        onSuccess(chosen, prompt, System.currentTimeMillis() - start);
+                        recordUsage(chosen, prompt, response.getUsage());
                         try { consumer.accept(response); } finally { done.run(); }
                     } else {
                         if (StringUtils.isNotEmpty(response.getContent())

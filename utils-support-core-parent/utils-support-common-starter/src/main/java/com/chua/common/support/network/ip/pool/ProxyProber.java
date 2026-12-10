@@ -191,7 +191,10 @@ public class ProxyProber {
             return ProxyCheckReport.of(probeUrl, List.of(), 0L);
         }
         long start = System.currentTimeMillis();
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(concurrency, candidates.size()), r -> {
+        ExecutorService pool = new java.util.concurrent.ThreadPoolExecutor(
+                Math.min(concurrency, candidates.size()), Math.min(concurrency, candidates.size()),
+                0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
             Thread t = new Thread(r, "ip-pool-probe");
             t.setDaemon(true);
             return t;

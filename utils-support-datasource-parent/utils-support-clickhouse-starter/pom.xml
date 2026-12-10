@@ -41,5 +41,24 @@
             <artifactId>clickhouse-jdbc</artifactId>
             <scope>runtime</scope>
         </dependency>
+        <!-- 时序引擎门户测试（ClickHouseSeriesEngineTest）与主动采集器测试所需 JUnit 5，版本由 spring-boot-dependencies BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 主动采集契约（ActiveCollector / DataHandler）与数据模型：只有 server 与 collector 两条实现使用，
+             不向所有 clickhouse 消费方强制传递，故 provided；datalake 宿主运行时自行提供 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 主动采集器门户测试用真实 H2 内存库自证轮询链路，生产驱动仍由部署侧提供 -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

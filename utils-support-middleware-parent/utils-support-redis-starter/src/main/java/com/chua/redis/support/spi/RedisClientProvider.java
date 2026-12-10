@@ -323,7 +323,7 @@ public class RedisClientProvider implements MiddlewareClientProvider, AutoClosea
     /** 在池映射监视器内启动唯一后台清扫器。 */
     private void startSweeper() {
         if (sweeper == null) {
-            sweeper = Executors.newSingleThreadScheduledExecutor(task -> {
+            sweeper = new java.util.concurrent.ScheduledThreadPoolExecutor(1, task -> {
                 Thread thread = new Thread(task, "redis-client-pool-sweep");
                 thread.setDaemon(true);
                 return thread;
