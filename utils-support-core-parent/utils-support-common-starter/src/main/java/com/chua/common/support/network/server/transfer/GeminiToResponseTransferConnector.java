@@ -1,5 +1,6 @@
 package com.chua.common.support.network.server.transfer;
 
+import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.network.client.ReactiveHttpClient;
 import com.chua.common.support.spi.annotations.Spi;
 
@@ -56,7 +57,7 @@ public class GeminiToResponseTransferConnector extends AbstractProtocolTransferC
 
     @Override
     public TransferCapability capability() {
-        return new TransferCapability("gemini-to-response", "gemini", "openai-responses", false, true);
+        return new TransferCapability("gemini-to-response", "gemini", "openai-responses", false, true, true);
     }
 
     @Override
@@ -101,6 +102,12 @@ public class GeminiToResponseTransferConnector extends AbstractProtocolTransferC
         }
         target.put("input", input);
 
+        // Gemini 的 functionDeclarations 转为 Responses 扁平工具形状。
+        List<Map<String, Object>> tools = geminiToolSpecs(source.get("tools"));
+        if (!tools.isEmpty()) {
+            target.put("tools", tools);
+        }
+
         Map<String, Object> generation = asMap(source.get("generationConfig"));
         if (generation != null) {
             if (generation.containsKey("maxOutputTokens")) {
@@ -122,8 +129,32 @@ public class GeminiToResponseTransferConnector extends AbstractProtocolTransferC
         }
 
         String text = responsesText(source);
+        List<Map<String, Object>> parts = new ArrayList<>();
+        parts.add(Map.of("text", text == null ? "" : text));
+        // Responses 的 function_call 输出还原为 Gemini 的 functionCall part。
+        for (Map<String, Object> item : mapList(source.get("output"))) {
+            if (!"function_call".equals(asString(item.get("type")))) {
+                continue;
+            }
+            Map<String, Object> call = new LinkedHashMap<>();
+            if (item.containsKey("name")) {
+                call.put("name", item.get("name"));
+            }
+            call.put("args", parseArguments(item.get("arguments")));
+            parts.add(Map.of("functionCall", call));
+        }
+
+        Map<String, Object> candidateContent = new LinkedHashMap<>();
+        candidateContent.put("role", "model");
+        candidateContent.put("parts", parts);
+
+        Map<String, Object> candidate = new LinkedHashMap<>();
+        candidate.put("content", candidateContent);
+        candidate.put("finishReason", "STOP");
+        candidate.put("index", 0);
+
         Map<String, Object> target = new LinkedHashMap<>();
-        target.put("candidates", List.of(geminiCandidate(text)));
+        target.put("candidates", List.of(candidate));
         target.put("usageMetadata", geminiUsage(source.get("usage"), "input_tokens", "output_tokens"));
         if (source.get("model") != null) {
             target.put("modelVersion", source.get("model"));
@@ -132,21 +163,23 @@ public class GeminiToResponseTransferConnector extends AbstractProtocolTransferC
     }
 
     /**
-     * 构造 Gemini 候选。
+     * 工具参数（JSON 字符串）解析为对象。
      *
-     * @param text 文本
-     * @return 候选
+     * @param arguments 参数字符串或对象
+     * @return 参数对象；解析失败返回空映射
      */
-    private Map<String, Object> geminiCandidate(String text) {
-        Map<String, Object> content = new LinkedHashMap<>();
-        content.put("role", "model");
-        content.put("parts", List.of(Map.of("text", text == null ? "" : text)));
-
-        Map<String, Object> candidate = new LinkedHashMap<>();
-        candidate.put("content", content);
-        candidate.put("finishReason", "STOP");
-        candidate.put("index", 0);
-        return candidate;
+    private Object parseArguments(Object arguments) {
+        if (arguments instanceof Map<?, ?>) {
+            return arguments;
+        }
+        if (arguments instanceof CharSequence chars) {
+            try {
+                return Json.parse(chars.toString()).getValue();
+            } catch (RuntimeException ignored) {
+                return new LinkedHashMap<>();
+            }
+        }
+        return new LinkedHashMap<>();
     }
 
     @Override
@@ -170,6 +203,33 @@ public class GeminiToResponseTransferConnector extends AbstractProtocolTransferC
         return source.containsKey("contents")
                 || source.containsKey("systemInstruction")
                 || source.containsKey("generationConfig");
+    }
+
+    /**
+     * Gemini 的 {@code functionDeclarations} 转 Responses 扁平工具形状。
+     *
+     * @param tools Gemini 的 {@code tools} 数组
+     * @return Responses 工具数组；空数组表示无工具
+     */
+    private List<Map<String, Object>> geminiToolSpecs(Object tools) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> tool : mapList(tools)) {
+            for (Map<String, Object> declaration : mapList(tool.get("functionDeclarations"))) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("type", "function");
+                if (declaration.containsKey("name")) {
+                    item.put("name", declaration.get("name"));
+                }
+                if (declaration.containsKey("description")) {
+                    item.put("description", declaration.get("description"));
+                }
+                if (declaration.containsKey("parameters")) {
+                    item.put("parameters", declaration.get("parameters"));
+                }
+                result.add(item);
+            }
+        }
+        return result;
     }
 
     /**

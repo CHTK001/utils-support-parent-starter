@@ -44,7 +44,7 @@ public class ChatToResponseTransferConnector extends AbstractProtocolTransferCon
 
     @Override
     public TransferCapability capability() {
-        return new TransferCapability("chat-to-response", "openai-chat", "openai-responses", false, true);
+        return new TransferCapability("chat-to-response", "openai-chat", "openai-responses", false, true, true);
     }
 
     @Override
@@ -58,6 +58,18 @@ public class ChatToResponseTransferConnector extends AbstractProtocolTransferCon
         copy(source, target, "model", "stream", "temperature", "top_p", "user");
         if (source.containsKey("max_tokens")) {
             target.put("max_output_tokens", source.get("max_tokens"));
+        }
+
+        // 工具定义与选择：Chat 的嵌套 function 形状转为 Responses 的扁平形状。
+        List<Map<String, Object>> tools = responsesToolSpecs(source.get("tools"));
+        if (!tools.isEmpty()) {
+            target.put("tools", tools);
+        }
+        if (source.containsKey("tool_choice")) {
+            target.put("tool_choice", responsesToolChoice(source.get("tool_choice")));
+        }
+        if (source.containsKey("parallel_tool_calls")) {
+            target.put("parallel_tool_calls", source.get("parallel_tool_calls"));
         }
 
         StringBuilder instructions = new StringBuilder();
@@ -75,6 +87,21 @@ public class ChatToResponseTransferConnector extends AbstractProtocolTransferCon
                     }
                     instructions.append(content);
                 }
+                continue;
+            }
+            // assistant 的历史工具调用转为 function_call 输入项，工具结果转为
+            // function_call_output 输入项，保持多轮工具对话可续。
+            if ("assistant".equalsIgnoreCase(role) && item.containsKey("tool_calls")) {
+                input.add(inputItem("assistant", content));
+                input.addAll(responseFunctionCallItems(item.get("tool_calls")));
+                continue;
+            }
+            if ("tool".equalsIgnoreCase(role)) {
+                Map<String, Object> outputItem = new LinkedHashMap<>();
+                outputItem.put("type", "function_call_output");
+                outputItem.put("call_id", item.get("tool_call_id"));
+                outputItem.put("output", content);
+                input.add(outputItem);
                 continue;
             }
             input.add(inputItem(role, content));
@@ -98,11 +125,17 @@ public class ChatToResponseTransferConnector extends AbstractProtocolTransferCon
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("role", "assistant");
         message.put("content", text);
+        // Responses 的 function_call 输出还原为 Chat 的 tool_calls，
+        // finish_reason 相应改为 tool_calls。
+        List<Map<String, Object>> toolCalls = chatToolCallEntries(source.get("output"));
+        if (!toolCalls.isEmpty()) {
+            message.put("tool_calls", toolCalls);
+        }
 
         Map<String, Object> choice = new LinkedHashMap<>();
         choice.put("index", 0);
         choice.put("message", message);
-        choice.put("finish_reason", "stop");
+        choice.put("finish_reason", toolCalls.isEmpty() ? "stop" : "tool_calls");
 
         Map<String, Object> target = new LinkedHashMap<>();
         target.put("id", "chatcmpl-" + randomId());

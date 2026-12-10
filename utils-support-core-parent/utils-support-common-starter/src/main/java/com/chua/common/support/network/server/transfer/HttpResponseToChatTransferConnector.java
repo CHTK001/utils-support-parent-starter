@@ -45,7 +45,7 @@ public class HttpResponseToChatTransferConnector extends AbstractProtocolTransfe
 
     @Override
     public TransferCapability capability() {
-        return new TransferCapability("response-to-chat", "openai-responses", "openai-chat", false, true);
+        return new TransferCapability("response-to-chat", "openai-responses", "openai-chat", false, true, true);
     }
 
     @Override
@@ -61,6 +61,18 @@ public class HttpResponseToChatTransferConnector extends AbstractProtocolTransfe
             target.put("max_tokens", source.get("max_output_tokens"));
         }
 
+        // 工具定义与选择：Responses 的扁平形状转为 Chat 的嵌套 function 形状。
+        List<Map<String, Object>> tools = chatToolSpecs(source.get("tools"));
+        if (!tools.isEmpty()) {
+            target.put("tools", tools);
+        }
+        if (source.containsKey("tool_choice")) {
+            target.put("tool_choice", chatToolChoice(source.get("tool_choice")));
+        }
+        if (source.containsKey("parallel_tool_calls")) {
+            target.put("parallel_tool_calls", source.get("parallel_tool_calls"));
+        }
+
         List<Map<String, Object>> messages = new ArrayList<>();
         String instructions = text(source.get("instructions"));
         if (!instructions.isBlank()) {
@@ -70,6 +82,43 @@ public class HttpResponseToChatTransferConnector extends AbstractProtocolTransfe
         Object input = source.get("input");
         if (input instanceof List<?> list) {
             for (Map<String, Object> item : mapList(list)) {
+                String type = asString(item.get("type"));
+                if (type != null) {
+                    switch (type) {
+                        case "function_call" -> {
+                            // Responses 的 function_call 输入项还原为 assistant 消息
+                            // 上的 tool_calls（Chat 的多轮工具对话载体）。
+                            Map<String, Object> function = new LinkedHashMap<>();
+                            if (item.containsKey("name")) {
+                                function.put("name", item.get("name"));
+                            }
+                            function.put("arguments", argumentsJson(item.get("arguments")));
+                            Map<String, Object> call = new LinkedHashMap<>();
+                            call.put("id", item.get("call_id") != null ? item.get("call_id") : item.get("id"));
+                            call.put("type", "function");
+                            call.put("function", function);
+                            Map<String, Object> assistant = new LinkedHashMap<>();
+                            assistant.put("role", "assistant");
+                            assistant.put("content", "");
+                            assistant.put("tool_calls", List.of(call));
+                            messages.add(assistant);
+                        }
+                        case "function_call_output" -> {
+                            Map<String, Object> result = new LinkedHashMap<>();
+                            result.put("role", "tool");
+                            result.put("tool_call_id", item.get("call_id"));
+                            result.put("content", text(item.get("output")));
+                            messages.add(result);
+                        }
+                        default -> {
+                            String role = asString(item.get("role"));
+                            if (role != null) {
+                                messages.add(message(role, text(item.get("content"))));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 String role = asString(item.get("role"));
                 if (role == null) {
                     continue;
@@ -94,6 +143,7 @@ public class HttpResponseToChatTransferConnector extends AbstractProtocolTransfe
         }
 
         String text = chatCompletionText(source);
+        List<Map<String, Object>> output = new ArrayList<>();
         Map<String, Object> block = new LinkedHashMap<>();
         block.put("type", "output_text");
         block.put("text", text);
@@ -104,6 +154,12 @@ public class HttpResponseToChatTransferConnector extends AbstractProtocolTransfe
         item.put("status", "completed");
         item.put("role", "assistant");
         item.put("content", List.of(block));
+        output.add(item);
+
+        // Chat 的 tool_calls 还原为 Responses 的 function_call 输出项，否则
+        // 调用方拿不到工具调用、多轮工具对话在桥接处断链。
+        List<Map<String, Object>> functionCalls = responseFunctionCalls(source.get("choices"));
+        output.addAll(functionCalls);
 
         Map<String, Object> target = new LinkedHashMap<>();
         target.put("id", "resp_" + randomId());
@@ -111,11 +167,39 @@ public class HttpResponseToChatTransferConnector extends AbstractProtocolTransfe
         target.put("created_at", epochSeconds());
         target.put("status", "completed");
         target.put("model", source.get("model"));
-        target.put("output", List.of(item));
+        target.put("output", output);
         target.put("output_text", text);
         target.put("parallel_tool_calls", Boolean.TRUE);
         target.put("usage", responsesUsage(source.get("usage"), "prompt_tokens", "completion_tokens"));
         return toBytes(target);
+    }
+
+    /**
+     * 从 Chat Completions 响应中提取工具调用为 Responses 的 {@code function_call} 输出项。
+     *
+     * @param choices Chat 的 {@code choices} 数组
+     * @return Responses 输出项数组；空数组表示没有工具调用
+     */
+    private List<Map<String, Object>> responseFunctionCalls(Object choices) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> choice : mapList(choices)) {
+            Map<String, Object> message = mapValue(choice.get("message"));
+            for (Map<String, Object> call : mapList(message.get("tool_calls"))) {
+                Map<String, Object> function = mapValue(call.get("function"));
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("type", "function_call");
+                item.put("id", "fc_" + randomId());
+                Object callId = call.get("id");
+                item.put("call_id", callId != null ? callId : item.get("id"));
+                if (function.containsKey("name")) {
+                    item.put("name", function.get("name"));
+                }
+                item.put("arguments", argumentsJson(function.get("arguments")));
+                item.put("status", "completed");
+                result.add(item);
+            }
+        }
+        return result;
     }
 
     /**

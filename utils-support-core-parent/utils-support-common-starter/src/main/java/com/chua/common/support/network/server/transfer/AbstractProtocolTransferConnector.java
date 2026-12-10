@@ -462,6 +462,227 @@ abstract class AbstractProtocolTransferConnector implements TransferConnector {
     }
 
     /**
+     * 对象规范化为字符串键映射。
+     *
+     * @param value 值
+     * @return 新映射；非映射返回空映射
+     */
+    protected static Map<String, Object> mapValue(Object value) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (value instanceof Map<?, ?> map) {
+            map.forEach((key, item) -> result.put(String.valueOf(key), item));
+        }
+        return result;
+    }
+
+    /**
+     * Chat Completions 工具定义转 Responses 工具定义。
+     *
+     * <p>Chat 形状是 {@code {type:"function",function:{name,description,parameters}}}，
+     * Responses 形状是扁平的 {@code {type:"function",name,description,parameters}}；
+     * 已是扁平形状的条目原样保留（兼容上游直接下发 Responses 形状）。</p>
+     *
+     * @param tools Chat 工具数组
+     * @return Responses 工具数组；空数组表示无工具
+     */
+    protected static List<Map<String, Object>> responsesToolSpecs(Object tools) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> tool : mapList(tools)) {
+            Map<String, Object> function = mapValue(tool.get("function"));
+            if (!function.isEmpty()) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("type", "function");
+                if (function.containsKey("name")) {
+                    item.put("name", function.get("name"));
+                }
+                if (function.containsKey("description")) {
+                    item.put("description", function.get("description"));
+                }
+                if (function.containsKey("parameters")) {
+                    item.put("parameters", function.get("parameters"));
+                } else if (function.containsKey("input_schema")) {
+                    // Claude 工具用 input_schema 描述参数，Responses 用 parameters。
+                    item.put("parameters", function.get("input_schema"));
+                }
+                if (function.containsKey("strict")) {
+                    item.put("strict", function.get("strict"));
+                }
+                result.add(item);
+                continue;
+            }
+            if (tool.containsKey("name")) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("type", "function");
+                item.put("name", tool.get("name"));
+                if (tool.containsKey("description")) {
+                    item.put("description", tool.get("description"));
+                }
+                if (tool.containsKey("parameters")) {
+                    item.put("parameters", tool.get("parameters"));
+                } else if (tool.containsKey("input_schema")) {
+                    // Claude 工具用 input_schema 描述参数，Responses 用 parameters。
+                    item.put("parameters", tool.get("input_schema"));
+                }
+                if (tool.containsKey("strict")) {
+                    item.put("strict", tool.get("strict"));
+                }
+                result.add(item);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Responses 工具定义转 Chat Completions 工具定义。
+     *
+     * @param tools Responses 工具数组（扁平形状或已嵌套形状）
+     * @return Chat 工具数组；空数组表示无工具
+     */
+    protected static List<Map<String, Object>> chatToolSpecs(Object tools) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> tool : mapList(tools)) {
+            Map<String, Object> function = mapValue(tool.get("function"));
+            if (!function.isEmpty()) {
+                result.add(tool);
+                continue;
+            }
+            if (!tool.containsKey("name")) {
+                continue;
+            }
+            Map<String, Object> nested = new LinkedHashMap<>();
+            if (tool.containsKey("name")) {
+                nested.put("name", tool.get("name"));
+            }
+            if (tool.containsKey("description")) {
+                nested.put("description", tool.get("description"));
+            }
+            if (tool.containsKey("parameters")) {
+                nested.put("parameters", tool.get("parameters"));
+            } else if (tool.containsKey("input_schema")) {
+                nested.put("parameters", tool.get("input_schema"));
+            }
+            if (tool.containsKey("strict")) {
+                nested.put("strict", tool.get("strict"));
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("type", "function");
+            item.put("function", nested);
+            result.add(item);
+        }
+        return result;
+    }
+
+    /**
+     * Chat 的 {@code tool_calls} 转 Responses 的 {@code function_call} 输入项。
+     *
+     * @param toolCalls Chat assistant 消息上的工具调用数组
+     * @return Responses 输入项数组
+     */
+    protected static List<Map<String, Object>> responseFunctionCallItems(Object toolCalls) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> call : mapList(toolCalls)) {
+            Map<String, Object> function = mapValue(call.get("function"));
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("type", "function_call");
+            String callId = asString(call.get("id"));
+            if (callId != null) {
+                item.put("call_id", callId);
+            }
+            if (function.containsKey("name")) {
+                item.put("name", function.get("name"));
+            }
+            item.put("arguments", argumentsJson(function.get("arguments")));
+            result.add(item);
+        }
+        return result;
+    }
+
+    /**
+     * Responses 输出中的 {@code function_call} 转 Chat 的 {@code tool_calls}。
+     *
+     * @param output Responses 的 {@code output} 数组
+     * @return Chat 工具调用数组；空数组表示没有工具调用
+     */
+    protected static List<Map<String, Object>> chatToolCallEntries(Object output) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> item : mapList(output)) {
+            if (!"function_call".equals(asString(item.get("type")))) {
+                continue;
+            }
+            Map<String, Object> function = new LinkedHashMap<>();
+            if (item.containsKey("name")) {
+                function.put("name", item.get("name"));
+            }
+            function.put("arguments", argumentsJson(item.get("arguments")));
+            Map<String, Object> call = new LinkedHashMap<>();
+            call.put("id", item.get("call_id") != null ? item.get("call_id") : item.get("id"));
+            call.put("type", "function");
+            call.put("function", function);
+            result.add(call);
+        }
+        return result;
+    }
+
+    /**
+     * Chat 的 {@code tool_choice} 转 Responses 的 {@code tool_choice}。
+     *
+     * @param value Chat 侧值（字符串或 {@code {type:"function",function:{name}}}）
+     * @return Responses 侧值；无法识别时原样返回
+     */
+    protected static Object responsesToolChoice(Object value) {
+        if (!(value instanceof Map<?, ?>)) {
+            return value;
+        }
+        Map<String, Object> source = mapValue(value);
+        Map<String, Object> function = mapValue(source.get("function"));
+        Map<String, Object> target = new LinkedHashMap<>();
+        target.put("type", "function");
+        Object name = function.containsKey("name") ? function.get("name") : source.get("name");
+        if (name != null) {
+            target.put("name", name);
+        }
+        return target;
+    }
+
+    /**
+     * Responses 的 {@code tool_choice} 转 Chat 的 {@code tool_choice}。
+     *
+     * @param value Responses 侧值（字符串或 {@code {type:"function",name}}）
+     * @return Chat 侧值；无法识别时原样返回
+     */
+    protected static Object chatToolChoice(Object value) {
+        if (!(value instanceof Map<?, ?>)) {
+            return value;
+        }
+        Map<String, Object> source = mapValue(value);
+        Map<String, Object> function = new LinkedHashMap<>();
+        Object name = source.containsKey("name") ? source.get("name") : null;
+        if (name != null) {
+            function.put("name", name);
+        }
+        Map<String, Object> target = new LinkedHashMap<>();
+        target.put("type", "function");
+        target.put("function", function);
+        return target;
+    }
+
+    /**
+     * 工具参数规范化为 JSON 字符串（Responses 的 {@code arguments} 是字符串）。
+     *
+     * @param value 参数（字符串或对象）
+     * @return JSON 字符串
+     */
+    protected static String argumentsJson(Object value) {
+        if (value instanceof CharSequence chars) {
+            return chars.toString();
+        }
+        if (value == null) {
+            return "{}";
+        }
+        return Json.toJson(value);
+    }
+
+    /**
      * 对象转长整数。
      *
      * @param value 值

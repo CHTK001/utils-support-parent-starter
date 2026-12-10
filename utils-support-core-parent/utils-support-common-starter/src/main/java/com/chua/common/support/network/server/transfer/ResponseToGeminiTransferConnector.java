@@ -1,5 +1,6 @@
 package com.chua.common.support.network.server.transfer;
 
+import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.network.client.ReactiveHttpClient;
 import com.chua.common.support.spi.annotations.Spi;
 
@@ -49,7 +50,7 @@ public class ResponseToGeminiTransferConnector extends AbstractProtocolTransferC
 
     @Override
     public TransferCapability capability() {
-        return new TransferCapability("response-to-gemini", "openai-responses", "gemini", false, true);
+        return new TransferCapability("response-to-gemini", "openai-responses", "gemini", false, true, true);
     }
 
     @Override
@@ -66,10 +67,49 @@ public class ResponseToGeminiTransferConnector extends AbstractProtocolTransferC
             target.put("systemInstruction", Map.of("parts", List.of(Map.of("text", instructions))));
         }
 
+        // Responses 的扁平工具定义转为 Gemini 的 functionDeclarations。
+        List<Map<String, Object>> declarations = new ArrayList<>();
+        for (Map<String, Object> tool : mapList(source.get("tools"))) {
+            if (!"function".equals(asString(tool.get("type"))) && !tool.containsKey("name")) {
+                continue;
+            }
+            Map<String, Object> declaration = new LinkedHashMap<>();
+            if (tool.containsKey("name")) {
+                declaration.put("name", tool.get("name"));
+            }
+            if (tool.containsKey("description")) {
+                declaration.put("description", tool.get("description"));
+            }
+            if (tool.containsKey("parameters")) {
+                declaration.put("parameters", tool.get("parameters"));
+            }
+            declarations.add(declaration);
+        }
+        if (!declarations.isEmpty()) {
+            target.put("tools", List.of(Map.of("functionDeclarations", declarations)));
+        }
+
         List<Map<String, Object>> contents = new ArrayList<>();
         Object input = source.get("input");
         if (input instanceof List<?> list) {
             for (Map<String, Object> item : mapList(list)) {
+                String type = asString(item.get("type"));
+                if ("function_call".equals(type)) {
+                    Map<String, Object> part = new LinkedHashMap<>();
+                    part.put("functionCall", Map.of(
+                            "name", item.get("name"),
+                            "args", parseArguments(item.get("arguments"))));
+                    contents.add(geminiParts("model", List.of(part)));
+                    continue;
+                }
+                if ("function_call_output".equals(type)) {
+                    Map<String, Object> part = new LinkedHashMap<>();
+                    part.put("functionResponse", Map.of(
+                            "name", item.get("name") == null ? "" : item.get("name"),
+                            "response", Map.of("output", text(item.get("output")))));
+                    contents.add(geminiParts("user", List.of(part)));
+                    continue;
+                }
                 String role = asString(item.get("role"));
                 if (role == null) {
                     continue;
@@ -109,6 +149,7 @@ public class ResponseToGeminiTransferConnector extends AbstractProtocolTransferC
         }
 
         String text = geminiText(source);
+        List<Map<String, Object>> output = new ArrayList<>();
         Map<String, Object> block = new LinkedHashMap<>();
         block.put("type", "output_text");
         block.put("text", text);
@@ -119,6 +160,26 @@ public class ResponseToGeminiTransferConnector extends AbstractProtocolTransferC
         item.put("status", "completed");
         item.put("role", "assistant");
         item.put("content", List.of(block));
+        output.add(item);
+
+        // Gemini 的 functionCall 还原为 Responses 的 function_call 输出项。
+        for (Map<String, Object> candidate : mapList(source.get("candidates"))) {
+            Map<String, Object> content = mapValue(candidate.get("content"));
+            for (Map<String, Object> part : mapList(content.get("parts"))) {
+                Map<String, Object> call = mapValue(part.get("functionCall"));
+                if (call.isEmpty()) {
+                    continue;
+                }
+                Map<String, Object> functionCall = new LinkedHashMap<>();
+                functionCall.put("type", "function_call");
+                functionCall.put("id", "fc_" + randomId());
+                functionCall.put("call_id", functionCall.get("id"));
+                functionCall.put("name", call.get("name"));
+                functionCall.put("arguments", argumentsJson(call.get("args")));
+                functionCall.put("status", "completed");
+                output.add(functionCall);
+            }
+        }
 
         Map<String, Object> target = new LinkedHashMap<>();
         target.put("id", "resp_" + randomId());
@@ -126,11 +187,45 @@ public class ResponseToGeminiTransferConnector extends AbstractProtocolTransferC
         target.put("created_at", epochSeconds());
         target.put("status", "completed");
         target.put("model", source.get("modelVersion"));
-        target.put("output", List.of(item));
+        target.put("output", output);
         target.put("output_text", text);
         target.put("parallel_tool_calls", Boolean.TRUE);
         target.put("usage", responsesUsage(source.get("usageMetadata"), "promptTokenCount", "candidatesTokenCount"));
         return toBytes(target);
+    }
+
+    /**
+     * 构造带自定义 parts 的 Gemini 内容块。
+     *
+     * @param role  Gemini 角色（user / model）
+     * @param parts 内容片段
+     * @return 内容块
+     */
+    private Map<String, Object> geminiParts(String role, List<Map<String, Object>> parts) {
+        Map<String, Object> content = new LinkedHashMap<>();
+        content.put("role", role);
+        content.put("parts", parts);
+        return content;
+    }
+
+    /**
+     * 工具参数（JSON 字符串）解析为对象。
+     *
+     * @param arguments 参数字符串或对象
+     * @return 参数对象；解析失败返回空映射
+     */
+    private Object parseArguments(Object arguments) {
+        if (arguments instanceof Map<?, ?>) {
+            return arguments;
+        }
+        if (arguments instanceof CharSequence chars) {
+            try {
+                return Json.parse(chars.toString()).getValue();
+            } catch (RuntimeException ignored) {
+                return new LinkedHashMap<>();
+            }
+        }
+        return new LinkedHashMap<>();
     }
 
     /**

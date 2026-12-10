@@ -499,6 +499,30 @@ public interface Agent extends AutoCloseable {
     }
 
     /**
+     * 设置协议转换连接器。
+     *
+     * <p>连接器把调用方协议转换到上游协议（Chat / Responses / Claude / Gemini），
+     * 让同一 Agent 能使用只提供某一协议的网关。实现一般在 {@code chatClient(..)}
+     * 时用 {@code TransferChatClient.wrap(..)} 包一层；原生 CLI 运行时自行发起网络
+     * 请求，不适用连接器，会抛 {@link UnsupportedOperationException}。</p>
+     *
+     * @param connector 协议转换连接器
+     * @return 当前 Agent 实例，支持链式调用
+     */
+    default Agent connector(com.chua.common.support.network.server.transfer.TransferConnector connector) {
+        throw new UnsupportedOperationException("当前 Agent 不支持协议转换连接器");
+    }
+
+    /**
+     * 当前协议转换连接器。
+     *
+     * @return 连接器实例；未设置返回 null
+     */
+    default com.chua.common.support.network.server.transfer.TransferConnector connector() {
+        return null;
+    }
+
+    /**
      * 设置 MCP 管理器（全局）
      *
      * <p>为所有 Agent 设置共享的 MCP 管理器。

@@ -7,6 +7,8 @@ import com.chua.common.support.ai.chat.ChatClientType;
 import com.chua.common.support.ai.chat.ChatMessage;
 import com.chua.common.support.ai.chat.ChatResponse;
 import com.chua.common.support.ai.chat.ChatSyncResponse;
+import com.chua.common.support.ai.chat.ChatTool;
+import com.chua.common.support.ai.chat.ChatToolCallData;
 import com.chua.common.support.ai.chat.ModelDefinition;
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.network.server.transfer.TransferConnector;
@@ -128,6 +130,24 @@ public class TransferChatClient implements ChatClient {
     private Double temperature;
 
     /**
+     * 工具定义（与 delegate 同步，桥接时按目标协议转换）
+     */
+    private final List<ChatTool> tools = new ArrayList<>();
+
+    /**
+     * 工具选择策略（与 delegate 同步）
+     */
+    private String toolChoice;
+
+    /**
+     * 宿主回放的历史消息（{@code addUserHistory}/{@code addAssistantHistory}/{@code history}）。
+     *
+     * <p>协议桥接不经过 delegate 的请求实现，历史必须由本类保存并在每帧重建，
+     * 否则多轮与工具结果在桥接处丢失。</p>
+     */
+    private final List<ChatMessage> historyMessages = new ArrayList<>();
+
+    /**
      * 私有构造：只能经 {@link #wrap(ChatClient, String)} 创建。
      *
      * @param delegate   被包装客户端
@@ -165,11 +185,28 @@ public class TransferChatClient implements ChatClient {
             log.warn("[TransferChatClient] 协议转换连接器 {} 未注册，跳过协议桥接", connectorName);
             return delegate;
         }
+        return wrap(delegate, connector);
+    }
+
+    /**
+     * 按连接器实例包装客户端。
+     *
+     * <p>与按名称包装等价，但供 {@code Agent.connector(TransferConnector)} 这类
+     * 已持有实例的调用方使用；连接器不可桥接时返回原客户端。</p>
+     *
+     * @param delegate  被包装客户端
+     * @param connector 连接器实例
+     * @return 包装后的客户端；无法桥接时返回原客户端
+     */
+    public static ChatClient wrap(ChatClient delegate, TransferConnector connector) {
+        if (delegate == null || connector == null) {
+            return delegate;
+        }
         String input = connector.capability().inputType();
         String output = connector.capability().outputType();
         if (!SUPPORTED_PROTOCOLS.contains(input) || !SUPPORTED_PROTOCOLS.contains(output)) {
             log.warn("[TransferChatClient] 连接器 {} 的协议方向不受支持（{} → {}），跳过协议桥接",
-                    connectorName, input, output);
+                    connector.capability().name(), input, output);
             return delegate;
         }
         String baseUrl = delegate.getBaseUrl();
@@ -178,7 +215,8 @@ public class TransferChatClient implements ChatClient {
             baseUrl = setting == null ? null : setting.getBaseUrl();
         }
         if (StringUtils.isBlank(baseUrl)) {
-            log.warn("[TransferChatClient] 连接器 {} 需要上游地址，但客户端未配置 baseUrl，跳过协议桥接", connectorName);
+            log.warn("[TransferChatClient] 连接器 {} 需要上游地址，但客户端未配置 baseUrl，跳过协议桥接",
+                    connector.capability().name());
             return delegate;
         }
         return new TransferChatClient(delegate, connector, input, output, baseUrl);
@@ -201,18 +239,15 @@ public class TransferChatClient implements ChatClient {
 
     @Override
     public ChatSyncResponse chatSyncWithResponse(String prompt) {
-        TransferFrame response = connector
-                .transferOnce(context(), request(prompt))
-                .block(timeout());
-        return toSyncResponse(response);
+        return toSyncResponse(transferBody(prompt));
     }
 
     @Override
     public void chat(String prompt, Consumer<ChatResponse> consumer, Runnable onComplete, Consumer<Throwable> onError) {
         try {
-            ChatSyncResponse response = chatSyncWithResponse(prompt);
-            String text = response == null ? null : response.getText();
-            if (text != null) {
+            Map<String, Object> body = transferBody(prompt);
+            String text = extractText(body);
+            if (!text.isEmpty()) {
                 consumer.accept(ChatResponse.builder()
                         .state(ChatResponse.State.STREAMING)
                         .content(text)
@@ -220,7 +255,8 @@ public class TransferChatClient implements ChatClient {
             }
             consumer.accept(ChatResponse.builder()
                     .state(ChatResponse.State.STOP)
-                    .usage(response == null ? null : response.getUsage())
+                    .usage(usageOf(body))
+                    .toolCalls(extractToolCalls(body))
                     .build());
             onComplete.run();
         } catch (Throwable ex) {
@@ -279,19 +315,51 @@ public class TransferChatClient implements ChatClient {
 
     @Override
     public ChatClient addUserHistory(String content) {
+        this.historyMessages.add(ChatMessage.builder().role("user").content(content).build());
         delegate.addUserHistory(content);
         return this;
     }
 
     @Override
     public ChatClient addAssistantHistory(String content) {
+        this.historyMessages.add(ChatMessage.builder().role("assistant").content(content).build());
         delegate.addAssistantHistory(content);
         return this;
     }
 
     @Override
     public ChatClient history(List<ChatMessage> messages) {
+        this.historyMessages.clear();
+        if (messages != null) {
+            this.historyMessages.addAll(messages);
+        }
         delegate.history(messages);
+        return this;
+    }
+
+    @Override
+    public ChatClient tools(List<ChatTool> tools) {
+        if (tools != null) {
+            this.tools.clear();
+            this.tools.addAll(tools);
+        }
+        delegate.tools(tools);
+        return this;
+    }
+
+    @Override
+    public ChatClient tool(ChatTool tool) {
+        if (tool != null) {
+            this.tools.add(tool);
+        }
+        delegate.tool(tool);
+        return this;
+    }
+
+    @Override
+    public ChatClient toolChoice(String toolChoice) {
+        this.toolChoice = toolChoice;
+        delegate.toolChoice(toolChoice);
         return this;
     }
 
@@ -315,6 +383,7 @@ public class TransferChatClient implements ChatClient {
 
     @Override
     public ChatClient newChat() {
+        this.historyMessages.clear();
         delegate.newChat();
         return this;
     }
@@ -401,18 +470,13 @@ public class TransferChatClient implements ChatClient {
                 if (StringUtils.isNotBlank(systemPrompt)) {
                     body.put("instructions", systemPrompt);
                 }
-                body.put("input", List.of(item("user", prompt)));
+                body.put("input", responsesInput(prompt));
                 if (maxTokens != null) {
                     body.put("max_output_tokens", maxTokens);
                 }
             }
             case PROTOCOL_CHAT -> {
-                List<Map<String, Object>> messages = new ArrayList<>();
-                if (StringUtils.isNotBlank(systemPrompt)) {
-                    messages.add(message("system", systemPrompt));
-                }
-                messages.add(message("user", prompt));
-                body.put("messages", messages);
+                body.put("messages", chatMessages(prompt));
                 if (maxTokens != null) {
                     body.put("max_tokens", maxTokens);
                 }
@@ -421,7 +485,7 @@ public class TransferChatClient implements ChatClient {
                 if (StringUtils.isNotBlank(systemPrompt)) {
                     body.put("system", systemPrompt);
                 }
-                body.put("messages", List.of(message("user", prompt)));
+                body.put("messages", claudeMessages(prompt));
                 body.put("max_tokens", maxTokens != null ? maxTokens : DEFAULT_CLAUDE_MAX_TOKENS);
             }
             case PROTOCOL_GEMINI -> {
@@ -431,10 +495,7 @@ public class TransferChatClient implements ChatClient {
                     instruction.put("parts", List.of(Map.of("text", systemPrompt)));
                     body.put("systemInstruction", instruction);
                 }
-                Map<String, Object> content = new LinkedHashMap<>();
-                content.put("role", "user");
-                content.put("parts", List.of(Map.of("text", prompt == null ? "" : prompt)));
-                body.put("contents", List.of(content));
+                body.put("contents", geminiContents(prompt));
                 Map<String, Object> generation = new LinkedHashMap<>();
                 if (temperature != null) {
                     generation.put("temperature", temperature);
@@ -451,12 +512,348 @@ public class TransferChatClient implements ChatClient {
             }
         }
 
+        // 工具定义按调用方协议下发；连接器的能力位声明了 toolCall，转换器负责
+        // 把它翻译成目标协议（Chat ↔ Responses ↔ Claude ↔ Gemini）。
+        if (!tools.isEmpty()) {
+            switch (inputType) {
+                case PROTOCOL_CHAT -> body.put("tools", chatTools());
+                case PROTOCOL_RESPONSES -> body.put("tools", responsesTools());
+                case PROTOCOL_CLAUDE_CODE -> body.put("tools", claudeTools());
+                case PROTOCOL_GEMINI -> body.put("tools", geminiTools());
+                default -> {
+                    // 非对话协议不携带工具
+                }
+            }
+        }
+        if (StringUtils.isNotBlank(toolChoice)) {
+            body.put("tool_choice", toolChoice);
+        }
+
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("uri", endpoint());
         metadata.put("method", "POST");
         metadata.put("contentType", "application/json");
         return new TransferFrame(TransferFrame.Type.REQUEST,
                 Json.toJsonByte(body), metadata);
+    }
+
+    /**
+     * 重建 Chat Completions 消息（系统提示 + 历史 + 本轮输入）。
+     *
+     * @param prompt 本轮用户输入
+     * @return 消息数组
+     */
+    private List<Map<String, Object>> chatMessages(String prompt) {
+        List<Map<String, Object>> messages = new ArrayList<>();
+        if (StringUtils.isNotBlank(system)) {
+            messages.add(message("system", system));
+        }
+        for (ChatMessage historyMessage : historyMessages) {
+            String role = historyMessage.getRole();
+            if (StringUtils.isBlank(role)) {
+                continue;
+            }
+            if ("system".equalsIgnoreCase(role)) {
+                messages.add(message("system", historyMessage.getContent()));
+                continue;
+            }
+            if ("tool".equalsIgnoreCase(role)) {
+                Map<String, Object> tool = new LinkedHashMap<>();
+                tool.put("role", "tool");
+                tool.put("tool_call_id", historyMessage.getToolCallId());
+                tool.put("content", historyMessage.getContent() == null ? "" : historyMessage.getContent());
+                messages.add(tool);
+                continue;
+            }
+            Map<String, Object> item = message(role, historyMessage.getContent());
+            if (historyMessage.getToolCalls() != null && !historyMessage.getToolCalls().isEmpty()) {
+                item.put("tool_calls", chatToolCalls(historyMessage.getToolCalls()));
+            }
+            messages.add(item);
+        }
+        messages.add(message("user", prompt));
+        return messages;
+    }
+
+    /**
+     * 重建 Responses 输入项（历史 + 本轮输入）。
+     *
+     * @param prompt 本轮用户输入
+     * @return 输入项数组
+     */
+    private List<Map<String, Object>> responsesInput(String prompt) {
+        List<Map<String, Object>> input = new ArrayList<>();
+        for (ChatMessage historyMessage : historyMessages) {
+            String role = historyMessage.getRole();
+            if (StringUtils.isBlank(role)) {
+                continue;
+            }
+            if ("tool".equalsIgnoreCase(role)) {
+                Map<String, Object> output = new LinkedHashMap<>();
+                output.put("type", "function_call_output");
+                output.put("call_id", historyMessage.getToolCallId());
+                output.put("output", historyMessage.getContent() == null ? "" : historyMessage.getContent());
+                input.add(output);
+                continue;
+            }
+            if ("assistant".equalsIgnoreCase(role)
+                    && historyMessage.getToolCalls() != null && !historyMessage.getToolCalls().isEmpty()) {
+                if (StringUtils.isNotBlank(historyMessage.getContent())) {
+                    input.add(item("assistant", historyMessage.getContent()));
+                }
+                for (ChatToolCallData call : historyMessage.getToolCalls()) {
+                    Map<String, Object> functionCall = new LinkedHashMap<>();
+                    functionCall.put("type", "function_call");
+                    functionCall.put("call_id", call.getId());
+                    functionCall.put("name", call.getName());
+                    functionCall.put("arguments", call.getArguments() == null ? "{}" : call.getArguments());
+                    input.add(functionCall);
+                }
+                continue;
+            }
+            input.add(item(role, historyMessage.getContent()));
+        }
+        input.add(item("user", prompt));
+        return input;
+    }
+
+    /**
+     * 重建 Claude Messages 消息（历史 + 本轮输入）。
+     *
+     * @param prompt 本轮用户输入
+     * @return 消息数组
+     */
+    private List<Map<String, Object>> claudeMessages(String prompt) {
+        List<Map<String, Object>> messages = new ArrayList<>();
+        for (ChatMessage historyMessage : historyMessages) {
+            String role = historyMessage.getRole();
+            if (StringUtils.isBlank(role) || "system".equalsIgnoreCase(role)) {
+                continue;
+            }
+            if ("tool".equalsIgnoreCase(role)) {
+                Map<String, Object> block = new LinkedHashMap<>();
+                block.put("type", "tool_result");
+                block.put("tool_use_id", historyMessage.getToolCallId());
+                block.put("content", historyMessage.getContent() == null ? "" : historyMessage.getContent());
+                Map<String, Object> message = new LinkedHashMap<>();
+                message.put("role", "user");
+                message.put("content", List.of(block));
+                messages.add(message);
+                continue;
+            }
+            if ("assistant".equalsIgnoreCase(role)
+                    && historyMessage.getToolCalls() != null && !historyMessage.getToolCalls().isEmpty()) {
+                List<Map<String, Object>> blocks = new ArrayList<>();
+                if (StringUtils.isNotBlank(historyMessage.getContent())) {
+                    Map<String, Object> text = new LinkedHashMap<>();
+                    text.put("type", "text");
+                    text.put("text", historyMessage.getContent());
+                    blocks.add(text);
+                }
+                for (ChatToolCallData call : historyMessage.getToolCalls()) {
+                    Map<String, Object> block = new LinkedHashMap<>();
+                    block.put("type", "tool_use");
+                    block.put("id", call.getId());
+                    block.put("name", call.getName());
+                    block.put("input", parseArguments(call.getArguments()));
+                    blocks.add(block);
+                }
+                Map<String, Object> message = new LinkedHashMap<>();
+                message.put("role", "assistant");
+                message.put("content", blocks);
+                messages.add(message);
+                continue;
+            }
+            messages.add(message(role, historyMessage.getContent()));
+        }
+        messages.add(message("user", prompt));
+        return messages;
+    }
+
+    /**
+     * 重建 Gemini contents（历史 + 本轮输入）。
+     *
+     * @param prompt 本轮用户输入
+     * @return contents 数组
+     */
+    private List<Map<String, Object>> geminiContents(String prompt) {
+        List<Map<String, Object>> contents = new ArrayList<>();
+        for (ChatMessage historyMessage : historyMessages) {
+            String role = historyMessage.getRole();
+            if (StringUtils.isBlank(role) || "system".equalsIgnoreCase(role)) {
+                continue;
+            }
+            List<Map<String, Object>> parts = new ArrayList<>();
+            if (StringUtils.isNotBlank(historyMessage.getContent())) {
+                parts.add(Map.of("text", historyMessage.getContent()));
+            }
+            if ("tool".equalsIgnoreCase(role)) {
+                Map<String, Object> response = new LinkedHashMap<>();
+                response.put("name", historyMessage.getToolCallId() == null ? "" : historyMessage.getToolCallId());
+                response.put("response", Map.of("output",
+                        historyMessage.getContent() == null ? "" : historyMessage.getContent()));
+                parts.add(Map.of("functionResponse", response));
+                contents.add(geminiContent("user", parts));
+                continue;
+            }
+            if (historyMessage.getToolCalls() != null) {
+                for (ChatToolCallData call : historyMessage.getToolCalls()) {
+                    Map<String, Object> functionCall = new LinkedHashMap<>();
+                    functionCall.put("name", call.getName());
+                    functionCall.put("args", parseArguments(call.getArguments()));
+                    parts.add(Map.of("functionCall", functionCall));
+                }
+            }
+            if (parts.isEmpty()) {
+                parts.add(Map.of("text", ""));
+            }
+            contents.add(geminiContent("assistant".equalsIgnoreCase(role) ? "model" : "user", parts));
+        }
+        contents.add(geminiContent("user", List.of(Map.of("text", prompt == null ? "" : prompt))));
+        return contents;
+    }
+
+    /**
+     * 构造 Gemini 内容块。
+     *
+     * @param role  Gemini 角色
+     * @param parts 内容片段
+     * @return 内容块
+     */
+    private Map<String, Object> geminiContent(String role, List<Map<String, Object>> parts) {
+        Map<String, Object> content = new LinkedHashMap<>();
+        content.put("role", role);
+        content.put("parts", parts);
+        return content;
+    }
+
+    /**
+     * Chat 工具定义数组。
+     *
+     * @return Chat Completions {@code tools}
+     */
+    private List<Map<String, Object>> chatTools() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (ChatTool tool : tools) {
+            Map<String, Object> function = new LinkedHashMap<>();
+            function.put("name", tool.getName());
+            if (tool.getDescription() != null) {
+                function.put("description", tool.getDescription());
+            }
+            if (tool.getParameters() != null) {
+                function.put("parameters", tool.getParameters());
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("type", "function");
+            item.put("function", function);
+            result.add(item);
+        }
+        return result;
+    }
+
+    /**
+     * Responses 工具定义数组。
+     *
+     * @return Responses {@code tools}
+     */
+    private List<Map<String, Object>> responsesTools() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (ChatTool tool : tools) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("type", "function");
+            item.put("name", tool.getName());
+            if (tool.getDescription() != null) {
+                item.put("description", tool.getDescription());
+            }
+            if (tool.getParameters() != null) {
+                item.put("parameters", tool.getParameters());
+            }
+            result.add(item);
+        }
+        return result;
+    }
+
+    /**
+     * Claude 工具定义数组。
+     *
+     * @return Anthropic {@code tools}
+     */
+    private List<Map<String, Object>> claudeTools() {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (ChatTool tool : tools) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", tool.getName());
+            if (tool.getDescription() != null) {
+                item.put("description", tool.getDescription());
+            }
+            item.put("input_schema", tool.getParameters() == null
+                    ? Map.of("type", "object", "properties", Map.of()) : tool.getParameters());
+            result.add(item);
+        }
+        return result;
+    }
+
+    /**
+     * Gemini 工具定义数组。
+     *
+     * @return Gemini {@code tools}
+     */
+    private List<Map<String, Object>> geminiTools() {
+        List<Map<String, Object>> declarations = new ArrayList<>();
+        for (ChatTool tool : tools) {
+            Map<String, Object> declaration = new LinkedHashMap<>();
+            declaration.put("name", tool.getName());
+            if (tool.getDescription() != null) {
+                declaration.put("description", tool.getDescription());
+            }
+            if (tool.getParameters() != null) {
+                declaration.put("parameters", tool.getParameters());
+            }
+            declarations.add(declaration);
+        }
+        return List.of(Map.of("functionDeclarations", declarations));
+    }
+
+    /**
+     * Chat 历史工具调用转换为报文数组。
+     *
+     * @param toolCalls 工具调用
+     * @return 报文数组
+     */
+    private List<Map<String, Object>> chatToolCalls(List<ChatToolCallData> toolCalls) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (ChatToolCallData call : toolCalls) {
+            Map<String, Object> function = new LinkedHashMap<>();
+            function.put("name", call.getName());
+            function.put("arguments", call.getArguments() == null ? "{}" : call.getArguments());
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", call.getId());
+            item.put("type", "function");
+            item.put("function", function);
+            result.add(item);
+        }
+        return result;
+    }
+
+    /**
+     * 工具参数（JSON 字符串）解析为对象。
+     *
+     * @param arguments 参数字符串或对象
+     * @return 参数对象；解析失败返回空映射
+     */
+    private Object parseArguments(Object arguments) {
+        if (arguments instanceof Map<?, ?>) {
+            return arguments;
+        }
+        if (arguments instanceof CharSequence chars) {
+            try {
+                Map<String, Object> parsed = Json.fromJson(chars.toString());
+                return parsed == null ? new LinkedHashMap<>() : parsed;
+            } catch (Exception ignored) {
+                return new LinkedHashMap<>();
+            }
+        }
+        return new LinkedHashMap<>();
     }
 
     /**
@@ -513,23 +910,36 @@ public class TransferChatClient implements ChatClient {
     }
 
     /**
-     * 解析响应帧为同步结果。
+     * 执行一次协议桥接并返回响应载荷。
      *
-     * @param frame 响应帧
-     * @return 同步结果
+     * @param prompt 用户输入
+     * @return 响应载荷
      */
-    private ChatSyncResponse toSyncResponse(TransferFrame frame) {
+    private Map<String, Object> transferBody(String prompt) {
+        TransferFrame frame = connector
+                .transferOnce(context(), request(prompt))
+                .block(timeout());
         if (frame == null) {
             throw new IllegalStateException("协议转换连接器未返回响应帧: " + connector.capability().name());
         }
         Map<String, Object> body = parsePayload(frame.payload());
-        String text = extractText(body);
         int status = frame.metadata().get("status") instanceof Number number ? number.intValue() : 200;
         if (status >= 400) {
+            String text = extractText(body);
             throw new IllegalStateException("协议转换请求失败: HTTP " + status
                     + (text.isEmpty() ? "" : " " + text));
         }
-        return new ChatSyncResponse(text, usageOf(body));
+        return body;
+    }
+
+    /**
+     * 解析响应载荷为同步结果。
+     *
+     * @param body 响应载荷
+     * @return 同步结果
+     */
+    private ChatSyncResponse toSyncResponse(Map<String, Object> body) {
+        return new ChatSyncResponse(extractText(body), usageOf(body));
     }
 
     /**
@@ -572,6 +982,128 @@ public class TransferChatClient implements ChatClient {
             case PROTOCOL_GEMINI -> geminiText(body);
             default -> "";
         };
+    }
+
+    /**
+     * 按调用方协议抽取工具调用。
+     *
+     * @param body 响应载荷
+     * @return 工具调用；没有返回空列表
+     */
+    private List<ChatToolCallData> extractToolCalls(Map<String, Object> body) {
+        if (body.isEmpty()) {
+            return List.of();
+        }
+        List<ChatToolCallData> result = new ArrayList<>();
+        switch (inputType) {
+            case PROTOCOL_CHAT -> {
+                for (Map<String, Object> choice : maps(body.get("choices"))) {
+                    Map<String, Object> message = asMap(choice.get("message"));
+                    for (Map<String, Object> call : maps(message.get("tool_calls"))) {
+                        Map<String, Object> function = asMap(call.get("function"));
+                        result.add(ChatToolCallData.builder()
+                                .index(result.size())
+                                .id(asString(call.get("id")))
+                                .name(asString(function.get("name")))
+                                .arguments(asString(function.get("arguments")))
+                                .build());
+                    }
+                }
+            }
+            case PROTOCOL_RESPONSES -> {
+                for (Map<String, Object> item : maps(body.get("output"))) {
+                    if (!"function_call".equals(asString(item.get("type")))) {
+                        continue;
+                    }
+                    result.add(ChatToolCallData.builder()
+                            .index(result.size())
+                            .id(asString(item.get("call_id") != null ? item.get("call_id") : item.get("id")))
+                            .name(asString(item.get("name")))
+                            .arguments(asString(item.get("arguments")))
+                            .build());
+                }
+            }
+            case PROTOCOL_CLAUDE_CODE -> {
+                for (Map<String, Object> block : maps(body.get("content"))) {
+                    if (!"tool_use".equals(asString(block.get("type")))) {
+                        continue;
+                    }
+                    Object input = block.get("input");
+                    result.add(ChatToolCallData.builder()
+                            .index(result.size())
+                            .id(asString(block.get("id")))
+                            .name(asString(block.get("name")))
+                            .arguments(input == null ? "{}" : Json.toJson(input))
+                            .build());
+                }
+            }
+            case PROTOCOL_GEMINI -> {
+                for (Map<String, Object> candidate : maps(body.get("candidates"))) {
+                    Map<String, Object> content = asMap(candidate.get("content"));
+                    for (Map<String, Object> part : maps(content.get("parts"))) {
+                        Map<String, Object> call = asMap(part.get("functionCall"));
+                        if (call.isEmpty()) {
+                            continue;
+                        }
+                        Object args = call.get("args");
+                        result.add(ChatToolCallData.builder()
+                                .index(result.size())
+                                .name(asString(call.get("name")))
+                                .arguments(args == null ? "{}" : Json.toJson(args))
+                                .build());
+                    }
+                }
+            }
+            default -> {
+                // 非对话协议没有工具调用
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 值转映射。
+     *
+     * @param value 值
+     * @return 映射；非映射返回空映射
+     */
+    private Map<String, Object> asMap(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            map.forEach((key, item) -> result.put(String.valueOf(key), item));
+            return result;
+        }
+        return Map.of();
+    }
+
+    /**
+     * 值转映射数组。
+     *
+     * @param value 值
+     * @return 映射数组；非数组返回空列表
+     */
+    private List<Map<String, Object>> maps(Object value) {
+        if (!(value instanceof List<?> list)) {
+            return List.of();
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Object item : list) {
+            Map<String, Object> map = asMap(item);
+            if (!map.isEmpty()) {
+                result.add(map);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 对象转字符串。
+     *
+     * @param value 值
+     * @return 字符串；null 返回 null
+     */
+    private String asString(Object value) {
+        return value == null ? null : String.valueOf(value);
     }
 
     /**

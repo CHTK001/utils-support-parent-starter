@@ -55,6 +55,8 @@ import com.chua.common.support.ai.agent.goal.GoalTracker;
 import com.chua.common.support.ai.agent.goal.SessionGoal;
 import com.chua.common.support.ai.agent.ToolRiskPolicy;
 import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.chat.transfer.TransferChatClient;
+import com.chua.common.support.network.server.transfer.TransferConnector;
 import com.chua.common.support.ai.chat.DecisionsClient;
 import com.chua.common.support.ai.mcp.McpManager;
 import com.chua.common.support.ai.mcp.McpToolCall;
@@ -209,6 +211,11 @@ public class LangChain4jAgent implements Agent {
      * 聊天客户端集合，键 为 Agent 标识
      */
     private final Map<String, ChatClient> chatClients = Wraps.map();
+
+    /**
+     * 协议转换连接器（Agent 级；null 表示不桥接）
+     */
+    private TransferConnector transferConnector;
 
     /**
      * 子 Agent 定义列表
@@ -498,7 +505,7 @@ public class LangChain4jAgent implements Agent {
      */
     @Override
     public Agent chatClient(ChatClient chatClient) {
-        this.chatClients.put(null, chatClient);
+        this.chatClients.put(null, wrapConnector(chatClient));
         return this;
     }
 
@@ -511,8 +518,51 @@ public class LangChain4jAgent implements Agent {
      */
     @Override
     public Agent chatClient(String agentId, ChatClient chatClient) {
-        this.chatClients.put(agentId, chatClient);
+        this.chatClients.put(agentId, wrapConnector(chatClient));
         return this;
+    }
+
+    /**
+     * 设置协议转换连接器。
+     *
+     * <p>连接器在 {@code chatClient(..)} 处包一层 {@code TransferChatClient}，
+     * 让 Agent 经协议桥接访问只提供单一协议的网关；已设置的客户端会同步包装。</p>
+     *
+     * @param connector 协议转换连接器
+     * @return 当前 Agent 实例
+     */
+    @Override
+    public Agent connector(TransferConnector connector) {
+        this.transferConnector = connector;
+        if (connector != null) {
+            for (String id : new java.util.ArrayList<>(this.chatClients.keySet())) {
+                this.chatClients.put(id, wrapConnector(this.chatClients.get(id)));
+            }
+        }
+        return this;
+    }
+
+    /**
+     * 当前协议转换连接器。
+     *
+     * @return 连接器；未设置返回 null
+     */
+    @Override
+    public TransferConnector connector() {
+        return transferConnector;
+    }
+
+    /**
+     * 按连接器包装客户端。
+     *
+     * @param client 原客户端
+     * @return 包装后的客户端；未设置连接器或不可桥接时返回原客户端
+     */
+    private ChatClient wrapConnector(ChatClient client) {
+        if (client == null || transferConnector == null) {
+            return client;
+        }
+        return TransferChatClient.wrap(client, transferConnector);
     }
 
     /**

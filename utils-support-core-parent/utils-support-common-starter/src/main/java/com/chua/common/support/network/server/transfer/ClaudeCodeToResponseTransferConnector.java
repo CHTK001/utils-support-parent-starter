@@ -1,6 +1,7 @@
 package com.chua.common.support.network.server.transfer;
 
 import com.chua.common.support.network.client.ReactiveHttpClient;
+import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.spi.annotations.Spi;
 
 import java.util.ArrayList;
@@ -51,7 +52,7 @@ public class ClaudeCodeToResponseTransferConnector extends AbstractProtocolTrans
 
     @Override
     public TransferCapability capability() {
-        return new TransferCapability("claude-code-to-response", "claude-code", "openai-responses", false, true);
+        return new TransferCapability("claude-code-to-response", "claude-code", "openai-responses", false, true, true);
     }
 
     @Override
@@ -72,11 +73,62 @@ public class ClaudeCodeToResponseTransferConnector extends AbstractProtocolTrans
             target.put("instructions", system);
         }
 
+        // Claude 工具定义（name/description/input_schema）转 Responses 扁平形状。
+        List<Map<String, Object>> tools = responsesToolSpecs(source.get("tools"));
+        if (!tools.isEmpty()) {
+            target.put("tools", tools);
+        }
+        if (source.containsKey("tool_choice")) {
+            target.put("tool_choice", responsesToolChoice(source.get("tool_choice")));
+        }
+
         List<Map<String, Object>> input = new ArrayList<>();
         for (Map<String, Object> item : mapList(source.get("messages"))) {
             String role = asString(item.get("role"));
             if (role == null) {
                 continue;
+            }
+            // Claude 的 assistant 工具使用块转为 Responses 的 function_call 输入项，
+            // tool_result 用户消息转为 function_call_output，保持多轮工具对话可续。
+            if ("assistant".equalsIgnoreCase(role) && item.containsKey("content")) {
+                List<Map<String, Object>> blocks = mapList(item.get("content"));
+                boolean hasToolUse = blocks.stream().anyMatch(block -> "tool_use".equals(asString(block.get("type"))));
+                if (hasToolUse) {
+                    input.add(inputItem("assistant", claudeBlocksText(blocks)));
+                    for (Map<String, Object> block : blocks) {
+                        if (!"tool_use".equals(asString(block.get("type")))) {
+                            continue;
+                        }
+                        Map<String, Object> call = new LinkedHashMap<>();
+                        call.put("type", "function_call");
+                        Object blockId = block.get("id");
+                        call.put("id", blockId != null ? blockId : "call_" + randomId());
+                        call.put("call_id", call.get("id"));
+                        if (block.containsKey("name")) {
+                            call.put("name", block.get("name"));
+                        }
+                        call.put("arguments", argumentsJson(block.get("input")));
+                        input.add(call);
+                    }
+                    continue;
+                }
+            }
+            if ("user".equalsIgnoreCase(role) && item.containsKey("content")) {
+                List<Map<String, Object>> blocks = mapList(item.get("content"));
+                boolean hasToolResult = blocks.stream().anyMatch(block -> "tool_result".equals(asString(block.get("type"))));
+                if (hasToolResult) {
+                    for (Map<String, Object> block : blocks) {
+                        if (!"tool_result".equals(asString(block.get("type")))) {
+                            continue;
+                        }
+                        Map<String, Object> output = new LinkedHashMap<>();
+                        output.put("type", "function_call_output");
+                        output.put("call_id", block.get("tool_use_id"));
+                        output.put("output", text(block.get("content")));
+                        input.add(output);
+                    }
+                    continue;
+                }
             }
             input.add(inputItem(role, text(item.get("content"))));
         }
@@ -91,21 +143,79 @@ public class ClaudeCodeToResponseTransferConnector extends AbstractProtocolTrans
             return body;
         }
 
+        // Responses 的 function_call 输出还原为 Claude 的 tool_use 内容块，
+        // stop_reason 相应为 tool_use。
+        List<Map<String, Object>> functionCalls = new ArrayList<>();
+        for (Map<String, Object> item : mapList(source.get("output"))) {
+            if (!"function_call".equals(asString(item.get("type")))) {
+                continue;
+            }
+            Map<String, Object> block = new LinkedHashMap<>();
+            block.put("type", "tool_use");
+            block.put("id", item.get("call_id") != null ? item.get("call_id") : item.get("id"));
+            if (item.containsKey("name")) {
+                block.put("name", item.get("name"));
+            }
+            block.put("input", parseArguments(item.get("arguments")));
+            functionCalls.add(block);
+        }
+
+        List<Map<String, Object>> content = new ArrayList<>();
         String text = responsesText(source);
-        Map<String, Object> block = new LinkedHashMap<>();
-        block.put("type", "text");
-        block.put("text", text);
+        if (!text.isBlank() || functionCalls.isEmpty()) {
+            Map<String, Object> block = new LinkedHashMap<>();
+            block.put("type", "text");
+            block.put("text", text);
+            content.add(block);
+        }
+        content.addAll(functionCalls);
 
         Map<String, Object> target = new LinkedHashMap<>();
         target.put("id", "msg_" + randomId());
         target.put("type", "message");
         target.put("role", "assistant");
         target.put("model", source.get("model"));
-        target.put("content", List.of(block));
-        target.put("stop_reason", "end_turn");
+        target.put("content", content);
+        target.put("stop_reason", functionCalls.isEmpty() ? "end_turn" : "tool_use");
         target.put("stop_sequence", null);
         target.put("usage", responsesUsage(source.get("usage"), "input_tokens", "output_tokens"));
         return toBytes(target);
+    }
+
+    /**
+     * 工具参数（JSON 字符串）解析为映射。
+     *
+     * @param arguments 参数字符串或对象
+     * @return 映射；解析失败返回空映射
+     */
+    private Map<String, Object> parseArguments(Object arguments) {
+        if (arguments instanceof Map<?, ?> map) {
+            return mapValue(map);
+        }
+        if (arguments instanceof CharSequence chars) {
+            try {
+                return mapValue(Json.parse(chars.toString()).getValue());
+            } catch (RuntimeException ignored) {
+                return new LinkedHashMap<>();
+            }
+        }
+        return new LinkedHashMap<>();
+    }
+
+    /**
+     * 拼接 Claude 内容块里的文本部分。
+     *
+     * @param blocks 内容块数组
+     * @return 拼接文本
+     */
+    private String claudeBlocksText(List<Map<String, Object>> blocks) {
+        StringBuilder builder = new StringBuilder();
+        for (Map<String, Object> block : blocks) {
+            if ("text".equals(asString(block.get("type")))) {
+                builder.append(text(block.get("text")));
+            }
+        }
+        return builder.toString();
     }
 
     /**

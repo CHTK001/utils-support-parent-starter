@@ -66,7 +66,8 @@ public class HttpTransferConnector implements TransferConnector {
 
     @Override
     public TransferCapability capability() {
-        return new TransferCapability("http", "http", "http", false, true);
+        // 字节级中继不解析载荷，工具定义与工具调用随原报文透传，因此支持 tool_call。
+        return new TransferCapability("http", "http", "http", false, true, true);
     }
 
     /**
