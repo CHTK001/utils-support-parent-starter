@@ -80,6 +80,36 @@ abstract class AbstractProtocolTransferConnector implements TransferConnector {
     protected abstract byte[] transformRequest(byte[] body);
 
     /**
+     * 带 URI 的请求转换入口。
+     *
+     * <p>部分协议把关键字段放在路径里（如 Gemini 的
+     * {@code /v1beta/models/{model}:generateContent}），实现可覆写本方法从 URI 补全模型等信息；
+     * 默认委托 {@link #transformRequest(byte[])}。</p>
+     *
+     * @param body 源协议 JSON 字节
+     * @param uri  请求 URI
+     * @return 目标协议 JSON 字节
+     */
+    protected byte[] transformRequest(byte[] body, String uri) {
+        return transformRequest(body);
+    }
+
+    /**
+     * 调整转发目标 URI。
+     *
+     * <p>当连接器的输入协议与输出协议不在同一路径族时（如 Gemini 的
+     * {@code /v1beta/models/{model}:generateContent} 与 Responses 的 {@code /v1/responses}），
+     * 实现可覆写本方法把调用方给出的源协议路径改写为目标协议端点。默认原样返回。</p>
+     *
+     * @param convertedBody 已转换的目标协议请求体
+     * @param uri           调用方传入的请求 URI
+     * @return 转发使用的 URI
+     */
+    protected String adjustUri(byte[] convertedBody, String uri) {
+        return uri;
+    }
+
+    /**
      * 把目标协议响应载荷还原为源协议响应载荷。
      *
      * @param body 目标协议 JSON 字节
@@ -110,21 +140,23 @@ abstract class AbstractProtocolTransferConnector implements TransferConnector {
      */
     private ClientRequest toRequest(TransferContext context, TransferFrame frame) {
         String uri = asString(frame.metadata().get("uri"));
+        byte[] body = payloadBytes(frame.payload());
+        byte[] converted = body != null && body.length > 0 ? transformRequest(body, uri) : null;
+        String finalUri = adjustUri(converted, uri);
+
         String target = context.target();
         String url;
         if (target == null) {
-            url = uri;
-        } else if (uri == null) {
+            url = finalUri;
+        } else if (finalUri == null) {
             url = target;
         } else {
-            url = target + uri;
+            url = target + finalUri;
         }
 
         ClientRequest request = ClientRequest.of(url, parseMethod(frame.metadata().get("method")));
-
-        byte[] body = payloadBytes(frame.payload());
-        if (body != null && body.length > 0) {
-            request.setBody(transformRequest(body));
+        if (converted != null) {
+            request.setBody(converted);
         }
 
         String contentType = asString(frame.metadata().get("contentType"));
@@ -321,6 +353,53 @@ abstract class AbstractProtocolTransferConnector implements TransferConnector {
      */
     protected static Map<String, Object> chatUsage(Object usage, String srcInKey, String srcOutKey) {
         return usageMap(usage, srcInKey, srcOutKey, "prompt_tokens", "completion_tokens");
+    }
+
+    /**
+     * 构造 Gemini 用量映射（{@code promptTokenCount} / {@code candidatesTokenCount}）。
+     *
+     * @param usageMetadata 源用量
+     * @param srcInKey      源输入用量字段名
+     * @param srcOutKey     源输出用量字段名
+     * @return 用量映射（含 {@code totalTokenCount}）
+     */
+    protected static Map<String, Object> geminiUsage(Object usageMetadata, String srcInKey, String srcOutKey) {
+        long in = 0L;
+        long out = 0L;
+        long total = 0L;
+        if (usageMetadata instanceof Map<?, ?> map) {
+            in = longValue(map.get(srcInKey));
+            out = longValue(map.get(srcOutKey));
+            total = longValue(map.get("totalTokenCount"));
+        }
+        if (total <= 0L) {
+            total = in + out;
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("promptTokenCount", in);
+        result.put("candidatesTokenCount", out);
+        result.put("totalTokenCount", total);
+        return result;
+    }
+
+    /**
+     * 从 Gemini 响应中抽取候选文本。
+     *
+     * @param source Gemini 响应
+     * @return 拼接后的文本，缺失返回空串
+     */
+    protected static String geminiText(Map<String, Object> source) {
+        StringBuilder builder = new StringBuilder();
+        for (Map<String, Object> candidate : mapList(source.get("candidates"))) {
+            Object content = candidate.get("content");
+            if (!(content instanceof Map<?, ?> contentMap)) {
+                continue;
+            }
+            for (Map<String, Object> part : mapList(contentMap.get("parts"))) {
+                builder.append(text(part.get("text")));
+            }
+        }
+        return builder.toString();
     }
 
     /**

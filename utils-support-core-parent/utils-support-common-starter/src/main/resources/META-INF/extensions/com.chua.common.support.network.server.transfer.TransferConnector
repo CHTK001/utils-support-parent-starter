@@ -2,3 +2,5 @@ http=com.chua.common.support.network.server.transfer.HttpTransferConnector
 response-to-chat=com.chua.common.support.network.server.transfer.HttpResponseToChatTransferConnector
 chat-to-response=com.chua.common.support.network.server.transfer.ChatToResponseTransferConnector
 claude-code-to-response=com.chua.common.support.network.server.transfer.ClaudeCodeToResponseTransferConnector
+gemini-to-response=com.chua.common.support.network.server.transfer.GeminiToResponseTransferConnector
+response-to-gemini=com.chua.common.support.network.server.transfer.ResponseToGeminiTransferConnector

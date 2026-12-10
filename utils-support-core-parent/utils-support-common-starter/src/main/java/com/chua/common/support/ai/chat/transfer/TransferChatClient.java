@@ -62,10 +62,15 @@ public class TransferChatClient implements ChatClient {
     public static final String PROTOCOL_CLAUDE_CODE = "claude-code";
 
     /**
+     * Google Gemini 协议标识
+     */
+    public static final String PROTOCOL_GEMINI = "gemini";
+
+    /**
      * 支持的协议标识
      */
     private static final List<String> SUPPORTED_PROTOCOLS =
-            List.of(PROTOCOL_RESPONSES, PROTOCOL_CHAT, PROTOCOL_CLAUDE_CODE);
+            List.of(PROTOCOL_RESPONSES, PROTOCOL_CHAT, PROTOCOL_CLAUDE_CODE, PROTOCOL_GEMINI);
 
     /**
      * 默认请求超时（毫秒）
@@ -419,6 +424,28 @@ public class TransferChatClient implements ChatClient {
                 body.put("messages", List.of(message("user", prompt)));
                 body.put("max_tokens", maxTokens != null ? maxTokens : DEFAULT_CLAUDE_MAX_TOKENS);
             }
+            case PROTOCOL_GEMINI -> {
+                body.put("model", getModel());
+                if (StringUtils.isNotBlank(systemPrompt)) {
+                    Map<String, Object> instruction = new LinkedHashMap<>();
+                    instruction.put("parts", List.of(Map.of("text", systemPrompt)));
+                    body.put("systemInstruction", instruction);
+                }
+                Map<String, Object> content = new LinkedHashMap<>();
+                content.put("role", "user");
+                content.put("parts", List.of(Map.of("text", prompt == null ? "" : prompt)));
+                body.put("contents", List.of(content));
+                Map<String, Object> generation = new LinkedHashMap<>();
+                if (temperature != null) {
+                    generation.put("temperature", temperature);
+                }
+                if (maxTokens != null) {
+                    generation.put("maxOutputTokens", maxTokens);
+                }
+                if (!generation.isEmpty()) {
+                    body.put("generationConfig", generation);
+                }
+            }
             default -> {
                 // 不支持的方向已在 wrap 阶段拒绝，这里保持原样
             }
@@ -466,8 +493,23 @@ public class TransferChatClient implements ChatClient {
             case PROTOCOL_RESPONSES -> "/v1/responses";
             case PROTOCOL_CHAT -> "/v1/chat/completions";
             case PROTOCOL_CLAUDE_CODE -> "/v1/messages";
+            case PROTOCOL_GEMINI -> geminiPath();
             default -> "";
         };
+    }
+
+    /**
+     * Gemini 生成端点路径（模型名位于路径中）。
+     *
+     * @return 端点路径
+     */
+    private String geminiPath() {
+        String current = getModel();
+        if (StringUtils.isBlank(current)) {
+            ChatClientSetting setting = delegate.getSetting();
+            current = setting == null ? null : setting.getModel();
+        }
+        return "/v1beta/models/" + (StringUtils.isBlank(current) ? "unknown" : current) + ":generateContent";
     }
 
     /**
@@ -527,6 +569,7 @@ public class TransferChatClient implements ChatClient {
             case PROTOCOL_RESPONSES -> responsesText(body);
             case PROTOCOL_CHAT -> chatText(body);
             case PROTOCOL_CLAUDE_CODE -> claudeText(body);
+            case PROTOCOL_GEMINI -> geminiText(body);
             default -> "";
         };
     }
@@ -538,15 +581,27 @@ public class TransferChatClient implements ChatClient {
      * @return 用量；缺失返回 null
      */
     private AiUsage usageOf(Map<String, Object> body) {
-        Object usage = body.get("usage");
+        Object usage = PROTOCOL_GEMINI.equals(inputType) ? body.get("usageMetadata") : body.get("usage");
         if (!(usage instanceof Map<?, ?> map)) {
             return null;
         }
-        String inKey = PROTOCOL_CHAT.equals(inputType) ? "prompt_tokens" : "input_tokens";
-        String outKey = PROTOCOL_CHAT.equals(inputType) ? "completion_tokens" : "output_tokens";
+        String inKey;
+        String outKey;
+        String totalKey = "total_tokens";
+        if (PROTOCOL_GEMINI.equals(inputType)) {
+            inKey = "promptTokenCount";
+            outKey = "candidatesTokenCount";
+            totalKey = "totalTokenCount";
+        } else if (PROTOCOL_CHAT.equals(inputType)) {
+            inKey = "prompt_tokens";
+            outKey = "completion_tokens";
+        } else {
+            inKey = "input_tokens";
+            outKey = "output_tokens";
+        }
         int input = (int) longValue(map.get(inKey));
         int output = (int) longValue(map.get(outKey));
-        int total = (int) longValue(map.get("total_tokens"));
+        int total = (int) longValue(map.get(totalKey));
         if (input <= 0 && output <= 0 && total <= 0) {
             return null;
         }
@@ -624,6 +679,26 @@ public class TransferChatClient implements ChatClient {
             String type = block.get("type") == null ? null : String.valueOf(block.get("type"));
             if (type == null || "text".equals(type)) {
                 builder.append(text(block.get("text")));
+            }
+        }
+        return builder.toString();
+    }
+
+    /**
+     * 从 Gemini 响应抽取文本。
+     *
+     * @param body 响应载荷
+     * @return 文本
+     */
+    private String geminiText(Map<String, Object> body) {
+        StringBuilder builder = new StringBuilder();
+        for (Map<String, Object> candidate : mapList(body.get("candidates"))) {
+            Object content = candidate.get("content");
+            if (!(content instanceof Map<?, ?> contentMap)) {
+                continue;
+            }
+            for (Map<String, Object> part : mapList(contentMap.get("parts"))) {
+                builder.append(text(part.get("text")));
             }
         }
         return builder.toString();
