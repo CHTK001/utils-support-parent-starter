@@ -1,0 +1,4 @@
+gh-proxy=com.chua.common.support.network.accelerate.GhProxyComAccelerator
+gh-proxy-org=com.chua.common.support.network.accelerate.GhProxyOrgAccelerator
+ghfast=com.chua.common.support.network.accelerate.GhFastAccelerator
+custom=com.chua.common.support.network.accelerate.CustomUrlAccelerator
