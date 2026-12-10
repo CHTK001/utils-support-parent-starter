@@ -147,6 +147,8 @@ public final class AgentBackedChatClient implements ChatClient {
         }
         try {
             consumer.accept(ChatResponse.builder().state(ChatResponse.State.START).build());
+            // 订阅是异步的：不能在本方法返回前关闭子 Agent，否则流还没执行就被关闭，
+            // 编排侧只会拿到空答复。关闭推迟到流终止（完成或失败）时。
             agent.runStream(prompt).subscribe(
                     event -> forward(event, consumer),
                     error -> {
@@ -155,10 +157,12 @@ public final class AgentBackedChatClient implements ChatClient {
                                 .errorMessage(error.getMessage())
                                 .build());
                         onError.accept(error);
+                        closeQuietly(agent);
                     },
                     () -> {
                         consumer.accept(ChatResponse.builder().state(ChatResponse.State.STOP).build());
                         onComplete.run();
+                        closeQuietly(agent);
                     });
         } catch (RuntimeException e) {
             consumer.accept(ChatResponse.builder()
@@ -166,7 +170,6 @@ public final class AgentBackedChatClient implements ChatClient {
                     .errorMessage(e.getMessage())
                     .build());
             onError.accept(e);
-        } finally {
             closeQuietly(agent);
         }
     }
