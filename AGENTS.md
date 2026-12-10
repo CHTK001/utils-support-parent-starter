@@ -102,6 +102,14 @@
 
 - **Antigravity CLI（`agy`）适配（2026-12-10）**：`AntigravityAgent`（SPI `antigravity`，order −100）走官方 headless 协议——`--input-format stream-json` 从 stdin 读一条 `{"event":"user","message":{"content":...}}`，`--output-format stream-json` 解析 NDJSON `init` / `step_update` / `result`，`--conversation <uuid>` 按原生 `conversation_id` 续聊，`--model <agy models 的 slug>` 固定模型（未知 slug 显式失败、不回退）。账号 keyring 鉴权，所以 `requiresChannelKey()=false`（渠道 key 可空；`runtimeNamespace` 不再对 null key 做 sha256，否则 NPE）。进程内 MCP 桥写入**工作区** `.agents/mcp_config.json`：`serverUrl` + `Authorization: Bearer`，并对桥内每个工具标 `"eager": true`（Antigravity 默认懒加载只给工具名，还要读 schema 文件经 `call_mcp_tool` 转发）；回合结束只回滚本会话条目，用户其它 MCP 条目保留。`AbstractCliAgent` 为此抽出四个扩展点（`requiresChannelKey` / `stdinPayload` / `beforeNativeTurn` / `afterNativeTurn`）并把 `collectAnswerText` / `accumulateUsage` 改为 `protected`。不声明 `shell-control` / `native-read-only`（没有关闭命令工具的开关，`--sandbox` 也不是只读工作区保证）。本机未安装 `agy`，**真实链路未实测**；适配器行为由 `AntigravityAgentTest` 6/6（真子进程 + 假 agy 脚本，只替换外部二进制）覆盖。
 
+## 协议转换连接器与 Agent 连接器接口（2026-12-10 定版）
+
+- `TransferCapability` 新增 `toolCall` 能力位（第六个组件，缺省 **false**）：表示连接器会转换工具定义（`tools` / `tool_choice`）与工具调用（`tool_calls` / `function_call` / `tool_use` / `functionCall`），而不是丢字段；**只有真正实现了转换的连接器才声明 true**。`HttpTransferConnector` 是字节中继，工具随原报文透传，声明 true。
+- 五个协议转换连接器已实现双向工具映射：Chat↔Responses（嵌套↔扁平、`tool_calls`↔`function_call`、`tool` 消息↔`function_call_output`）、Claude→Responses（`input_schema`→`parameters`、`tool_use`/`tool_result`）、Gemini→Responses 与 Responses→Gemini（`functionDeclarations`/`functionCall`/`functionResponse`）。
+- `TransferChatClient` 保存 `addUserHistory` / `addAssistantHistory` / `history` 的历史并重建到每帧请求（桥接不经过 delegate 的请求实现），同时下发 `tools` / `tool_choice`，在 STOP 帧回传 `toolCalls`；`newChat()` 清空历史。**不回放历史会让多轮与工具结果在桥接处丢失。**
+- `Agent` 新增 `connector(TransferConnector)` / `connector()`：`agentscope` 与 `langchain4j` 在 `chatClient(..)` 处用 `TransferChatClient.wrap(client, connector)` 包装（先设连接器再设客户端、或反过来都能包上）；`opencode-server` 与原生 CLI 由子进程自行发起 HTTP，不适用连接器，走默认 `UnsupportedOperationException`。
+- 验收：`utils-support-common-starter` 的 `TransferConnectorToolCallTest`（8/8，门户层断言能力位与双向工具映射，用真实报文形状、不打桩）。
+
 ## 工具结果图片门户（2026-12-02 定版）
 
 - **唯一入口**：`com.chua.common.support.ai.chat.ToolOutputImageHandler`（utils common，SPI）。`function_call_output` 里的 `input_image` 一律经它决定投递方式，不在客户端写死某家网关的限制。
