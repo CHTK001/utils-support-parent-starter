@@ -75,7 +75,7 @@ pom 描述原文：《网络通信模块：Vert.x HTTP/WebSocket、Socket、Serv
 | `AioTcpServer` | `aio-tcp` | TCP 帧 | AIO 回调 | **124.8K** / 管道 122.1K |
 | `VertxTcpServer` | `vertx-tcp` | TCP | Vert.x NetServer | 未实测（代理版见下） |
 | `JdkTelnetServer` | `jdk-telnet` | Telnet | 阻塞 | 未实测 |
-| `JdkUdpServer` | `jdk-udp` | UDP | 阻塞 DatagramChannel | 未实测 |
+| `JdkUdpServer` | `jdk-udp` | UDP | 单 receiver 线程 + worker 池 | **≈53.7K**（512B 回显、8 worker、3 次平均 51.4~59.9K） |
 | `JdkWebSocketServer` | `jdk-websocket` | WebSocket | JDK 原生 | 未实测 |
 | `VertxWebSocketServer` | `vertx-websocket` | WebSocket | Vert.x（**不接 TLS**） | 未实测 |
 | `ProtocolSniffingTcpServer` | — | TCP + 嗅探 | 阻塞 + 分发 | 未实测 |
