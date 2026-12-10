@@ -31,5 +31,11 @@
             <artifactId>HikariCP</artifactId>
             <scope>provided</scope>
         </dependency>
+        <!-- 迁移门户测试（FlywayTest）：真实 H2 内存库跑真实脚本；JUnit 5 版本由 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
