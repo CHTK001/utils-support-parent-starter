@@ -10,7 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -132,7 +132,7 @@ public class DatabaseRestoreStrategy {
         int filesDone = 0;
         long executed = 0;
         List<String> errors = new ArrayList<>();
-        try (Connection conn = DriverManager.getConnection(
+        try (Connection conn = JdbcUtils.getConnection(
                 config.getJdbcUrl(), config.getUsername(), config.getPassword())) {
             if (!config.isSkipEmptyCheck()) {
                 int existing = countUserTables(conn);

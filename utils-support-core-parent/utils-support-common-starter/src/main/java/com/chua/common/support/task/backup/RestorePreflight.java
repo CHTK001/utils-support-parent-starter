@@ -10,7 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -105,7 +105,7 @@ public final class RestorePreflight {
             }
             int statements = countStatements(scripts, checks);
             resolveManifest(config, scripts, checks);
-            try (Connection conn = DriverManager.getConnection(
+            try (Connection conn = JdbcUtils.getConnection(
                     config.getJdbcUrl(), config.getUsername(), config.getPassword())) {
                 checks.add(new CheckItem("目标库连接", true, config.getJdbcUrl()));
                 DatabaseMetaData meta = conn.getMetaData();
@@ -324,7 +324,7 @@ public final class RestorePreflight {
                     log.warn("[backup] 指定驱动类未找到（尝试由 jdbcUrl 自动发现）: {}", config.getDriverClass());
                 }
             }
-            Connection conn = DriverManager.getConnection(
+            Connection conn = JdbcUtils.getConnection(
                     config.getJdbcUrl(), config.getUsername(), config.getPassword());
             checks.add(new CheckItem("目标库连接", true, config.getJdbcUrl()));
             return conn;

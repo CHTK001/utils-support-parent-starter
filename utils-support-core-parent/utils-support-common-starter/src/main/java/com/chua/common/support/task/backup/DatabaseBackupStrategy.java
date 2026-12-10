@@ -14,7 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
-import java.sql.DriverManager;
+import com.chua.common.support.database.JdbcUtils;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
@@ -350,7 +350,7 @@ public class DatabaseBackupStrategy implements BackupStrategy {
         loadDriverIfPresent(config.getDriverClass());
         Path target = todayDir.resolve("database.sql");
 
-        try (Connection conn = DriverManager.getConnection(config.getJdbcUrl(), config.getUsername(), config.getPassword())) {
+        try (Connection conn = JdbcUtils.getConnection(config.getJdbcUrl(), config.getUsername(), config.getPassword())) {
             // 一致性快照：单连接事务（REPEATABLE_READ，不支持时回退 SERIALIZABLE）包住全表导出，
             // 保证多表数据取自同一快照；备份全程只读，结束统一回滚释放快照。
             boolean snapshot = config.isConsistentSnapshot();
