@@ -142,6 +142,11 @@ public final class DefaultTaskEngine implements TaskEngine {
     private final TaskMetrics metrics = new TaskMetrics();
 
     /**
+     * 脚本处理器缓存（引擎名+正文 → 处理器）
+     */
+    private final Map<String, TaskHandler> scripts = new ConcurrentHashMap<>();
+
+    /**
      * 幂等键 -> 占用中的任务（非终态）
      */
     private final Map<String, java.util.Set<Task>> idemKeys = new ConcurrentHashMap<>();
@@ -562,6 +567,7 @@ public final class DefaultTaskEngine implements TaskEngine {
             return false;
         }
         if (!handlers.containsKey(snapshot.handler())) {
+            // 脚本任务的正文不在台账里（只存 handler 名），无法恢复，按跳过处理
             log.warn("[asynctask] 恢复跳过: 处理器未注册 task={} handler={}",
                     snapshot.taskId(), snapshot.handler());
             return false;
@@ -889,13 +895,31 @@ public final class DefaultTaskEngine implements TaskEngine {
     }
 
     /**
-     * 解析处理器。
+     * 解析处理器：内联 → 脚本 → 注册表。
      *
      * @param spec 规格
      * @return 处理器，未注册返回 null
      */
     private TaskHandler resolveHandler(TaskSpec spec) {
-        return spec.inlineHandler() != null ? spec.inlineHandler() : handlers.get(spec.handler());
+        if (spec.inlineHandler() != null) {
+            return spec.inlineHandler();
+        }
+        if (spec.script() != null) {
+            return scripts.computeIfAbsent(scriptKey(spec.script()),
+                    ignored -> new com.chua.asynctask.script.ScriptTaskHandler(
+                            spec.handlerName(), spec.script().engine(), spec.script().source()));
+        }
+        return handlers.get(spec.handler());
+    }
+
+    /**
+     * 脚本缓存键（同引擎同正文复用同一处理器，命中脚本引擎的编译缓存）。
+     *
+     * @param script 脚本定义
+     * @return 键
+     */
+    private static String scriptKey(com.chua.asynctask.runtime.TaskScript script) {
+        return script.engine() + '\u0000' + script.source();
     }
 
     /**

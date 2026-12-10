@@ -100,6 +100,39 @@ public class CollectorManager {
     }
 
     /**
+     * 注销源到管线的映射。
+     *
+     * <p>与 {@link #bind} 对称：管理器与已启动采集器两处都要摘除，
+     * 只摘一处会出现「管理面看不到、采集器还在投」的不一致。</p>
+     *
+     * @param source 源标识
+     * @return this
+     */
+    public CollectorManager unbind(String source) {
+        if (source == null || source.isBlank()) {
+            return this;
+        }
+        mappings.remove(source);
+        for (PassiveCollector collector : active.values()) {
+            try {
+                collector.unregisterMapping(source);
+            } catch (Throwable t) {
+                log.warn("[datalake-collector] 注销映射失败: {}, {}", source, t.getMessage());
+            }
+        }
+        return this;
+    }
+
+    /**
+     * 当前源 → 管线映射快照。
+     *
+     * @return 不可变映射
+     */
+    public Map<String, String> mappings() {
+        return Map.copyOf(mappings);
+    }
+
+    /**
      * 启动全部采集器。
      */
     public synchronized void start() {

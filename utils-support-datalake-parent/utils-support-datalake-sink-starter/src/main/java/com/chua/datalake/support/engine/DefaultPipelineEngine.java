@@ -218,6 +218,18 @@ public class DefaultPipelineEngine implements PipelineEngine {
     }
 
     /**
+     * 当前可用的处理段实现快照。
+     *
+     * <p>管理面据此渲染编排编辑器的可选段；key 为 {@code 段名-实现名}，
+     * 与管线 DSL 里的 {@code name} 字段按段对应。</p>
+     *
+     * @return 处理段注册表副本（按 key 排序）
+     */
+    public Map<String, StageProcessor> stageProcessors() {
+        return new java.util.TreeMap<>(stageRegistry);
+    }
+
+    /**
      * 注册（或替换）一个处理段实现。
      *
      * <p>供 OSGi 后装或宿主自定义扩展使用；注册后需调用 {@link #invalidateAllSinkCache()}

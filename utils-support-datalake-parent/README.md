@@ -399,6 +399,24 @@ com.chua.datalake.support.spi.collection.DataHandler
   └── handle(pipelineId, envelope)        采集数据进入管线
 ```
 
+### PassiveCollector — 被动采集器（CDC / MQ）
+
+```
+com.chua.datalake.support.spi.collection.PassiveCollector
+  ├── protocol()                          协议名（DEBEZIUM / MQTT-V5）
+  ├── supports(databaseProduct)           按库产品路由；MQ 返回 false
+  ├── start() / stop() / isRunning()      生命周期
+  ├── drain(timeoutMillis)                停止前排空在途事件
+  ├── registerMapping(source, pipelineId) 表名/topic → 管线映射
+  ├── unregisterMapping(source) / getMappings() / subscribedSources()
+  ├── setHandler(DataHandler)             注入数据处理器（DataEnvelope）
+  └── getStatus()                         状态（含 offset / eventCount）
+
+内置实现（不在本仓库）：
+  utils-support-debezium-starter  → DebeziumPassiveCollector（SPI debezium）
+  utils-support-mqtt-starter      → MqttV5PassiveCollector（SPI mqtt-v5）
+```
+
 ### PipelineEngine / PipelineManager / PipelineConfig — 管线
 
 ```
@@ -438,7 +456,8 @@ com.chua.datalake.support.subscriber.Subscriber
 |---|---|---|---|
 | 数据下沉 | `sink.DataSink`（或 `sink.AccessSink`） | 管线投递阶段，按 DSL `sink[].type` 匹配 | `log` / `statistic` / `realtime` / `jdbc` |
 | 实时通道 | `realtime.RealTimeChannel` | `RealTimeSink` 收到数据后遍历所有通道 | `subscriber`（订阅端内置） |
-| 采集协议 | `collection.ActiveCollector` + `collection.DataHandler` | 自定义协议接入（监听/轮询外部数据源） | —（内置接入走 InboundAdapter 形态） |
+| 主动采集 | `collection.ActiveCollector` + `collection.DataHandler` | 自定义协议接入（主动轮询/监听外部数据源） | — |
+| 被动采集 | `collection.PassiveCollector` + `collection.DataHandler` | CDC/MQ 订阅，事件推给管线 | 由 debezium-starter（`debezium`）、mqtt-starter（`mqtt-v5`）注册 |
 | 业务订阅 | `subscribe.Subscriber`（subscribe-starter） | 通道投递时按 topics 路由 | `AbstractDatalakeSubscriber` / `RealTimeDatalakeSubscriber` |
 
 ### 2. 注册机制
@@ -598,7 +617,7 @@ public class MyProtocolCollector implements ActiveCollector {
 }
 ```
 
-`DataHandler` 由服务端注入（`setHandler`），实现方是管线管理器的适配层；采集器内部只负责「连接数据源 + 包装 `DataEnvelope` + 调 `handler.handle`」。仓库内的 `MqttInboundAdapter` / `WebhookInboundAdapter` 是「协议 → DataEnvelope → PipelineEngine」的现成参照。
+`DataHandler` 由服务端注入（`setHandler`），实现方是管线管理器的适配层；采集器内部只负责「连接数据源 + 包装 `DataEnvelope` + 调 `handler.handle`」。`DebeziumPassiveCollector`（debezium-starter）/ `MqttV5PassiveCollector`（mqtt-starter）是「被动源 → DataEnvelope → PipelineEngine」的现成参照；`WebhookInboundAdapter` 是主动 HTTP 入站参照。
 
 ### 6. 接入业务订阅器（Subscriber）
 
@@ -646,8 +665,8 @@ public class AlarmSubscriber implements Subscriber {
 |---|---|---|
 | Chronicle | `ChronicleDispatcherProvider`（默认） | Builder 内部按 `dataPath` 创建并 `start()`；只用于 DataSync 的跨进程 topic，不参与 Sink 投递 |
 | Kafka / RabbitMQ | `utils-support-kafka-starter` / `-rabbitmq-starter` | **未接入本仓库**：`DatalakeServerBuilder` 没有 dispatcher setter；管线执行直接调用 Sink，不经 DispatcherProvider |
-| MQTT | `MqttInboundAdapter`（datalake-mqtt-starter） | 订阅 Broker → 管线 |
-| MySQL | `MysqlCdcListener` / `JdbcSink` / `JdbcPipelineManager` | CDC 接入、数据落盘、管线配置持久化 |
+| MQTT | `MqttV5PassiveCollector`（utils-support-mqtt-starter，SPI `mqtt-v5`） | 实现 `PassiveCollector`，订阅 Broker → `DataEnvelope` → 管线 |
+| MySQL / PostgreSQL | `DebeziumPassiveCollector`（utils-support-debezium-starter，SPI `debezium`）+ `JdbcSink` / `JdbcPipelineManager` | 多库 CDC 接入、数据落盘、管线配置持久化 |
 | HTTP | `WebhookInboundAdapter`（datalake-webhook-starter） | 外部系统推送 |
 | 数据同步 | `DataSyncServer` + `DatalakeExecutorManager` | 与 datasync 共享 Chronicle DispatcherProvider 与执行器 |
 | 查询 | `DatalakeHttpClient` / `HttpDatalakeQueryEngine`（datalake-query-starter） | 实现通用 `Engine` 接口，经 HTTP 走数据湖 API |
@@ -661,4 +680,6 @@ public class AlarmSubscriber implements Subscriber {
 | 实时投递链路 | `RealTimeSink` → `SubscriberChannel` → `SubscriberRegistry` |
 | DSL 编译缓存与 Sink 投递语义 | `com.chua.datalake.support.engine.DefaultPipelineEngine` |
 | HTTP 推送接入 | `com.chua.datalake.support.webhook.WebhookInboundAdapter` |
-| MQTT 接入 | `com.chua.datalake.support.mqtt.MqttInboundAdapter` |
+| 被动采集（CDC） | `com.chua.debezium.support.collector.DebeziumPassiveCollector`（debezium-starter） |
+| 被动采集（MQTT 5） | `com.chua.mqtt.support.collector.MqttV5PassiveCollector`（mqtt-starter） |
+| 采集器发现与启停 | `com.chua.datalake.support.manager.CollectorManager` |

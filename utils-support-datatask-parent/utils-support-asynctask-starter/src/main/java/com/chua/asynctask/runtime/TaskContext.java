@@ -276,6 +276,7 @@ public final class TaskContext {
     public TaskRef next(TaskSpec spec) {
         TaskSpec child = TaskSpec.builder(spec.handlerName())
                 .inlineHandler(spec.inlineHandler())
+                .script(spec.script())
                 .taskId(spec.taskId())
                 .param(spec.param())
                 .delay(spec.delay())

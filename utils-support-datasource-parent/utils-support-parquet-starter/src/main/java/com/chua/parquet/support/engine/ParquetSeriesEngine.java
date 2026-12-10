@@ -90,7 +90,7 @@ public class ParquetSeriesEngine implements SeriesEngine, AutoCloseable {
     private static final int DEFAULT_ROLL_SIZE = 10_000;
 
     /**
-     * 默认目录名后缀（用于未配置 dir 时拒绝启动，不静默落到 CWD）
+     * 数据文件扩展名
      */
     private static final String PARQUET_EXT = ".parquet";
 

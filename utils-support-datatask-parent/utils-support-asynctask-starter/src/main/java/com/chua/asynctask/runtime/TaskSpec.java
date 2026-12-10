@@ -45,6 +45,7 @@ public record TaskSpec(
         String taskId,
         String handler,
         TaskHandler inlineHandler,
+        TaskScript script,
         String param,
         Duration delay,
         Duration timeout,
@@ -72,14 +73,20 @@ public record TaskSpec(
      * 紧凑构造器：补默认值并做必要校验。
      */
     public TaskSpec {
-        if ((handler == null || handler.isBlank()) && inlineHandler == null) {
-            throw new IllegalArgumentException("handler 与 inlineHandler 必须提供其一");
+        if ((handler == null || handler.isBlank()) && inlineHandler == null && script == null) {
+            throw new IllegalArgumentException("handler / inlineHandler / script 必须提供其一");
         }
         if (inlineHandler != null && inlineHandler.name() == null) {
             throw new IllegalArgumentException("inlineHandler.name() 不能为空");
         }
         taskId = blankToNull(taskId);
         handler = blankToNull(handler);
+        if (script != null && (script.engine() == null || script.engine().isBlank())) {
+            throw new IllegalArgumentException("脚本引擎不能为空");
+        }
+        if (script != null && (script.source() == null || script.source().isBlank())) {
+            throw new IllegalArgumentException("脚本正文不能为空");
+        }
         param = param == null ? "" : param;
         delay = delay == null || delay.isNegative() || delay.isZero() ? null : delay;
         timeout = timeout == null || timeout.isNegative() || timeout.isZero() ? null : timeout;
@@ -104,7 +111,13 @@ public record TaskSpec(
      * @return 名称
      */
     public String handlerName() {
-        return handler != null ? handler : inlineHandler.name();
+        if (handler != null) {
+            return handler;
+        }
+        if (inlineHandler != null) {
+            return inlineHandler.name();
+        }
+        return "script:" + script.engine();
     }
 
     /**
@@ -179,6 +192,11 @@ public record TaskSpec(
          * 内联处理器
          */
         private TaskHandler inlineHandler;
+
+        /**
+         * 脚本任务
+         */
+        private TaskScript script;
 
         /**
          * 业务参数
@@ -295,6 +313,29 @@ public record TaskSpec(
          */
         public Builder inlineHandler(TaskHandler value) {
             this.inlineHandler = value;
+            return this;
+        }
+
+        /**
+         * 设置脚本任务。
+         *
+         * @param value 脚本定义
+         * @return 构造器
+         */
+        public Builder script(TaskScript value) {
+            this.script = value;
+            return this;
+        }
+
+        /**
+         * 设置脚本任务。
+         *
+         * @param engine 引擎名
+         * @param source 正文
+         * @return 构造器
+         */
+        public Builder script(String engine, String source) {
+            this.script = new TaskScript(engine, source);
             return this;
         }
 
@@ -513,9 +554,10 @@ public record TaskSpec(
          * @return 规格
          */
         public TaskSpec build() {
-            return new TaskSpec(taskId, handler, inlineHandler, param, delay, timeout, coolDown, coolDownScope,
-                    exclusiveKey, onConflict, handlerConcurrency, idempotencyKey, nextTaskId, replay,
-                    replayOnFailure, taskTraceId, parentTaskId, pipelineId, maxDepth, tags);
+            return new TaskSpec(taskId, handler, inlineHandler, script, param, delay, timeout, coolDown,
+                    coolDownScope, exclusiveKey, onConflict, handlerConcurrency, idempotencyKey,
+                    nextTaskId, replay, replayOnFailure, taskTraceId, parentTaskId, pipelineId,
+                    maxDepth, tags);
         }
     }
 }

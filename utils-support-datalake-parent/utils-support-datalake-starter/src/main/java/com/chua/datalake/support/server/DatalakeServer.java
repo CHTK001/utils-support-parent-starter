@@ -164,6 +164,19 @@ public class DatalakeServer {
     }
 
     /**
+     * 返回位点管理器。
+     *
+     * <p>订阅器（如 HTTP 推送）需要它记录「消费成功才推进」的位点；
+     * 由宿主创建订阅器时复用同一实例，不要各自新建——分开的位点会让
+     * 同一条数据被两个订阅器独立计数。</p>
+     *
+     * @return 位点管理器
+     */
+    public OffsetFlow getOffsetFlow() {
+        return offsetFlow;
+    }
+
+    /**
      * 返回 sink 管理器
      * @return 获取sink管理器的结果
      */
