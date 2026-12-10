@@ -151,6 +151,22 @@ public class Socks5ProxyServer extends AbstractProxyServer {
      */
     protected final int readTimeoutMs;
 
+    /**
+     * 域名解析超时（毫秒）。
+     */
+    private static final long DNS_TIMEOUT_MS = 3000L;
+
+    /**
+     * 域名解析专用平台线程池（start 创建、stop 关闭）。
+     *
+     * <p>{@code ATYP_DOMAIN} 由代理解析：直接在连接处理线程里
+     * {@code new InetSocketAddress(domain, port)} 会同步调用 getaddrinfo，
+     * 虚拟线程上这是原生阻塞并会**pin 住载体线程**——恶意客户端并发灌入大量
+     * 不可解析域名就能把所有载体线程钉死，其余连接全部停摆。这里用固定大小的
+     * 平台线程池 + 超时隔离，既不让 pinning 扩散，也给解析设上界。</p>
+     */
+    private java.util.concurrent.ThreadPoolExecutor dnsPool;
+
     // ==================== 构造函数 ====================
 
     /**
@@ -198,6 +214,82 @@ public class Socks5ProxyServer extends AbstractProxyServer {
     }
 
     /**
+     * 启动：先建域名解析池，再交给父类开始监听。
+     */
+    @Override
+    protected void doStart() {
+        // core=0 + 有界队列：忙时拒绝（AbortPolicy）而不是无限排队占内存
+        dnsPool = new java.util.concurrent.ThreadPoolExecutor(0, 4, 60L,
+                java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.ArrayBlockingQueue<>(64),
+                r -> {
+                    Thread t = new Thread(r, "socks5-dns");
+                    t.setDaemon(true);
+                    return t;
+                },
+                new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+        try {
+            super.doStart();
+        } catch (RuntimeException e) {
+            dnsPool.shutdownNow();
+            dnsPool = null;
+            throw e;
+        }
+    }
+
+    /**
+     * 停止：关监听并回收域名解析池。
+     */
+    @Override
+    protected void doStop() {
+        super.doStop();
+        if (dnsPool != null) {
+            dnsPool.shutdownNow();
+            dnsPool = null;
+        }
+    }
+
+    /**
+     * 解析域名（线程池隔离 + 超时）。
+     *
+     * @param host 域名
+     * @param port 端口
+     * @return 目标地址；空域名/解析失败/超时/排队已满返回 null
+     */
+    protected InetSocketAddress resolveDomain(String host, int port) {
+        if (StringUtils.isEmpty(host)) {
+            return null;
+        }
+        java.util.concurrent.ThreadPoolExecutor pool = dnsPool;
+        if (pool == null) {
+            // 未经 start() 直接调用（单元测试/内嵌使用）：退化为同步解析
+            try {
+                return new InetSocketAddress(host, port);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        java.util.concurrent.Future<InetAddress> future;
+        try {
+            future = pool.submit(() -> InetAddress.getByName(host));
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            log.debug("[socks5] 域名解析排队已满，拒绝 {}: {}", host, e.getMessage());
+            return null;
+        }
+        try {
+            return new InetSocketAddress(future.get(DNS_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS),
+                    port);
+        } catch (java.util.concurrent.TimeoutException e) {
+            future.cancel(true);
+            log.debug("[socks5] 域名解析超时: {}", host);
+            return null;
+        } catch (Exception e) {
+            log.debug("[socks5] 域名解析失败 {}: {}", host, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * 获取ProtocolType
      */
     @Override
@@ -215,6 +307,12 @@ public class Socks5ProxyServer extends AbstractProxyServer {
     protected void handleConnection(Socket clientSocket) {
         InetSocketAddress remote = (InetSocketAddress) clientSocket.getRemoteSocketAddress();
         try {
+            // IP 名单/防火墙过滤器（若挂载）：SOCKS5 没有可直接复用的状态码，
+            // 与 tcp-proxy 同口径直接断开；必须放在握手之前，避免向被拒来源泄露任何协议信息。
+            if (!allowClient(clientSocket)) {
+                log.debug("[socks5] 客户端被 IP 过滤器拒绝: {}", remote);
+                return;
+            }
             InputStream in = clientSocket.getInputStream();
             OutputStream out = clientSocket.getOutputStream();
             clientSocket.setSoTimeout(readTimeoutMs);
@@ -351,7 +449,7 @@ public class Socks5ProxyServer extends AbstractProxyServer {
                 byte[] domainBytes = readBytes(in, len);
                 String domain = new String(domainBytes, java.nio.charset.StandardCharsets.UTF_8);
                 int port2 = readPort(in);
-                target = new InetSocketAddress(domain, port2);
+                target = resolveDomain(domain, port2);
                 break;
             case ATYP_IPV6:
                 byte[] ipv6 = readBytes(in, 16);

@@ -59,9 +59,13 @@ public class HttpProxyServer extends AbstractProxyServer {
     private static final int MAX_DECLARED_BODY = 256 << 20;
 
     /**
-     * 单个请求头的大小上限（1MB，DoS 防护，与原实现一致）。
+     * 单个请求/响应头的大小上限（64 KB）。
+     *
+     * <p>与 {@code AioHttpProxyServer.HeadParser} 的 64 KB 上限保持一致：低于真实大
+     * Cookie 场景会被误拒，高于此值等于每连接可被占用的缓冲。原为 1 MB，
+     * 每连接理论峰值占用过高且与另外两个实现口径不一致。</p>
      */
-    private static final int MAX_HEADER_SIZE = 1 << 20;
+    private static final int MAX_HEADER_SIZE = 65536;
 
     /**
      * readHeader 的 mark 上限：必须小于 BufferedInputStream 的缓冲（8192），
@@ -286,7 +290,16 @@ public class HttpProxyServer extends AbstractProxyServer {
             // keep-alive 循环：同一连接上处理多个 HTTP 请求
             while (true) {
                 // 读 HTTP 请求头（直到空行）
-                byte[] header = readHeader(in);
+                byte[] header;
+                try {
+                    header = readHeader(in);
+                } catch (HeaderTooLargeException tooLarge) {
+                    // 客户端问题（超长头/slowloris 灌头）：回 431 而不是静默断连，
+                    // 否则调用方会误判成网络故障；也不进后端故障分支去重试。
+                    log.debug("[proxy] 拒绝超大请求头: {}", tooLarge.getMessage());
+                    writeSimple(out, 431, "Request Header Fields Too Large");
+                    return;
+                }
                 if (header == null || header.length == 0) {
                     return;
                 }
@@ -383,6 +396,19 @@ public class HttpProxyServer extends AbstractProxyServer {
                             writeSimple(out, 413, "Payload Too Large");
                         } catch (IOException writeEx) {
                             log.debug("[proxy] 回写 413 失败，已忽略: {}", writeEx.getMessage());
+                        }
+                        return;
+                    } catch (HeaderTooLargeException tooLarge) {
+                        // 后端响应头异常大：这是后端问题（不是客户端），直接 502 且不重试
+                        log.debug("[proxy] 后端响应头超过上限: {}", tooLarge.getMessage());
+                        if (backendSocket != null) {
+                            closeBackend(backendSocket);
+                            backendSocket = null;
+                        }
+                        try {
+                            writeSimple(out, 502, "Bad Gateway: response header too large");
+                        } catch (IOException writeEx) {
+                            log.debug("[proxy] 回写 502 失败，已忽略: {}", writeEx.getMessage());
                         }
                         return;
                     } catch (IOException e) {
@@ -530,7 +556,7 @@ public class HttpProxyServer extends AbstractProxyServer {
         while ((b = in.read()) != -1) {
             if (pos == buf.length) {
                 if (pos >= MAX_HEADER_SIZE) {
-                    throw new IOException("HTTP 头过大");
+                    throw new HeaderTooLargeException();
                 }
                 buf = java.util.Arrays.copyOf(buf, Math.min(buf.length * 2, MAX_HEADER_SIZE));
                 HEADER_BUF.set(buf);
@@ -571,6 +597,19 @@ public class HttpProxyServer extends AbstractProxyServer {
     static final class BodyTooLargeException extends IOException {
         BodyTooLargeException(int len) {
             super("请求体声明过大: " + len);
+        }
+    }
+
+    /**
+     * 请求/响应头超过 {@link #MAX_HEADER_SIZE}。
+     *
+     * <p>必须与普通 IO 异常区分开：请求头超限是客户端问题（回 431），丢进
+     * 「后端故障」分支会误报 502 并重试一次；响应头超限是后端问题（回 502
+     * 且不重试）。</p>
+     */
+    static final class HeaderTooLargeException extends IOException {
+        HeaderTooLargeException() {
+            super("HTTP 头超过 " + MAX_HEADER_SIZE + " 字节");
         }
     }
 
@@ -883,12 +922,38 @@ public class HttpProxyServer extends AbstractProxyServer {
         byte[] body = (msg == null ? "" : msg).getBytes(StandardCharsets.UTF_8);
         StringBuilder head = new StringBuilder(96);
         head.append("HTTP/1.1 ").append(code).append(' ')
-                .append(code == 502 ? "Bad Gateway" : "Error").append("\r\n")
+                .append(reasonPhrase(code)).append("\r\n")
                 .append("Content-Type: text/plain\r\n")
                 .append("Content-Length: ").append(body.length).append("\r\n")
                 .append("Connection: close\r\n\r\n");
         out.write(head.toString().getBytes(StandardCharsets.UTF_8));
         out.write(body);
         out.flush();
+    }
+
+    /**
+     * 状态码 → HTTP 原因短语。
+     *
+     * <p>写自造错误响应时不能一律用 {@code Error}：客户端/中间设备按原因短语
+     * 做日志与重试判定时会把 431、413 也当成不可识别错误。</p>
+     *
+     * @param code 状态码
+     * @return 原因短语
+     */
+    private static String reasonPhrase(int code) {
+        switch (code) {
+            case 400:
+                return "Bad Request";
+            case 403:
+                return "Forbidden";
+            case 413:
+                return "Payload Too Large";
+            case 431:
+                return "Request Header Fields Too Large";
+            case 502:
+                return "Bad Gateway";
+            default:
+                return "Error";
+        }
     }
 }

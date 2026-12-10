@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 基于 AIO(Proactor/IOCP) 的 TCP 代理:接入连接与后端连接均为
@@ -40,6 +41,21 @@ public class AioTcpProxyServer extends AbstractServer {
     private static final int MIN_BACKLOG = 65536;
 
     /**
+     * 中转缓冲池上限（块）。
+     *
+     * <p>AIO 读必须落在直接缓冲上，而直接缓冲不受 GC 及时回收：不池化时每连接
+     * 2 × 32 KB，一万连接就是 ~640 MB 原生内存，足以把整个 JVM 打到
+     * {@code OutOfDirectMemoryError}（AIO 任务集体失败）。池化后总量恒定为
+     * 上限 × 32 KB ≈ 8 MB。</p>
+     */
+    private static final int RELAY_BUF_POOL_MAX = 256;
+
+    /**
+     * 单块中转缓冲大小（不小于默认值，避免比旧实现更小）。
+     */
+    private static final int RELAY_BUF_MIN = 32768;
+
+    /**
      * 监听通道
      */
     private AsynchronousServerSocketChannel serverChannel;
@@ -52,9 +68,28 @@ public class AioTcpProxyServer extends AbstractServer {
      */
     private ExecutorService executor;
     /**
+     * 后端连接超时定时器（connect 没有超时重载，靠自己定时关闭）。
+     */
+    private java.util.concurrent.ScheduledExecutorService connectTimer;
+    /**
      * 固定后端目标(null 则回退 setting host/port)
      */
     private volatile InetSocketAddress target;
+
+    /**
+     * 中转缓冲池（实例级：同一服务内缓冲大小一致，跨实例不混用）。
+     */
+    private final java.util.concurrent.ConcurrentLinkedQueue<ByteBuffer> relayBufPool =
+            new java.util.concurrent.ConcurrentLinkedQueue<>();
+    /**
+     * 池内块数（{@code ConcurrentLinkedQueue#size()} 是 O(n)，不能用它判上限）。
+     */
+    private final java.util.concurrent.atomic.AtomicInteger relayBufPooled =
+            new java.util.concurrent.atomic.AtomicInteger();
+    /**
+     * 单块中转缓冲大小。
+     */
+    private final int relayBufSize;
 
     /**
      * 创建 AIO TCP 代理(SPI 入口,目标取 setting host/port)。
@@ -63,6 +98,37 @@ public class AioTcpProxyServer extends AbstractServer {
      */
     public AioTcpProxyServer(ServerSetting setting) {
         super(setting);
+        this.relayBufSize = Math.max(setting.getBufferSize(), RELAY_BUF_MIN);
+    }
+
+    /**
+     * 从池中取一块中转缓冲（池空则新分配）。
+     *
+     * @return 已清空的直接缓冲
+     */
+    private ByteBuffer acquireRelayBuf() {
+        ByteBuffer buf = relayBufPool.poll();
+        if (buf != null) {
+            relayBufPooled.decrementAndGet();
+            return buf.clear();
+        }
+        return ByteBuffer.allocateDirect(relayBufSize);
+    }
+
+    /**
+     * 归还中转缓冲（池满则丢弃，交 GC 释放原生内存）。
+     *
+     * @param buf 待归还缓冲
+     */
+    private void releaseRelayBuf(ByteBuffer buf) {
+        if (buf == null || buf.capacity() != relayBufSize) {
+            return;
+        }
+        if (relayBufPooled.incrementAndGet() <= RELAY_BUF_POOL_MAX) {
+            relayBufPool.offer(buf.clear());
+        } else {
+            relayBufPooled.decrementAndGet();
+        }
     }
 
     /**
@@ -110,6 +176,11 @@ public class AioTcpProxyServer extends AbstractServer {
                     setting.resolveBacklog(MIN_BACKLOG));
             setting.setPort(((InetSocketAddress) serverChannel.getLocalAddress()).getPort());
             executor = Executors.newVirtualThreadPerTaskExecutor();
+            connectTimer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "aio-tcpproxy-connect-timeout");
+                t.setDaemon(true);
+                return t;
+            });
             acceptLoop();
             log.info("AIO TcpProxy started on {}:{} -> {} (iocpThreads={})",
                     setting.getHost(), setting.getPort(), resolveTarget(), threads);
@@ -184,16 +255,37 @@ public class AioTcpProxyServer extends AbstractServer {
             return;
         }
         session.backend = backend;
-        // 异步连接后端,完成后启动纯回调双向泵
+        // 异步连接后端,完成后启动纯回调双向泵。
+        // AsynchronousSocketChannel.connect 没有超时重载：自己定时关闭，否则黑洞后端上
+        // 连接会一直挂起，白占连接配额与客户端通道。
+        int connectTimeoutMs = setting.getReadTimeout() > 0 ? setting.getReadTimeout() : 10000;
+        java.util.concurrent.ScheduledFuture<?> timeoutTask = connectTimer.schedule(() -> {
+            if (!session.beginRelay()) {
+                log.debug("AIO TcpProxy 连接后端超时: {}", addr);
+                session.close();
+            }
+        }, connectTimeoutMs, TimeUnit.MILLISECONDS);
         backend.connect(addr, null, new java.nio.channels.CompletionHandler<Void, Void>() {
             @Override
             public void completed(Void result, Void attachment) {
+                timeoutTask.cancel(false);
+                // 与超时竞争：输掉的一方不得再启泵
+                if (!session.beginRelay()) {
+                    session.close();
+                    return;
+                }
+                // 超时/关闭可能已经把两端关掉，此时不能再启泵
+                if (!accepting || !client.isOpen() || !backend.isOpen()) {
+                    session.close();
+                    return;
+                }
                 new PipeReader(client, backend, session).start();
                 new PipeReader(backend, client, session).start();
             }
 
             @Override
             public void failed(Throwable exc, Void attachment) {
+                timeoutTask.cancel(false);
                 log.debug("AIO TcpProxy 连接后端失败: {}", exc.getMessage());
                 session.close();
             }
@@ -222,6 +314,10 @@ public class AioTcpProxyServer extends AbstractServer {
          * 已释放标志
          */
         private final AtomicBoolean released = new AtomicBoolean(false);
+        /**
+         * 握手（连后端）胜负标志：与连接超时定时器竞争，只有一方能进入转发
+         */
+        private final AtomicBoolean relayStarted = new AtomicBoolean(false);
 
         /**
          * Proxy Session
@@ -232,9 +328,19 @@ public class AioTcpProxyServer extends AbstractServer {
         }
 
         /**
+         * 宣告进入转发阶段（连接超时/关闭之后再调用返回 false）。
+         *
+         * @return true 表示可以启动双向泵
+         */
+        boolean beginRelay() {
+            return relayStarted.compareAndSet(false, true) && !released.get();
+        }
+
+        /**
          * 关闭两端并归还连接预算（幂等）。
          */
         void close() {
+            relayStarted.set(true);
             if (!released.compareAndSet(false, true)) {
                 return;
             }
@@ -264,9 +370,21 @@ public class AioTcpProxyServer extends AbstractServer {
          */
         private final ProxySession session;
         /**
-         * 中转缓冲
+         * 中转缓冲（池化，连接结束后归还）
          */
-        private final ByteBuffer buf;
+        private final ByteBuffer buf = acquireRelayBuf();
+        /**
+         * 本方向已结束
+         */
+        private final AtomicBoolean done = new AtomicBoolean(false);
+        /**
+         * 缓冲已归还（只归还一次）
+         */
+        private final AtomicBoolean bufReleased = new AtomicBoolean(false);
+        /**
+         * 在途读/写回调数：大于 0 时绝不能归还缓冲，否则会被下一条连接覆盖
+         */
+        private final AtomicInteger inflight = new AtomicInteger();
 
         /**
          * 创建单向泵。
@@ -279,18 +397,49 @@ public class AioTcpProxyServer extends AbstractServer {
             this.src = src;
             this.dst = dst;
             this.session = session;
-            this.buf = ByteBuffer.allocateDirect(Math.max(setting.getBufferSize(), 32768));
         }
 
         /**
          * 启动(首次)读。
          */
         void start() {
-            if (running && src.isOpen()) {
-                buf.clear();
-                src.read(buf, null, this);
-            } else {
-                session.close();
+            if (done.get()) {
+                return;
+            }
+            // 用 accepting 而不是 running：AbstractServer 先置 accepting 再 bind/accept，
+            // running 要等 doStart 返回才置位；用 running 会把抢在该窗口内完成的连接误关。
+            if (!accepting || !src.isOpen()) {
+                finish();
+                return;
+            }
+            buf.clear();
+            inflight.incrementAndGet();
+            src.read(buf, null, this);
+        }
+
+        /**
+         * 结束本方向：关闭两端，并在无在途操作时归还缓冲。
+         */
+        private void finish() {
+            done.set(true);
+            session.close();
+            releaseIfIdle();
+        }
+
+        /**
+         * 一个在途操作结束。
+         */
+        private void opEnd() {
+            inflight.decrementAndGet();
+            releaseIfIdle();
+        }
+
+        /**
+         * 「已结束 + 无在途操作」才归还缓冲（归还后缓冲可能立刻被别的连接占用）。
+         */
+        private void releaseIfIdle() {
+            if (done.get() && inflight.get() == 0 && bufReleased.compareAndSet(false, true)) {
+                releaseRelayBuf(buf);
             }
         }
 
@@ -301,32 +450,50 @@ public class AioTcpProxyServer extends AbstractServer {
                 new java.nio.channels.CompletionHandler<Integer, Void>() {
                     @Override
                     public void completed(Integer w, Void attachment) {
+                        if (done.get()) {
+                            // 另一方向已经结束：不再续写，只把本方向的写操作收尾
+                            opEnd();
+                            return;
+                        }
                         if (buf.hasRemaining()) {
                             dst.write(buf, null, this);
                             return;
                         }
+                        opEnd();
                         start();
                     }
 
                     @Override
                     public void failed(Throwable exc, Void attachment) {
-                        session.close();
+                        opEnd();
+                        finish();
                     }
                 };
 
         @Override
         public void completed(Integer n, Void attachment) {
-            if (n == null || n < 0 || !running) {
-                session.close();
+            opEnd();
+            if (done.get()) {
+                return;
+            }
+            if (n == null || n < 0) {
+                finish();
+                return;
+            }
+            if (buf.position() == 0) {
+                // 0 字节读（少见）：直接续读，避免空写
+                start();
                 return;
             }
             buf.flip();
+            inflight.incrementAndGet();
             dst.write(buf, null, writeHandler);
         }
 
         @Override
         public void failed(Throwable exc, Void attachment) {
-            session.close();
+            opEnd();
+            finish();
         }
     }
 
@@ -367,6 +534,9 @@ public class AioTcpProxyServer extends AbstractServer {
         if (executor != null) {
             executor.shutdownNow();
         }
+        if (connectTimer != null) {
+            connectTimer.shutdownNow();
+        }
         if (group != null) {
             try {
                 group.shutdownNow();
@@ -374,6 +544,9 @@ public class AioTcpProxyServer extends AbstractServer {
                 log.debug("[proxy] 关闭连接失败，已忽略: {}", e.getMessage());
             }
         }
+        // 归还池中直接缓冲的引用，让原生内存可被 GC 回收
+        relayBufPool.clear();
+        relayBufPooled.set(0);
         log.info("AIO TcpProxy stopped");
     }
 

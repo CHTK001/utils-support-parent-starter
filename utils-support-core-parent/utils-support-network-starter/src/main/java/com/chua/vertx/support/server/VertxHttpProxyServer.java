@@ -47,9 +47,13 @@ import java.util.concurrent.atomic.AtomicReference;
 public class VertxHttpProxyServer extends AbstractServer {
 
     /**
-     * 请求头最大字节数（超出视为非 HTTP 流量，直接断开）
+     * 请求头最大字节数。
+     *
+     * <p>与 {@code AioHttpProxyServer.HeadParser} 的 64 KB 上限保持一致：低于真实大
+     * Cookie 场景会被误拒，高于此值则是每连接可被占用的直接内存。超出回 431 而不是
+     * 静默断连——静默断连会让调用方误判为网络故障。</p>
      */
-    private static final int MAX_HEAD_BYTES = 16384;
+    private static final int MAX_HEAD_BYTES = 65536;
     /**
      * CONNECT 隧道的成功应答
      */
@@ -60,6 +64,18 @@ public class VertxHttpProxyServer extends AbstractServer {
      */
     private static final Buffer BAD_GATEWAY =
             Buffer.buffer("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    /**
+     * 请求头超限时的应答（静默断连会让调用方误判为网络故障）
+     */
+    private static final Buffer HEADER_TOO_LARGE = Buffer.buffer(
+            "HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    /**
+     * 后端连接建立前允许暂存的客户端字节上限。
+     *
+     * <p>客户端可以在 connect 完成前持续发送（管线化或恶意灌包），不设上限时
+     * {@code pending} 会无界增长——单连接即可耗光直接内存。</p>
+     */
+    private static final int MAX_PENDING_BYTES = 1 << 20;
 
     /**
      * 后端地址解析器
@@ -225,6 +241,18 @@ public class VertxHttpProxyServer extends AbstractServer {
          * 已关闭
          */
         private boolean closed;
+        /**
+         * 正在回写错误响应（等待写完再关；期间忽略后续数据）
+         */
+        private boolean closing;
+        /**
+         * 已扫描过的头结束位置（避免每来一小段都从 0 重扫成 O(n²)）
+         */
+        private int headScanFrom;
+        /**
+         * {@link #pending} 累计字节数
+         */
+        private int pendingBytes;
 
         Relay(NetSocket front) {
             this.front = front;
@@ -237,7 +265,7 @@ public class VertxHttpProxyServer extends AbstractServer {
         }
 
         private void onFrontData(Buffer buf) {
-            if (closed) {
+            if (closed || closing) {
                 return;
             }
             if (back != null) {
@@ -249,16 +277,31 @@ public class VertxHttpProxyServer extends AbstractServer {
                 return;
             }
             if (headParsed) {
+                pendingBytes += buf.length();
+                if (pendingBytes > MAX_PENDING_BYTES) {
+                    log.debug("vertx-http-proxy 后端未就绪期间积压超过 {} 字节，断开", MAX_PENDING_BYTES);
+                    closeBoth();
+                    return;
+                }
                 pending.add(buf);
                 return;
             }
             acc.appendBuffer(buf);
-            int idx = indexOfHeadEnd(acc);
+            int idx = indexOfHeadEnd(acc, headScanFrom);
             if (idx < 0) {
+                // 下次只从可能构成 \r\n\r\n 起点处继续扫，已扫过的字节不再重复比较
+                headScanFrom = Math.max(0, acc.length() - 3);
                 if (acc.length() > MAX_HEAD_BYTES) {
-                    log.debug("vertx-http-proxy 请求头超过 {} 字节，断开", MAX_HEAD_BYTES);
-                    reject();
+                    log.debug("vertx-http-proxy 请求头超过 {} 字节，回 431 并断开", MAX_HEAD_BYTES);
+                    rejectWith(HEADER_TOO_LARGE);
                 }
+                return;
+            }
+            if (idx + 4 > MAX_HEAD_BYTES) {
+                // 头一次性到达时（idx 已命中）上面那个分支不会触发，必须单独判，
+                // 否则「完整但超大」的头会绕过上限直接转发。
+                log.debug("vertx-http-proxy 请求头 {} 字节超过上限 {}，回 431 并断开", idx + 4, MAX_HEAD_BYTES);
+                rejectWith(HEADER_TOO_LARGE);
                 return;
             }
             headParsed = true;
@@ -283,7 +326,7 @@ public class VertxHttpProxyServer extends AbstractServer {
             }
             netClient.connect(target.getPort(), target.getHostString())
                     .onSuccess(sock -> {
-                        if (closed) {
+                        if (closed || closing) {
                             sock.close();
                             return;
                         }
@@ -300,6 +343,7 @@ public class VertxHttpProxyServer extends AbstractServer {
                         while ((queued = pending.poll()) != null) {
                             sock.write(queued);
                         }
+                        pendingBytes = 0;
                         sock.exceptionHandler(t -> closeBoth());
                         sock.closeHandler(v -> closeBoth());
                         sock.handler(b -> {
@@ -349,21 +393,32 @@ public class VertxHttpProxyServer extends AbstractServer {
             if (h.startsWith("[") && h.endsWith("]")) {
                 h = h.substring(1, h.length() - 1);
             }
-            return new InetSocketAddress(h, port);
+            // 必须是 unresolved：InetSocketAddress(String,int) 会在**当前 event loop 线程**
+            // 同步做 DNS（阻塞整个 loop），而 NetClient.connect(port,host) 本身是异步解析。
+            return InetSocketAddress.createUnresolved(h, port);
         }
 
         /**
          * 后端不可达/无法路由：回 502 后关闭；已开始转发则直接关闭。
          */
         private void reject() {
-            if (closed) {
+            rejectWith(BAD_GATEWAY);
+        }
+
+        /**
+         * 回写一个错误响应后关闭（只做一次；写失败也要关）。
+         *
+         * @param resp 错误响应
+         */
+        private void rejectWith(Buffer resp) {
+            if (closed || closing) {
                 return;
             }
-            if (headParsed && back == null) {
-                front.write(BAD_GATEWAY).onComplete(x -> closeBoth());
-            } else {
-                closeBoth();
-            }
+            closing = true;
+            pending.clear();
+            pendingBytes = 0;
+            acc = null;
+            front.write(resp).onComplete(x -> closeBoth());
         }
 
         private void closeBoth() {
@@ -387,10 +442,15 @@ public class VertxHttpProxyServer extends AbstractServer {
 
     /**
      * 找请求头结束位置（{@code \r\n\r\n}），未找到返回 -1。
+     *
+     * @param buf  待扫描缓冲
+     * @param from 起始下标（此前已扫过，可跳过；内部会回退 3 字节以覆盖边界上的候选起点）
+     * @return {@code \r} 的下标；未找到返回 -1
      */
-    private static int indexOfHeadEnd(Buffer buf) {
+    private static int indexOfHeadEnd(Buffer buf, int from) {
         int limit = buf.length() - 3;
-        for (int i = 0; i < limit; i++) {
+        int start = Math.max(0, from - 3);
+        for (int i = start; i < limit; i++) {
             if (buf.getByte(i) == '\r' && buf.getByte(i + 1) == '\n'
                     && buf.getByte(i + 2) == '\r' && buf.getByte(i + 3) == '\n') {
                 return i;
