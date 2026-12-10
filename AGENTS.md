@@ -109,6 +109,8 @@
 - `TransferChatClient` 保存 `addUserHistory` / `addAssistantHistory` / `history` 的历史并重建到每帧请求（桥接不经过 delegate 的请求实现），同时下发 `tools` / `tool_choice`，在 STOP 帧回传 `toolCalls`；`newChat()` 清空历史。**不回放历史会让多轮与工具结果在桥接处丢失。**
 - `Agent` 新增 `connector(TransferConnector)` / `connector()`：`agentscope` 与 `langchain4j` 在 `chatClient(..)` 处用 `TransferChatClient.wrap(client, connector)` 包装（先设连接器再设客户端、或反过来都能包上）；`opencode-server` 与原生 CLI 由子进程自行发起 HTTP，不适用连接器，走默认 `UnsupportedOperationException`。
 - 验收：`utils-support-common-starter` 的 `TransferConnectorToolCallTest`（8/8，门户层断言能力位与双向工具映射，用真实报文形状、不打桩）。
+- **CLI 长期记忆注入必须双层回退（2026-12-10 修复）**：`injectMemory` 只用 `search(本轮输入)` 时，追问「刚才让你记住的暗号」与原文无共同词 → 注入为空（实测 claude-code 无法回忆）。定版：未命中时按 `businessSession` 取 `listBySession`，无会话再取同一 Agent 的最近 `raw` 记忆（最多 5 条）；`agentId` 为 null 的历史条目视为可注入（旧数据兼容）。实测 claude-code 两轮回忆通过。
+- **agentscope 预算熔断必须在 acting 内（2026-12-10 修复两处）**：① 只在重试循环边界检查会让整批工具一起放行（`maxToolCalls=1` 实测 3 次未熔断）；`AgentToolGateMiddleware` 现按「本批之前已用 + 本批已放行」逐个拒，配额耗尽补 `RequestStopEvent` 停止本轮。② 同步结果的 `metadata` 不能用 `Map.of`（不可变），否则 `attachUsageSnapshot` 追加 `usage` / `budgetExceeded` 被静默吞掉；实测修复后 `budgetExceeded=true`、`calls=1`、`toolCalls=2`。
 
 ## 工具结果图片门户（2026-12-02 定版）
 
