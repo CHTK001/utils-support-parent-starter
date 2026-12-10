@@ -1,0 +1,201 @@
+package com.chua.deeplearning.support.langchain4j;
+
+import com.chua.common.support.ai.agent.Agent;
+import com.chua.common.support.ai.agent.AgentDefinition;
+import com.chua.common.support.ai.agent.AgentMode;
+import com.chua.common.support.ai.agent.AgentStreamEvent;
+import com.chua.common.support.ai.chat.AgentBackedChatClient;
+import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.chat.ChatClientSetting;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+/**
+ * 主从 Agent（主 Agent + 子 Agent）编排的 langchain4j 门户测试。
+ *
+ * <p>覆盖两类组合：① 同一实现（主子都是 langchain4j 适配器，子 Agent 用最小
+ * ChatModel 真实打上游）；② 不同实现（主 langchain4j、子 AgentScope，子 Agent 用
+ * OpenAI 兼容 ChatClient 真实打上游）。凭据取自 {@code AGNES_TEST_KEY}
+ * （可选 {@code AGNES_TEST_BASE_URL} / {@code AGNES_TEST_MODEL}），缺失时跳过。</p>
+ *
+ * <p>断言取编排结构而非模型措辞：PIPELINE 中第二个子任务的输入必须等于第一个子任务
+ * 的输出（TOOL_START.toolInput == TOOL_RESULT.toolOutput），与模型如何回答无关。</p>
+ *
+ * @author CH
+ */
+class SubAgentOrchestrationTest {
+
+    /** 凭据环境变量。 */
+    private static final String ENV_KEY = "AGNES_TEST_KEY";
+
+    /** 端点环境变量。 */
+    private static final String ENV_BASE = "AGNES_TEST_BASE_URL";
+
+    /** 模型环境变量。 */
+    private static final String ENV_MODEL = "AGNES_TEST_MODEL";
+
+    /** 端点。 */
+    private static String baseUrl;
+
+    /** 模型。 */
+    private static String model;
+
+    /** 凭据。 */
+    private static String key;
+
+    /**
+     * 读取真实链路凭据并确认端点可达。
+     */
+    @BeforeAll
+    static void prepareRealLink() {
+        key = System.getenv(ENV_KEY);
+        assumeTrue(key != null && !key.isBlank(),
+                ENV_KEY + " is not set; the real-link orchestration test is skipped");
+        baseUrl = env(ENV_BASE, "https://api.agnes-ai.cn/v1");
+        model = env(ENV_MODEL, "agnes-3.0-flash");
+        String probe = new TestChatModel(baseUrl, model, key).chat("只回复 OK");
+        assumeTrue(probe != null && !probe.isBlank(), "upstream returned no text; skipping");
+    }
+
+    /**
+     * PIPELINE + 同一实现：主子都是 langchain4j 适配器。
+     */
+    @Test
+    void pipelineChainsLangChain4jSubAgents() {
+        try (Agent main = newLangChainAgent("leader", "主管")) {
+            main.mode(AgentMode.PIPELINE);
+            main.subAgent(definition("first", "原样回显输入"));
+            main.subAgent(definition("second", "原样回显输入"));
+            main.chatClient("first", new AgentBackedChatClient(
+                    () -> newLangChainAgent("first", "原样回显输入"), "first"));
+            main.chatClient("second", new AgentBackedChatClient(
+                    () -> newLangChainAgent("second", "原样回显输入"), "second"));
+
+            List<AgentStreamEvent> events = main.runStream("L4J-TOKEN")
+                    .collectList().block(Duration.ofMinutes(3));
+            assertPipelined(events, "L4J-TOKEN");
+        }
+    }
+
+    /**
+     * PIPELINE + 不同实现：主 langchain4j、子 AgentScope。
+     */
+    @Test
+    void pipelineChainsAgentScopeSubAgent() {
+        try (Agent main = newLangChainAgent("leader", "主管")) {
+            main.mode(AgentMode.PIPELINE);
+            main.subAgent(definition("first", "原样回显输入"));
+            main.subAgent(definition("second", "原样回显输入"));
+            main.chatClient("first", new AgentBackedChatClient(
+                    () -> newLangChainAgent("first", "原样回显输入"), "first"));
+            main.chatClient("second", new AgentBackedChatClient(
+                    () -> newAgentScopeAgent("second", "原样回显输入"), "second"));
+
+            List<AgentStreamEvent> events = main.runStream("MIX-TOKEN")
+                    .collectList().block(Duration.ofMinutes(3));
+            assertPipelined(events, "MIX-TOKEN");
+        }
+    }
+
+    /* ---------------- fixtures ---------------- */
+
+    /**
+     * 断言 PIPELINE 结构：两个子结果、初始输入给第一个、第一个输出原样给第二个。
+     *
+     * @param events       事件
+     * @param initialInput 初始输入
+     */
+    private static void assertPipelined(List<AgentStreamEvent> events, String initialInput) {
+        assertNotNull(events, "PIPELINE 必须产出事件");
+        List<String> inputs = new ArrayList<>();
+        List<String> outputs = new ArrayList<>();
+        for (AgentStreamEvent event : events) {
+            if (event.getType() == AgentStreamEvent.Type.TOOL_START) {
+                inputs.add(event.getToolInput() == null ? "" : event.getToolInput());
+            } else if (event.getType() == AgentStreamEvent.Type.TOOL_RESULT) {
+                outputs.add(event.getToolOutput() == null ? "" : event.getToolOutput());
+            }
+        }
+        assertEquals(2, inputs.size(), "两个子 Agent 都要收到输入: " + inputs);
+        assertEquals(2, outputs.size(), "两个子 Agent 都要产出结果: " + outputs);
+        assertEquals(initialInput, inputs.get(0).trim(), "第一个收到初始输入: " + inputs.get(0));
+        assertEquals(outputs.get(0), inputs.get(1),
+                "PIPELINE 必须把前序输出原样作为后续输入: out1=" + outputs.get(0)
+                        + " in2=" + inputs.get(1));
+    }
+
+    /**
+     * 新建 langchain4j Agent（PIPELINE 主回合不调模型，模型仍配好以便其它模式）。
+     *
+     * @param id          标识
+     * @param instruction 指令
+     * @return Agent
+     */
+    private static Agent newLangChainAgent(String id, String instruction) {
+        LangChain4jAgent agent = (LangChain4jAgent) Agent.create("langchain4j");
+        agent.chatModel(new TestChatModel(baseUrl, model, key));
+        agent.definition(AgentDefinition.builder()
+                .id(id).name(id).description(id).instruction(instruction).build());
+        return agent;
+    }
+
+    /**
+     * 新建 AgentScope 子 Agent（走真实 OpenAI 兼容 ChatClient）。
+     *
+     * @param id          标识
+     * @param instruction 指令
+     * @return Agent
+     */
+    private static Agent newAgentScopeAgent(String id, String instruction) {
+        return Agent.create("agentscope")
+                .chatClient(realClient())
+                .definition(AgentDefinition.builder()
+                        .id(id).name(id).description(id).instruction(instruction).build());
+    }
+
+    /**
+     * 子 Agent 定义。
+     *
+     * @param id          标识
+     * @param instruction 指令
+     * @return 定义
+     */
+    private static AgentDefinition definition(String id, String instruction) {
+        return AgentDefinition.builder()
+                .id(id).name(id).description(id).instruction(instruction).build();
+    }
+
+    /**
+     * 真实 OpenAI 兼容客户端。
+     *
+     * @return ChatClient
+     */
+    private static ChatClient realClient() {
+        Map<String, String> extra = new LinkedHashMap<>();
+        return ChatClient.create(ChatClientSetting.builder()
+                .provider("openai").model(model).baseUrl(baseUrl)
+                .appKey(key).extraHeaders(extra).build());
+    }
+
+    /**
+     * 读环境变量，缺失用缺省值。
+     *
+     * @param name         变量名
+     * @param defaultValue 缺省值
+     * @return 值
+     */
+    private static String env(String name, String defaultValue) {
+        String value = System.getenv(name);
+        return value == null || value.isBlank() ? defaultValue : value;
+    }
+}

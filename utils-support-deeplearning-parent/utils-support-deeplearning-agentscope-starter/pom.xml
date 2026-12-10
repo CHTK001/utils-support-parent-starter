@@ -39,6 +39,22 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
+        <!--
+            单元测试（JUnit 5）：版本由根 POM 引入的 spring-boot-dependencies BOM 托管，
+            不写 inline 版本。仅测试范围，不进运行时。真实链路用例凭 AGNES_TEST_KEY
+            环境变量提供凭据；无凭据时自动跳过，不伪造数据。
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 真实链路用例需要 OpenAI 兼容 ChatClient 的 SPI 实现（仅测试范围） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-openai-starter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
     <dependencyManagement>
         <dependencies>

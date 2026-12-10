@@ -22,6 +22,24 @@
             <artifactId>langchain4j-core</artifactId>
             <version>${langchain4j.version}</version>
         </dependency>
+        <!-- 单元测试（JUnit 5，版本由 BOM 托管）：仅测试范围 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 真实链路用例需要 OpenAI 兼容 ChatClient 的 SPI 实现（仅测试范围） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-openai-starter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 主从「不同实现」用例需要 AgentScope 子 Agent（仅测试范围） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-deeplearning-agentscope-starter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
     <build>
         <plugins>
