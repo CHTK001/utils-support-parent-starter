@@ -149,6 +149,11 @@ public class HttpProxyServer extends AbstractProxyServer {
         return com.chua.common.support.network.ProtocolType.HTTP;
     }
 
+    /**
+     * CONNECT 请求行的目标（authority 形式 host:port）。
+     */
+    private static final byte[] B_CONNECT = ascii("CONNECT");
+
     @Override
     protected void handleConnection(Socket clientSocket) {
         if (log.isDebugEnabled()) {
@@ -164,6 +169,19 @@ public class HttpProxyServer extends AbstractProxyServer {
                 respondAndClose(clientSocket, out, 403, "Forbidden");
                 return;
             }
+            // 首个请求头先读出来判定：CONNECT 走隧道分支（TLS/HTTPS 流量靠它穿透），
+            // 其它请求保持字节级中继。这里 mark 一个头长度的回看窗口，读完判定后 reset，
+            // 普通请求的完整字节流仍从同一个流读出。
+            in.mark(MAX_HEADER_SIZE);
+            byte[] firstHead = readFirstHead(in);
+            if (firstHead == null) {
+                return;
+            }
+            if (startsWithIgnoreCase(firstHead, 0, firstHead.length, B_CONNECT)) {                // CONNECT 是正向代理语义：目标由请求行给出，不走 targetResolver
+                handleConnect(clientSocket, in, out, firstHead);
+                return;
+            }
+            in.reset();
             InetSocketAddress backend = targetResolver.resolve(null);
             if (backend == null || backend.getPort() <= 0) {
                 respondAndClose(clientSocket, out, 502, "Bad Gateway: backend not resolved");
@@ -189,6 +207,141 @@ public class HttpProxyServer extends AbstractProxyServer {
         } catch (IOException e) {
             log.debug("http-proxy 连接异常: {}", e.getMessage());
         }
+    }
+
+    /**
+     * 读第一个请求头（到 {@code \r\n\r\n}）；EOF/超限返回 null（调用方直接断开）。
+     *
+     * @param in 客户端输入（已 mark）
+     * @return 头字节；流起始即 EOF 时 null
+     * @throws IOException 读失败
+     */
+    private byte[] readFirstHead(InputStream in) throws IOException {
+        byte[] buf = new byte[1024];
+        int len = 0;
+        int b;
+        while ((b = in.read()) != -1) {
+            if (len == buf.length) {
+                if (len >= MAX_HEADER_SIZE) {
+                    return null;
+                }
+                buf = java.util.Arrays.copyOf(buf, Math.min(buf.length * 2, MAX_HEADER_SIZE));
+            }
+            buf[len++] = (byte) b;
+            if (len >= 4 && b == '\n' && buf[len - 2] == '\r'
+                    && buf[len - 3] == '\n' && buf[len - 4] == '\r') {
+                return buf;
+            }
+        }
+        return len == 0 ? null : buf;
+    }
+
+    /**
+     * CONNECT 隧道：连请求行给出的目标 → 回 {@code 200 Connection Established} → 双向字节泵。
+     *
+     * <p>这是 HTTPS 穿透的唯一路径：TLS 握手发生在隧道内，代理只看到密文。
+     * 目标解析失败/不可达回 502（CONNECT 的语义错误码），不再静默断连。</p>
+     *
+     * @param clientSocket 客户端连接
+     * @param clientIn     客户端输入（已消费 CONNECT 头）
+     * @param clientOut    客户端输出
+     * @param head         CONNECT 请求头
+     * @throws IOException 回写或建连失败
+     */
+    private void handleConnect(Socket clientSocket, InputStream clientIn,
+                                OutputStream clientOut, byte[] head) throws IOException {
+        String authority = connectTarget(head);
+        if (authority == null) {
+            respondAndClose(clientSocket, clientOut, 400, "Bad Request: malformed CONNECT target");
+            return;
+        }
+        String host = authority;
+        int port = 443;
+        int colon = authority.lastIndexOf(':');
+        if (colon > 0 && colon < authority.length() - 1) {
+            try {
+                port = Integer.parseInt(authority.substring(colon + 1).trim());
+                host = authority.substring(0, colon);
+            } catch (NumberFormatException ignored) {
+                // 无端口形式：保持 443
+            }
+        }
+        Socket target;
+        try {
+            target = createBackendSocket(new InetSocketAddress(host, port), connectTimeoutMs, readTimeoutMs);
+        } catch (IOException e) {
+            log.debug("[http-proxy] CONNECT 建连失败 {}:{} — {}", host, port, e.getMessage());
+            respondAndClose(clientSocket, clientOut, 502, "Bad Gateway: tunnel target unreachable");
+            return;
+        }
+        // 200 应答必须在隧道数据之前发出；失败也要排空再关（防 RST 冲掉响应）
+        try {
+            clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n"
+                    .getBytes(StandardCharsets.US_ASCII));
+            clientOut.flush();
+        } catch (IOException e) {
+            closeQuietly(target);
+            return;
+        }
+        // 双向字节泵：任一方向结束即关两端（与 forwardBidirectional 同语义，但复用本类连接生命周期）
+        try (target) {
+            CompletableFuture<Void> back2client = CompletableFuture.runAsync(() -> {
+                try {
+                    forward(target.getInputStream(), clientOut);
+                } catch (Exception ignored) {
+                    // forward 自身已吞异常
+                } finally {
+                    closeQuietly(clientSocket);
+                    closeQuietly(target);
+                }
+            }, pumpPool);
+            try {
+                forward(clientIn, target.getOutputStream());
+            } catch (Exception ignored) {
+                // forward 自身已吞异常
+            } finally {
+                try {
+                    target.shutdownOutput();
+                } catch (IOException ignored) {
+                    // 已关闭
+                }
+            }
+            try {
+                back2client.get(Math.max(1, readTimeoutMs), TimeUnit.MILLISECONDS);
+            } catch (Exception ignored) {
+                // 超时/中断：下面的 close 会解除泵的阻塞
+            } finally {
+                closeQuietly(clientSocket);
+                closeQuietly(target);
+            }
+        }
+    }
+
+    /**
+     * 取 CONNECT 请求行的目标（第二个 token，authority 形式），并要求版本 token 合法。
+     *
+     * @param head 请求头
+     * @return host[:port]；格式非法返回 null（调用方回 400）
+     */
+    private static String connectTarget(byte[] head) {
+        int crlf = indexOfCrlf(head, head.length);
+        if (crlf <= 0) {
+            return null;
+        }
+        int sp1 = indexOf(head, crlf, ' ', 0);
+        if (sp1 <= 0) {
+            return null;
+        }
+        int sp2 = indexOf(head, crlf, ' ', sp1 + 1);
+        // 必须是 "CONNECT host:port HTTP/1.x"：缺版本或目标为空都算坏请求，
+        // 否则会把 "HTTP/1.1" 本身当成主机名去建连（表现为 502 而不是 400）
+        if (sp2 <= sp1 + 1 || sp2 >= crlf) {
+            return null;
+        }
+        if (!startsWithIgnoreCase(head, sp2 + 1, crlf, ascii("HTTP/"))) {
+            return null;
+        }
+        return new String(head, sp1 + 1, sp2 - sp1 - 1, StandardCharsets.US_ASCII).trim();
     }
 
     /**
