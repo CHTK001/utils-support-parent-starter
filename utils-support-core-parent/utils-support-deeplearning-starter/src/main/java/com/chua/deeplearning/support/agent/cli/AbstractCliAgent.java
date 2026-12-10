@@ -1562,6 +1562,31 @@ public abstract class AbstractCliAgent implements Agent {
         try {
             var entries = manager.search(input, MEMORY_SEARCH_LIMIT);
             if (entries == null || entries.isEmpty()) {
+                // 关键词检索只匹配字面重合；「刚才让你记住的暗号是什么」这类追问与
+                // 原文没有共同词，按会话（或同一 Agent 的最近 raw 记忆）回退，
+                // 保证跨轮回忆可用。
+                if (businessSession != null && !businessSession.isBlank()) {
+                    entries = manager.listBySession(businessSession);
+                } else {
+                    var candidates = manager.listByType("raw", MEMORY_SEARCH_LIMIT * 4);
+                    if (candidates != null) {
+                        entries = new java.util.ArrayList<>();
+                        for (var candidate : candidates) {
+                            if (candidate == null) {
+                                continue;
+                            }
+                            String owner = candidate.getAgentId();
+                            if (owner == null || owner.equals(agentId())) {
+                                entries.add(candidate);
+                            }
+                        }
+                    }
+                }
+                if (entries != null && entries.size() > MEMORY_SEARCH_LIMIT) {
+                    entries = entries.subList(entries.size() - MEMORY_SEARCH_LIMIT, entries.size());
+                }
+            }
+            if (entries == null || entries.isEmpty()) {
                 return input;
             }
             StringBuilder sb = new StringBuilder("【相关长期记忆】\n");

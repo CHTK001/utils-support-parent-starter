@@ -1572,7 +1572,8 @@ public class AgentScopeAgent implements Agent {
                 result = AgentResponse.builder()
                         .output(output)
                         .mode(mode != null ? mode.name() : AgentMode.AUTO.name())
-                        .metadata(Map.of("attempts", attempt))
+                        // 可变 metadata：收尾阶段要追加 usage / budgetExceeded（Map.of 不可变，附加会被静默丢弃）
+                        .metadata(new java.util.LinkedHashMap<>(Map.of("attempts", attempt)))
                         .build();
                 break;
             } catch (Exception e) {
@@ -1589,7 +1590,8 @@ public class AgentScopeAgent implements Agent {
                     result = AgentResponse.builder()
                             .output("")
                             .mode(mode != null ? mode.name() : AgentMode.AUTO.name())
-                            .metadata(Map.of("error", e.getMessage(), "attempts", attempt))
+                            .metadata(new java.util.LinkedHashMap<>(
+                                    Map.of("error", e.getMessage(), "attempts", attempt)))
                             .build();
                     break;
                 }

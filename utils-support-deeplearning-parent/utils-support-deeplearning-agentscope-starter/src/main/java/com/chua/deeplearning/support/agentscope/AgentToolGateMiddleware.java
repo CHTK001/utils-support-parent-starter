@@ -165,11 +165,28 @@ public class AgentToolGateMiddleware implements MiddlewareBase {
         List<ToolUseBlock> pending = new ArrayList<>();
         List<ToolUseBlock> denied = new ArrayList<>();
         List<String> reasons = new ArrayList<>();
+        // 预算配额：记录本批之前已用次数，允许 min(剩余配额, 本批) 个调用进入执行。
+        // 同步路径原先只在重试循环边界检查预算，整批工具会被一并放行，maxToolCalls 形同失效；
+        // 这里在 acting 内按调用逐个拒，首批按配额放行、超出部分立即拒绝。
+        long usedBefore = tracker == null ? 0L : tracker.usedToolCalls();
+        long maxToolCalls = tracker == null || tracker.budget() == null
+                ? 0L : tracker.budget().maxToolCalls();
+        boolean budgetFused = false;
+        String budgetReason = "工具调用预算熔断";
+        if (tracker != null) {
+            budgetReason = budgetReason + ": " + tracker.violationReason();
+        }
         recordToolCallsOnce(ctx, toolCalls);
         for (ToolUseBlock call : toolCalls) {
             if (call.getState() == ToolCallState.ASKING) {
                 // 部分确认后剩余的待批调用继续等待，不重复裁决或提前执行。
                 pending.add(call);
+                continue;
+            }
+            if (maxToolCalls > 0 && usedBefore + allowed.size() >= maxToolCalls) {
+                denied.add(call);
+                reasons.add(budgetReason);
+                budgetFused = true;
                 continue;
             }
             if (call.getState() == ToolCallState.ALLOWED
@@ -219,6 +236,10 @@ public class AgentToolGateMiddleware implements MiddlewareBase {
             List<AgentEvent> events = new ArrayList<>();
             for (int i = 0; i < denied.size(); i++) {
                 events.addAll(deniedResultEvents(denied.get(i), reasons.get(i), replyId));
+            }
+            if (budgetFused) {
+                // 配额耗尽时整批全拒，直接请求停止本轮，避免模型继续发起下一批调用。
+                events.add(new RequestStopEvent(budgetReason, GenerateReason.MAX_ITERATIONS));
             }
             return publishEvents(events);
         }
