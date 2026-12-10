@@ -1,6 +1,7 @@
 package com.chua.common.support.ai.chat;
 
 import com.chua.common.support.ai.chat.usage.UsagePersistChatClient;
+import com.chua.common.support.ai.chat.transfer.TransferChatClient;
 import com.chua.common.support.ai.generation.ImageGenerationResult;
 import com.chua.common.support.ai.generation.ImageGenerationSpec;
 import com.chua.common.support.ai.generation.VideoGenerationResult;
@@ -96,7 +97,24 @@ public interface ChatClient extends AutoCloseable, PooledObjectClient<ChatClient
                 client = serviceProvider.getNewExtension(OPENAI_EXTENSION, setting);
             }
         }
-        return client;
+        return withProtocolTransfer(client, setting);
+    }
+
+    /**
+     * 按配置的协议转换连接器包装客户端。
+     *
+     * <p>{@code setting.transferConnector} 非空时按所选 {@code TransferConnector} 的
+     * 输入/输出协议做协议桥接；未配置或无法桥接时原样返回客户端。</p>
+     *
+     * @param client  已解析的客户端
+     * @param setting 客户端配置
+     * @return 桥接后的客户端（无法桥接时返回 {@code client}）
+     */
+    private static ChatClient withProtocolTransfer(ChatClient client, ChatClientSetting setting) {
+        if (client == null || setting == null || StringUtils.isBlank(setting.getTransferConnector())) {
+            return client;
+        }
+        return TransferChatClient.wrap(client, setting.getTransferConnector());
     }
 
     /**

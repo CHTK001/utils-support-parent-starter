@@ -252,4 +252,18 @@ public class ChatClientSetting {
      * <p>优先级：显式设置 &gt; 系统属性 {@code deeplearning.device}。null 表示跟随系统属性。</p>
      */
     private String deviceSetting;
+
+    /**
+     * 协议转换连接器（{@code TransferConnector} SPI 名）
+     *
+     * <p>非空时 {@link ChatClient#create(ChatClientSetting)} 会在创建客户端后按该连接器声明的
+     * 输入/输出协议自动做一次协议桥接：请求按「输入协议」构造、经连接器转换为「输出协议」后
+     * 转发到 {@link #baseUrl}，响应再还原回「输入协议」。适用于调用方协议与上游协议不一致的
+     * 网关场景，例如 {@code response-to-chat}（Responses → Chat Completions）、
+     * {@code chat-to-response}（Chat Completions → Responses）与
+     * {@code claude-code-to-response}（Claude Code Messages → Responses）。</p>
+     *
+     * <p>连接器未注册、协议方向不受支持或缺少 baseUrl 时保持原客户端并告警，不会让创建失败。</p>
+     */
+    private String transferConnector;
 }
