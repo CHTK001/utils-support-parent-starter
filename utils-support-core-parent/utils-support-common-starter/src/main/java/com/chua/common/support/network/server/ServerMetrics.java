@@ -152,9 +152,8 @@ public class ServerMetrics {
         latencyCount.increment();
         maxLatencyNanos.accumulateAndGet(latency, Math::max);
 
-        long elapsedMillis = latency / 1_000_000;
         for (int i = 0; i < LATENCY_BUCKETS.length; i++) {
-            if (elapsedMillis <= LATENCY_BUCKETS[i]) {
+            if (latency <= LATENCY_BUCKETS[i] * 1_000_000L) {
                 latencyBuckets[i].increment();
                 return;
             }

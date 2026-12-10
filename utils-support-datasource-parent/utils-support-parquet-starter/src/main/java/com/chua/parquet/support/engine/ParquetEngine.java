@@ -204,6 +204,7 @@ public class ParquetEngine extends AbstractEngine {
     @Override
     public void close() {
         closed = true;
+        sqlExecutor = null;
         super.close();
     }
 
@@ -254,83 +255,186 @@ public class ParquetEngine extends AbstractEngine {
     }
 
     /**
-     * Map 行视图的表 IO：读真实文件为 Map 行，写回时经实体无关的通用 Avro 模式落盘。
+     * Map 行视图的表 IO：读真实文件为 Map 行，写回时优先复用文件既有列类型。
      *
-     * <p>与 {@link #store(String, List)} 的实体路径分开：SQL 通道面向任意列集合，
-     * 不能假设调用方持有实体类；列名统一做 Avro 合法化（非法字符替换为下划线），
-     * 类型映射按值类型递进（字符串/布尔/数值/时间），无法映射的值序列化为 JSON 文本。</p>
+     * <p>与 {@link #store(String, List)} 的实体路径共用同一批文件：写回时若文件已存在，
+     * 直接沿用它的 Avro 模式（列名与列类型都不变），只做取值适配，避免「实体写的 long 列
+     * 被 SQL 通道压成 string」这种破坏 Lambda 读取的回归。只有新建表时才按值推断列类型。</p>
+     *
+     * <p><b>新表推断规则</b>：全为整数 → {@code long}；全为小数 → {@code double}；
+     * 全为布尔 → {@code boolean}；其余（含混用）→ {@code string}。所有列可空。</p>
      */
     private final class MapTableIo implements ParquetSqlExecutor.TableIo {
 
         @Override
         public List<Map<String, Object>> readRows(String table) {
-            List<GenericRecord> records = readAll(table);
-            List<Map<String, Object>> rows = Wraps.list(records.size());
-            for (GenericRecord record : records) {
-                Map<String, Object> row = Wraps.linkedMap();
-                for (Schema.Field field : record.getSchema().getFields()) {
-                    row.put(field.name(), record.get(field.name()));
+            File file = tableFile(table);
+            if (!file.exists() || file.length() == 0L) {
+                return Wraps.list();
+            }
+            List<Map<String, Object>> rows = Wraps.list();
+            try (ParquetReader<GenericRecord> reader =
+                         AvroParquetReader.<GenericRecord>builder(localInput(file)).build()) {
+                GenericRecord record;
+                while ((record = reader.read()) != null) {
+                    Map<String, Object> row = Wraps.linkedMap();
+                    for (Schema.Field field : record.getSchema().getFields()) {
+                        row.put(field.name(), toJavaValue(record.get(field.name())));
+                    }
+                    rows.add(row);
                 }
-                rows.add(row);
+            } catch (IOException e) {
+                throw new IllegalStateException("Parquet SQL 读取失败: " + file.getAbsolutePath(), e);
             }
             return rows;
         }
 
         @Override
         public void writeRows(String table, List<Map<String, Object>> rows) {
-            if (rows.isEmpty()) {
-                // SQL 删空整表：文件同步清空（写一个零行的 parquet，保持"文件是唯一事实来源"）
-                try {
-                    writeAll(table, MapRow.class, List.of());
-                } catch (IOException e) {
-                    throw new IllegalStateException("Parquet SQL 清空写回失败: " + table, e);
-                }
-                syncMemory(table, List.of());
-                return;
-            }
+            File target = tableFile(table);
+            File tmp = new File(target.getParentFile(),
+                    table + "-" + TMP_SEQ.incrementAndGet() + WRITING_EXT);
+            ReentrantLock lock = TABLE_LOCKS.computeIfAbsent(target.getAbsolutePath(), k -> new ReentrantLock());
+            lock.lock();
+            boolean moved = false;
             try {
-                writeAll(table, MapRow.class, toMapRows(rows));
+                // 已有文件沿用其模式；新表才推断，保证两条通道的列类型一致
+                Schema schema = existingSchema(target);
+                if (schema == null) {
+                    schema = inferSchema(rows);
+                }
+                try (ParquetWriter<GenericRecord> writer = AvroParquetWriter
+                        .<GenericRecord>builder(localOutput(tmp))
+                        .withSchema(schema)
+                        .withWriteMode(ParquetFileWriter.Mode.OVERWRITE)
+                        .build()) {
+                    for (Map<String, Object> row : rows) {
+                        GenericRecord rec = new GenericData.Record(schema);
+                        for (Schema.Field sf : schema.getFields()) {
+                            rec.put(sf.name(), toSchemaValue(findIgnoreCase(row, sf.name()), sf.schema()));
+                        }
+                        writer.write(rec);
+                    }
+                }
+                moveOver(tmp, target);
+                moved = true;
             } catch (IOException e) {
-                throw new IllegalStateException("Parquet SQL 写回失败: " + table, e);
+                throw new IllegalStateException("Parquet SQL 写回失败: " + target.getAbsolutePath(), e);
+            } finally {
+                if (!moved) {
+                    deleteQuietly(tmp);
+                }
+                lock.unlock();
             }
             syncMemory(table, rows);
         }
 
         /**
-         * Map 行适配器：让 {@link ParquetEngine#writeAll} 的反射读值逻辑
-         * （按 Avro 字段名反射取字段）能读到 Map 里的值。
+         * 取已有文件的 Avro 模式（文件不存在、为空或读不出时返回 null，交给推断）。
+         *
+         * @param file 数据文件
+         * @return 模式或 null
          */
-        private List<MapRow> toMapRows(List<Map<String, Object>> rows) {
-            List<MapRow> out = Wraps.list(rows.size());
-            for (Map<String, Object> row : rows) {
-                out.add(new MapRow(row));
+        private Schema existingSchema(File file) {
+            if (!file.exists() || file.length() == 0L) {
+                return null;
             }
-            return out;
+            try (ParquetReader<GenericRecord> reader =
+                         AvroParquetReader.<GenericRecord>builder(localInput(file)).build()) {
+                GenericRecord first = reader.read();
+                return first == null ? null : first.getSchema();
+            } catch (IOException e) {
+                // 读不出模式时不让写回失败：退回推断，至少保证数据不丢
+                return null;
+            }
+        }
+
+        /**
+         * 按值推断新模式（列并集、每列可空）：整数→long、小数→double、布尔→boolean、其余→string。
+         *
+         * @param rows 行数据
+         * @return 推断出的 Avro 模式
+         */
+        private Schema inferSchema(List<Map<String, Object>> rows) {
+            Map<String, Schema.Type> types = Wraps.linkedMap();
+            for (Map<String, Object> row : rows) {
+                for (Map.Entry<String, Object> entry : row.entrySet()) {
+                    String name = avroName(camelToSnake(entry.getKey()));
+                    if (name.isEmpty() || entry.getValue() == null) {
+                        continue;
+                    }
+                    Schema.Type observed = typeOf(entry.getValue());
+                    Schema.Type previous = types.get(name);
+                    types.put(name, previous == null ? observed : mergeType(previous, observed));
+                }
+            }
+            if (types.isEmpty()) {
+                throw new IllegalStateException("Parquet SQL 写回缺少列定义（行数据为空或列名非法）");
+            }
+            List<Schema.Field> fields = Wraps.list(types.size());
+            for (Map.Entry<String, Schema.Type> entry : types.entrySet()) {
+                fields.add(new Schema.Field(entry.getKey(),
+                        nullable(Schema.create(entry.getValue())), null, (Object) null));
+            }
+            Schema schema = Schema.createRecord("ParquetSqlRow", null, null, false);
+            schema.setFields(fields);
+            return schema;
+        }
+
+        /**
+         * 观测值对应的 Avro 基础类型。
+         */
+        private Schema.Type typeOf(Object value) {
+            if (value instanceof Boolean) {
+                return Schema.Type.BOOLEAN;
+            }
+            if (value instanceof Integer || value instanceof Long
+                    || value instanceof Short || value instanceof Byte) {
+                return Schema.Type.LONG;
+            }
+            if (value instanceof Float || value instanceof Double) {
+                return Schema.Type.DOUBLE;
+            }
+            return Schema.Type.STRING;
+        }
+
+        /**
+         * 合并同一列在不同行里的观测类型：同类型保持；整数与小数合并为小数；其余冲突降级为字符串。
+         */
+        private Schema.Type mergeType(Schema.Type left, Schema.Type right) {
+            if (left == right) {
+                return left;
+            }
+            boolean bothNumeric = (left == Schema.Type.LONG || left == Schema.Type.DOUBLE)
+                    && (right == Schema.Type.LONG || right == Schema.Type.DOUBLE);
+            return bothNumeric ? Schema.Type.DOUBLE : Schema.Type.STRING;
         }
     }
 
     /**
-     * Map 行包装：字段名与值来自 Map，schemaFor 按声明的公共字段 {@code value} 推断。
+     * 按列名忽略大小写取值（SQL 里的列名可能与文件列名大小写不同）。
      */
-    private static final class MapRow {
-
-        /**
-         * 原始行数据
-         */
-        private final Map<String, Object> values;
-
-        MapRow(Map<String, Object> values) {
-            this.values = values;
+    private static Object findIgnoreCase(Map<String, Object> row, String column) {
+        Object direct = row.get(column);
+        if (direct != null) {
+            return direct;
         }
-
-        /**
-         * 取行数据。
-         *
-         * @return 列名到值
-         */
-        public Map<String, Object> getValues() {
-            return values;
+        for (Map.Entry<String, Object> entry : row.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(column)) {
+                return entry.getValue();
+            }
         }
+        return null;
+    }
+
+    /**
+     * Parquet 读出的值转 Java 值（Utf8 → String），避免比较与序列化时类型抖动。
+     */
+    private static Object toJavaValue(Object value) {
+        if (value instanceof CharSequence chars && !(value instanceof String)) {
+            return chars.toString();
+        }
+        return value;
     }
 
     /**
@@ -833,6 +937,23 @@ public class ParquetEngine extends AbstractEngine {
                 case DOUBLE -> number.doubleValue();
                 default -> value;
             };
+        }
+        // SQL 通道经文本绑定（如 CHAR/VARCHAR 列写进既有数值列）时按目标类型解析；
+        // 解析失败必须显式报错，不能写 null 把数据静默丢掉
+        if (value instanceof CharSequence text) {
+            String raw = text.toString().trim();
+            try {
+                return switch (type) {
+                    case LONG -> Long.parseLong(raw);
+                    case INT -> Integer.parseInt(raw);
+                    case FLOAT -> Float.parseFloat(raw);
+                    case DOUBLE -> Double.parseDouble(raw);
+                    case BOOLEAN -> Boolean.parseBoolean(raw);
+                    default -> value;
+                };
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Parquet 列值无法转换为 " + type + ": " + raw, e);
+            }
         }
         return value;
     }

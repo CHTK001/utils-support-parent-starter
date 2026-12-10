@@ -259,7 +259,13 @@ HttpDatalakeQueryEngine（实现 Engine）
 
 ### 8. 与宿主的关系
 
-本仓库只提供数据面与服务端装配，**不注册任何 HTTP 端口**（除 Webhook 适配器自身监听的 8700）。Spring 宿主侧由 `spring-support-parent-starter` 的 `spring-support-datalake-starter` 负责：`datalake.enabled=true` 时条件装配 `DatalakeServer` 与 `/v2/datalake/**` 管理端点，有唯一 `DataSource` 时装配 `JdbcPipelineManager`（表 `sys_datalake_pipeline`）。collect 的 `CollectDatalakeExecutor` 也以 `datalake.enabled=true` 为条件向宿主已有的 `DatalakeServer` 投递。
+本仓库只提供数据面与服务端装配，**不注册任何 HTTP 端口**（除 Webhook 适配器自身监听的 8700）。Spring 宿主分三层：
+
+- **数据湖独立宿主**：`spring-support-api-starter` 的 `spring-api-support-datalake-starter`（`DatalakeApplication`，默认端口 18196）→ `spring-support-parent-starter/spring-support-datalake-starter` → 本仓库的 starter/sink/subscribe；`datalake.enabled=true` 时装配 `DatalakeServer` 与 `/v2/datalake/**` 管理端点。
+- **数据抓取**：`spring-support-collect-starter`（`/v2/collect/**`）通过 `datalake` 输出节点投递，不共享数据湖进程状态。
+- **数据源中心**：`spring-support-datapool-starter` **只依赖 `utils-support-datalake-sink-starter` 的 `PassiveCollector` 契约**（+ `utils-support-debezium-starter` 的 CDC 实现）用于同步任务，**不依赖 `spring-support-datalake-starter` / `DatalakeServer` / 18196 进程**；方向是 datapool → datalake 契约，datalake 不依赖 datapool。
+
+> 即：datapool 与 datalake 的依赖仅为「CDC 同步读取器」的 SPI 契约，不是数据湖宿主依赖。
 
 扩展点（详见[扩展插件的实现和集成](#扩展插件的实现和集成)）：`DataSink`（数据下沉）、`RealTimeChannel`（实时投递通道）、`ActiveCollector`（主动采集）、`PassiveCollector`（被动采集，CDC/MQ）、`Subscriber`（业务订阅器）。类级细节、失败语义与各适配器字段见 [`架构图.md`](架构图.md)。
 

@@ -165,7 +165,11 @@ engine.run(TaskSpec.builder("script:groovy")
 
 `engine.metrics()` 返回线程安全的 `TaskMetrics`：按处理器记录总次数 / 成功 / 失败（含超时）/ 取消跳过，耗时保留最近 256 个样本算 avg / p50 / p95 / p99 与成功率。终态落库时记录（`costMs` 取任务全程耗时，含重播）。端点 `GET /v2/asynctask/metrics`。
 
-## 12. 配置（core 由装配层绑定）
+## 12. 事件续传
+
+`TaskEvent` 带全局单调 `seq`；`engine.eventsSince(taskId, after)` 返回该任务在 `after` 之后的帧（每任务环形保留最近 200 帧）。SSE 端点 `?lastEventId=<seq>` 据此补发。
+
+## 13. 配置（core 由装配层绑定）
 
 | 项 | 默认 | 说明 |
 |---|---|---|
@@ -175,7 +179,7 @@ engine.run(TaskSpec.builder("script:groovy")
 | `retainCompleted` | 1000 | 完成记录保留条数（超限淘汰最旧） |
 | `nodeId` | `local` | 节点标识 |
 
-## 13. 已知边界
+## 14. 已知边界
 
 - **单机**：不做跨实例去重，多实例想「同一任务只跑一次」用 job 的选主。
 - **进度帧不持久化**：只在内存，重启后只能拿到终态。

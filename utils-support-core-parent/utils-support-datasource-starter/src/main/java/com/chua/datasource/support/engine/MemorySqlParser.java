@@ -74,6 +74,43 @@ public class MemorySqlParser {
     }
 
     /**
+     * 解析语句的目标表名（SELECT 与 DML 都支持）。
+     *
+     * <p>供没有 JDBC 执行器、但有自己的存储通道的引擎定位数据文件：它们需要
+     * 表名才能读出整表行引用，再交给 {@link #executeQuery} / {@link #executeDml}。
+     * DML 计划类型是包级私有的，跨包只能通过本入口取表名，避免把内部结构暴露出去。</p>
+     *
+     * @param sql SELECT 或 DML 语句
+     * @return 表名
+     */
+    public String targetTable(String sql) {
+        TokenStream ts = new TokenStream(sql);
+        String head = ts.peek().toUpperCase(Locale.ROOT);
+        if ("SELECT".equals(head)) {
+            return parseSelect(sql).table;
+        }
+        return parseDml(sql).table();
+    }
+
+    /**
+     * 解析并执行 DML：把变更直接应用到调用方给出的行引用列表。
+     *
+     * <p>供没有 JDBC 执行器、但有自己的存储通道的引擎使用（如 Parquet 文件引擎）——
+     * 它们拿到行引用后自行落盘，解析与求值仍复用本类，避免另写一套 SQL 语义。</p>
+     *
+     * @param sql    DML 语句
+     * @param rows   目标表的行引用（就地变更）
+     * @param params 绑定参数
+     * @return 影响行数
+     */
+    public int executeDml(String sql, List<Object> rows, Object... params) {
+        java.util.Objects.requireNonNull(rows, "rows 不能为空");
+        return MemorySqlAst.executeDml(parseDml(sql),
+                params == null ? List.of() : java.util.Arrays.asList(params),
+                () -> rows);
+    }
+
+    /**
      * 解析 选择 文本为语句树。
      *
      * @param sql 选择 语句

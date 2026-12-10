@@ -1,6 +1,6 @@
 # utils-support-parquet-starter
 
-> Parquet 列式存储 ORM：把 `Engine` 数据源引擎落到**本地真实 `.parquet` 文件**上。数据按实体推断 Avro 模式整表落盘，查询读取真实文件后按 WHERE 过滤，更新/删除以「读-改-写回」实现并返回真实行数。另提供时序存储（`SeriesEngine`，分片 part 文件）与 datalake 落地（`DataSink`）。
+> Parquet 列式存储 ORM：把 `Engine` 数据源引擎落到**本地真实 `.parquet` 文件**上。数据按实体推断 Avro 模式整表落盘，查询读取真实文件后按 WHERE 过滤，更新/删除以「读-改-写回」实现并返回真实行数；另提供 JDBC 式原生 SQL 通道（`querySql` / `executeSql`）、时序存储（`SeriesEngine`）与 datalake 落地（`DataSink`）。
 >
 > 版本：`4.0.0.51`（类自 `4.0.0.42` 起提供）｜JDK：`25`（`maven.compiler.source/target=25`）｜包名：`com.chua.parquet.support`（子包 `engine`、`migration`、`sink`）
 
@@ -78,10 +78,31 @@
 | `query(Class)` / `update(Class)` / `delete(Class)` | 返回 Lambda 包装器；终端执行分别落到 `executeNewQuery` / `executeUpdate` / `executeDelete` |
 | `insert(Class, entity)` / `insertBatch(Class, list)` | 只追加进**内存镜像**，不落盘；持久化入口是 `store` |
 | `executeQuery(wrapper)` / `executePage(wrapper, pn, ps)` / `count(wrapper)` | 排序与分页截断在内存完成 |
-| `getExecutor()` | 恒返回 `null`（无 SQL 执行器） |
-| `supportsSql()` | `false`：`querySql`/`executeSql` 抛 `UnsupportedOperationException` |
+| `getExecutor()` | 返回 `ParquetSqlExecutor`；**未初始化目录或已关闭时返回 `null`**（能力声明与实际一致） |
+| `supportsSql()` | 目录已初始化且未关闭时为 `true`，可执行单表 SELECT / INSERT / UPDATE / DELETE |
 | `supportsMeta()` | `false`：本模块未提供 `MetaData` 实现 |
 | `isClosed()` | 反映关闭状态；`close()` 后所有读写抛 `IllegalStateException` |
+
+### 2.4 原生 SQL 通道（JDBC 式 ORM）
+
+```java
+ParquetEngine engine = (ParquetEngine) Engine.create("parquet");
+engine.addDataSource("default", "./data/parquet");
+
+engine.executeSql("INSERT INTO person (id, name, age) VALUES (?, ?, ?)", 1, "张三", 18);
+List<Map<String, Object>> rows = engine.querySql("SELECT * FROM person WHERE age > ?", 17);
+List<Person> people = engine.querySql("SELECT * FROM person WHERE id = ?", Person.class, 1);
+long total = engine.count("SELECT COUNT(*) FROM person");
+int changed = engine.executeSql("UPDATE person SET name = ? WHERE id = ?", "李四", 1);
+int removed  = engine.executeSql("DELETE FROM person WHERE age < ?", 18);
+```
+
+- **语法**：与内存/文件引擎同源（`MemorySqlParser` + `MemorySqlAst`），支持单表 SELECT（列清单、`*`、`COUNT(*)`、`MAX|MIN|SUM|AVG`）、`WHERE`、`ORDER BY`、`LIMIT [OFFSET]`，以及 `INSERT` 多值 / `UPDATE SET` / `DELETE`；`??` 参数绑定；
+- **落盘**：写语句按「读真实文件 → 求值 → 临时文件 + 原子改名写回」执行，文件仍是唯一事实来源；
+- **列类型**：**已有文件沿用其 Avro 模式**（列名与类型不变），只有新建表才按值推断（整数→`long`、小数→`double`、布尔→`boolean`、其余→`string`）。因此实体路径写入的数值列不会被 SQL 更新压成字符串；
+- **列名**：SQL 写文件列名（实体字段驼峰转下划线后的 Avro 名，如 `cpu_usage`），读取与条件匹配大小写不敏感；
+- **分页**：`queryPage` 无物理下推，按 `LIMIT/OFFSET` 语义在结果集上截取；
+- **边界**：不支持 DDL（`CREATE/DROP TABLE`）与 JOIN；SQL 通道与实体通道共用同一文件，但 `insert(Class, entity)` 仍只写内存镜像（持久化请用 `store` 或 SQL）。
 
 ### 2.4 `ParquetSeriesEngine`（时序存储，SPI 键 `parquet`）
 
@@ -302,7 +323,7 @@ mvn -pl utils-support-datasource-parent/utils-support-parquet-starter -am clean 
 | 依赖 | 版本 | 范围 | 用途 |
 | --- | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | 随父 POM | compile | `Engine`/SPI/工具契约 |
-| `com.chua:utils-support-datasource-starter` | 随父 POM | provided | `AbstractEngine` 基类与内存 WHERE 解析 |
+| `com.chua:utils-support-datasource-starter` | 随父 POM | provided | `AbstractEngine` 基类、`MemoryWhereParser` 与 SQL 解析/求值链路（`MemorySqlParser`） |
 | `org.apache.parquet:parquet-avro` | `1.18.1`（根 POM `parquet.avro.version` 托管） | compile | Avro 模式读写 |
 | `org.apache.parquet:parquet-hadoop` | `1.18.1`（同上托管） | compile | Parquet 文件读写核心 |
 | `org.apache.parquet:parquet-common` | `1.18.1`（显式对齐） | compile | 本地 `InputFile`/`OutputFile` |
@@ -313,7 +334,7 @@ mvn -pl utils-support-datasource-parent/utils-support-parquet-starter -am clean 
 | `org.springframework.boot:spring-boot-autoconfigure` / `spring-boot-jdbc` | 随父 POM | compile | 迁移能力自动装配 |
 | `javax.inject:javax.inject` | `1`（根 POM 托管） | compile | JSR-330 标准注入注解（`@Inject`） |
 | `jakarta.annotation:jakarta.annotation-api` | `3.0.0`（根 POM 托管） | compile | `@PostConstruct`/`@PreDestroy` 生命周期 |
-| `org.junit.jupiter:junit-jupiter` / `org.mockito:mockito-core` | 随父 POM | test | 迁移能力 + 时序引擎 + ParquetSink 单元测试 |
+| `org.junit.jupiter:junit-jupiter` / `org.mockito:mockito-core` | 随父 POM | test | 迁移能力 + 时序引擎 + SQL 通道 + ParquetSink 单元测试 |
 | `com.chua:utils-support-datalake-sink-starter` | 随父 POM | provided | `DataSink` / `DataEnvelope` 契约；只有 `ParquetSink` 使用，datalake 宿主运行时提供 |
 
 > 运行期本引擎走 `LocalInputFile`/`LocalOutputFile` 本地文件通道，不会触发 Hadoop `FileSystem`/`UGI`。
@@ -324,11 +345,12 @@ mvn -pl utils-support-datasource-parent/utils-support-parquet-starter -am clean 
 
 | 能力 | 现状 |
 | --- | --- |
-| 原生 SQL 语句（`querySql`/`executeSql`/`queryPage(String, ...)` 等） | 不支持：`getExecutor()` 恒为 `null`，`supportsSql()` 为 `false`，调用抛 `UnsupportedOperationException` |
+| 原生 SQL 语句（`querySql`/`executeSql`/`queryPage(String, ...)`） | **支持**（见 2.4）：目录初始化后 `getExecutor()` 返回执行器、`supportsSql()` 为 `true`；仅覆盖单表 DML/查询，无 JOIN/DDL |
+| SQL 的物理下推 | 无：`WHERE`/`ORDER BY`/`LIMIT` 在内存表达式树上求值，全表读入后过滤（`queryPage` 亦为结果集截取） |
+| SQL 的 DDL（`CREATE`/`DROP TABLE`） | 不支持：文件即表，写语句只做 `INSERT`/`UPDATE`/`DELETE` |
 | 元数据/DDL（建表、索引、`meta()`/`ddl()` 的真实实现） | 不支持：本模块未提供 `MetaData`/`DslManager` 实现 |
 | 事务与回滚 | 无：每次写入是「临时文件 + 原子改名」的整表覆盖，不存在部分提交 |
-| 增量写入 | 无：持久化入口只有 `store` 整表覆盖；`insert`/`insertBatch` 只写内存镜像，不落盘 |
-| 物理分页下推 | 无：查询全表读入内存后过滤、排序、分页 |
+| 增量写入 | 无：`store` 与 SQL 写语句都是整表覆盖（读-改-写回）；`insert`/`insertBatch` 只写内存镜像，不落盘 |
 | 复杂列类型 | 不支持：集合、嵌套对象、`BigDecimal` 等不进入文件模式 |
 | HDFS/对象存储 | 不支持：仅本地文件系统 IO |
 | 跨进程文件锁 | 无：表级写锁仅进程内有效，多进程同时写同一目录需自行协调 |

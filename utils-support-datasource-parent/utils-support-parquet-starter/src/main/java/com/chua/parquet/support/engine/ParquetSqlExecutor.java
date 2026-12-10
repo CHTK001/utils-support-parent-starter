@@ -3,7 +3,6 @@ package com.chua.parquet.support.engine;
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.converter.Converter;
 import com.chua.common.support.lang.datasource.dialect.Pagination;
-import com.chua.datasource.support.engine.MemorySqlAst;
 import com.chua.datasource.support.engine.MemorySqlParser;
 
 import java.util.LinkedHashMap;
@@ -14,10 +13,10 @@ import java.util.Map;
  * Parquet 的 JDBC 式 SQL 执行器：把原生 SQL 编译成内存表达式树，
  * 在 {@code <baseDir>/<表名>.parquet} 的真实行数据上求值，写语句再整表落盘。
  *
- * <p>语法能力与内存/文件引擎完全一致（单表 SELECT 列清单/*/COUNT(*)/MAX|MIN|SUM|AVG、
- * WHERE、ORDER BY、LIMIT [OFFSET]，以及 INSERT 多值、UPDATE SET、DELETE），
- * 复用 {@link MemorySqlParser} / {@link MemorySqlAst} 这一套解析与求值链路，
- * 不再自写第二套 SQL 解析（同一能力两份实现 = S0）。</p>
+ * <p>语法能力与内存/文件引擎完全一致：单表 SELECT 列清单、星号、COUNT(*)、
+ * MAX|MIN|SUM|AVG 聚合，WHERE、ORDER BY、LIMIT [OFFSET]，以及 INSERT 多值、
+ * UPDATE SET、DELETE；复用 {@code MemorySqlParser} / {@code MemorySqlAst} 这一套
+ * 解析与求值链路，不自写第二套 SQL 解析（同一能力两份实现 = S0）。</p>
  *
  * <h2>列名口径</h2>
  * 行以 {@code Map<String,Object>} 表示，键为文件里的列名（实体字段驼峰转下划线后的 Avro 名），
@@ -68,7 +67,7 @@ final class ParquetSqlExecutor implements com.chua.common.support.lang.datasourc
     @Override
     public List<Map<String, Object>> query(String sql, Object... params) {
         requireSql(sql);
-        String table = new MemorySqlParser().parseSelect(sql).table;
+        String table = new MemorySqlParser().targetTable(sql);
         List<Map<String, Object>> rows = io.readRows(table);
         // 用 Object 列表承载 Map 行，交给统一求值链路（Map 行走 RowAccessor 的分支）
         return new MemorySqlParser().executeQuery(sql, Wraps.<Object>list(rows), toArgs(params));
@@ -106,12 +105,11 @@ final class ParquetSqlExecutor implements com.chua.common.support.lang.datasourc
     @Override
     public int execute(String sql, Object... params) {
         requireSql(sql);
-        var plan = new MemorySqlParser().parseDml(sql);
-        String table = plan.table();
+        String table = new MemorySqlParser().targetTable(sql);
         List<Map<String, Object>> current = io.readRows(table);
         List<Object> rows = Wraps.list(current.size());
         rows.addAll(current);
-        int affected = MemorySqlAst.executeDml(plan, Wraps.<Object>list(toArgs(params)), () -> rows);
+        int affected = new MemorySqlParser().executeDml(sql, rows, params);
         if (affected > 0) {
             List<Map<String, Object>> updated = Wraps.list(rows.size());
             for (Object row : rows) {

@@ -152,10 +152,16 @@ public interface VectorStorageProvider {
                                 int dimension,
                                 VectorCompareAlgorithm algorithm,
                                 Object properties) {
+        VectorStorageProvider provider = ServiceProvider.of(VectorStorageProvider.class)
+                .getExtension(providerName);
+        // 未注册实现必须给出清晰的 IllegalArgumentException；
+        // 旧实现直接解引用 null，被包成 RuntimeException(NPE)，调用方无法区分「未实现」与「实现内部报错」
+        if (provider == null) {
+            throw new IllegalArgumentException("未注册的向量存储实现: " + providerName
+                    + "，可用实现: " + providers());
+        }
         try {
-            return ServiceProvider.of(VectorStorageProvider.class)
-                    .getExtension(providerName)
-                    .create(dimension, algorithm, properties);
+            return provider.create(dimension, algorithm, properties);
         } catch (Exception e) {
             throw new RuntimeException(
                     "无法创建向量存储 [" + providerName + "]: " + e.getMessage(), e);
