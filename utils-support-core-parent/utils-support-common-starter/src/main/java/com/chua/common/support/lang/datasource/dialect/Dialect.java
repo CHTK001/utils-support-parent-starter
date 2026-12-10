@@ -301,7 +301,8 @@ public interface Dialect {
     default String getUpdateSql(String tableName, String setClause, String whereClause) {
         var sb = new StringBuilder("update ").append(quote(SqlName.check(tableName, "表名")))
                 .append(" set ").append(setClause);
-        if (StringUtils.isNotEmpty(whereClause)) {
+        // 空白 WHERE 不能拼接：会被执行器当成「有 where 但条件为空」的无效 SQL
+        if (StringUtils.isNotBlank(whereClause)) {
             sb.append(" where ").append(whereClause);
         }
         return sb.toString();
@@ -317,7 +318,8 @@ public interface Dialect {
      */
     default String getDeleteSql(String tableName, String whereClause) {
         var sb = new StringBuilder("delete from ").append(quote(SqlName.check(tableName, "表名")));
-        if (StringUtils.isNotEmpty(whereClause)) {
+        // 空白 WHERE 不能拼接：会被执行器当成「有 where 但条件为空」的无效 SQL
+        if (StringUtils.isNotBlank(whereClause)) {
             sb.append(" where ").append(whereClause);
         }
         return sb.toString();
