@@ -1787,6 +1787,19 @@ public abstract class AbstractCliAgent implements Agent {
         if (type.endsWith("tool_use") || type.endsWith("tool_call") || "tool_start".equals(type)) {
             toolCalls.incrementAndGet();
         }
+        // Claude Code 把工具调用放在 assistant 消息的 content 块里（块类型 tool_use），
+        // 事件类型本身是 "assistant"；只按事件类型统计会让 maxToolCalls 恒为 0、预算永不熔断。
+        if ("assistant".equals(type)) {
+            JsonNode message = getNode(event, "message");
+            JsonNode content = message == null ? null : getNode(message, "content");
+            if (content != null && content.isArray()) {
+                for (int index = 0; index < content.size(); index++) {
+                    if ("tool_use".equals(stringValue(getNode(content.get(index), "type")))) {
+                        toolCalls.incrementAndGet();
+                    }
+                }
+            }
+        }
     }
 
     /**
