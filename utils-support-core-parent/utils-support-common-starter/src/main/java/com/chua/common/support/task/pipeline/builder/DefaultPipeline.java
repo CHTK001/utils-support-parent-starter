@@ -1224,7 +1224,7 @@ public class DefaultPipeline implements Pipeline {
         // 上移光标到上次树的位置，清除旧内容
         if (lastTreeLineCount > 0) {
             // ANSI: 上移 N 行 + 清除从光标到屏幕底部
-            log.info("\033[" + lastTreeLineCount + "A\033[0J");
+            log.info("\033[{}A\033[0J", lastTreeLineCount);
         }
         // 重绘树（带行计数）
         treeLineCounter = 0;

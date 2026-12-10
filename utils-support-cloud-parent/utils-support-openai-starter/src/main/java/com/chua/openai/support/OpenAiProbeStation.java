@@ -649,7 +649,7 @@ public class OpenAiProbeStation {
                     successCount++;
                 }
             } catch (Exception e) {
-                log.warn("[probeSpeedBenchmark] 第 " + (i + 1) + " 次请求异常: {}", e.getMessage());
+                log.warn("[probeSpeedBenchmark] 第 {} 次请求异常: {}", (i + 1), e.getMessage());
             }
         }
 

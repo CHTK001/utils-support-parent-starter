@@ -67,6 +67,31 @@ public interface PolledDirectory extends AutoCloseable {
     }
 
     /**
+     * 当前变更位点。
+     *
+     * <p>供「有界窗口 + 位点回写」的消费方在停止前读取；连续监听型实现可返回
+     * {@code null}。返回格式由实现决定（如 MySQL {@code 文件:位点}、PostgreSQL LSN）。</p>
+     *
+     * @return 位点串；不提供时返回 null
+     */
+    default String currentPosition() {
+        return null;
+    }
+
+    /**
+     * 停止前排空在途事件。
+     *
+     * <p>停止/关闭底层连接是异步的，立即返回不代表已回调的事件都已交付。
+     * 有界窗口消费应先 {@code drain} 再取位点，避免最后一批事件丢失。</p>
+     *
+     * @param timeoutMillis 等待上限（毫秒）
+     * @return true 表示已排空；false 表示超时
+     */
+    default boolean drain(long timeoutMillis) {
+        return true;
+    }
+
+    /**
      * 停止目录监听。
      *
      * <p>语义上与 {@link #close()} 等价：停止监听并释放资源。本方法存在的意义是让

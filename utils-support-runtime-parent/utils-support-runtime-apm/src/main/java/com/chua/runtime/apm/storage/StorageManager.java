@@ -79,7 +79,7 @@ public final class StorageManager {
         }
         GLOBAL.set(resolved);
         CURRENT_CONFIG.set(copy(config));
-        log.info("StorageManager 已初始化: " + resolved.name());
+        log.info("StorageManager 已初始化: {}", resolved.name());
     }
 
     /**
@@ -343,7 +343,7 @@ public final class StorageManager {
             // 其 implements 的接口仍从父链解析到同一份 —— 已实测 instanceof 为 true，
             // 可以直接 cast，不需要反射桥接（旧架构的 ClassCastException 已不存在）。
             ApmStorage storage = (ApmStorage) instance;
-            log.info("存储实现 " + type + " 由 ClassLoader 加载: " + cl);
+            log.info("存储实现 {} 由 ClassLoader 加载: {}", type, cl);
             return storage;
         } catch (Throwable e) {
             log.log(Level.WARNING, "隔离 ClassLoader 加载存储失败: " + e.getMessage(), e);

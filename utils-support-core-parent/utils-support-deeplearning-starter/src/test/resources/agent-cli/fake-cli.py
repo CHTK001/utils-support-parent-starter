@@ -22,6 +22,8 @@ def main():
         mode = "budget"
     elif "MODE=tokens" in prompt:
         mode = "tokens"
+    elif "MODE=tool-blocks" in prompt:
+        mode = "tool-blocks"
 
     emit({"type": "system", "session_id": "11111111-2222-3333-4444-555555555555"})
 
@@ -71,6 +73,21 @@ def main():
               "message": {"content": [{"type": "text", "text": "TOKENS-OK"}]}})
         emit({"type": "result", "subtype": "success", "is_error": False,
               "usage": {"input_tokens": 100, "output_tokens": 50}})
+        return
+
+    if mode == "tool-blocks":
+        # 模拟 Claude 的 stream-json：工具调用在 assistant.message.content 的
+        # tool_use 块里，事件类型是 assistant（预算计数必须按块统计）。
+        emit({"type": "assistant",
+              "message": {"content": [
+                  {"type": "tool_use", "id": "toolu_1", "name": "bash",
+                   "input": {"command": "echo 1"}},
+                  {"type": "tool_use", "id": "toolu_2", "name": "bash",
+                   "input": {"command": "echo 2"}}]}})
+        emit({"type": "assistant",
+              "message": {"content": [{"type": "text", "text": "TOOL_BLOCKS_DONE"}]}})
+        emit({"type": "result", "subtype": "success", "is_error": False,
+              "usage": {"input_tokens": 10, "output_tokens": 5}})
         return
 
     # echo：把收到的完整提示词回吐，用定界符包住便于断言。

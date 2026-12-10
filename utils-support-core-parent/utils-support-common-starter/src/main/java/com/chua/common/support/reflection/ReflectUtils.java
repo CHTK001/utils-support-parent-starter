@@ -610,7 +610,7 @@ public final class ReflectUtils {
         try {
             return MethodHandles.privateLookupIn(clazz, LOOKUP);
         } catch (IllegalAccessException e) {
-            log.debug("[ReflectUtils] 无法私有访问 " + clazz.getName() + ": " + e);
+            log.debug("[ReflectUtils] 无法私有访问 {}: {}", clazz.getName(), e);
             return LOOKUP;
         }
     }
