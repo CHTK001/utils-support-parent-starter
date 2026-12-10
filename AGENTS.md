@@ -111,6 +111,7 @@
 - 验收：`utils-support-common-starter` 的 `TransferConnectorToolCallTest`（8/8，门户层断言能力位与双向工具映射，用真实报文形状、不打桩）。
 - **CLI 长期记忆注入必须双层回退（2026-12-10 修复）**：`injectMemory` 只用 `search(本轮输入)` 时，追问「刚才让你记住的暗号」与原文无共同词 → 注入为空（实测 claude-code 无法回忆）。定版：未命中时按 `businessSession` 取 `listBySession`，无会话再取同一 Agent 的最近 `raw` 记忆（最多 5 条）；`agentId` 为 null 的历史条目视为可注入（旧数据兼容）。实测 claude-code 两轮回忆通过。
 - **agentscope 预算熔断必须在 acting 内（2026-12-10 修复两处）**：① 只在重试循环边界检查会让整批工具一起放行（`maxToolCalls=1` 实测 3 次未熔断）；`AgentToolGateMiddleware` 现按「本批之前已用 + 本批已放行」逐个拒，配额耗尽补 `RequestStopEvent` 停止本轮。② 同步结果的 `metadata` 不能用 `Map.of`（不可变），否则 `attachUsageSnapshot` 追加 `usage` / `budgetExceeded` 被静默吞掉；实测修复后 `budgetExceeded=true`、`calls=1`、`toolCalls=2`。
+- **CLI 上下文压缩（2026-12-10 定版）**：`AbstractCliAgent.compressionConfig(enabled)` 原先直接抛 `UnsupportedOperationException`（原生 CLI 自管历史，宿主无法改写）；现改为宿主自管——启用后适配器维护对话记录（`hostTranscript`），每轮把「早期摘要 + 最近消息 + 本轮输入」重建为完整提示发给子进程，**并关闭 `--conversation` 原生续接**（摘要与原生历史叠加会让压缩失效）；摘要与裁剪由 `AgentContextCompressionService` 生成。未启用时保持原生会话行为不变，`supportedFeatures` 补 `compression`。验收：`AntigravityAgentTest` 8/8（跨轮出现【早期对话摘要】块、压缩模式不传 `--conversation`）；真实 Agnes 链路 claude-code `compression` 2/2。
 
 ## 工具结果图片门户（2026-12-02 定版）
 
