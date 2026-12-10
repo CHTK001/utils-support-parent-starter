@@ -236,6 +236,83 @@ final class CliAgentProtocol {
     }
 
     /**
+     * Consumes one Antigravity CLI headless event.
+     *
+     * <p>Documented NDJSON shapes: {@code init} (run configuration),
+     * {@code step_update} (per-step {@code state}, {@code step_type},
+     * {@code text_delta}, {@code tool_info}) and {@code result} (terminal status,
+     * response text and cumulative usage). Prompt input is the same protocol on
+     * stdin.</p>
+     *
+     * @param node parsed native event
+     */
+    void antigravity(JsonNode node) {
+        String event = text(node, "event");
+        if ("init".equals(event)) {
+            rememberSession(text(node, "conversation_id"));
+            JsonNode init = node.get("init");
+            if (init.isObject()) {
+                rememberSession(text(init, "conversation_id"));
+            }
+        } else if ("step_update".equals(event)) {
+            JsonNode step = node.get("step_update");
+            if (!step.isObject()) {
+                return;
+            }
+            rememberSession(text(step, "conversation_id"));
+            String stepType = text(step, "step_type");
+            String state = text(step, "state");
+            if ("agent_response".equals(stepType)) {
+                String delta = text(step, "text_delta");
+                if (!delta.isEmpty()) {
+                    publishText(delta, false);
+                }
+            } else if ("tool".equals(stepType)) {
+                String id = "step-" + text(step, "step_index");
+                String name = text(step, "tool_name");
+                JsonNode info = step.get("tool_info");
+                toolStart(id, name, info.isObject() ? info.toString() : "");
+                if ("DONE".equals(state)) {
+                    JsonNode error = info.isObject() ? info.get("error") : null;
+                    if (error != null && error.isObject()) {
+                        toolResult(id, name, error.toString());
+                    } else {
+                        toolResult(id, name, info.isObject() ? text(info, "output") : "");
+                    }
+                }
+            }
+        } else if ("result".equals(event)) {
+            JsonNode result = node.get("result");
+            if (!result.isObject()) {
+                failure = detail("Antigravity CLI: ", "reported a result without a payload", null);
+                return;
+            }
+            rememberSession(text(result, "conversation_id"));
+            JsonNode tokens = result.get("usage");
+            if (tokens.isObject()) {
+                int cached = nonNegative(tokens, "cache_read_tokens");
+                int input = nonNegative(tokens, "input_tokens");
+                int output = nonNegative(tokens, "output_tokens");
+                int thinking = nonNegative(tokens, "thinking_tokens");
+                usage = AiUsage.builder().inputTokens(input).outputTokens(output)
+                        .totalTokens(sum(input, output)).cacheTokens(cached)
+                        .reasoningTokens(thinking).build();
+            }
+            String status = text(result, "status");
+            if ("SUCCESS".equals(status)) {
+                if (bodyChars == 0) {
+                    publishText(text(result, "response"), false);
+                }
+                complete = true;
+            } else {
+                failure = detail("Antigravity CLI: ", text(result, "error"),
+                        "ended with status " + (status.isEmpty() ? "unknown" : status)
+                                + "; check native CLI diagnostics and sign-in");
+            }
+        }
+    }
+
+    /**
      * Publishes only new characters in a cumulative native item snapshot.
      *
      * @param id item identifier
@@ -386,6 +463,18 @@ final class CliAgentProtocol {
      * @return credential-free single-line failure
      */
     private String detail(String message, String fallback) {
+        return detail(FAILURE_PREFIX, message, fallback);
+    }
+
+    /**
+     * Bounds and flattens a native failure message with an explicit prefix.
+     *
+     * @param prefix  native CLI display prefix
+     * @param message native message, possibly multi-line
+     * @param fallback generic message when the native message is absent
+     * @return credential-free single-line failure
+     */
+    private String detail(String prefix, String message, String fallback) {
         if (message == null || message.isBlank()) {
             return fallback;
         }
@@ -393,11 +482,11 @@ final class CliAgentProtocol {
         for (String credential : credentials) sanitized = sanitized.replace(credential, PrivacyUtils.hidePassword(credential));
         String oneLine = sanitized.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
                 .replace('\u2028', ' ').replace('\u2029', ' ').trim();
-        int detailLimit = MAX_FAILURE_CHARS - FAILURE_PREFIX.length();
+        int detailLimit = MAX_FAILURE_CHARS - prefix.length();
         if (oneLine.length() > detailLimit) {
             oneLine = oneLine.substring(0, detailLimit - 1) + "…";
         }
-        return FAILURE_PREFIX + oneLine;
+        return prefix + oneLine;
     }
 
     /**

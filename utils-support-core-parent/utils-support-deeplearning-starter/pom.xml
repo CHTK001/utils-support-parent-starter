@@ -35,6 +35,15 @@
             <artifactId>onnxruntime-engine</artifactId>
             <version>${djl.version}</version>
         </dependency>
+        <!--
+            单元测试（JUnit 5）：版本由根 POM 引入的 spring-boot-dependencies BOM 托管，
+            不写 inline 版本。仅测试范围，不进运行时。
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
     <build>
         <plugins>

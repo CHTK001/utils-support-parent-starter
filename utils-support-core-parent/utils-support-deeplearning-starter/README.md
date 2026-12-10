@@ -167,11 +167,11 @@ byte[] enhanced = pipeline.enhance(imageBytes);                // 单独高清�
 |---|---|
 | `com.chua.deeplearning.support.engine.ModelRegistrar` | `parakeet=com.chua.deeplearning.support.audio.CliAsrModelRegistrar` |
 | `com.chua.common.support.ai.audio.VirtualClient` | `parakeet` / `parakeet-v3` / `nemo-speech` / `nemo-speech-asr` → `CliAsrAudioClient` |
-| `com.chua.common.support.ai.agent.Agent` | `opencode-server=OpencodeServerAgent`（`claude-code` / `codex-cli` 类仍在模块内，但已从 SPI 索引摘除，不再作为可选运行时） |
+| `com.chua.common.support.ai.agent.Agent` | `opencode-server=OpencodeServerAgent`、`claude-code=ClaudeCodeAgent`、`codex-cli=CodexCliAgent`、`antigravity=AntigravityAgent`（三个原生 CLI 叶子 `order=-100`，仅在对应可执行文件已安装时 `available()`） |
 
-### 原生 CLI Agent（claude-code / codex-cli）
+### 原生 CLI Agent（claude-code / codex-cli / antigravity）
 
-`ClaudeCodeAgent` 与 `CodexCliAgent` 是**可选**的原生 CLI 适配器：模块本身不安装、不启动 CLI，也不替宿主申请权限；`available()` 只检查本机是否已有可执行的 native 二进制。
+`ClaudeCodeAgent`、`CodexCliAgent` 与 `AntigravityAgent` 是**可选**的原生 CLI 适配器：模块本身不安装、不启动 CLI，也不替宿主申请权限；`available()` 只检查本机是否已有可执行的 native 二进制。
 
 ```java
 import com.chua.common.support.ai.agent.Agent;
@@ -197,7 +197,7 @@ try (ChatClient channel = ChatClient.create(setting);
 
 - 示例执行前须配置上述环境变量，`AGENT_WORKSPACE` 必须是已存在且获授权的工作目录，并引入所选 `ChatClient` 的 SPI 实现模块；适配器不会回落到启动进程的当前目录或本机已有账号。
 - 可执行文件路径用系统属性 `deeplearning.cli.<provider>.bin` 指定（如 `deeplearning.cli.claude-code.bin`）；不执行 npm 的 `.cmd` 包装器，Windows 只认原生 `.exe`。
-- 两个适配器都是 `SINGLE` 叶子，只声明 `stream`、`native-session`、`native-read-only`、`shell-control` 能力；不桥接宿主 MCP、技能或人工审批（HITL），不要在需要这些能力的会话里把它们当完整 Agent 使用。
+- 三个适配器都是 CLI 叶子：`stream`、`native-session`、`mcp`、`skills`、`memory`、`planning`、`plan-task-limit`、`tool-iterations`、`budget`、`retry`、`runtime-state` 与六种 `mode`（`SINGLE` / `AUTO` / `ROUTER` / `PLAN_AND_EXECUTE` / `PIPELINE` / `FAN_OUT`）在适配层兑现；`claude-code` / `codex-cli` 另声明 `native-read-only`、`shell-control`（`antigravity` 不声明这两项，见下），`claude-code` / `codex-cli` 声明 `decision-tool` / `decision-risk`。宿主的 `tool(..)` / `skill(..)` 与决策工具经进程内 MCP 桥交给子进程（执行仍在宿主 JVM），HITL 人工确认恢复（`resume`）仍不支持。
 - 模型、endpoint、API Key 来自所选 `ChatClient` 渠道配置；CLI 只在隔离子进程环境中读取，不会沿用本机账号/钥匙串发现。
 - 执行引擎与模型品牌独立，不按 Claude、GPT 或 DeepSeek 等模型名称强制选择引擎。适配器只提取 `ChatClient` 的配置交给 CLI，原生网络请求不经过 `ChatClient` 的协议转换。
 - 当前 `codex-cli` 使用 OpenAI **Responses** 协议，`claude-code` 使用 Anthropic **Messages** 协议。仅支持 Chat Completions 的上游需要相应协议兼容的渠道或网关，不能直接以模型名透传替代协议适配；参数能够传入也不代表任意模型与引擎组合已经实测可用。
@@ -206,6 +206,11 @@ try (ChatClient channel = ChatClient.create(setting);
 - 认证值、附加请求头与代理凭据不进入 argv；附加头覆盖默认认证头时保持配置优先级。Claude 原生 SDK 自行追加 `/v1/messages`，适配器会去掉基础地址末尾的 `/v1`，保留网关路径前缀；Codex 保留 Responses 的 `/v1` 基础地址。
 - 宿主已有的 `AiProtocolController`（`POST /v2/v1/responses`）可作为显式配置的 Responses 网关入口示例，CLI 不会自动将所选上游改写到该入口。该示例不表示真实上游推理、原生工具多轮或完整会话兼容已通过验证。
 - 未安装 CLI 时 `available()=false`，`run*` 会给出可操作的不可用原因；安装依赖、登录和版本兼容性由部署方负责，均属未实测边界。
+- **`antigravity`（Google Antigravity CLI，二进制 `agy`）**：走官方 headless 协议——`--input-format stream-json` 从 stdin 读一条 `{"event":"user","message":{"content":...}}`，`--output-format stream-json` 按 NDJSON 输出 `init` / `step_update` / `result`；会话按原生 `conversation_id` 用 `--conversation <uuid>` 续聊，模型用 `--model <agy models 的 slug>` 固定（未知 slug 会显式失败，不回退）。
+- Antigravity 用本机登录凭据（keyring）鉴权，**不读渠道 API Key**，因此该适配器的 `requiresChannelKey()=false`：`ChatClient` 只作为模型/系统提示/代理的配置来源，`AGENT_API_KEY` 可留空；未登录的机器在 headless 下直接报 `authentication required`。
+- 进程内 MCP 桥通过工作区 `.agents/mcp_config.json` 注入：`mcpServers.<name>` 用 `serverUrl` + `Authorization` Bearer，并把桥里每个工具标为 `"eager": true`，模型可直接调用 `mcp_<server>_<tool>`（默认懒加载只给工具名、还要读 schema 文件经 `call_mcp_tool` 转发）；回合结束按“只回滚本会话条目”的规则还原文件，用户自己的其它 MCP 条目不受影响。
+- 权限默认沿用用户 `settings.json`：默认不传 `--dangerously-skip-permissions`，需要自动放行时才设 `-Ddeeplearning.cli.antigravity.skip-permissions=true`；`-Ddeeplearning.cli.antigravity.sandbox=true` 打开终端沙箱。
+- 不声明 `shell-control`（没有关闭命令工具的开关，权限归用户设置）与 `native-read-only`（`--sandbox` 限制终端，不是只读工作区保证）；其余 `AbstractCliAgent` 能力位（stream、native-session、mcp、skills、memory、planning、budget、retry、六种 mode）与其它 CLI 叶子一致。
 
 ### OpenCode 项目配置（OpencodeProjectConfig）
 

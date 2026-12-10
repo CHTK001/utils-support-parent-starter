@@ -37,7 +37,7 @@ public final class FakeCliAgent extends AbstractCliAgent {
     }
 
     @Override
-    protected List<String> command(Path executable, Channel channel, String nativeSession) {
+    protected List<String> command(Path executable, Channel channel, String nativeSession, Path stateDirectory) {
         List<String> argv = new ArrayList<>();
         argv.add(interpreter.toString());
         argv.add(script.toString());

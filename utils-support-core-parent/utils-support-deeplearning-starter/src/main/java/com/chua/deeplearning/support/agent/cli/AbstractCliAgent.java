@@ -308,6 +308,56 @@ public abstract class AbstractCliAgent implements Agent {
     protected abstract Map<String, String> environment(Channel channel, Path stateDirectory) throws IOException;
 
     /**
+     * Whether this native CLI needs an explicit channel credential.
+     *
+     * <p>Most CLIs receive the channel key through argv or environment. Runtimes
+     * that authenticate through their own account (for example an OS keyring)
+     * return {@code false} so a placeholder credential is not required.</p>
+     *
+     * @return true when the channel must carry a non-blank key
+     */
+    protected boolean requiresChannelKey() {
+        return true;
+    }
+
+    /**
+     * Encodes the prompt written to the child's stdin.
+     *
+     * <p>Prompt-in-stdin keeps the user text out of the process command line.
+     * Runtimes whose stdin is a JSON protocol override this to wrap the prompt.</p>
+     *
+     * @param input   effective prompt, already carrying recalled memory
+     * @param channel channel snapshot
+     * @return exact stdin payload without a trailing newline
+     */
+    protected String stdinPayload(String input, Channel channel) {
+        return input;
+    }
+
+    /**
+     * Writes native configuration that must exist before the child starts.
+     *
+     * <p>Called once per turn, after the MCP bridge is started and before the
+     * process is spawned. Implementations must only touch state they can restore
+     * in {@link #afterNativeTurn(Path)}.</p>
+     *
+     * @param workspaceDirectory authorized workspace
+     * @param stateDirectory     isolated native state root
+     * @param channel            channel snapshot
+     * @throws IOException native configuration could not be written
+     */
+    protected void beforeNativeTurn(Path workspaceDirectory, Path stateDirectory, Channel channel) throws IOException {
+    }
+
+    /**
+     * Restores native configuration written by {@link #beforeNativeTurn(Path, Path, Channel)}.
+     *
+     * @param workspaceDirectory authorized workspace
+     */
+    protected void afterNativeTurn(Path workspaceDirectory) {
+    }
+
+    /**
      * Dispatches an event to the corresponding native parser.
      *
      * @param protocol invocation-local parser
@@ -672,8 +722,9 @@ public abstract class AbstractCliAgent implements Agent {
                     java.util.concurrent.atomic.AtomicLong totalTokens =
                             new java.util.concurrent.atomic.AtomicLong();
                     StringBuilder answerText = new StringBuilder();
+                    beforeNativeTurn(root, state, channel);
                     int exit = execution.execute(command(binary, channel, previous, state), environment(channel, state), root,
-                            effectiveInput, channel.timeoutMillis(), () -> cancellation.isCancelled() || guard.isInterrupted(), line -> {
+                            stdinPayload(effectiveInput, channel), channel.timeoutMillis(), () -> cancellation.isCancelled() || guard.isInterrupted(), line -> {
                                 JsonNode event;
                                 try {
                                     event = Json.parse(line);
@@ -731,6 +782,7 @@ public abstract class AbstractCliAgent implements Agent {
         } finally {
             execution.close();
             closeDecisionToolServer();
+            afterNativeTurn(workspace);
             active.compareAndSet(execution, null);
             if (closed.get()) closeOwnedRuntimeState();
         }
@@ -752,10 +804,11 @@ public abstract class AbstractCliAgent implements Agent {
             model = setting.getModel();
         }
         String key = current.getApiKey();
-        if (model == null || model.isBlank() || key == null || key.isBlank()) {
+        boolean keyRequired = requiresChannelKey();
+        if (model == null || model.isBlank() || (keyRequired && (key == null || key.isBlank()))) {
             throw new IllegalStateException("The native CLI requires an explicit channel model and API key");
         }
-        if (key.chars().anyMatch(value -> value < 32 || value == 127)) {
+        if (key != null && key.chars().anyMatch(value -> value < 32 || value == 127)) {
             // ProcessBuilder's invalid-environment exception includes the value.
             throw new IllegalArgumentException("The native CLI channel API key contains unsupported control characters");
         }
@@ -878,9 +931,12 @@ public abstract class AbstractCliAgent implements Agent {
      * @throws IOException workspace identity could not be resolved
      */
     private String runtimeNamespace(Path root, Channel channel, String displayId, String businessId) throws IOException {
+        // 账号登录型 CLI（如 Antigravity）没有渠道密钥：空串参与派生即可，
+        // 不能把 null 交给 DigestUtils（否则 NPE）。
+        String credentialIdentity = channel.key() == null ? "" : DigestUtils.sha256(channel.key());
         String identity = Json.toJson(List.of(provider, root.toRealPath().toString(), displayId,
                 businessId == null ? java.util.UUID.randomUUID().toString() : businessId,
-                channel.model(), channel.endpoint() == null ? "" : channel.endpoint(), DigestUtils.sha256(channel.key())));
+                channel.model(), channel.endpoint() == null ? "" : channel.endpoint(), credentialIdentity));
         return DigestUtils.sha256(identity);
     }
 
@@ -1544,7 +1600,7 @@ public abstract class AbstractCliAgent implements Agent {
      * @param event 原生事件节点
      * @param sink  正文累积器
      */
-    private static void collectAnswerText(JsonNode event, StringBuilder sink) {
+    protected void collectAnswerText(JsonNode event, StringBuilder sink) {
         // 同 accumulateUsage：嵌套字段一律用 get(..)，path(..) 对普通键名恒为 MISSING。
         JsonNode delta = getNode(event, "delta");
         if (delta != null && delta.isObject()) {
@@ -1573,8 +1629,8 @@ public abstract class AbstractCliAgent implements Agent {
      * @param toolCalls   工具调用计数
      * @param totalTokens Token 总计数
      */
-    private static void accumulateUsage(JsonNode event, java.util.concurrent.atomic.AtomicLong toolCalls,
-                                        java.util.concurrent.atomic.AtomicLong totalTokens) {
+    protected void accumulateUsage(JsonNode event, java.util.concurrent.atomic.AtomicLong toolCalls,
+                                   java.util.concurrent.atomic.AtomicLong totalTokens) {
         // 注意：JsonNode.path(..) 走的是 JSONPath 引擎，对普通键名（如 "usage"）会返回
         // MISSING；读取嵌套字段必须用 get(..)。这里统一用 get 并逐层判空。
         JsonNode usage = getNode(event, "usage");
