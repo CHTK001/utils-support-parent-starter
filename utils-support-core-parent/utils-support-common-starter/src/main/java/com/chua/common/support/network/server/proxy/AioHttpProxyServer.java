@@ -512,8 +512,10 @@ public class AioHttpProxyServer extends AbstractServer {
             int avail = buf.remaining();
             int take = (int) Math.min(avail, bodyLen);
             byte[] body = new byte[take];
-            for (int i = 0; i < take; i++) {
-                body[i] = buf.get();
+            // 批量取（等价 System.arraycopy，对直接缓冲是 intrinsic）；
+            // 旧实现逐字节 buf.get()，1 KiB 体就是 1024 次边界检查 + 方法调用。
+            if (take > 0) {
+                buf.get(body, 0, take);
             }
             boolean complete = take >= bodyLen;
             ctx.reqQueue.add(new ReqEntry(head, body, take, complete));

@@ -161,12 +161,12 @@ public class HttpProxyServer extends AbstractProxyServer {
 
             // IP 名单/防火墙过滤器（若挂载）：在读取请求前拒绝，避免把请求打到后端
             if (!allowClient(clientSocket)) {
-                writeSimple(out, 403, "Forbidden");
+                respondAndClose(clientSocket, out, 403, "Forbidden");
                 return;
             }
             InetSocketAddress backend = targetResolver.resolve(null);
             if (backend == null || backend.getPort() <= 0) {
-                writeSimple(out, 502, "Bad Gateway: backend not resolved");
+                respondAndClose(clientSocket, out, 502, "Bad Gateway: backend not resolved");
                 return;
             }
 
@@ -178,7 +178,7 @@ public class HttpProxyServer extends AbstractProxyServer {
             } catch (IOException e) {
                 log.debug("[http-proxy] 连接后端失败 {}:{} — {}",
                         backend.getHostString(), backend.getPort(), e.getMessage());
-                writeSimple(out, 502, "Bad Gateway: backend unreachable");
+                respondAndClose(clientSocket, out, 502, "Bad Gateway: backend unreachable");
                 return;
             }
             try {
@@ -188,6 +188,40 @@ public class HttpProxyServer extends AbstractProxyServer {
             }
         } catch (IOException e) {
             log.debug("http-proxy 连接异常: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 回写错误响应后优雅关闭：先把客户端残留输入读掉再关。
+     *
+     * <p>直接 {@code write + close} 时，套接字里若还有未读的请求字节（例如后端不可达
+     * 时我们根本没读请求体），close 会让内核发 RST，把刚写出的响应冲掉——客户端只能
+     * 看到「连接被重置」（curl 000），分不清是代理拒绝还是网络故障。</p>
+     *
+     * @param client 客户端连接
+     * @param out    客户端输出
+     * @param code   状态码
+     * @param msg    响应体文案
+     */
+    private void respondAndClose(Socket client, OutputStream out, int code, String msg) {
+        try {
+            writeSimple(out, code, msg);
+        } catch (IOException e) {
+            log.debug("[http-proxy] 回写 {} 失败: {}", code, e.getMessage());
+        }
+        try {
+            client.shutdownOutput();
+            client.setSoTimeout(100);
+            InputStream in = client.getInputStream();
+            byte[] tmp = new byte[4096];
+            long deadline = System.currentTimeMillis() + 300;
+            while (System.currentTimeMillis() < deadline) {
+                if (in.read(tmp) < 0) {
+                    break;
+                }
+            }
+        } catch (Exception ignored) {
+            // 读超时/已关闭：直接关
         }
     }
 
@@ -221,7 +255,7 @@ public class HttpProxyServer extends AbstractProxyServer {
             }
         }, pumpPool);
         try {
-            forwardRequests(clientIn, backOut, clientOut);
+            forwardRequests(clientSocket, clientIn, backOut, clientOut);
         } catch (IOException e) {
             if (log.isDebugEnabled()) {
                 log.debug("[http-proxy] 请求方向结束: {}", e.getMessage());
@@ -256,8 +290,8 @@ public class HttpProxyServer extends AbstractProxyServer {
      * @param clientOut 客户端输出（仅用于回写 400/413/431）
      * @throws IOException 读失败或客户端按规矩被拒绝
      */
-    private void forwardRequests(InputStream clientIn, OutputStream backOut, OutputStream clientOut)
-            throws IOException {
+    private void forwardRequests(Socket client, InputStream clientIn, OutputStream backOut,
+                                 OutputStream clientOut) throws IOException {
         byte[] readBuf = READ_BUF.get();
         byte[] outBuf = OUT_BUF.get();
         byte[] head = HEAD_BUF.get();
@@ -303,7 +337,7 @@ public class HttpProxyServer extends AbstractProxyServer {
                         if (headLen >= MAX_HEADER_SIZE) {
                             // 客户端问题：回 431 再断开，不静默断连
                             log.debug("[http-proxy] 请求头超过 {} 字节，回 431", MAX_HEADER_SIZE);
-                            writeSimple(clientOut, 431, "Request Header Fields Too Large");
+                            respondAndClose(client, clientOut, 431, "Request Header Fields Too Large");
                             throw new IOException("请求头超过上限");
                         }
                         head = java.util.Arrays.copyOf(head, Math.min(head.length * 2, MAX_HEADER_SIZE));
@@ -320,7 +354,7 @@ public class HttpProxyServer extends AbstractProxyServer {
                     // 头还没结束：本次读事件已消费完，继续读下一段
                     continue;
                 }
-                if (!validateHead(head, headLen, clientOut)) {
+                if (!validateHead(client, head, headLen, clientOut)) {
                     throw new IOException("非法或不被支持的请求头");
                 }
                 if (headLen >= outBuf.length) {
@@ -357,7 +391,8 @@ public class HttpProxyServer extends AbstractProxyServer {
      * @return true 表示可以转发；false 表示非法（已按需要回 400）
      * @throws IOException 回写失败
      */
-    private boolean validateHead(byte[] head, int headLen, OutputStream clientOut) throws IOException {
+    private boolean validateHead(Socket client, byte[] head, int headLen, OutputStream clientOut)
+            throws IOException {
         // 请求行校验（与旧 split(" ") 口径一致）：须有 \r\n，且第一个空格后到行尾
         // 至少还有一个非空格字符（split 会丢弃尾部空串，"GET " 只有一个 token）
         int crlf = indexOfCrlf(head, headLen);
@@ -380,11 +415,11 @@ public class HttpProxyServer extends AbstractProxyServer {
         }
         if (headerHasToken(head, headLen, H_TRANSFER_ENCODING, "chunked")) {
             // 按 CL 转发却透传 chunked = CL.TE 请求走私；宁可明确拒绝
-            writeSimple(clientOut, 400, "Bad Request: chunked request body unsupported");
+            respondAndClose(client, clientOut, 400, "Bad Request: chunked request body unsupported");
             throw new IOException("chunked 请求体不支持");
         }
         if (parseContentLength(head, headLen) > MAX_DECLARED_BODY) {
-            writeSimple(clientOut, 413, "Payload Too Large");
+            respondAndClose(client, clientOut, 413, "Payload Too Large");
             throw new IOException("声明体过大");
         }
         return true;
