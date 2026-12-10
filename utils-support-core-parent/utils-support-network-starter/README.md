@@ -97,17 +97,20 @@ pom 描述原文：《网络通信模块：Vert.x HTTP/WebSocket、Socket、Serv
 
 | 实现（SPI 名） | 模块 | 协议 | 语义 | 安全口径 | 吞吐 d1 / d2 / d4 |
 |---|---|---|---|---|---|
-| `tcp-proxy` | common | TCP | 反向 | 字节透传，无协议层 | 84K / 100~109K / **136K** |
-| `aio-tcp-proxy` | common | TCP | 反向 | 同上；直接内存池化有界 | 59K / 108~129K / **179K** |
-| `vertx-tcp-proxy` | 本模块 | TCP | 反向 | 同上 | 70K / 94~105K / **127K** |
-| `http-proxy` | common | HTTP | 反向/透明 | chunked→400（走私）、头>64KB→431、体>256MB→413 | 62~77K / 106~121K / **148K** |
-| `aio-http-proxy` | common | HTTP | 透明（按 Host） | 同上；响应方向直通不解析 | 50K / 88~102K / **170K** |
-| `vertx-http-proxy` | 本模块 | HTTP | 反向/透明 | 头>64KB→431；chunked 透传（字节中继） | 80~83K / 109~124K / **152K** |
-| `socks5-proxy` | common | SOCKS5 | 正向 | 用户名口令、IP/防火墙闸门、域名解析 3s 超时 | 90K / 111K / **131K** |
+| `tcp-proxy` | common | TCP | 反向 | 字节透传，无协议层 | 93.7K / 107.0K / **141.7K** |
+| `aio-tcp-proxy` | common | TCP | 反向 | 同上；直接内存池化有界 | 67.4K / 113.5K / **178.8K** |
+| `vertx-tcp-proxy` | 本模块 | TCP | 反向 | 同上 | 75.7K / 96.0K / **128.0K** |
+| `http-proxy` | common | HTTP | 反向/透明 | chunked→400、头>64KB→431、体>256MB→413、**CONNECT 隧道** | 75.2K / 109.6K / **165.0K** |
+| `aio-http-proxy` | common | HTTP | 透明（按 Host） | 同上 + 响应方向直通不解析 | 59.5K / 101.6K / **171.9K** |
+| `vertx-http-proxy` | 本模块 | HTTP | 反向/透明 | 头>64KB→431；chunked 透传（字节中继） | 80.4K / 118.0K / **159.6K** |
+| `socks5-proxy` | common | SOCKS5 | 正向 | 用户名口令、IP/防火墙闸门、域名解析 3s 超时 | 95.4K / 112.5K / **141.4K** |
 
 - 所有实现都**显式拒绝流加密**（TLS 由端点或 CONNECT 隧道承担），都不做 HTTP/2。
 - d2 在 96~160 连接下 `aio-http-proxy` 可达 101.7~106.9K、`vertx-tcp-proxy` 97.9~99.4K，即 ≈10 万；
   d4 段 7 个实现全部 ≥12.6 万（上限对照：同节点直连 echo d4 19.6~28.3 万）。
+- **d4 全部 ≥128K、d2 六档 ≥100K**（`vertx-tcp-proxy` 96.0K 是它回调模型的上限）。
+- **`http-proxy` 已支持 CONNECT 隧道**（HTTPS/TLS 穿透的唯一路径）：Linux 交叉复验
+  4/4 PASS（200 隧道 + 2052B 密文形状回显逐字节一致 + 不可达 502 + 隧道后可重连）。
 - 报数必须同时给「连接数 + 深度 + QPS」，缺一项不可比。
 
 ## 3. 快速开始

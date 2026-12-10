@@ -277,4 +277,4 @@ mvn -o -q compile -DskipTests    # 在仓库根或本模块目录执行，EXIT=0
 | 数据写入、本地数据源注册 | 不支持：只读引擎，相关方法一律抛 `UnsupportedOperationException` |
 | `?` 占位符绑定参数、批量执行 | 查询端点未定义参数通道，一律显式拒绝（含 `Engine.batchSql` 携参路径） |
 | 服务端分页、方言、元数据、DDL、事务 | 无对应能力：`getDialect()` 返回 null、`supportsMeta()` 为 false、`meta()` 抛异常；分页只是客户端切片 |
-| 数据采集 / 订阅 / 下沉（Sink）/ 实时通道 | datalake 家族其它模块：`utils-support-datalake-starter`、`utils-support-datalake-sink-starter`、`utils-support-datalake-subscribe-starter`、`utils-support-datalake-mqtt-starter`、`utils-support-datalake-webhook-starter`、`utils-support-datalake-cdc-starter` |
+| 数据采集 / 订阅 / 下沉（Sink）/ 实时通道 | datalake 家族其它模块：`utils-support-datalake-starter`、`utils-support-datalake-sink-starter`、`utils-support-datalake-subscribe-starter`、`utils-support-datalake-webhook-starter`；CDC/MQTT 在 debezium/mqtt 模块实现 `PassiveCollector` |

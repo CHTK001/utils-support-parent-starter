@@ -196,18 +196,23 @@ public class DefaultBackupRestore implements BackupRestore {
     */
     private List<Path> restoreFromZip(Path zipFile, RestoreConfig config) throws IOException {
         List<Path> restored = Wraps.list();
+        Path targetRoot = config.getTargetDir().toAbsolutePath().normalize();
         try (ZipInputStream zis = new ZipInputStream(Files.newInputStream(zipFile))) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
+                Path target = targetRoot.resolve(entry.getName()).normalize();
+                if (!target.startsWith(targetRoot)) {
+                    log.warn("跳过 ZIP 越界条目: {}", entry.getName());
+                    continue;
+                }
                 if (entry.isDirectory()) {
-                    Files.createDirectories(config.getTargetDir().resolve(entry.getName()));
+                    Files.createDirectories(target);
                     continue;
                 }
                 String fileName = Paths.get(entry.getName()).getFileName().toString();
                 if (!matchPattern(fileName, config.getIncludePattern())) {
                     continue;
                 }
-                Path target = config.getTargetDir().resolve(entry.getName());
                 Files.createDirectories(target.getParent());
                 if (config.isOverwrite() || !Files.exists(target)) {
                     Files.copy(zis, target, StandardCopyOption.REPLACE_EXISTING);

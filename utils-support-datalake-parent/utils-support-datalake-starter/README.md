@@ -213,7 +213,7 @@ mvn -o -q compile -DskipTests
 | `utils-support-datasync-agent-starter` | compile | `ReactorDataSyncExecutor` 等执行器基类 |
 | `utils-support-chronicle-starter` | compile | `ChronicleDispatcherProvider` 跨进程分发 |
 
-同父模块下的兄弟模块：`utils-support-datalake-sink-starter`（SPI、模型与引擎）、`utils-support-datalake-subscribe-starter`（订阅器）、`utils-support-datalake-query-starter`（查询客户端）、`utils-support-datalake-mqtt-starter`、`utils-support-datalake-webhook-starter`、`utils-support-datalake-cdc-starter`。
+同父模块下的兄弟模块：`utils-support-datalake-sink-starter`（SPI、模型与引擎）、`utils-support-datalake-subscribe-starter`（订阅器）、`utils-support-datalake-query-starter`（查询客户端）、`utils-support-datalake-webhook-starter`（Webhook 入站）。CDC/MQTT 作为 `PassiveCollector` 实现由 `utils-support-debezium-starter` / `utils-support-mqtt-starter` 提供，不在本父模块。
 
 ---
 

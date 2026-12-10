@@ -331,7 +331,7 @@ mvn -o -q compile -DskipTests
 | `SubscriberManager`（面向应用的登记门面）、`DatalakeServer`、管线引擎、采集端（Collector） | `utils-support-datalake-starter` |
 | `OffsetFlow` / `OffsetStore` / `OffsetConfig`（位点存储与持久化实现） | `utils-support-common-starter` |
 | 查询引擎 | `utils-support-datalake-query-starter` |
-| MQTT / Webhook / CDC 等具体接入 | `utils-support-datalake-mqtt-starter` / `utils-support-datalake-webhook-starter` / `utils-support-datalake-cdc-starter` 等兄弟模块 |
+| MQTT / Webhook / CDC 等具体接入 | CDC/MQTT 已改为 `PassiveCollector` 实现（`utils-support-debezium-starter` / `utils-support-mqtt-starter`）；Webhook 仍在 `utils-support-datalake-webhook-starter` |
 | HTTP 服务、数据库、对象存储等通用能力 | `utils-support-common-starter` 及各 `*-starter` |
 
 本模块自身：只有订阅端 6 个类，不含网络服务、不含存储实现、不含任何业务规则。

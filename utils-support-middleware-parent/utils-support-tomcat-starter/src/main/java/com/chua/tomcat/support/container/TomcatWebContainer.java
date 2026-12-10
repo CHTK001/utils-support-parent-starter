@@ -11,6 +11,7 @@ import org.apache.catalina.LifecycleException;
 import org.apache.catalina.startup.Tomcat;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import com.chua.common.support.utils.StringUtils;
@@ -112,10 +113,17 @@ public class TomcatWebContainer extends AbstractWebContainer {
         }
         // 解压 WAR 到部署目录
         if (warFile.exists() && warFile.isFile()) {
+            var deployRoot = deployDir.toPath().toAbsolutePath().normalize();
             try (var zis = new java.util.zip.ZipInputStream(new java.io.FileInputStream(warFile))) {
                 var entry = zis.getNextEntry();
                 while (entry != null) {
-                    var outFile = new File(deployDir, entry.getName());
+                    Path entryPath = deployRoot.resolve(entry.getName()).normalize();
+                    if (!entryPath.startsWith(deployRoot)) {
+                        log.warn("跳过 WAR 越界条目: {}", entry.getName());
+                        entry = zis.getNextEntry();
+                        continue;
+                    }
+                    var outFile = entryPath.toFile();
                     if (entry.isDirectory()) {
                         if (!outFile.exists() && !outFile.mkdirs()) {
                             log.warn("解压目录创建失败: {}", outFile);
