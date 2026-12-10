@@ -609,6 +609,10 @@ public class AioHttpProxyServer extends AbstractServer {
                         ctx.backend = ch;
                         ctx.backendHost = first.head.host;
                         ctx.backendPort = first.head.port;
+                        // 响应方向交给直通泵：不解析响应，后端读到什么就发给客户端什么
+                        RespPump pump = new RespPump(ctx, ch);
+                        ctx.respPump = pump;
+                        pump.start();
                         sendQueued(ctx);
                     },
                     err -> {
@@ -790,19 +794,16 @@ public class AioHttpProxyServer extends AbstractServer {
                         ctx.partialRelay = false;
                         captureClientOverflow(ctx);
                         issueClientRead(ctx);
-                        readBackendResponse(ctx, backend);
                     },
                     () -> {
                         ctx.partialRelay = false;
                         issueClientRead(ctx);
-                        readBackendResponse(ctx, backend);
                     },
                     err -> finishClient(ctx),
                     ctx.clientOverflowBuf).start();
             return;
         }
         ctx.partialRelay = false;
-        readBackendResponse(ctx, backend);
     }
 
     /**
@@ -893,6 +894,124 @@ public class AioHttpProxyServer extends AbstractServer {
             }
         }
     }
+    // ==================== 响应直通泵 ====================
+
+    /**
+     * 响应方向直通泵：后端读 → 客户端写，<b>不解析报文</b>。
+     *
+     * <p>HTTP 是透明代理，同一连接的响应严格按后端发送顺序回给客户端，代理不需要知道
+     * 一条响应在哪里结束。旧实现（解析响应头 + 按 `Content-Length` 限量中继）每条响应
+     * 要额外付「解析 + 一次独立写」的回调，且 6 个并发缺陷全出在那套状态机里；这里
+     * 只保留「读到就写、写完再读」的最小回路。</p>
+     *
+     * <p>换后端（同连接换 Host）或 CONNECT 隧道接管时必须先 {@link #stop()}：旧泵的
+     * 在途回调看到 stopped 只释放缓冲，不会去关闭已被新方向接管的客户端通道。</p>
+     */
+    private final class RespPump implements CompletionHandler<Integer, Void> {
+
+        /**
+         * 所属连接
+         */
+        private final ClientCtx ctx;
+        /**
+         * 后端通道
+         */
+        private final AsynchronousSocketChannel backend;
+        /**
+         * 中转缓冲（池化）
+         */
+        private final ByteBuffer buf = acquireRelayBuf();
+        /**
+         * 缓冲已归还
+         */
+        private final java.util.concurrent.atomic.AtomicBoolean released =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        /**
+         * 已被接管（换后端 / 隧道）
+         */
+        private volatile boolean stopped;
+
+        RespPump(ClientCtx ctx, AsynchronousSocketChannel backend) {
+            this.ctx = ctx;
+            this.backend = backend;
+        }
+
+        /**
+         * 启动/续读。
+         */
+        void start() {
+            if (stopped || ctx.closed || !running || !backend.isOpen() || !ctx.client.isOpen()) {
+                releaseOnly();
+                return;
+            }
+            buf.clear();
+            backend.read(buf, null, this);
+        }
+
+        /**
+         * 停止（不关客户端；由接管方继续）。
+         */
+        void stop() {
+            stopped = true;
+        }
+
+        @Override
+        public void completed(Integer n, Void attachment) {
+            if (stopped) {
+                releaseOnly();
+                return;
+            }
+            if (n == null || n < 0) {
+                finish();
+                return;
+            }
+            buf.flip();
+            ctx.client.write(buf, null, new CompletionHandler<Integer, Void>() {
+                @Override
+                public void completed(Integer w, Void attachment) {
+                    if (stopped) {
+                        releaseOnly();
+                        return;
+                    }
+                    if (buf.hasRemaining()) {
+                        ctx.client.write(buf, null, this);
+                        return;
+                    }
+                    start();
+                }
+
+                @Override
+                public void failed(Throwable exc, Void attachment) {
+                    finish();
+                }
+            });
+        }
+
+        @Override
+        public void failed(Throwable exc, Void attachment) {
+            finish();
+        }
+
+        /**
+         * 结束：归还缓冲并收尾整条连接（被接管时只归还缓冲）。
+         */
+        private void finish() {
+            releaseOnly();
+            if (!stopped) {
+                finishClient(ctx);
+            }
+        }
+
+        /**
+         * 只归还缓冲（幂等）。
+         */
+        private void releaseOnly() {
+            if (released.compareAndSet(false, true)) {
+                releaseRelayBuf(buf);
+            }
+        }
+    }
+
     // ==================== CONNECT 隧道 ====================
 
     /**
@@ -901,7 +1020,12 @@ public class AioHttpProxyServer extends AbstractServer {
      * @param head 头部，不允许为 null
      */
     private void tunnel(ClientCtx ctx, RequestHead head) {
-        // 隧道接管整条连接：丢弃可能残留的 HTTP 后端连接
+        // 隧道接管整条连接：先停响应直通泵，再丢弃 HTTP 后端连接
+        RespPump oldPump = ctx.respPump;
+        if (oldPump != null) {
+            oldPump.stop();
+            ctx.respPump = null;
+        }
         closeQuietly(ctx.backend);
         ctx.backend = null;
         connectAsync(new InetSocketAddress(head.host, head.port),
@@ -1306,6 +1430,10 @@ public class AioHttpProxyServer extends AbstractServer {
          * 关闭标志
          */
         boolean closed;
+        /**
+         * 响应方向直通泵（每个后端连接一个；换目标/改隧道时先 stop 再换）
+         */
+        volatile RespPump respPump;
 
         /**
          * Client Ctx
