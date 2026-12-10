@@ -1,6 +1,7 @@
 package com.chua.datasource.support.engine;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.lang.datasource.engine.Engine;
 import com.chua.common.support.lang.datasource.engine.EngineDataSource;
 import com.chua.common.support.lang.datasource.engine.executor.SqlExecutor;
@@ -414,9 +415,9 @@ public class JdbcReactorEngine implements ReactorEngine {
                     if (finalPass != null) {
                         props.put("password", finalPass);
                     }
-                    return java.sql.DriverManager.getConnection(finalUrl, props);
+                    return JdbcUtils.getConnection(finalUrl, props);
                 }
-                return java.sql.DriverManager.getConnection(finalUrl);
+                return JdbcUtils.getConnection(finalUrl);
             }
             @Override
             public java.sql.Connection getConnection(String username, String password) throws java.sql.SQLException {
@@ -765,12 +766,12 @@ public class JdbcReactorEngine implements ReactorEngine {
                     java.sql.ResultSetMetaData meta = rs.getMetaData();
                     int colCount = meta.getColumnCount();
                     while (rs.next()) {
-                        T instance = ReflectUtils.instantiate(rowType);
+                        T instance = newRowInstance(rowType);
                         for (int i = 1; i <= colCount; i++) {
                             String label = meta.getColumnLabel(i);
                             Object value = rs.getObject(i);
                             if (value != null) {
-                                setFieldValue(instance, label, value);
+                                putValue(instance, label, value);
                             }
                         }
                         result.add(instance);
@@ -881,13 +882,13 @@ public class JdbcReactorEngine implements ReactorEngine {
     @SuppressWarnings("unchecked")
     private <T> T toObject(Row row, Class<T> rowType) {
         try {
-            T instance = ReflectUtils.instantiate(rowType);
+            T instance = newRowInstance(rowType);
             row.getMetadata().getColumnMetadatas().forEach(cm -> {
                 String name = cm.getName();
                 if (StringUtils.isNotEmpty(name)) {
                     Object value = row.get(name);
                     if (value != null) {
-                        setFieldValue(instance, name, value);
+                        putValue(instance, name, value);
                     }
                 }
             });
@@ -895,6 +896,47 @@ public class JdbcReactorEngine implements ReactorEngine {
         } catch (Exception e) {
             throw new IllegalStateException("映射行到 " + rowType.getName() + " 失败: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * 创建行实例。
+     *
+     * <p>{@code rowType} 为 {@link java.util.Map} 时直接给可变 {@code LinkedHashMap}——
+     * 接口无法反射实例化，旧实现返回 null，Flux 发出 null 会以
+     * {@code The iterator returned a null value} 的 NPE 暴露，调用方无法定位。
+     * 其它接口/抽象类同样必须显式报错而不是返回 null。</p>
+     *
+     * @param rowType 行类型
+     * @param <T>     行类型
+     * @return 行实例（非 null）
+     */
+    @SuppressWarnings("unchecked")
+    private static <T> T newRowInstance(Class<T> rowType) {
+        if (java.util.Map.class.isAssignableFrom(rowType)) {
+            return (T) new java.util.LinkedHashMap<String, Object>();
+        }
+        T instance = ReflectUtils.instantiate(rowType);
+        if (instance == null) {
+            throw new IllegalArgumentException("无法实例化行类型: " + rowType.getName()
+                    + "（接口/抽象类请用 Map 或具体类）");
+        }
+        return instance;
+    }
+
+    /**
+     * 写入一列的值：Map 行走 put，其余走字段映射。
+     *
+     * @param instance   行实例
+     * @param columnName 列标签
+     * @param value      列值
+     */
+    @SuppressWarnings("unchecked")
+    private static void putValue(Object instance, String columnName, Object value) {
+        if (instance instanceof java.util.Map) {
+            ((java.util.Map<String, Object>) instance).put(columnName, value);
+            return;
+        }
+        setFieldValue(instance, columnName, value);
     }
 
     /**
@@ -1266,12 +1308,12 @@ public class JdbcReactorEngine implements ReactorEngine {
                     java.sql.ResultSetMetaData meta = rs.getMetaData();
                     int colCount = meta.getColumnCount();
                     while (rs.next()) {
-                        T instance = ReflectUtils.instantiate(rowType);
+                        T instance = newRowInstance(rowType);
                         for (int i = 1; i <= colCount; i++) {
                             String label = meta.getColumnLabel(i);
                             Object value = rs.getObject(i);
                             if (value != null) {
-                                setFieldValue(instance, label, value);
+                                putValue(instance, label, value);
                             }
                         }
                         result.add(instance);

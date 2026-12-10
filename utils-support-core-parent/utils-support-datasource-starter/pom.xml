@@ -32,5 +32,18 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- 响应式引擎门户测试（ReactorEngineTest）：用真实 H2 内存库自证 JDBC 回退链路；
+             生产驱动仍由部署侧提供，本模块只在测试态携带 -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 同上：纯 JDBC 回退路径用 HikariCP 建连接池 -->
+        <dependency>
+            <groupId>com.zaxxer</groupId>
+            <artifactId>HikariCP</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
