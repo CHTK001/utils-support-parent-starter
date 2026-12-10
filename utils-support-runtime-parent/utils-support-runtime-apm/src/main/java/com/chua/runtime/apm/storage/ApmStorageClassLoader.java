@@ -185,7 +185,7 @@ public final class ApmStorageClassLoader {
                     log.warning("隔离 ClassLoader 中无可用的 SQLite 驱动，沿用默认 ClassLoader");
                     return null;
                 }
-                log.info("存储隔离 ClassLoader 就绪: {} 个 jar @ {}", urls.size(), built);
+                log.info("存储隔离 ClassLoader 就绪: " + urls.size() + " 个 jar @ " + built);
                 isolated = built;
                 return built;
             } catch (Throwable e) {

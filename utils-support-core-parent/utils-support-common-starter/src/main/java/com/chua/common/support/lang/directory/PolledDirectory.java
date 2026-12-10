@@ -79,6 +79,17 @@ public interface PolledDirectory extends AutoCloseable {
     }
 
     /**
+     * 预置续读位点。
+     *
+     * <p>有界窗口消费在启动前把上次位点传回实现，避免从头重放；连续监听型实现
+     * 可忽略。格式与 {@link #currentPosition()} 一致。</p>
+     *
+     * @param position 位点串；空表示不预置
+     */
+    default void seedPosition(String position) {
+    }
+
+    /**
      * 停止前排空在途事件。
      *
      * <p>停止/关闭底层连接是异步的，立即返回不代表已回调的事件都已交付。

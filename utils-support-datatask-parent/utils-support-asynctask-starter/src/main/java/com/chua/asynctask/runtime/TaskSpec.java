@@ -48,6 +48,7 @@ public record TaskSpec(
         TaskScript script,
         String param,
         Duration delay,
+        Instant at,
         Duration timeout,
         Duration coolDown,
         CooldownScope coolDownScope,
@@ -89,6 +90,10 @@ public record TaskSpec(
         }
         param = param == null ? "" : param;
         delay = delay == null || delay.isNegative() || delay.isZero() ? null : delay;
+        at = at == null ? null : at;
+        if (delay != null && at != null) {
+            throw new IllegalArgumentException("delay 与 at 只能提供其一（相对延迟或绝对时刻）");
+        }
         timeout = timeout == null || timeout.isNegative() || timeout.isZero() ? null : timeout;
         coolDown = coolDown == null || coolDown.isNegative() || coolDown.isZero() ? null : coolDown;
         coolDownScope = coolDownScope == null ? CooldownScope.TASK : coolDownScope;
@@ -137,7 +142,23 @@ public record TaskSpec(
      * @return 毫秒时间戳；无延迟返回 0
      */
     public long planAtMillis(long createdAt) {
+        if (at != null) {
+            return at.toEpochMilli();
+        }
         return delay == null ? 0L : createdAt + delay.toMillis();
+    }
+
+    /**
+     * 等待时长（提交时计算）。
+     *
+     * @param now 当前时刻
+     * @return 毫秒；0 表示立即执行（含 at 已过期的情形——时间轮下一拍补触发）
+     */
+    public long waitMillis(long now) {
+        if (at != null) {
+            return Math.max(at.toEpochMilli() - now, 0L);
+        }
+        return delay == null ? 0L : delay.toMillis();
     }
 
     /**

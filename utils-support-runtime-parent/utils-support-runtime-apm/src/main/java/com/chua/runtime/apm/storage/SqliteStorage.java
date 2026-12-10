@@ -1449,7 +1449,7 @@ public class SqliteStorage implements ApmStorage {
             Json.toJson(Wraps.map());
             return true;
         } catch (Throwable e) {
-            log.info("JSON 提供者不可用，属性列降级为扁平文本: {}", String.valueOf(e));
+            log.info("JSON 提供者不可用，属性列降级为扁平文本: " + e);
             return false;
         }
     }

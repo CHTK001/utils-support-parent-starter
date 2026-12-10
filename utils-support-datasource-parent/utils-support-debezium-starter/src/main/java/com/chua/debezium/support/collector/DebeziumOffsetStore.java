@@ -19,6 +19,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
  * 内存 + 回调式 OffsetBackingStore。
@@ -101,6 +106,16 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
      * 登记键。
      */
     private final String registryKey = UUID.randomUUID().toString();
+
+    /**
+     * 位点 JSON 解析器。
+     */
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /**
+     * MySQL {@code 文件:位点} 格式。
+     */
+    private static final Pattern MYSQL_POSITION = Pattern.compile("^(.+):(\\d+)$");
 
     /**
      * 无参构造（Debezium 反射实例化用）。
