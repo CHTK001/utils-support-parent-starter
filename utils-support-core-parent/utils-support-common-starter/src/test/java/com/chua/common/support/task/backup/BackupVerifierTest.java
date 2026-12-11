@@ -69,7 +69,7 @@ class BackupVerifierTest {
 
         BackupVerifier.VerificationResult result = BackupVerifier.verify(dir);
         assertFalse(result.success());
-        assertTrue(result.errors().stream().anyMatch(e -> e.contains("文件缺失")),
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("database.sql")),
                 "必须报文件缺失，实际 " + result.errors());
     }
 
@@ -81,8 +81,8 @@ class BackupVerifierTest {
 
         BackupVerifier.VerificationResult result = BackupVerifier.verify(dir);
         assertFalse(result.success(), "清单外多出的 .sql 必须判失败");
-        assertTrue(result.errors().stream().anyMatch(e -> e.contains("未记录")),
-                "必须报未登记的脚本，实际 " + result.errors());
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("extra.sql")),
+                "错误必须点名未登记的脚本，实际 " + result.errors());
     }
 
     @Test
