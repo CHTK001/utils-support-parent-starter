@@ -141,6 +141,44 @@ class SubAgentOrchestrationTest {
         }
     }
 
+    /**
+     * PIPELINE + 不同实现 × 3 段：l4j 主，子链 l4j → agentscope → l4j，
+     * 验证共享编排器对 N>2 的连续交接（与 RouterAgent 自身循环相互独立）。
+     */
+    @Test
+    void pipelineChainsThreeMixedSubAgents() {
+        try (Agent main = newLangChainAgent("leader", "主管")) {
+            main.mode(AgentMode.PIPELINE);
+            main.subAgent(definition("first", "原样回显输入"));
+            main.subAgent(definition("second", "原样回显输入"));
+            main.subAgent(definition("third", "原样回显输入"));
+            main.chatClient("first", new AgentBackedChatClient(
+                    () -> newLangChainAgent("first", "原样回显输入"), "first"));
+            main.chatClient("second", new AgentBackedChatClient(
+                    () -> newAgentScopeAgent("second", "原样回显输入"), "second"));
+            main.chatClient("third", new AgentBackedChatClient(
+                    () -> newLangChainAgent("third", "原样回显输入"), "third"));
+
+            List<AgentStreamEvent> events = main.runStream("CHAIN-TOKEN")
+                    .collectList().block(Duration.ofMinutes(4));
+            assertNotNull(events, "PIPELINE 必须产出事件");
+            List<String> inputs = new ArrayList<>();
+            List<String> outputs = new ArrayList<>();
+            for (AgentStreamEvent event : events) {
+                if (event.getType() == AgentStreamEvent.Type.TOOL_START) {
+                    inputs.add(event.getToolInput() == null ? "" : event.getToolInput());
+                } else if (event.getType() == AgentStreamEvent.Type.TOOL_RESULT) {
+                    outputs.add(event.getToolOutput() == null ? "" : event.getToolOutput());
+                }
+            }
+            assertEquals(3, inputs.size(), "三段都要收到输入: " + inputs);
+            assertEquals(3, outputs.size(), "三段都要产出结果: " + outputs);
+            assertEquals("CHAIN-TOKEN", inputs.get(0).trim(), "第一段收到初始输入: " + inputs.get(0));
+            assertEquals(outputs.get(0), inputs.get(1), "第一段输出必须成为第二段输入: " + outputs);
+            assertEquals(outputs.get(1), inputs.get(2), "第二段输出必须成为第三段输入: " + outputs);
+        }
+    }
+
     /* ---------------- fixtures ---------------- */
     /**
      * 断言 PIPELINE 结构：两个子结果、初始输入给第一个、第一个输出原样给第二个。

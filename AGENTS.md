@@ -115,7 +115,7 @@
 - **agentscope 预算熔断必须在 acting 内（2026-12-10 修复两处）**：① 只在重试循环边界检查会让整批工具一起放行（`maxToolCalls=1` 实测 3 次未熔断）；`AgentToolGateMiddleware` 现按「本批之前已用 + 本批已放行」逐个拒，配额耗尽补 `RequestStopEvent` 停止本轮。② 同步结果的 `metadata` 不能用 `Map.of`（不可变），否则 `attachUsageSnapshot` 追加 `usage` / `budgetExceeded` 被静默吞掉；实测修复后 `budgetExceeded=true`、`calls=1`、`toolCalls=2`。
 - **CLI 上下文压缩（2026-12-10 定版）**：`AbstractCliAgent.compressionConfig(enabled)` 原先直接抛 `UnsupportedOperationException`（原生 CLI 自管历史，宿主无法改写）；现改为宿主自管——启用后适配器维护对话记录（`hostTranscript`），每轮把「早期摘要 + 最近消息 + 本轮输入」重建为完整提示发给子进程，**并关闭 `--conversation` 原生续接**（摘要与原生历史叠加会让压缩失效）；摘要与裁剪由 `AgentContextCompressionService` 生成。未启用时保持原生会话行为不变，`supportedFeatures` 补 `compression`。验收：`AntigravityAgentTest` 8/8（跨轮出现【早期对话摘要】块、压缩模式不传 `--conversation`）；真实 Agnes 链路 claude-code `compression` 2/2。
 - **主从编排（主 Agent + 子 Agent）两条硬约束（2026-12-10 定版）**：① `AgentBackedChatClient.chat()` 订阅事件流后**不能在 finally 关闭子 Agent**——订阅是异步的，流还没执行子 Agent 就被关掉，编排侧只拿到空答复且子进程一次都没起（实测 Antigravity 子 Agent `calls=0`、PIPELINE 输出全空）；关闭只能放在流终止（`onComplete` / `onError` / 同步抛异常的 catch 分支）。② 主从同/异实现都必须用真实执行路径验收：`deeplearning-starter`（CLI）的 `SubAgentOrchestrationTest` 7/7（PIPELINE 同/异、ROUTER 同/异、FAN_OUT、AUTO、PLAN_AND_EXECUTE），断言「前序输出真的传给后续子 Agent」「`selectedAgent` 命中委派目标」「子 Agent 只执行一次」；`AgentTaskOrchestrator` 的 `task.context().apply(...).run()` 必须保留 `.run()`。
-- **主从编排门户测试矩阵（2026-12-11 更新）**：① `deeplearning-starter`（CLI 叶子，假脚本、确定性）：同实现 / 异实现（Antigravity）/ ROUTER 同异 / **FAN_OUT 并行** / **AUTO 委派** / **PLAN_AND_EXECUTE 两回合** 共 7 例；② `agentscope-starter`：3 例（PIPELINE、ROUTER、**FAN_OUT 并行**，真实 Agnes，凭 `AGNES_TEST_KEY`，缺失自动跳过）；③ `langchain4j-starter`：`SubAgentOrchestrationTest` 3 例（PIPELINE 同、PIPELINE 异、**FAN_OUT 异**）+ `RouterAgentTest` 3 例（l4j→l4j、l4j→agentscope、**l4j→agentscope→l4j 三段链**），全部真实 Agnes。PIPELINE/三段链断言取结构口径（后一段 `TOOL_START.toolInput` == 前一段 `TOOL_RESULT.toolOutput`，`RouterAgentTest` 另用「记录子 Agent 实收输入」装饰器），FAN_OUT 断言两个分支都收到同一初始输入（不串联），**不要断言模型措辞**；模型回声为空或改写措辞都不得造成假红。ROUTER/AUTO 是否委派由主模型决定，只在委派发生时断言目标。`com.chua.common.support.ai.agent.EphemeralAgentRuntimeStateProvider` 已补进 common-starter（独占临时根 + 内存会话，宿主需持久化时注入自己的 provider），三个进程内 Agent 的编译不再缺类。
+- **主从编排门户测试矩阵（2026-12-11 更新）**：① `deeplearning-starter`（CLI 叶子，假脚本、确定性）：同实现 / 异实现（Antigravity）/ ROUTER 同异 / **FAN_OUT 并行** / **AUTO 委派** / **PLAN_AND_EXECUTE 两回合** 共 7 例；② `agentscope-starter`：3 例（PIPELINE、ROUTER、**FAN_OUT 并行**，真实 Agnes，凭 `AGNES_TEST_KEY`，缺失自动跳过）；③ `langchain4j-starter`：`SubAgentOrchestrationTest` 4 例（PIPELINE 同、PIPELINE 异、**PIPELINE 三段异 l4j→agentscope→l4j**、**FAN_OUT 异**）+ `RouterAgentTest` 3 例（l4j→l4j、l4j→agentscope、**l4j→agentscope→l4j 三段链**），全部真实 Agnes。PIPELINE/三段链断言取结构口径（后一段 `TOOL_START.toolInput` == 前一段 `TOOL_RESULT.toolOutput`，`RouterAgentTest` 另用「记录子 Agent 实收输入」装饰器），FAN_OUT 断言两个分支都收到同一初始输入（不串联），**不要断言模型措辞**；模型回声为空或改写措辞都不得造成假红。ROUTER/AUTO 是否委派由主模型决定，只在委派发生时断言目标。`com.chua.common.support.ai.agent.EphemeralAgentRuntimeStateProvider` 已补进 common-starter（独占临时根 + 内存会话，宿主需持久化时注入自己的 provider），三个进程内 Agent 的编译不再缺类。
 - **opencode 正文分段按 textID 排序（2026-12-11 定版）**：同一轮内 opencode 会下发多个 `textID` 段落（如 `text-0` / `text-1`），**到达顺序不稳定**——按到达顺序拼接会出现 `RESS_OKCOMP` 这种错序（真实 Agnes 链路复测到的间歇缺陷）。`OpencodeServerAgent` 现加顺序闸门：首个分段正常流式下发，序号更大的分段先缓冲、前一段结束后按 `textID` 数字后缀补发；`text.ended` 作为该段权威文本（避免缓冲增量与完整文本重复）；`complete()` 里 `flushDeferredText()` 兜底，保证「只到 text-1 而 text-0 缺失」时也不卡字。思考片段（reasoning）不走闸门。修后 compression 连续 3 次 `COMPRESS_OK`，stream/memory/mode 无回归。
 
 ## 工具结果图片门户（2026-12-02 定版）
@@ -301,6 +301,15 @@
 
 ## 交付闸门
 不反向依赖 `spring-*`；无重复实现；`mvn -o -q compile -DskipTests` EXIT=0；编码 `BOM=0 / U+FFFD=0`。任一项不满足不得声称完成。
+
+## 脚本标记器（ScriptMarker）热重载与 GC（2026-12-11 定版）
+
+- **实现只有两个**：`JavaScriptMarker`（`@Spi("java")`，common-starter，与接口同包，靠同包扫描 + `META-INF/extensions/...ScriptMarker` 索引）、`GroovyScriptMarker`（`@Spi("groovy")`，groovy-starter，跨包必须有索引）；`AbstractScriptMarker` 只是基类。
+- **标记器本身不做文件监听**：`createObject(listener, ...)` 每次按 listener 当前源码编译；「源码是否变化」由 `AbstractScriptDefinition.createInstance()` 调 `listener.isChange()` 判断。`ScriptProvider` 那套（`ScriptFlow`）没有热重载，改文件必须显式 `unloadScript`。
+- **实例复用**：`createInstance()` 在 `isChange()==false` 且已有实例时直接返回缓存，不再每次重新编译 / 换 ClassLoader。
+- **变更判定按内容**：`FileScriptListener.isChange()` 在 mtime 变化后比较内容，touch / 同秒写入不再触发无谓重编译；首次仍返回 true。
+- **GC 契约**：`ScriptMarker#close()` 释放为热重载保留的上一代 ClassLoader；`AbstractScriptDefinition.destroyScriptClassLoader()` 先调 `close()` 再关闭当前 loader。Groovy 只保留两代并在换第三代时真正 close 更早一代；Java 的 `DynamicClassLoader` 无 close，只解除引用并 `ClassUtils.unregisterClassLoader`，Metaspace 靠 GC 回收。
+- 探针：`temp/marker-probe/MarkerHotReloadProbe.java`（真实文件 + 真实 JdkCompiler：未变更复用实例、touch 不重载、改内容重载到新版本、destroy 后 loader 清空）。
 
 ## 提交
 
