@@ -17,6 +17,7 @@
 | 类型 | model_type | 说明 |
 |------|-----------|------|
 | LLM 文本生成 | `llm` | Qwen2.5/MiniMind2 等 |
+| SVG 生成 | `qwen_svg` | Qwen-SVG（官方权重未发布，当前未就绪） |
 | ASR 语音识别 | `asr` | Whisper/SenseVoice/Paraformer/MiniMind-3o |
 | TTS 语音合成 | `tts` | Kokoro ONNX 本地模型 |
 | 文生图 | `image_gen` | Stable Diffusion 系列 |

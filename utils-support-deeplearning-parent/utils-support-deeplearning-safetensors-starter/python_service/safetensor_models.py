@@ -56,6 +56,12 @@ MODEL_REGISTRY = {
          "vision_ms": "jingyaogong/siglip2-base-p32-256-ve", "vision_source": "huggingface"},
     ],
     # ── 人脸替换 ──
+    # Qwen-SVG：纯 SVG 代码统一表示视觉 / 语言 / 音频（QwenLM，2026-12）
+    # 官方尚未发布可下载权重（HF/ModelScope 均未上线），调用会以 404 明确失败，
+    # 属预期「未就绪」；权重发布后无需改 runner，直接可用。
+    "qwen_svg": [
+        {"id": "qwen-svg", "hf": "Qwen/Qwen-SVG", "source": "huggingface", "runner": "qwen_svg"},
+    ],
     "face_swap": [
         {"id": "inswapper_128", "hf": "Gourieff/ReActor", "source": "huggingface"},
         {"id": "reswapper_256", "hf": "somanchiu/ReSwapper", "source": "huggingface"},
@@ -342,6 +348,7 @@ def _create_runner(model_name: str, model_type: str, model_root: Path, entry: di
         return OpenAIVlmRunner(model_name, model_type, model_root, entry)
     runners = {
         "llm": LmRunner,
+        "qwen_svg": QwenSvgRunner,
         "tryon": TryonRunner, "image_gen": ImageGenRunner,
         "tts": TtsRunner, "asr": AsrRunner,
         "text_embedding": TextEmbeddingRunner, "face_swap": FaceSwapRunner,
@@ -503,6 +510,109 @@ class LmRunner(BaseRunner):
         input_len = inp["input_ids"].shape[1]
         generated = out[0][input_len:]
         return self._tokenizer.decode(generated, skip_special_tokens=True)
+
+
+class QwenSvgRunner(BaseRunner):
+    """Qwen-SVG：用纯 SVG 代码统一表示视觉 / 语言 / 音频的生成模型。
+
+    输出是自回归生成的 SVG 源码（可能包含 <animateTransform>、<text>、
+    <cosine> 与配套 JS 解码器），因此与 LmRunner 的差别在于：
+
+    * 使用 ``AutoProcessor``（含 tokenizer 与多模态预处理），而不是仅 tokenizer；
+    * ``max_new_tokens`` 默认给到 8192——SVG 代码远超普通对话长度；
+    * 只返回**完整**的 ``<svg>…</svg>``；被截断时明确报错，不返半张图。
+
+    官方权重尚未发布时，``_auto_download`` 会因取不到模型目录而直接失败，
+    这是预期行为；权重发布后在 MODEL_REGISTRY 增加 ``qwen_svg`` 条目即可，
+    无需改本类。
+    """
+
+    #: SVG 代码通常远长于普通回复，默认上限取 8192（可用 params 覆盖）
+    DEFAULT_MAX_NEW_TOKENS = 8192
+
+    def _load(self):
+        import torch
+        from transformers import AutoModelForCausalLM, AutoProcessor
+
+        model_dir = self._auto_download()
+        dtype = torch.float16 if self.use_gpu else torch.float32
+        self._processor = AutoProcessor.from_pretrained(model_dir, trust_remote_code=True)
+        self._tokenizer = getattr(self._processor, "tokenizer", None)
+        self._model = AutoModelForCausalLM.from_pretrained(
+            model_dir,
+            trust_remote_code=True,
+            torch_dtype=dtype,
+            device_map=None,
+            low_cpu_mem_usage=False,
+        ).to(self._device_str())
+        if hasattr(self._model, "eval"):
+            self._model.eval()
+        self._loaded = True
+
+    @staticmethod
+    def extract_svg(text: str) -> str:
+        """取出完整的 ``<svg>…</svg>``；未闭合视为生成未完成。
+
+        不允许把半截 SVG 当结果返回，否则前端会渲染出残缺图形。
+        """
+        import re
+
+        if not text or not text.strip():
+            raise ValueError("Qwen-SVG 输出为空")
+        match = re.search(r"<svg\b.*?</svg>", text, re.DOTALL | re.IGNORECASE)
+        if match is None:
+            raise ValueError(
+                "Qwen-SVG 输出中未找到完整的 <svg>...</svg>，可能被 max_new_tokens 截断"
+            )
+        return match.group(0)
+
+    def run(self, inputs: dict, params: dict) -> str:
+        if not self._loaded:
+            self._apply_gpu(params)
+            self._load()
+
+        prompt = (inputs.get("text") or inputs.get("prompt") or "").strip()
+        if not prompt:
+            raise ValueError("Qwen-SVG 需要非空 text/prompt")
+        if inputs.get("image"):
+            raise ValueError("Qwen-SVG 当前只接入文本→SVG；image 输入需要视觉塔，未启用")
+
+        max_new = int(params.get("max_new_tokens", self.DEFAULT_MAX_NEW_TOKENS))
+        do_sample = bool(params.get("do_sample", False))
+
+        messages = [{"role": "user", "content": prompt}]
+        chat_template = getattr(self._processor, "chat_template", None) or getattr(
+            self._tokenizer, "chat_template", None
+        )
+        if chat_template:
+            text_in = self._processor.apply_chat_template(
+                messages, add_generation_prompt=True, tokenize=False
+            )
+        else:
+            text_in = prompt
+
+        inp = self._processor(text=text_in, return_tensors="pt")
+        inp.pop("token_type_ids", None)
+        if self.use_gpu:
+            inp = {k: v.to(self._device_str()) for k, v in inp.items()}
+
+        gen_kwargs = {"max_new_tokens": max_new}
+        if do_sample:
+            gen_kwargs.update(
+                do_sample=True,
+                temperature=float(params.get("temperature", 0.7)),
+                top_p=float(params.get("top_p", 0.95)),
+            )
+
+        import torch
+
+        with torch.inference_mode():
+            out = self._model.generate(**inp, **gen_kwargs)
+        input_len = inp["input_ids"].shape[1]
+        decoded = self._processor.batch_decode(
+            out[:, input_len:], skip_special_tokens=True
+        )[0]
+        return self.extract_svg(decoded)
 
 
 class TryonRunner(BaseRunner):

@@ -398,6 +398,11 @@ list.add(new ModelEntry("gpt-4o", "vlm", "openai", "GPT-4o 在线图文理解"))
         list.add(new ModelEntry("intfloat/multilingual-e5-large", "text_embedding", "huggingface",
                 "Multilingual E5 Large"));
 
+        // Qwen-SVG：官方权重尚未发布（HF/ModelScope 未上线），当前调用必然「未就绪」；
+        // 权重发布后本条目无需改动，Runner 侧已支持 qwen_svg 类型。
+        list.add(new ModelEntry("qwen-svg", "qwen_svg", "huggingface",
+                "Qwen-SVG 文本生成 SVG（官方权重未发布，当前未就绪）"));
+
         return Collections.unmodifiableList(list);
     }
 }
