@@ -685,14 +685,6 @@ public class FileEngine extends AbstractEngine {
                         meta.file == null ? null : meta.file.getAbsolutePath(), e.getMessage());
             }
         }
-        if (aliased != null && meta != null && meta.store != null) {
-            try {
-                meta.store.close();
-            } catch (RuntimeException e) {
-                log.warn("[file-engine] 卸载时关闭分片存储失败: {}, cause={}",
-                        meta.file == null ? null : meta.file.getAbsolutePath(), e.getMessage());
-            }
-        }
         dataStores.remove(name);
         if (name.equals(defaultDataSourceName)) {
             defaultDataSourceName = tableMetas.isEmpty() ? null : tableMetas.keySet().iterator().next();

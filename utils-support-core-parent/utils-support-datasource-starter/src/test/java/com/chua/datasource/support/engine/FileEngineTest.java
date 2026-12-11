@@ -286,6 +286,31 @@ public class FileEngineTest {
     }
 
     /**
+     * 卸载数据源必须先把热行刷盘并释放分片存储：
+     * 未 {@code close()} 就卸载，新插入的行也不能丢。
+     */
+    @Test
+    void removeDataSourceFlushesSegments(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        // flushInterval(0) = 不定时刷盘，只有显式 flush / close 才落盘
+        engine.segmentStore(true).rowsPerSegment(10).flushInterval(0)
+                .load("users", csv.toString());
+        assertEquals(2, engine.insertBatch(Row.class,
+                List.of(row("4", "Dora", "22"), row("5", "Evan", "28"))));
+        // 不调用 close()，直接卸载
+        engine.removeDataSource("users");
+
+        FileEngine reloaded = newFileEngine();
+        reloaded.load("users", csv.toString());
+        assertEquals(5, count(reloaded),
+                "卸载时必须把热行刷盘，否则新插入的 2 行会丢");
+        reloaded.close();
+    }
+
+    /**
      * 统计总行数。
      */
     private static int count(FileEngine engine) {
