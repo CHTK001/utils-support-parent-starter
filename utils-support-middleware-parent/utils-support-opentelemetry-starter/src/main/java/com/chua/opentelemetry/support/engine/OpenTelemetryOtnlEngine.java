@@ -66,7 +66,7 @@ public class OpenTelemetryOtnlEngine implements OtnlEngine {
 
     @Override
     public List<String> capabilities() {
-        return List.of(CAP_SERVICES, CAP_INSTANCES, CAP_ENDPOINTS, CAP_TRACES);
+        return List.of(CAP_SERVICES, CAP_INSTANCES, CAP_ENDPOINTS, CAP_TRACES, CAP_LOGS);
     }
 
     @Override
@@ -251,7 +251,15 @@ public class OpenTelemetryOtnlEngine implements OtnlEngine {
 
     @Override
     public List<OtnlLogRecord> logs(OtnlQuery query) {
-        return List.of();
+        // 日志由 OtlpLogBridge 采集（带 traceId/spanId），这里只做本地查询；
+        // 未装配客户端或未安装桥时返回空列表，前端按「无日志」降级。
+        com.chua.opentelemetry.support.otlp.OtlpLogBridge bridge =
+                com.chua.opentelemetry.support.otlp.OtlpLogBridge.get();
+        if (bridge == null) {
+            return List.of();
+        }
+        List<OtnlLogRecord> records = bridge.records(query);
+        return records == null ? List.of() : page(records, query);
     }
 
     @Override

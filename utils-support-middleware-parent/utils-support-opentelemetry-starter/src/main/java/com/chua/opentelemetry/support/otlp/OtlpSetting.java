@@ -27,6 +27,7 @@ import java.util.Objects;
  * @param secretKey   Basic 认证口令，可空
  * @param compression 压缩方式：{@code gzip} 或空（不压缩）
  * @param timeoutMs   单次导出超时毫秒，{@code <=0} 用默认值
+ * @param connector   传输连接器 SPI 名：{@code http}（默认）/ {@code skywalking-11.0} / {@code skywalking-10}
  * @author CH
  * @since 4.0.0.51
  */
@@ -36,7 +37,8 @@ public record OtlpSetting(String endpoint,
                           String publicKey,
                           String secretKey,
                           String compression,
-                          long timeoutMs) {
+                          long timeoutMs,
+                          String connector) {
 
     /**
      * 默认协议
@@ -53,6 +55,11 @@ public record OtlpSetting(String endpoint,
      */
     private static final String TRACES_PATH = "/v1/traces";
 
+    /**
+     * OTLP logs 信号路径
+     */
+    private static final String LOGS_PATH = "/v1/logs";
+
     public OtlpSetting {
         endpoint = endpoint == null ? "" : endpoint.trim();
         protocol = StringUtils.isBlank(protocol) ? PROTOCOL_JSON : protocol.trim();
@@ -63,6 +70,23 @@ public record OtlpSetting(String endpoint,
         if (timeoutMs <= 0) {
             timeoutMs = DEFAULT_TIMEOUT;
         }
+        connector = StringUtils.isBlank(connector) ? "http" : connector.trim();
+    }
+
+    /**
+     * 省略连接器的构造：默认 {@code http}
+     *
+     * @param endpoint    OTLP/HTTP 基础地址或完整 traces 地址
+     * @param protocol    传输协议
+     * @param headers     附加请求头
+     * @param publicKey   Basic 用户名
+     * @param secretKey   Basic 口令
+     * @param compression 压缩方式
+     * @param timeoutMs   超时毫秒
+     */
+    public OtlpSetting(String endpoint, String protocol, Map<String, String> headers,
+                       String publicKey, String secretKey, String compression, long timeoutMs) {
+        this(endpoint, protocol, headers, publicKey, secretKey, compression, timeoutMs, "http");
     }
 
     /**
@@ -72,7 +96,7 @@ public record OtlpSetting(String endpoint,
      * @return 设置
      */
     public static OtlpSetting of(String endpoint) {
-        return new OtlpSetting(endpoint, PROTOCOL_JSON, Map.of(), "", "", "", DEFAULT_TIMEOUT);
+        return new OtlpSetting(endpoint, PROTOCOL_JSON, Map.of(), "", "", "", DEFAULT_TIMEOUT, "http");
     }
 
     /**
@@ -95,6 +119,26 @@ public record OtlpSetting(String endpoint,
             url = url.substring(0, url.length() - 1);
         }
         return url.endsWith(TRACES_PATH) ? url : url + TRACES_PATH;
+    }
+
+    /**
+     * 规整后的 logs 端点。
+     *
+     * <p>与 {@link #tracesEndpoint()} 同口径：写基础地址时补 {@code /v1/logs}，
+     * 已写全信号路径的原样使用。日志与链路共用同一个 OTLP 接收端，才能在同一后端里
+     * 按 traceId 把两者关联起来。</p>
+     *
+     * @return 以 {@code /v1/logs} 结尾的地址
+     */
+    public String logsEndpoint() {
+        String url = endpoint;
+        while (url.endsWith("/")) {
+            url = url.substring(0, url.length() - 1);
+        }
+        if (url.endsWith(TRACES_PATH)) {
+            url = url.substring(0, url.length() - TRACES_PATH.length());
+        }
+        return url.endsWith(LOGS_PATH) ? url : url + LOGS_PATH;
     }
 
     /**

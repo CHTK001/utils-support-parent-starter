@@ -268,6 +268,9 @@ public class OpenTelemetryClient implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
+        // 先停日志收敛（冲刷残余队列并停线程），避免关闭后仍向已关闭的 tracerProvider 关联
+        Precondition.tryRun(com.chua.opentelemetry.support.otlp.OtlpLogBridge::uninstall)
+                .orElse(e -> log.warn("[OpenTelemetry] 卸载日志收敛失败: {}", e.getMessage()));
         Precondition.tryRun(() -> tracerProvider.shutdown().join(5, TimeUnit.SECONDS))
                 .orElse(e -> log.warn("OpenTelemetryClient 关闭 tracerProvider 失败: {}", e.getMessage()));
         if (spanExporter != null) {
@@ -689,5 +692,39 @@ public class OpenTelemetryClient implements AutoCloseable {
                 .setTracerProvider(this.tracerProvider)
                 .build();
         this.tracer = this.openTelemetry.getTracer(this.serviceName);
+        // 日志收敛：与 Span 共用同一个 OTLP 端点（配置了才外发，否则只进本地缓冲），
+        // 采集到的日志自动带上当前 Span 的 traceId，从而能和链路关联。
+        installLogBridge();
+    }
+
+    /**
+     * 装配日志收敛入口。
+     *
+     * <p>端点为空的宿主只保留进程内缓冲（链路详情仍可看到日志），不产生任何外发流量。</p>
+     */
+    private void installLogBridge() {
+        try {
+            com.chua.opentelemetry.support.otlp.OtlpSetting setting =
+                    this.endpoint == null || this.endpoint.isBlank()
+                            ? null
+                            : com.chua.opentelemetry.support.otlp.OtlpSetting.of(this.endpoint);
+            com.chua.opentelemetry.support.otlp.OtlpLogBridge.install(setting, this.serviceName, hostName());
+        } catch (Throwable e) {
+            // 观测设施装配失败不能影响业务启动
+            log.warn("[OpenTelemetry] 日志收敛装配失败: {}", e.toString());
+        }
+    }
+
+    /**
+     * 本机主机名（实例名）。
+     *
+     * @return 主机名，取不到返回 localhost
+     */
+    private static String hostName() {
+        try {
+            return java.net.InetAddress.getLocalHost().getHostName();
+        } catch (Throwable e) {
+            return "localhost";
+        }
     }
 }
