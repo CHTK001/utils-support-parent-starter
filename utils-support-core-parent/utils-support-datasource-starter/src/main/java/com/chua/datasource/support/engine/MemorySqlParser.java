@@ -137,11 +137,18 @@ public class MemorySqlParser {
                 stmt.aggColumn = consumeIdentifier(ts);
             }
             consume(ts, ")");
+            String alias = parseOptionalAsAlias(ts);
+            if (stmt.countStar) {
+                stmt.countAlias = alias;
+            } else {
+                stmt.aggAlias = alias;
+            }
         } else if (match(ts, "*")) {
             stmt.selectAll = true;
         } else {
             do {
                 stmt.selectColumns.add(consumeIdentifier(ts));
+                stmt.selectAliases.add(parseOptionalAsAlias(ts));
             } while (match(ts, ","));
         }
         expectKeyword(ts, "FROM");
@@ -402,6 +409,19 @@ public class MemorySqlParser {
             throw new IllegalArgumentException("期望标识符但得到: " + t);
         }
         return t;
+    }
+
+    /**
+     * 解析可选的 {@code AS 别名}；未声明别名时返回 {@code null}。
+     *
+     * @param ts 词法流
+     * @return 别名，或 {@code null}
+     */
+    private static String parseOptionalAsAlias(TokenStream ts) {
+        if (!matchKeyword(ts, "AS")) {
+            return null;
+        }
+        return consumeIdentifier(ts);
     }
 
     /**

@@ -392,6 +392,21 @@ final class MemorySqlAst {
         String aggColumn;
 
         /**
+         * 聚合结果的输出别名（{@code AS alias}），为空时沿用默认键
+         */
+        String aggAlias;
+
+        /**
+         * {@code COUNT(*)} 的输出别名（{@code AS alias}），为空时使用 {@code cnt}
+         */
+        String countAlias;
+
+        /**
+         * 与 {@link #selectColumns} 一一对应的输出别名，未声明别名的位置为 null
+         */
+        final List<String> selectAliases = Wraps.list();
+
+        /**
          * 从 表名
         */
         String table;
@@ -472,7 +487,7 @@ final class MemorySqlAst {
             }
             if (countStar) {
                 Map<String, Object> m = Wraps.linkedMap();
-                m.put("cnt", filtered.size());
+                m.put(countAlias == null || countAlias.isBlank() ? "cnt" : countAlias, filtered.size());
                 return List.of(m);
             }
             if (aggFunc != null) {
@@ -517,7 +532,7 @@ final class MemorySqlAst {
                 default -> throw new IllegalStateException("不支持的聚合函数: " + aggFunc);
             }
             Map<String, Object> out = Wraps.linkedMap();
-            out.put(aggColumn, result);
+            out.put(aggAlias == null || aggAlias.isBlank() ? aggColumn : aggAlias, result);
             return out;
         }
 
@@ -595,8 +610,10 @@ final class MemorySqlAst {
                 }
                 return out;
             }
-            for (String col : selectColumns) {
-                out.put(col, RowAccessor.value(row, col));
+            for (int i = 0; i < selectColumns.size(); i++) {
+                String col = selectColumns.get(i);
+                String alias = i < selectAliases.size() ? selectAliases.get(i) : null;
+                out.put(alias == null || alias.isBlank() ? col : alias, RowAccessor.value(row, col));
             }
             return out;
         }
