@@ -122,6 +122,10 @@ public class SafeTensorModelTranslator implements ITranslator<Object, Object> {
             // 这里放宽到 8192；DeepSeek-OCR-2 侧的默认提示词已带 <|grounding|>，无需在此追加。
             return Map.of("max_new_tokens", 8192);
         }
+        if ("qwen_svg".equals(modelType)) {
+            // SVG 源码（含动画/音频系数）远超普通回复；128 会直接截成半张图。
+            return Map.of("max_new_tokens", 8192);
+        }
         return Map.of();
     }
 
@@ -147,6 +151,14 @@ public class SafeTensorModelTranslator implements ITranslator<Object, Object> {
                     text = result.get("text");
                 }
                 yield text != null ? text.toString() : "";
+            }
+            case "qwen_svg" -> {
+                Object text = result.get("output");
+                if (text == null) {
+                    text = result.get("text");
+                }
+                // 模型输出是可执行 SVG，先服务端净化再去渲染（前端仍应 iframe sandbox）
+                yield text != null ? SvgSanitizer.sanitize(text.toString()) : "";
             }
             case "image_gen", "image_enhance", "matting", "face_swap", "tryon" -> parseImageOutput(result);
             case "music_gen" -> parseAudioOutput(result);

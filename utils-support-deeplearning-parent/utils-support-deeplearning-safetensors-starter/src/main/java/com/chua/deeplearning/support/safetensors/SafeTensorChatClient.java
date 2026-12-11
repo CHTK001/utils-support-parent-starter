@@ -35,7 +35,7 @@ public class SafeTensorChatClient extends AbstractLocalChatClient {
     */
     @Override
     public List<ModelDefinition> models() {
-        return SafeTensorModels.ofType("llm", "vlm");
+        return SafeTensorModels.ofType("llm", "vlm", "qwen_svg");
     }
 }
 

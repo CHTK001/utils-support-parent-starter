@@ -31,6 +31,14 @@
 | OCR | `ocr` | 文档文字识别 |
 | 文档 OCR | `document_ocr` | OvisOCR2 / Unlimited-OCR 端到端文档转 Markdown |
 
+### Qwen-SVG（`qwen_svg`）
+
+- 文本 → SVG 代码（可含 `<path>` / `<text>` / `<animateTransform>` / `<cosine>` 等）。
+- 生成上限默认 `max_new_tokens=8192`；只接受完整的 `<svg>…</svg>`，被截断会明确报错而不是返半张图。
+- 输出经 `SvgSanitizer` 在服务端净化（去 `<script>`、事件属性、`javascript:`、外部链接、`<foreignObject>`）；
+  **前端仍须用 iframe `sandbox` 渲染**，两层一起才安全。
+- 官方权重尚未发布（HF / ModelScope 均未上线），当前调用会明确报「未就绪」。
+
 ## 已测试模型性能 (CPU)
 
 ### MiniMind-3o (Omni) — ASR + 文本生成
