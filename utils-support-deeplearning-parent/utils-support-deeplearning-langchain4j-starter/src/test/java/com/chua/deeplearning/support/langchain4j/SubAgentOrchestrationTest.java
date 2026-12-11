@@ -107,8 +107,41 @@ class SubAgentOrchestrationTest {
         }
     }
 
-    /* ---------------- fixtures ---------------- */
+    /**
+     * FAN_OUT + 不同实现：主 langchain4j，两个子 Agent（l4j + AgentScope）并行，
+     * 各自收到同一份初始输入，不串联。
+     */
+    @Test
+    void fanOutRunsMixedSubAgentsWithSameInput() {
+        try (Agent main = newLangChainAgent("leader", "主管")) {
+            main.mode(AgentMode.FAN_OUT);
+            main.subAgent(definition("first", "原样回显输入"));
+            main.subAgent(definition("second", "原样回显输入"));
+            main.chatClient("first", new AgentBackedChatClient(
+                    () -> newLangChainAgent("first", "原样回显输入"), "first"));
+            main.chatClient("second", new AgentBackedChatClient(
+                    () -> newAgentScopeAgent("second", "原样回显输入"), "second"));
 
+            List<AgentStreamEvent> events = main.runStream("FAN-TOKEN")
+                    .collectList().block(Duration.ofMinutes(3));
+            assertNotNull(events, "FAN_OUT 必须产出事件");
+            List<String> inputs = new ArrayList<>();
+            List<String> outputs = new ArrayList<>();
+            for (AgentStreamEvent event : events) {
+                if (event.getType() == AgentStreamEvent.Type.TOOL_START) {
+                    inputs.add(event.getToolInput() == null ? "" : event.getToolInput());
+                } else if (event.getType() == AgentStreamEvent.Type.TOOL_RESULT) {
+                    outputs.add(event.getToolOutput() == null ? "" : event.getToolOutput());
+                }
+            }
+            assertEquals(2, inputs.size(), "两个子 Agent 都要收到输入: " + inputs);
+            assertEquals(2, outputs.size(), "两个子 Agent 都要产出结果: " + outputs);
+            assertEquals("FAN-TOKEN", inputs.get(0).trim(), "并行分支都收到初始输入: " + inputs.get(0));
+            assertEquals("FAN-TOKEN", inputs.get(1).trim(), "并行分支不串联: " + inputs.get(1));
+        }
+    }
+
+    /* ---------------- fixtures ---------------- */
     /**
      * 断言 PIPELINE 结构：两个子结果、初始输入给第一个、第一个输出原样给第二个。
      *
