@@ -40,7 +40,15 @@ public class VertxWebSocketServer extends AbstractServer {
     /**
      * 服务器
     */
-    private io.vertx.core.http.HttpServer server;
+    /**
+     * 共享同一端口的多个 HttpServer 实例（Vert.x 5 单实例只用一个 event loop）。
+     */
+    private final List<io.vertx.core.http.HttpServer> servers = new CopyOnWriteArrayList<>();
+
+    /**
+     * 共享监听的最大实例数。
+     */
+    private static final int MAX_SERVER_INSTANCES = 8;
     /**
      * topic处理器
     */
@@ -84,8 +92,7 @@ public class VertxWebSocketServer extends AbstractServer {
                 .setReusePort(setting.isSoReuseAddr())
                 .setMaxWebSocketFrameSize(setting.getMaxFrameSize())
                 .setMaxWebSocketMessageSize(setting.getMaxFrameSize() * 4);
-        server = vertx.createHttpServer(httpOpts);
-        server.webSocketHandler(ws -> {
+        io.vertx.core.Handler<ServerWebSocket> wsHandler = ws -> {
             connections.add(ws);
             invokeAnnotatedMethods(OnOpen.class);
 
@@ -175,11 +182,95 @@ public class VertxWebSocketServer extends AbstractServer {
                 log.warn("Vert.x WebSocket error: {}", err.getMessage(), err);
                 connections.remove(ws);
             });
-        });
-        server.listen(setting.getPort(), setting.getHost())
-                .toCompletionStage()
-                .toCompletableFuture()
-                .join();
+        };
+        startSharedServers(httpOpts, wsHandler);
+    }
+
+    /**
+     * 启动共享端口的多个 HttpServer 实例。
+     *
+     * <p>Vert.x 5 的单个 HttpServer 只用一个 event loop 承接 accept 与连接：8000 连接风暴下
+     * 握手全排在一个 loop 上，实测有一次 3314 个连接建连超时（同口径 JDK 版 0 失败）。
+     * 多实例把 accept 分摊到多个 event loop，与 {@code VertxHttpServer} / {@code VertxHttpProxyServer}
+     * 相同口径。每个实例必须在独立线程里 {@code runOnContext}——Vert.x 对非 Vert.x 线程按
+     * threadId 做 sticky event-loop 绑定，同一线程多次调用仍落同一个 loop。</p>
+     *
+     * @param httpOpts  监听参数
+     * @param wsHandler WebSocket 处理器
+     */
+    private void startSharedServers(io.vertx.core.http.HttpServerOptions httpOpts,
+                                    io.vertx.core.Handler<ServerWebSocket> wsHandler) {
+        int instances = 1;
+        if (setting.getPort() != 0 && !isWindows()) {
+            int defaultInstances = Math.max(1, Math.min(Runtime.getRuntime().availableProcessors(), MAX_SERVER_INSTANCES));
+            int configured = Integer.getInteger("plugin.vertx.ws.instances", 0);
+            instances = configured > 0 ? configured : defaultInstances;
+        }
+        final int count = instances;
+        final int listenPort = setting.getPort();
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(count);
+        java.util.concurrent.atomic.AtomicReference<Throwable> failure =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        for (int i = 0; i < count; i++) {
+            Thread starter = new Thread(() -> vertx.runOnContext(ignored -> {
+                try {
+                    io.vertx.core.http.HttpServer httpServer = vertx.createHttpServer(httpOpts);
+                    httpServer.webSocketHandler(wsHandler);
+                    httpServer.listen(listenPort, setting.getHost()).onComplete(ar -> {
+                        if (ar.succeeded()) {
+                            servers.add(httpServer);
+                        } else {
+                            failure.compareAndSet(null, ar.cause());
+                        }
+                        latch.countDown();
+                    });
+                } catch (Throwable t) {
+                    failure.compareAndSet(null, t);
+                    latch.countDown();
+                }
+            }), "vertx-ws-starter-" + i);
+            starter.setDaemon(true);
+            starter.start();
+        }
+        try {
+            if (!latch.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                failure.compareAndSet(null, new IllegalStateException("Vert.x WebSocket 共享 server 启动超时"));
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            failure.compareAndSet(null, e);
+        }
+        if (failure.get() != null) {
+            closeServers();
+            throw new IllegalStateException("Vert.x WebSocket 服务端启动失败", failure.get());
+        }
+        if (servers.isEmpty()) {
+            throw new IllegalStateException("Vert.x WebSocket 服务端没有成功监听");
+        }
+        log.info("Vert.x WebSocketServer 已启动: {}:{} (instances={})", setting.getHost(), listenPort, servers.size());
+    }
+
+    /**
+     * 是否 Windows（Windows 上不做共享端口多实例，保持单实例行为）。
+     *
+     * @return true 表示 Windows
+     */
+    private static boolean isWindows() {
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+    }
+
+    /**
+     * 关闭全部共享监听实例。
+     */
+    private void closeServers() {
+        for (io.vertx.core.http.HttpServer httpServer : servers) {
+            try {
+                httpServer.close().toCompletionStage().toCompletableFuture().join();
+            } catch (Exception e) {
+                log.debug("[network] 关闭 websocket 监听实例失败，已忽略: {}", e.getMessage());
+            }
+        }
+        servers.clear();
     }
 
     /**
@@ -187,13 +278,7 @@ public class VertxWebSocketServer extends AbstractServer {
     */
     @Override
     protected void doStop() {
-        if (server != null) {
-            try {
-                server.close().toCompletionStage().toCompletableFuture().join();
-            } catch (Exception e) {
-                log.debug("[network] 关闭 websocket 服务端失败，已忽略: {}", e.getMessage());
-            }
-        }
+        closeServers();
         if (vertx != null) {
             try {
                 vertx.close().toCompletionStage().toCompletableFuture().join();
