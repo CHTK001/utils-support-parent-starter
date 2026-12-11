@@ -7,6 +7,7 @@ import com.chua.common.support.network.server.handler.ServerHandler;
 import com.chua.common.support.network.server.filter.IpcServerFilter;
 import com.chua.common.support.network.server.parser.ServerHandlerAnnotationParser;
 import com.chua.common.support.objects.ObjectContext;
+import com.chua.common.support.objects.definition.BeanDefinition;
 import com.chua.common.support.objects.definition.MethodDefinition;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.reflection.ReflectUtils;
@@ -89,8 +90,18 @@ public class IpcMethodServerHandlerParser implements ServerHandlerAnnotationPars
                 if (ann == null) {
                     continue;
                 }
-                Class<?> clazz = md.getBean().getClass();
-                if (!processedClasses.add(clazz.getName())) {
+                // MethodDefinition.getBean() 是「工厂方法返回值」，对普通方法恒为 null；
+                // 声明该方法的实例在父定义上。取错 getter 会 NPE，且异常被上层 catch 吞掉，
+                // 结果是所有 /ipc 路由整体消失（initialize 的 catch 只 warn，SLF4J NOP 时连 warn 都看不到）。
+                BeanDefinition parent = md.getParentBeanDefinition();
+                Object bean = parent == null ? null : parent.getBean();
+                if (bean == null) {
+                    continue;
+                }
+                Class<?> clazz = bean.getClass();
+                // 只跳过「已由类级分支整体注册」的类；同一类上的多个方法必须全部注册，
+                // 早期按类名去重会让一个类只保留第一个 @IpcMethod 方法
+                if (processedClasses.contains(clazz.getName())) {
                     continue;
                 }
                 String path = UrlUtils.normalizePath(ann.value().trim());

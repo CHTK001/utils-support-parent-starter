@@ -2,7 +2,6 @@ package com.chua.common.support.network.ipc.parser;
 
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.lang.json.Json;
-import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.network.http.HttpMethod;
 import com.chua.common.support.network.server.http.HttpDefaultServerHandler;
 import com.chua.common.support.network.server.request.ServerRequest;
@@ -37,21 +36,9 @@ public class IpcMethodServerHandler implements HttpDefaultServerHandler {
      */
     private final String path;
     /**
-     * 方法名（构造期预解析，热路径免反射查表）
-     */
-    private final String methodName;
-    /**
-     * 返回类型（构造期预解析）
-     */
-    private final Class<?> returnType;
-    /**
      * 形参列表（构造期预解析）
      */
     private final Parameter[] parameters;
-    /**
-     * 形参类型（构造期预解析）
-     */
-    private final Class<?>[] parameterTypes;
 
     /**
      * 创建 IpcMethodServerHandler 实例
@@ -65,10 +52,7 @@ public class IpcMethodServerHandler implements HttpDefaultServerHandler {
         this.targetClass = targetClass;
         this.method = method;
         this.path = path;
-        this.methodName = method.getName();
-        this.returnType = method.getReturnType();
         this.parameters = method.getParameters();
-        this.parameterTypes = method.getParameterTypes();
     }
 
     /**
@@ -107,7 +91,17 @@ public class IpcMethodServerHandler implements HttpDefaultServerHandler {
         Object[] args = resolveArgs(map.get("params"), parameters);
 
         try {
-            Object result = ReflectUtils.invoke(bean, methodName, returnType, parameterTypes, args);
+            Object result;
+            try {
+                result = method.invoke(bean, args);
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                // 不能用 ReflectUtils.invoke：它把调用异常吞成 null，业务失败会被渲染成
+                // {"success":true,"result":null}，调用方无法区分「返回 null」与「方法崩了」
+                Throwable cause = e.getCause() == null ? e : e.getCause();
+                sendError(response, 500, cause.getMessage() == null
+                        ? cause.getClass().getSimpleName() : cause.getMessage());
+                return;
+            }
             Map<String, Object> resultMap = Wraps.linkedMap();
             resultMap.put("success", true);
             resultMap.put("result", result);
