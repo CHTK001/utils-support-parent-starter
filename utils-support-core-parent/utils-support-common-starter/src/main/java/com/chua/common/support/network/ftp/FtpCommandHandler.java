@@ -449,6 +449,10 @@ class FtpCommandHandler {
             session.reply(CODE_FILE_UNAVAILABLE, "Invalid path: " + argument);
             return true;
         }
+        if (!session.canWrite(resolved)) {
+            session.reply(CODE_FILE_UNAVAILABLE, "Permission denied: " + argument);
+            return true;
+        }
         try {
             Files.createDirectories(resolved);
             session.reply(CODE_PATHNAME_CREATED, "Directory created: " + argument);
@@ -470,6 +474,10 @@ class FtpCommandHandler {
         var resolved = session.resolvePath(argument);
         if (resolved == null) {
             session.reply(CODE_FILE_UNAVAILABLE, "Invalid path: " + argument);
+            return true;
+        }
+        if (!session.canWrite(resolved)) {
+            session.reply(CODE_FILE_UNAVAILABLE, "Permission denied: " + argument);
             return true;
         }
         try {
@@ -528,7 +536,16 @@ class FtpCommandHandler {
      */
     private boolean handleRnfr(FtpSession session, String argument) {
         var resolved = session.resolvePath(argument);
-        if (resolved == null || !Files.exists(resolved)) {
+        if (resolved == null) {
+            session.reply(CODE_FILE_UNAVAILABLE, "File not found: " + argument);
+            return true;
+        }
+        // 权限先于存在性判定：只读会话不应从「文件不存在 / 权限不足」的差异里探到目录内容
+        if (!session.canWrite(resolved)) {
+            session.reply(CODE_FILE_UNAVAILABLE, "Permission denied: " + argument);
+            return true;
+        }
+        if (!Files.exists(resolved)) {
             session.reply(CODE_FILE_UNAVAILABLE, "File not found: " + argument);
             return true;
         }
@@ -558,6 +575,10 @@ class FtpCommandHandler {
         var resolved = session.resolvePath(argument);
         if (resolved == null) {
             session.reply(CODE_FILE_UNAVAILABLE, "Invalid path: " + argument);
+            return true;
+        }
+        if (!session.canWrite(resolved)) {
+            session.reply(CODE_FILE_UNAVAILABLE, "Permission denied: " + argument);
             return true;
         }
         try {
