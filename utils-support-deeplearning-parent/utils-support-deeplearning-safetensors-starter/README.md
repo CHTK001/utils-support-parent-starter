@@ -38,6 +38,8 @@
 - 输出经 `SvgSanitizer` 在服务端净化（去 `<script>`、事件属性、`javascript:`、外部链接、`<foreignObject>`）；
   **前端仍须用 iframe `sandbox` 渲染**，两层一起才安全。
 - 官方权重尚未发布（HF / ModelScope 均未上线），当前调用会明确报「未就绪」。
+- 单元测试（仓库默认 `maven.test.skip=true`，需显式打开）：
+  `mvn -o test -Dmaven.test.skip=false -DskipTests=false -f utils-support-deeplearning-parent/utils-support-deeplearning-safetensors-starter/pom.xml`
 
 ## 已测试模型性能 (CPU)
 
