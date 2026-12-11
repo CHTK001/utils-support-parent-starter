@@ -335,13 +335,11 @@ public class FileEngineTest {
         assertEquals(List.of("2", "3"),
                 ids(engine.querySql("select id from users order by id limit 2 offset 1")));
 
-        // 聚合（MAX/MIN 返回列原值，CSV 里是字符串，按文本断言）
+        // 聚合（全数值列统一返回 Number）
         assertEquals(3, num(engine.querySql("select count(*) as c from users"), "c"));
         assertEquals(67, num(engine.querySql("select sum(age) as s from users"), "s"));
-        assertEquals("30", String.valueOf(
-                engine.querySql("select max(age) as m from users").get(0).get("m")));
-        assertEquals("17", String.valueOf(
-                engine.querySql("select min(age) as mn from users").get(0).get("mn")));
+        assertEquals(30, num(engine.querySql("select max(age) as m from users"), "m"));
+        assertEquals(17, num(engine.querySql("select min(age) as mn from users"), "mn"));
 
         // 类型化查询
         List<Row> typed = engine.querySql("select id,name from users where id = 2", Row.class);
@@ -369,6 +367,30 @@ public class FileEngineTest {
                 num(reloaded.querySql("select age from users where id = 1"), "age"),
                 "UPDATE 写入的值必须落盘");
         reloaded.close();
+    }
+
+    /**
+     * 数字以字符串形式存放时（CSV / JSONL 载入），ORDER BY 与 MAX/MIN 必须按**数值**比较，
+     * 不能退化成字典序（字典序下 {@code "9" > "10"}）。
+     */
+    @Test
+    void sqlOrdersAndAggregatesNumbersNotLexicographically(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("nums.csv");
+        Files.writeString(csv, "id,amount\n2,9\n10,100\n9,20\n", StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(2).flushInterval(0)
+                .load("nums", csv.toString());
+
+        assertEquals(List.of("2", "9", "10"),
+                ids(engine.querySql("select id from nums order by id")),
+                "ORDER BY 必须按数值排序；字典序会把 10 排到 2 前面");
+        assertEquals(List.of("10", "9", "2"),
+                ids(engine.querySql("select id from nums order by id desc")));
+        assertEquals(100, num(engine.querySql("select max(amount) as m from nums"), "m"),
+                "MAX 必须取数值最大的 100；字典序会取到 9");
+        assertEquals(9, num(engine.querySql("select min(amount) as mn from nums"), "mn"));
+        engine.close();
     }
 
     /**

@@ -537,17 +537,43 @@ final class MemorySqlAst {
         }
 
         /**
-         * 比较两个聚合取值：同为数值按数值比较，否则按字符串比较。
+         * 取聚合极值：MAX / MIN 共用。
          *
-         * @param a 左值
-         * @param b 右值
-         * @return 比较结果
+         * <p>全列都是数值（含数字字符串，如 CSV 载入的 {@code "30"}）时按数值比较并返回
+         * {@link Number} —— SQL 语义里 {@code max(int_col)} 是数值，不是字符串；
+         * 只要有一行不是数值，就退回原值 + 字符串比较，保证 {@code max(name)} 这类文本列仍可用。</p>
+         *
+         * @param values 非空取值列表
+         * @param max    true 取最大，false 取最小
+         * @return 极值；空列表返回 null
          */
-        private static int compareValues(Object a, Object b) {
-            if (a instanceof Number na && b instanceof Number nb) {
-                return Double.compare(na.doubleValue(), nb.doubleValue());
+        private static Object extremum(List<Object> values, boolean max) {
+            if (values.isEmpty()) {
+                return null;
             }
-            return String.valueOf(a).compareTo(String.valueOf(b));
+            boolean allNumeric = true;
+            for (Object v : values) {
+                if (MemorySqlAst.toNumberOrNull(v) == null) {
+                    allNumeric = false;
+                    break;
+                }
+            }
+            Object best = values.get(0);
+            for (int i = 1; i < values.size(); i++) {
+                Object candidate = values.get(i);
+                int c = MemorySqlAst.compare(best, candidate);
+                if (max ? c < 0 : c > 0) {
+                    best = candidate;
+                }
+            }
+            if (!allNumeric) {
+                return best;
+            }
+            double n = MemorySqlAst.toNumberOrNull(best);
+            if (n == Math.floor(n) && Math.abs(n) < 9.007199254740992E15) {
+                return (long) n;
+            }
+            return n;
         }
 
         /**
@@ -905,7 +931,11 @@ final class MemorySqlAst {
     }
 
     /**
-     * 通用比较：数值按 double 比较，可比对象直接比较，否则退化字符串比较。
+     * 通用比较：可解析为数值的取值按 {@code double} 比较，其余按类型/字符串比较。
+     *
+     * <p>文件引擎的取值常是字符串（CSV/JSONL 载入的 {@code "10"}、{@code "9"}），
+     * 只判 {@code instanceof Number} 会退化成字典序（{@code "9" > "10"}），
+     * 导致 ORDER BY 与 MAX/MIN 结果错误。</p>
      *
      * @param a 左值
      * @param b 右值
@@ -913,9 +943,9 @@ final class MemorySqlAst {
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     static int compare(Object a, Object b) {
-        if (a instanceof Number && b instanceof Number) {
-            double da = ((Number) a).doubleValue();
-            double db = ((Number) b).doubleValue();
+        Double da = toNumberOrNull(a);
+        Double db = toNumberOrNull(b);
+        if (da != null && db != null) {
             return Double.compare(da, db);
         }
         // 仅当两者类型一致时才用 Comparable 比较，避免 ClassCastException
@@ -924,5 +954,31 @@ final class MemorySqlAst {
             return ((Comparable) a).compareTo(b);
         }
         return String.valueOf(a).compareTo(String.valueOf(b));
+    }
+
+    /**
+     * 把取值解析成数值：{@link Number} 直接取，数字文本（可带符号、小数、科学计数）可解析。
+     *
+     * @param v 取值
+     * @return 数值；null、布尔、非数字文本与 NaN/无穷返回 null
+     */
+    static Double toNumberOrNull(Object v) {
+        if (v == null || v instanceof Boolean) {
+            return null;
+        }
+        if (v instanceof Number n) {
+            double d = n.doubleValue();
+            return Double.isNaN(d) || Double.isInfinite(d) ? null : d;
+        }
+        String s = String.valueOf(v).trim();
+        if (s.isEmpty()) {
+            return null;
+        }
+        try {
+            double d = Double.parseDouble(s);
+            return Double.isNaN(d) || Double.isInfinite(d) ? null : d;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

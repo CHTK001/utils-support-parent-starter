@@ -123,10 +123,20 @@ public final class DatabaseBackupDispatcher {
     }
 
     private static JdbcDatabaseBackupProvider jdbcProvider() {
-        for (DatabaseBackupProvider provider : DatabaseBackupDispatcher.providers(DatabaseBackupProvider.class)) {
-            if (!(provider instanceof JdbcDatabaseBackupProvider)) continue;
-            JdbcDatabaseBackupProvider jdbc = (JdbcDatabaseBackupProvider)provider;
-            return jdbc;
+        List<DatabaseBackupProvider> providers = DatabaseBackupDispatcher.providers(DatabaseBackupProvider.class);
+        // 只认通用 JDBC 实现（name=jdbc）。h2/sqlite/sqlserver 等产品实现都是它的子类，
+        // 取「第一个子类」会把整库备份路由到对应产品的 exportDatabase（SQLite 即 VACUUM INTO），
+        // 在 MySQL 上直接报语法错误；表级/恢复同样受影响。
+        for (DatabaseBackupProvider provider : providers) {
+            if (provider instanceof JdbcDatabaseBackupProvider jdbc && "jdbc".equalsIgnoreCase(provider.name())) {
+                return jdbc;
+            }
+        }
+        // 退化：没有任何 name=jdbc 的实现时保持旧行为，取任一 JDBC 子类。
+        for (DatabaseBackupProvider provider : providers) {
+            if (provider instanceof JdbcDatabaseBackupProvider jdbc) {
+                return jdbc;
+            }
         }
         return new JdbcDatabaseBackupProvider();
     }

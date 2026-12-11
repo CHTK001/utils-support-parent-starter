@@ -2337,6 +2337,48 @@ rag.close();
 | `KnowledgeClient` | 知识库管理 |
 | `LocalFileUploadProvider` | 本地文件导入（SPI `local`） |
 
+### 9.3 Agent 编排（Agent / RouterAgent / AgentFlow）
+
+`Agent` 的 SPI 名由部署决定：`opencode-server` / `agentscope` / `langchain4j` 为进程内实现，
+`claude-code` / `codex-cli` / `antigravity` 为原生 CLI（二进制缺失时 `available()=false`，
+按能力路由自动跳过）。三种编排入口的分工：
+
+| 入口 | 编排者 | 子 Agent 形态 | 适用 |
+|---|---|---|---|
+| `Agent` + `subAgent(..)` + `mode(..)` | 主 Agent 自身 | 子定义 + `chatClient(id, ..)` | AUTO / ROUTER / PLAN_AND_EXECUTE / PIPELINE / FAN_OUT 由主 Agent 决定 |
+| `RouterAgent` | 固定流水线 | 子定义自带 `chatClient` | 只要确定性链式执行 |
+| `AgentFlow` | 统一门面 | `ChatClient` 或完整 `Agent` | 主从 / 多 Agent，且需要统一上下文策略 |
+
+`AgentFlow` 的两种上下文策略（默认 `SHARED`）：
+
+- `SHARED`：主 Agent 统筹整体上下文，每次从调用注入「主指令 + 总体目标 + 已完成步骤 +
+  本轮角色」；从 Agent 走 chat 模式（每次一次调用，自身无会话）。
+- `ISOLATED`：每个 Agent 独立上下文，只注入「角色 + 自己的历史 + 本轮任务」，互相不可见。
+
+```java
+import com.chua.common.support.ai.agent.AgentDefinition;
+import com.chua.common.support.ai.agent.AgentFlow;
+import com.chua.common.support.ai.agent.AgentMode;
+
+AgentFlow flow = AgentFlow.create()
+        .master("保持整体目标与已完成步骤一致")       // 统筹指令
+        .agent(AgentDefinition.builder().id("planner").instruction("拆解任务")
+                .chatClient(plannerClient).build())
+        .agent(AgentDefinition.builder().id("coder").instruction("按规划实现")
+                .chatClient(coderClient).build())
+        .contextMode(AgentFlow.ContextMode.SHARED)   // 或 ISOLATED
+        .mode(AgentMode.PIPELINE);                    // 或 FAN_OUT
+try (flow) {
+    AgentResponse response = flow.run("实现一个 LRU 缓存");
+}
+```
+
+成员也可以是完整 Agent：`agent(definition, () -> someAgentFactory.get())`（每轮新建，并发安全）
+或 `agent(agent)`（固定实例，仅串行），内部经 `AgentBackedChatClient` 转 chat 模式。
+已有主 Agent（自带 `subAgent`/`mode`）时用 `master(agent)` 原样委托，且不能再注册流程内成员。
+可选 `supervisor(client)` 让主 Agent 在每次成员调用前按整体上下文改写本轮任务
+（默认关闭，每次多一次模型请求；改写为空回退原文）。
+
 ---
 
 ## 10. 数据、WAL 与向量
