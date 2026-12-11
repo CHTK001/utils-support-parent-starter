@@ -30,9 +30,11 @@
         - 系统配置管理
     </description>
     <properties>
-        <!-- 2026-10-06 依赖升级评估：Groovy 6 为高风险跨 major（groovy-all 聚合组成、
-             测试件与 JUnit 传递依赖规则变化，见下方 groovy-all 注释），保留 4.0.x 不升 -->
-        <groovy.version>4.0.21</groovy.version>
+        <!-- 2026-12-11 升到 5.1.1：Groovy 4.0.x 在 JDK 25 下编译脚本会报
+             「Unsupported class file major version 69」，glue/脚本任务整体不可用
+             （OSGi bundle 内嵌 5.1.1 已实测通过）。`groovy-all` 聚合 POM 仍不使用，
+             只依赖 groovy 核心制品，避免把 json/xml/sql/test 带入宿主。 -->
+        <groovy.version>5.1.1</groovy.version>
     </properties>
     <dependencies>
         <!-- 只使用 groovy.lang.* 的脚本编译与运行能力，直接依赖 groovy 核心制品；
@@ -45,6 +47,12 @@
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- 门户单元测试：JUnit 5，版本由根 POM 或 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
     <build>
