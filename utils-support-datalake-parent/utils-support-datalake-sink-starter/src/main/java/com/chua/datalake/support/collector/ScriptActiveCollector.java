@@ -97,6 +97,14 @@ public class ScriptActiveCollector implements ActiveCollector {
 
     private final AtomicLong skippedCount = new AtomicLong();
 
+    /**
+     * 已产出的行数（含被丢弃/未绑定而跳过的行）。
+     *
+     * <p>服务级运行时把各采集器 status 里的 {@code received}/{@code delivered} 累加成
+     * 卡片上的「收 / 投」，脚本采集器必须报这两个键，否则主动实例永远显示 0/0。</p>
+     */
+    private final AtomicLong receivedCount = new AtomicLong();
+
     private volatile String lastError;
 
     /**
@@ -203,7 +211,7 @@ public class ScriptActiveCollector implements ActiveCollector {
         if (!Files.isRegularFile(path)) {
             throw new IllegalStateException("脚本文件不存在: " + scriptPath);
         }
-        flow = ScriptFlow.of(engine);
+        flow = openFlow(engine);
         bean = null;
         running = true;
         scheduler = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
@@ -217,6 +225,32 @@ public class ScriptActiveCollector implements ActiveCollector {
         scheduler.scheduleWithFixedDelay(this::tickQuietly, 0L, intervalMillis, TimeUnit.MILLISECONDS);
         log.info("[datalake-script] 脚本采集器已启动: engine={}, script={}, interval={}ms",
                 engine, scriptPath, intervalMillis);
+    }
+
+    /**
+     * 打开脚本引擎：按原样取名，取不到再按小写重试。
+     *
+     * <p>`/spi?kind=script` 返回的引擎名是大写（`GROOVY`），而当前仓库的
+     * `ScriptFlow.of` 走的是区分大小写的按名查找——直接透传会让「引擎装了却报未找到」，
+     * 前端下拉选出来的值正好是大写，所以这里必须兜一层。</p>
+     *
+     * @param engineName 引擎名
+     * @return 脚本流程
+     */
+    private static ScriptFlow openFlow(String engineName) {
+        try {
+            return ScriptFlow.of(engineName);
+        } catch (RuntimeException original) {
+            String lower = engineName == null ? null : engineName.trim().toLowerCase(java.util.Locale.ROOT);
+            if (lower != null && !lower.equals(engineName)) {
+                try {
+                    return ScriptFlow.of(lower);
+                } catch (RuntimeException ignored) {
+                    // 回落到原始异常，保留调用方看到的引擎名
+                }
+            }
+            throw original;
+        }
     }
 
     @Override
@@ -282,6 +316,9 @@ public class ScriptActiveCollector implements ActiveCollector {
         status.put("mappings", Map.copyOf(topicToPipeline));
         status.put("ticks", tickCount.get());
         status.put("eventCount", eventCount.get());
+        // 服务卡片「收 / 投」直接累加这两个键（与被动采集器同口径）
+        status.put("received", receivedCount.get());
+        status.put("delivered", eventCount.get());
         status.put("failureCount", failureCount.get());
         status.put("skippedCount", skippedCount.get());
         status.put("lastError", lastError);
@@ -322,6 +359,7 @@ public class ScriptActiveCollector implements ActiveCollector {
         if (rows.isEmpty()) {
             return;
         }
+        receivedCount.addAndGet(rows.size());
         String pipelineId = resolvePipeline();
         if (pipelineId == null) {
             skippedCount.addAndGet(rows.size());

@@ -3,6 +3,7 @@ package com.chua.common.support.lang.script.marker;
 import com.chua.common.support.lang.compile.Compiler;
 import com.chua.common.support.lang.compile.JdkCompiler;
 import com.chua.common.support.lang.script.marker.listener.Listener;
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.utils.ClassUtils;
 import com.chua.common.support.utils.ObjectUtils;
@@ -64,6 +65,11 @@ public class JavaScriptMarker extends AbstractScriptMarker {
     private volatile ClassLoader previousClassLoader;
 
     /**
+     * 上一代编译类（与 previousClassLoader 配对，用于清理反射缓存）
+     */
+    private volatile Class<?> previousClass;
+
+    /**
      * 创建Object
      */
     @Override
@@ -89,6 +95,7 @@ public class JavaScriptMarker extends AbstractScriptMarker {
                 // 只保留最近两代；更早的一代在这里断开引用，交给 GC 回收 Metaspace
                 cleanupPreviousClassLoader();
                 this.previousClassLoader = this.lastClassLoader;
+                this.previousClass = this.compiledClass;
             }
             this.lastClassLoader = dynamicClassLoader;
             return ClassUtils.forObject(compiledClass, args);
@@ -124,6 +131,9 @@ public class JavaScriptMarker extends AbstractScriptMarker {
             ClassUtils.unregisterClassLoader(prev);
             this.previousClassLoader = null;
         }
+        // 反射缓存是静态强引用：不清理会把上一代 Class 与 ClassLoader 一直钉住
+        ReflectUtils.evict(this.previousClass);
+        this.previousClass = null;
     }
 
     /**
@@ -132,6 +142,7 @@ public class JavaScriptMarker extends AbstractScriptMarker {
     @Override
     public void close() {
         cleanupPreviousClassLoader();
+        ReflectUtils.evict(this.compiledClass);
         this.lastClassLoader = null;
         this.compiledClass = null;
     }

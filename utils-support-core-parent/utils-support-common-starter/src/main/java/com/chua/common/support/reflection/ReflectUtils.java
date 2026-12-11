@@ -12,6 +12,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Function;
@@ -1373,6 +1374,40 @@ public final class ReflectUtils {
      * @param paramTypes 参数类型
      * @return 缓存键字符串
      */
+    /**
+     * 清掉某个类相关的反射缓存。
+     *
+     * <p>动态编译的脚本类会被 {@link #PUBLIC_METHODS_CACHE}、{@link #METHOD_HANDLE_CACHE}
+     * 等静态强引用缓存持有；脚本卸载时必须调用本方法，否则旧 {@link Class} 及其
+     * ClassLoader 一直可达，Metaspace 无法回收。</p>
+     *
+     * @param type 目标类，允许为 null
+     */
+    public static void evict(Class<?> type) {
+        if (type == null) {
+            return;
+        }
+        DECLARED_CONSTRUCTOR_CACHE.remove(type);
+        DECLARED_FIELDS_CACHE.remove(type);
+        DECLARED_METHODS_CACHE.remove(type);
+        PUBLIC_METHODS_CACHE.remove(type);
+        PERSISTENT_FIELDS_CACHE.remove(type);
+        CLASS_NAME_CACHE.entrySet().removeIf(entry -> entry.getValue() == type);
+        removeHandleKeys(METHOD_HANDLE_CACHE, type);
+        removeHandleKeys(FIELD_GETTER_CACHE, type);
+        removeHandleKeys(FIELD_SETTER_CACHE, type);
+    }
+
+    /**
+     * 移除方法句柄缓存中属于目标类的键。
+     *
+     * @param cache 缓存
+     * @param type  目标类
+     */
+    private static void removeHandleKeys(Map<Object, ?> cache, Class<?> type) {
+        cache.keySet().removeIf(key -> key instanceof HandleKey handle && handle.owner() == type);
+    }
+
     private static Object buildMethodKey(Class<?> clazz, String methodName,
                                          Class<?> returnType, Class<?>... paramTypes) {
         return new HandleKey(clazz, "MH:" + methodName + "@"

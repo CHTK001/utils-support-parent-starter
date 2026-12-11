@@ -3,11 +3,14 @@ package com.chua.groovy.support.script;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.task.script.AbstractScriptProvider;
 import com.chua.common.support.task.script.ScriptHost;
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.utils.ClassUtils;
 import groovy.lang.Binding;
 import groovy.lang.GroovyClassLoader;
+import groovy.lang.GroovySystem;
 import groovy.lang.Script;
 import org.codehaus.groovy.control.CompilerConfiguration;
+import org.codehaus.groovy.reflection.ClassInfo;
 import org.codehaus.groovy.runtime.InvokerHelper;
 
 import java.io.IOException;
@@ -117,7 +120,26 @@ public class GroovyScriptProvider extends AbstractScriptProvider {
     @Override
     protected void release(Object compiled) {
         if (compiled instanceof Compiled script) {
+            ReflectUtils.evict(script.type());
+            removeMetaClass(script.type());
             closeQuietly(script.loader());
+        }
+    }
+
+    /**
+     * 移除 Groovy 全局元类注册表里的脚本类，避免 MetaClass 反向钉住 ClassLoader。
+     *
+     * @param type 脚本类，允许为 null
+     */
+    private static void removeMetaClass(Class<?> type) {
+        if (type == null) {
+            return;
+        }
+        try {
+            GroovySystem.getMetaClassRegistry().removeMetaClass(type);
+            ClassInfo.remove(type);
+        } catch (Exception ignored) {
+            // 元类 / ClassInfo 清理失败不阻断卸载
         }
     }
 

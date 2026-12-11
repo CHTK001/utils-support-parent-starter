@@ -3,6 +3,7 @@ package com.chua.common.support.task.script;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -61,6 +62,45 @@ class ScriptFlowPortalTest {
 
         provider.unloadScript(file);
         assertFalse(provider.isLoaded(file));
+    }
+
+    /**
+     * 卸载后编译产物必须可被回收：脚本返回自己的 ClassLoader，unload 后弱引用应清空。
+     *
+     * <p>动态类会被反射缓存静态强引用；只把 isLoaded 置 false 而不清缓存，
+     * ClassLoader 与 Metaspace 仍不可回收。</p>
+     *
+     * @param dir 临时目录
+     */
+    @Test
+    void unloadReleasesClassLoaderForGc(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("GcProbe.java");
+        write(file, "public class GcProbe { public Object execute() { return getClass().getClassLoader(); } }");
+
+        ScriptProvider provider = ScriptFlow.resolve("java");
+        Object loader = provider.executeScript(file, null);
+        assertNotNull(loader);
+        WeakReference<Object> reference = new WeakReference<>(loader);
+
+        provider.unloadScript(file);
+        loader = null;
+
+        assertTrue(waitCollected(reference), "卸载后 ClassLoader 仍被强引用，Metaspace 无法回收");
+    }
+
+    /**
+     * 等待弱引用被 GC 清空。
+     *
+     * @param reference 目标弱引用
+     * @return 已回收返回 true
+     * @throws InterruptedException 等待被中断
+     */
+    private static boolean waitCollected(WeakReference<?> reference) throws InterruptedException {
+        for (int i = 0; i < 50 && reference.get() != null; i++) {
+            System.gc();
+            Thread.sleep(50L);
+        }
+        return reference.get() == null;
     }
 
     /**

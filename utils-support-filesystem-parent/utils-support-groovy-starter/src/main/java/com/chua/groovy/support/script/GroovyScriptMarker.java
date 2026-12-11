@@ -3,6 +3,7 @@ package com.chua.groovy.support.script;
 import com.chua.common.support.lang.script.marker.listener.Listener;
 import com.chua.common.support.lang.script.marker.AbstractScriptMarker;
 import com.chua.common.support.lang.script.marker.ScriptMarker;
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.utils.ClassUtils;
 import com.chua.common.support.utils.ObjectUtils;
@@ -79,6 +80,11 @@ public class GroovyScriptMarker extends AbstractScriptMarker {
     private volatile ClassLoader previousClassLoader;
 
     /**
+     * 上一代编译类（与 previousClassLoader 配对，用于清理反射缓存）
+     */
+    private volatile Class<?> previousClass;
+
+    /**
      * 构造 Groovy 脚本标记器，使用默认编译器配置。
      * <p>每个实例创建独立的 CompilerConfiguration 副本，避免共享配置导致的缓存污染。</p>
      */
@@ -123,6 +129,7 @@ public class GroovyScriptMarker extends AbstractScriptMarker {
                 // 只保留最近两代：更早的一代在这里真正释放，避免 previousClassLoader 链式滞留
                 cleanupPreviousClassLoader();
                 this.previousClassLoader = this.lastClassLoader;
+                this.previousClass = this.compiledClass;
             }
 
             this.lastClassLoader = groovyClassLoader;
@@ -182,6 +189,9 @@ public class GroovyScriptMarker extends AbstractScriptMarker {
             closeSilently(groovyCL);
         }
         this.previousClassLoader = null;
+        // 反射缓存是静态强引用：不清理会把上一代 Class 与 ClassLoader 一直钉住
+        ReflectUtils.evict(this.previousClass);
+        this.previousClass = null;
     }
 
     /**
@@ -192,6 +202,7 @@ public class GroovyScriptMarker extends AbstractScriptMarker {
     @Override
     public void close() {
         cleanupPreviousClassLoader();
+        ReflectUtils.evict(this.compiledClass);
         this.lastClassLoader = null;
         this.compiledClass = null;
     }

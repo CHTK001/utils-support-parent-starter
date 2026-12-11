@@ -272,6 +272,12 @@ public abstract class AbstractScriptDefinition extends AbstractBeanDefinition im
         if (scriptMarker != null) {
             scriptMarker.close();
         }
+        Class<?> beanClass = getBeanClass();
+        if (beanClass != null) {
+            // 反射缓存是静态强引用：不清理会把卸载后的 Class 与 ClassLoader 一直钉住
+            ReflectUtils.evict(beanClass);
+            setBeanClass(null);
+        }
         ClassLoader classLoader = this.scriptClassLoader.getAndSet(null);
         if (classLoader == null) {
             return;

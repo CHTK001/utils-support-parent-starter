@@ -121,6 +121,18 @@ public class JavaScriptProvider extends AbstractScriptProvider {
     }
 
     /**
+     * 释放编译产物：清掉反射缓存，保证卸载后 ClassLoader 可被 GC。
+     *
+     * @param compiled 编译产物
+     */
+    @Override
+    protected void release(Object compiled) {
+        if (compiled instanceof Compiled script) {
+            ReflectUtils.evict(script.type());
+        }
+    }
+
+    /**
      * 从源码解析全限定类名。
      *
      * <p>复用 {@link Compiler} 的 {@code PACKAGE_PATTERN} 与 {@code CLASS_PATTERN}，
