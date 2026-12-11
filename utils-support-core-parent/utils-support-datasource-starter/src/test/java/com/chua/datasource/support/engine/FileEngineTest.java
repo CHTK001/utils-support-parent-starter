@@ -311,6 +311,81 @@ public class FileEngineTest {
     }
 
     /**
+     * 分段模式下的原生 SQL 全形态：投影 / WHERE / ORDER BY / LIMIT OFFSET / 聚合 /
+     * 类型化查询 / INSERT UPDATE DELETE，并验证 DML 落盘。
+     */
+    @Test
+    void segmentedSqlCoversSelectAndDmlForms(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(2).flushInterval(0).load("users", csv.toString());
+
+        // 投影 + WHERE + ORDER BY
+        List<Map<String, Object>> ordered =
+                engine.querySql("select name from users where age > 18 order by age desc");
+        assertEquals(List.of("Cara", "Alice"),
+                ordered.stream().map(r -> String.valueOf(r.get("name"))).toList(),
+                "ORDER BY 必须生效，实际 " + ordered);
+
+        // LIMIT / OFFSET
+        assertEquals(List.of("1", "2"),
+                ids(engine.querySql("select id from users order by id limit 2")));
+        assertEquals(List.of("2", "3"),
+                ids(engine.querySql("select id from users order by id limit 2 offset 1")));
+
+        // 聚合（MAX/MIN 返回列原值，CSV 里是字符串，按文本断言）
+        assertEquals(3, num(engine.querySql("select count(*) as c from users"), "c"));
+        assertEquals(67, num(engine.querySql("select sum(age) as s from users"), "s"));
+        assertEquals("30", String.valueOf(
+                engine.querySql("select max(age) as m from users").get(0).get("m")));
+        assertEquals("17", String.valueOf(
+                engine.querySql("select min(age) as mn from users").get(0).get("mn")));
+
+        // 类型化查询
+        List<Row> typed = engine.querySql("select id,name from users where id = 2", Row.class);
+        assertEquals(1, typed.size(), "类型化查询必须命中 1 行");
+        assertEquals("Bob", typed.get(0).getName());
+
+        // DML
+        assertEquals(1, engine.executeSql("update users set age = 21 where id = 1"));
+        assertEquals(1, engine.executeSql("delete from users where id = 2"));
+        assertEquals(1, engine.executeSql("insert into users (id,name,age) values (4,'Dora',22)"));
+
+        assertEquals(3, num(engine.querySql("select count(*) as c from users"), "c"),
+                "DML 后行数必须为 3");
+        assertEquals(List.of("1", "3", "4"),
+                ids(engine.querySql("select id from users order by id")));
+        engine.close();
+
+        // DML 必须落盘
+        FileEngine reloaded = newFileEngine();
+        reloaded.load("users", csv.toString());
+        assertEquals(List.of("1", "3", "4"),
+                ids(reloaded.querySql("select id from users order by id")),
+                "分段表上的原生 DML 必须已落盘");
+        assertEquals(21,
+                num(reloaded.querySql("select age from users where id = 1"), "age"),
+                "UPDATE 写入的值必须落盘");
+        reloaded.close();
+    }
+
+    /**
+     * 取结果集的 id 列。
+     */
+    private static List<String> ids(List<Map<String, Object>> rows) {
+        return rows.stream().map(r -> String.valueOf(r.get("id"))).toList();
+    }
+
+    /**
+     * 取单行单列的数值。
+     */
+    private static int num(List<Map<String, Object>> rows, String key) {
+        return ((Number) rows.get(0).get(key)).intValue();
+    }
+
+    /**
      * 统计总行数。
      */
     private static int count(FileEngine engine) {
