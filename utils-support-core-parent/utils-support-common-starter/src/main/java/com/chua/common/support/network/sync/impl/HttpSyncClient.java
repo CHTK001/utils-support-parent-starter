@@ -361,11 +361,11 @@ public class HttpSyncClient implements SyncClient {
         }
         String url = serverUrl + "/api/sync/pull?clientId=" + java.net.URLEncoder.encode(clientId, "UTF-8")
                 + "&topics=" + java.net.URLEncoder.encode(topics.toString(), "UTF-8")
-                + "&timeout=30";
+                + "&timeout=5";
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
                 .GET()
-                .timeout(Duration.ofSeconds(35))
+                .timeout(Duration.ofSeconds(10))
                 .build();
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() == 200 && response.body() != null && !response.body().isEmpty()) {

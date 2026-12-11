@@ -100,9 +100,13 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
     private Thread sessionSweeper;
 
     /**
-     * 消息队列（topic -> queue of message）
+     * 消息队列（clientId -> topic -> queue）
+     *
+     * <p>必须按客户端分开排队：{@link SyncServer#publish} 的契约是「广播给所有已注册客户端」、
+     * {@link SyncServer#send} 是「定向发给指定客户端」。旧实现用一张 topic 队列共享，
+     * 一条消息只有一个客户端能取到（竞争消费），publish 与 send 都退化成「谁先拉谁拿走」。</p>
      */
-    private final Map<String, java.util.Queue<String>> messageQueues = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, java.util.Queue<String>>> clientQueues = new ConcurrentHashMap<>();
 
     /**
      * 长轮询唤醒源。
@@ -156,6 +160,9 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
             server = com.sun.net.httpserver.HttpServer.create(
                     new InetSocketAddress(setting.getHost(), setting.getPort()),
                     setting.resolveBacklog(1024));
+            // 回写实际端口：port=0 时由内核分配，不回写的话 getPort() 恒为 0，
+            // 客户端连 :0 会直接 ConnectException（家族其它实现都是这个口径）
+            setting.setPort(server.getAddress().getPort());
             handlerExecutor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
             server.setExecutor(handlerExecutor);
 
@@ -173,7 +180,10 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
                 if (topic != null && message != null && cid != null) {
                     // 客户端发消息本身也是存活证明：心跳、注册、业务消息都会走到这里
                     touchClient(cid);
-                    send(cid, topic, message);
+                    // 与 WS/TCP 一致：先投给服务端监听器；HTTP 传输额外把订阅方需要的消息扇出到
+                    // 各客户端队列（该实现是长轮询拉取，不扇出则同主题其它订阅者收不到）
+                    notifyMessageListener(cid, topic, message);
+                    publish(topic, message);
                     sendResponse(exchange, 200, "{\"status\":\"ok\"}");
                 } else {
                     sendResponse(exchange, 400, "{\"error\":\"missing params\"}");
@@ -201,7 +211,7 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
                 String[] topics = topicsStr.split(",");
                 int timeout = timeoutStr != null ? Integer.parseInt(timeoutStr) : 30;
 
-                String message = pullMessage(topics, timeout);
+                String message = pullMessage(clientId, topics, timeout);
                 if (message != null) {
                     sendResponse(exchange, 200, message);
                 } else {
@@ -249,7 +259,7 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
         }
         clients.clear();
         clientLastActive.clear();
-        messageQueues.clear();
+        clientQueues.clear();
     }
 
     /**
@@ -320,12 +330,29 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
     }
 
     /**
-     * 发布
+     * 发布：向所有已注册客户端各自的队列投递一份（真正的广播）。
      */
     @Override
     public void publish(String topic, Object message) {
-        messageQueues.computeIfAbsent(topic, k -> Wraps.deque()).add(topic + ":" + encodeMessage(message));
+        String frame = topic + ":" + encodeMessage(message);
+        for (String clientId : clients.keySet()) {
+            enqueue(clientId, topic, frame);
+        }
         signalMessage();
+    }
+
+    /**
+     * 把一帧投递进某个客户端自己的队列。
+     *
+     * @param clientId 客户端标识
+     * @param topic    主题
+     * @param frame    线路帧（topic:body）
+     */
+    private void enqueue(String clientId, String topic, String frame) {
+        // ConcurrentLinkedQueue：发布线程与各拉取线程并发读写，ArrayDeque 不安全
+        clientQueues.computeIfAbsent(clientId, k -> new ConcurrentHashMap<>())
+                .computeIfAbsent(topic, k -> new java.util.concurrent.ConcurrentLinkedQueue<>())
+                .add(frame);
     }
 
     /**
@@ -346,12 +373,10 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
      */
     @Override
     public void send(String clientId, String topic, Object message) {
-        Map<String, Object> meta = clients.get(clientId);
-        if (meta == null) {
+        if (!clients.containsKey(clientId)) {
             return;
         }
-        messageQueues.computeIfAbsent(topic, k -> Wraps.deque())
-                .add(topic + ":" + encodeMessage(message));
+        enqueue(clientId, topic, topic + ":" + encodeMessage(message));
         signalMessage();
         notifyMessageListener(clientId, topic, message);
     }
@@ -446,10 +471,10 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
      * @param timeout 超时时间（秒），不允许为 null
      * @return 结果字符串
      */
-    private String pullMessage(String[] topics, int timeout) {
+    private String pullMessage(String clientId, String[] topics, int timeout) {
         long deadline = System.currentTimeMillis() + timeout * 1000L;
         while (true) {
-            String message = pollFromTopics(topics);
+            String message = pollFromTopics(clientId, topics);
             if (message != null) {
                 return message;
             }
@@ -459,7 +484,7 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
             }
             synchronized (messageSignal) {
                 // 先复查再等待，避免「入队与等待之间」的通知丢失
-                message = pollFromTopics(topics);
+                message = pollFromTopics(clientId, topics);
                 if (message != null) {
                     return message;
                 }
@@ -478,14 +503,19 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
     }
 
     /**
-     * 按 topic 顺序取出第一条消息。
+     * 按 topic 顺序取出该客户端自己的队列里的第一条消息。
      *
-     * @param topics 主题列表
+     * @param clientId 客户端标识
+     * @param topics   主题列表
      * @return 消息，全部为空时返回 null
      */
-    private String pollFromTopics(String[] topics) {
+    private String pollFromTopics(String clientId, String[] topics) {
+        Map<String, java.util.Queue<String>> byTopic = clientQueues.get(clientId);
+        if (byTopic == null) {
+            return null;
+        }
         for (String topic : topics) {
-            java.util.Queue<String> queue = messageQueues.get(topic);
+            java.util.Queue<String> queue = byTopic.get(topic);
             if (CollectionUtils.isNotEmpty(queue)) {
                 return queue.poll();
             }
