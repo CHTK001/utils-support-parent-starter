@@ -368,6 +368,16 @@ class AgentFlowTest {
         public String chatSync(String prompt) {
             return "";
         }
+
+        @Override
+        public ChatClientSetting getSetting() {
+            return null;
+        }
+
+        @Override
+        public String getModel() {
+            return "blank";
+        }
     }
 
     /**

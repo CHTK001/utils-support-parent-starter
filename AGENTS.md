@@ -122,8 +122,9 @@
   - 已有现成主 Agent（自带 `subAgent(..)`/`mode(..)`）时用 `master(Agent)` 原样委托；**`master(Agent)` 与流程内成员互斥**（两套编排同时生效会重复执行），运行时明确抛 `IllegalStateException`。
   - 成员既可以是 `ChatClient`，也可以是**完整 Agent**：`agent(AgentDefinition, Supplier<Agent>)` 每轮新建实例（并发安全），`agent(Agent)` 固定实例（仅串行）。两者都经 `AgentBackedChatClient` 转成 chat 模式，仍受同一上下文策略约束。
   - **`AgentBackedChatClient` 只发 `COMPLETE`（无增量正文）时必须补一帧正文**：否则编排侧拿到空答复（本轮实测：假 Agent 只发 COMPLETE → `expected worker#1 but was ""`）。已按「未转发过正文增量时用 `COMPLETE.toolOutput` 补一帧」修复。
+  - **可选监督者（`supervisor(ChatClient)`，默认关闭）**：每次成员调用前多一次模型请求，由监督者按「主指令 + 总体目标 + 已完成步骤 + 当前成员」把本轮任务改写成该成员要执行的任务；改写为空回退原文，不改变编排失败语义。开启后 `supervised()=true`，`AgentFlowTest` 用确定性监督者验证「成员执行改写结果、空改写回退」。
   - 包装器 `FlowChatClient` 每次调用按**当前** `contextMode` 组提示词（运行中切换从下一次调用生效），成员指令只拼进提示词、不改写调用方客户端状态，因此同一 `ChatClient` 不会被静默改 system。
-  - 只接受 `PIPELINE`/`FAN_OUT`；`ROUTER`/`AUTO` 等交回主 Agent 自身模式。验收：`AgentFlowTest` 9/9（确定性假客户端：共享注入/独立隔离/跨轮保留/主 Agent 委托与互斥/非法配置/`reset`/流式同策略/完整 Agent 成员）＋ `AgentFlowLiveTest` 3/3（真实 Agnes：SHARED 注入主指令与前段输出、ISOLATED 只回放各自历史、真实 langchain4j 子 Agent 以 chat 模式参与共享上下文）。
+  - 只接受 `PIPELINE`/`FAN_OUT`；`ROUTER`/`AUTO` 等交回主 Agent 自身模式。验收：`AgentFlowTest` 11/11（确定性假客户端：共享注入/独立隔离/跨轮保留/主 Agent 委托与互斥/非法配置/`reset`/流式同策略/完整 Agent 成员/监督者改写与空改写回退）＋ `AgentFlowLiveTest` 4/4（真实 Agnes：SHARED 注入主指令与前段输出、ISOLATED 只回放各自历史、真实 langchain4j 子 Agent 以 chat 模式参与、监督者真实改写）。
 - **opencode 正文分段按 textID 排序（2026-12-11 定版）**：同一轮内 opencode 会下发多个 `textID` 段落（如 `text-0` / `text-1`），**到达顺序不稳定**——按到达顺序拼接会出现 `RESS_OKCOMP` 这种错序（真实 Agnes 链路复测到的间歇缺陷）。`OpencodeServerAgent` 现加顺序闸门：首个分段正常流式下发，序号更大的分段先缓冲、前一段结束后按 `textID` 数字后缀补发；`text.ended` 作为该段权威文本（避免缓冲增量与完整文本重复）；`complete()` 里 `flushDeferredText()` 兜底，保证「只到 text-1 而 text-0 缺失」时也不卡字。思考片段（reasoning）不走闸门。修后 compression 连续 3 次 `COMPRESS_OK`，stream/memory/mode 无回归。
 
 ## 工具结果图片门户（2026-12-02 定版）

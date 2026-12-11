@@ -156,6 +156,30 @@ class AgentFlowLiveTest {
         }
     }
 
+    /**
+     * 监督者改写真实任务：每次成员调用前多一次模型请求，成员执行改写结果。
+     */
+    @Test
+    void supervisorRewritesRealTasks() {
+        Recording worker = new Recording(real());
+        Recording supervisor = new Recording(real());
+        try (AgentFlow flow = AgentFlow.create()
+                .master("保持整体目标一致")
+                .supervisor(supervisor)
+                .agent(definition("worker", "原样转述收到的任务", worker))) {
+
+            AgentResponse response = flow.run("SUP-GOAL");
+
+            assertNotNull(response, "必须返回结果");
+            assertEquals(1, supervisor.prompts.size(), "每个成员调用前改写一次");
+            String planPrompt = supervisor.prompts.get(0);
+            assertTrue(planPrompt.contains("总体目标: SUP-GOAL"), "改写必须看到总体目标: " + planPrompt);
+            assertTrue(planPrompt.contains("当前成员: worker"), "改写必须知道当前成员: " + planPrompt);
+            assertEquals(1, flow.transcript().size(), "成员调用仍记录一条");
+            assertFalse(response.getOutput().isBlank(), "成员必须返回正文");
+        }
+    }
+
     /* ---------------- fixtures ---------------- */
 
     /**
