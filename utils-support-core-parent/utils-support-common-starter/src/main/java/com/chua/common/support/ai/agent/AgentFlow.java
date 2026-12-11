@@ -151,16 +151,64 @@ public final class AgentFlow implements Agent {
         if (definition == null) {
             throw new IllegalArgumentException("成员定义不能为 null");
         }
+        ChatClient client = definition.getChatClient();
+        if (client == null) {
+            throw new IllegalArgumentException("成员必须通过 chatClient(..) 绑定客户端: "
+                    + definition.getId());
+        }
+        return register(definition, client);
+    }
+
+    /**
+     * 追加一个「完整 Agent」成员，按 chat 模式接入编排：每轮由工厂新建实例，
+     * 因此 FAN_OUT 并行与多轮复用都不会撞单活回合限制。
+     *
+     * @param definition 成员定义（标识、指令、描述）
+     * @param factory    Agent 工厂，每轮调用一次，不能为 null
+     * @return 当前实例
+     */
+    public AgentFlow agent(AgentDefinition definition, java.util.function.Supplier<Agent> factory) {
+        if (definition == null) {
+            throw new IllegalArgumentException("成员定义不能为 null");
+        }
+        java.util.Objects.requireNonNull(factory, "agent factory");
+        return register(definition, new com.chua.common.support.ai.chat.AgentBackedChatClient(
+                factory, definition.getId()));
+    }
+
+    /**
+     * 追加一个固定 Agent 实例作为成员（按 chat 模式接入）。
+     *
+     * <p>固定实例只适合严格串行调用；并发（FAN_OUT）或重复运行请改用
+     * {@link #agent(AgentDefinition, java.util.function.Supplier)}。</p>
+     *
+     * @param agent 成员 Agent
+     * @return 当前实例
+     */
+    public AgentFlow agent(Agent agent) {
+        java.util.Objects.requireNonNull(agent, "member agent");
+        AgentDefinition definition = agent.getDefinition();
+        if (definition == null || StringUtils.isBlank(definition.getId())) {
+            throw new IllegalArgumentException("成员 Agent 必须带 id 的定义");
+        }
+        return register(definition, com.chua.common.support.ai.chat.AgentBackedChatClient.of(
+                agent, definition.getId()));
+    }
+
+    /**
+     * 注册成员并校验标识唯一。
+     *
+     * @param definition 成员定义
+     * @param client     实际客户端
+     * @return 当前实例
+     */
+    private AgentFlow register(AgentDefinition definition, ChatClient client) {
         String id = definition.getId();
         if (StringUtils.isBlank(id)) {
             throw new IllegalArgumentException("成员必须设置 id");
         }
         if (rawClients.containsKey(id)) {
             throw new IllegalArgumentException("成员标识重复: " + id);
-        }
-        ChatClient client = definition.getChatClient();
-        if (client == null) {
-            throw new IllegalArgumentException("成员必须通过 chatClient(..) 绑定客户端: " + id);
         }
         members.add(definition);
         rawClients.put(id, client);

@@ -149,8 +149,10 @@ public final class AgentBackedChatClient implements ChatClient {
             consumer.accept(ChatResponse.builder().state(ChatResponse.State.START).build());
             // 订阅是异步的：不能在本方法返回前关闭子 Agent，否则流还没执行就被关闭，
             // 编排侧只会拿到空答复。关闭推迟到流终止（完成或失败）时。
+            java.util.concurrent.atomic.AtomicBoolean sawContent =
+                    new java.util.concurrent.atomic.AtomicBoolean();
             agent.runStream(prompt).subscribe(
-                    event -> forward(event, consumer),
+                    event -> forward(event, consumer, sawContent),
                     error -> {
                         consumer.accept(ChatResponse.builder()
                                 .state(ChatResponse.State.ERROR)
@@ -177,16 +179,21 @@ public final class AgentBackedChatClient implements ChatClient {
     /**
      * 把一条 Agent 事件转成 ChatResponse。
      *
-     * @param event    Agent 事件
-     * @param consumer 增量回调
+     * <p>只发 COMPLETE（没有增量正文）的实现按最终输出补一帧正文，否则编排侧会拿到空答复。</p>
+     *
+     * @param event      Agent 事件
+     * @param consumer   增量回调
+     * @param sawContent 是否已经转发过正文增量
      */
-    private static void forward(AgentStreamEvent event, Consumer<ChatResponse> consumer) {
+    private static void forward(AgentStreamEvent event, Consumer<ChatResponse> consumer,
+                                java.util.concurrent.atomic.AtomicBoolean sawContent) {
         if (event == null || event.getType() == null) {
             return;
         }
         switch (event.getType()) {
             case REASONING_DELTA -> {
                 if (StringUtils.isNotEmpty(event.getDelta())) {
+                    sawContent.set(true);
                     consumer.accept(ChatResponse.builder()
                             .state(ChatResponse.State.STREAMING)
                             .content(event.getDelta())
@@ -212,6 +219,13 @@ public final class AgentBackedChatClient implements ChatClient {
                     consumer.accept(ChatResponse.builder()
                             .state(ChatResponse.State.STREAMING)
                             .usage(event.getUsage())
+                            .build());
+                }
+                if (!sawContent.get() && StringUtils.isNotEmpty(event.getToolOutput())) {
+                    sawContent.set(true);
+                    consumer.accept(ChatResponse.builder()
+                            .state(ChatResponse.State.STREAMING)
+                            .content(event.getToolOutput())
                             .build());
                 }
             }

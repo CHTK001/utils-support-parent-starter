@@ -215,7 +215,52 @@ class AgentFlowTest {
         }
     }
 
+    /**
+     * 完整 Agent 成员按 chat 模式接入：共享上下文照常注入，且每轮可新建实例。
+     */
+    @Test
+    void agentMemberParticipatesInChatMode() {
+        RecordingClient second = new RecordingClient("b");
+        AgentFlow flow = AgentFlow.create()
+                .master("M-INS")
+                .agent(definition("worker", "W-INS"), () -> new FakeAgent("worker"))
+                .agent(definition("b", "B-INS", second));
+        try (flow) {
+            AgentResponse response = flow.run("AGENT-GOAL");
+
+            assertEquals("b#1", response.getOutput(), "最终输出应来自第二个成员");
+            assertEquals(2, flow.transcript().size(), "Agent 成员同样记录一条");
+            assertEquals("worker", flow.transcript().get(0).agentId());
+            assertEquals("worker#1", flow.transcript().get(0).output(),
+                    "Agent 成员的真实输出必须进入整体上下文");
+            assertTrue(second.prompts.get(0).contains("1. worker: worker#1"),
+                    "后段必须看到 Agent 成员的输出: " + second.prompts.get(0));
+        }
+    }
+
+    /**
+     * 固定 Agent 实例的便捷入口。
+     */
+    @Test
+    void fixedAgentMemberConvenience() {
+        try (AgentFlow flow = AgentFlow.create().agent(new FakeAgent("solo"))) {
+            assertEquals("solo#1", flow.run("SOLO").getOutput());
+            assertEquals(1, flow.transcript().size());
+        }
+    }
+
     /* ---------------- fixtures ---------------- */
+
+    /**
+     * 构造成员定义（不含客户端，用于完整 Agent 成员）。
+     *
+     * @param id          标识
+     * @param instruction 指令
+     * @return 定义
+     */
+    private static AgentDefinition definition(String id, String instruction) {
+        return AgentDefinition.builder().id(id).name(id).description(id).instruction(instruction).build();
+    }
 
     /**
      * 构造成员定义。
@@ -267,6 +312,47 @@ class AgentFlowTest {
         @Override
         public String getModel() {
             return id;
+        }
+    }
+
+    /**
+     * 假 Agent：证明「完整 Agent 可作为 chat 模式成员」，输出带调用序号。
+     */
+    private static final class FakeAgent implements Agent {
+        private final String id;
+        private final AtomicInteger calls = new AtomicInteger();
+
+        private FakeAgent(String id) {
+            this.id = id;
+        }
+
+        @Override
+        public AgentDefinition getDefinition() {
+            return AgentDefinition.builder()
+                    .id(id).name(id).description(id).instruction(id + "-INS").build();
+        }
+
+        @Override
+        public Agent mode(AgentMode value) {
+            return this;
+        }
+
+        @Override
+        public Set<String> supportedFeatures() {
+            return Set.of("mode:SINGLE");
+        }
+
+        @Override
+        public AgentResponse run(String input) {
+            return AgentResponse.builder()
+                    .output(id + "#" + calls.incrementAndGet()).mode("SINGLE").build();
+        }
+
+        @Override
+        public Flux<AgentStreamEvent> runStream(String input) {
+            return Flux.just(AgentStreamEvent.builder()
+                    .type(AgentStreamEvent.Type.COMPLETE)
+                    .agentId(id).toolOutput(run(input).getOutput()).build());
         }
     }
 

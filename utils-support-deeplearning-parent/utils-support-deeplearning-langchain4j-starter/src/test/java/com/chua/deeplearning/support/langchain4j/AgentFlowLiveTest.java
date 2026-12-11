@@ -1,5 +1,6 @@
 package com.chua.deeplearning.support.langchain4j;
 
+import com.chua.common.support.ai.agent.Agent;
 import com.chua.common.support.ai.agent.AgentDefinition;
 import com.chua.common.support.ai.agent.AgentFlow;
 import com.chua.common.support.ai.agent.AgentMode;
@@ -127,7 +128,49 @@ class AgentFlowLiveTest {
         }
     }
 
+    /**
+     * 完整 Agent 成员：真实 langchain4j 子 Agent 以 chat 模式接入共享上下文。
+     */
+    @Test
+    void realSubAgentParticipatesInChatMode() {
+        Recording second = new Recording(real());
+        try (AgentFlow flow = AgentFlow.create()
+                .master("保持整体目标一致")
+                .agent(definition("worker", "原样转述收到的任务"), AgentFlowLiveTest::newWorker)
+                .agent(definition("second", "原样转述收到的任务", second))) {
+
+            AgentResponse response = flow.run("AGENT-LIVE");
+
+            assertNotNull(response, "必须返回结果");
+            assertEquals(2, flow.transcript().size(), "Agent 成员也必须记录一条");
+            assertEquals("worker", flow.transcript().get(0).agentId());
+            String workerOutput = flow.transcript().get(0).output();
+            assertNotNull(workerOutput, "Agent 成员输出不能为 null");
+            assertTrue(second.prompts.get(0).contains("1. worker:"),
+                    "后段必须看到 Agent 成员步骤: " + second.prompts.get(0));
+            if (!workerOutput.isBlank()) {
+                assertTrue(second.prompts.get(0).contains(workerOutput),
+                        "后段必须看到 Agent 成员真实输出: " + second.prompts.get(0));
+            }
+            assertFalse(response.getOutput().isBlank(), "最终正文不能为空");
+        }
+    }
+
     /* ---------------- fixtures ---------------- */
+
+    /**
+     * 新建一个真实 langchain4j 子 Agent（每轮新建，避免单活回合冲突）。
+     *
+     * @return Agent
+     */
+    private static Agent newWorker() {
+        LangChain4jAgent agent = (LangChain4jAgent) Agent.create("langchain4j");
+        agent.chatModel(new TestChatModel(baseUrl, model, key));
+        agent.definition(AgentDefinition.builder()
+                .id("worker").name("worker").description("worker")
+                .instruction("原样转述收到的任务").build());
+        return agent;
+    }
 
     /**
      * 真实 OpenAI 兼容客户端。
@@ -139,6 +182,17 @@ class AgentFlowLiveTest {
         return ChatClient.create(ChatClientSetting.builder()
                 .provider("openai").model(model).baseUrl(baseUrl)
                 .appKey(key).extraHeaders(extra).build());
+    }
+
+    /**
+     * 构造成员定义（不含客户端，用于完整 Agent 成员）。
+     *
+     * @param id          标识
+     * @param instruction 指令
+     * @return 定义
+     */
+    private static AgentDefinition definition(String id, String instruction) {
+        return AgentDefinition.builder().id(id).name(id).description(id).instruction(instruction).build();
     }
 
     /**
