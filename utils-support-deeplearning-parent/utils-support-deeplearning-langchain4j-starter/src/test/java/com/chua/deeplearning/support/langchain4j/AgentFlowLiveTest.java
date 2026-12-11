@@ -5,14 +5,17 @@ import com.chua.common.support.ai.agent.AgentDefinition;
 import com.chua.common.support.ai.agent.AgentFlow;
 import com.chua.common.support.ai.agent.AgentMode;
 import com.chua.common.support.ai.agent.AgentResponse;
+import com.chua.common.support.ai.agent.AgentStreamEvent;
 import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ChatClientSetting;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import reactor.core.publisher.Flux;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -180,7 +183,64 @@ class AgentFlowLiveTest {
         }
     }
 
+    /**
+     * 跨实现（langchain4j + AgentScope）的完整 Agent 成员共享整体上下文。
+     */
+    @Test
+    void crossImplementationAgentsShareOverallContext() {
+        List<RecordingAgent> workers = new CopyOnWriteArrayList<>();
+        List<RecordingAgent> critics = new CopyOnWriteArrayList<>();
+        try (AgentFlow flow = AgentFlow.create()
+                .master("保持整体目标一致")
+                .agent(definition("worker", "原样转述收到的任务"),
+                        () -> record(newWorker(), workers))
+                .agent(definition("critic", "点评收到的内容"),
+                        () -> record(newAgentScopeAgent("critic", "点评收到的内容"), critics))) {
+
+            AgentResponse response = flow.run("CROSS-GOAL");
+
+            assertNotNull(response, "必须返回结果");
+            assertEquals(2, flow.transcript().size(), "两个 Agent 成员各记录一条");
+            assertEquals(List.of("worker", "critic"),
+                    flow.transcript().stream().map(AgentFlow.FlowTurn::agentId).toList());
+            assertTrue(workers.get(0).inputs.get(0).contains("总体目标: CROSS-GOAL"),
+                    "第一段必须收到整体上下文: " + workers.get(0).inputs.get(0));
+            assertTrue(critics.get(0).inputs.get(0).contains("1. worker:"),
+                    "第二段（AgentScope）必须看到第一段输出: " + critics.get(0).inputs.get(0));
+            assertTrue(critics.get(0).inputs.get(0).contains("保持整体目标一致"),
+                    "第二段必须看到主 Agent 指令");
+            assertFalse(response.getOutput().isBlank(), "最终正文不能为空");
+        }
+    }
+
     /* ---------------- fixtures ---------------- */
+
+    /**
+     * 记录真实输入并委托真实 Agent 的装饰器。
+     *
+     * @param delegate 真实 Agent
+     * @param sink     收集器
+     * @return 装饰后的 Agent
+     */
+    private static Agent record(Agent delegate, List<RecordingAgent> sink) {
+        RecordingAgent agent = new RecordingAgent(delegate);
+        sink.add(agent);
+        return agent;
+    }
+
+    /**
+     * 新建 AgentScope 子 Agent。
+     *
+     * @param id          标识
+     * @param instruction 指令
+     * @return Agent
+     */
+    private static Agent newAgentScopeAgent(String id, String instruction) {
+        return Agent.create("agentscope")
+                .chatClient(real())
+                .definition(AgentDefinition.builder()
+                        .id(id).name(id).description(id).instruction(instruction).build());
+    }
 
     /**
      * 新建一个真实 langchain4j 子 Agent（每轮新建，避免单活回合冲突）。
@@ -230,6 +290,51 @@ class AgentFlowLiveTest {
     private static AgentDefinition definition(String id, String instruction, ChatClient client) {
         return AgentDefinition.builder()
                 .id(id).name(id).description(id).instruction(instruction).chatClient(client).build();
+    }
+
+    /**
+     * 记录真实输入并委托真实 Agent 的装饰器：只用于观测，不改变执行语义。
+     */
+    private static final class RecordingAgent implements Agent {
+        private final Agent delegate;
+        private final List<String> inputs = new CopyOnWriteArrayList<>();
+
+        private RecordingAgent(Agent delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public AgentDefinition getDefinition() {
+            return delegate.getDefinition();
+        }
+
+        @Override
+        public Agent mode(AgentMode value) {
+            delegate.mode(value);
+            return this;
+        }
+
+        @Override
+        public Set<String> supportedFeatures() {
+            return delegate.supportedFeatures();
+        }
+
+        @Override
+        public AgentResponse run(String input) {
+            inputs.add(input == null ? "" : input);
+            return delegate.run(input);
+        }
+
+        @Override
+        public Flux<AgentStreamEvent> runStream(String input) {
+            inputs.add(input == null ? "" : input);
+            return delegate.runStream(input);
+        }
+
+        @Override
+        public void close() {
+            delegate.close();
+        }
     }
 
     /**
