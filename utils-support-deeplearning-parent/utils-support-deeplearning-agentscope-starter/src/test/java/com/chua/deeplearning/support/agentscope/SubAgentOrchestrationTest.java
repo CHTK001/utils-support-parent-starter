@@ -143,6 +143,39 @@ class SubAgentOrchestrationTest {
         }
     }
 
+    /**
+     * FAN_OUT：两个同实现子 Agent 并行，各自收到同一份初始输入（不串联）。
+     */
+    @Test
+    void fanOutRunsSubAgentsWithSameInput() {
+        try (Agent main = newScopeAgent("主管：按编排器给的输入并行处理", "leader")) {
+            main.mode(AgentMode.FAN_OUT);
+            main.subAgent(definition("first", "只回复收到的原文，不要解释"));
+            main.subAgent(definition("second", "只回复收到的原文，不要解释"));
+            main.chatClient("first", new AgentBackedChatClient(
+                    () -> newScopeAgent("只回复收到的原文，不要解释", "first"), "first"));
+            main.chatClient("second", new AgentBackedChatClient(
+                    () -> newScopeAgent("只回复收到的原文，不要解释", "second"), "second"));
+
+            List<AgentStreamEvent> events = main.runStream("FAN-TOKEN")
+                    .collectList().block(Duration.ofMinutes(3));
+            assertNotNull(events, "FAN_OUT 必须产出事件");
+            List<String> inputs = new ArrayList<>();
+            List<String> outputs = new ArrayList<>();
+            for (AgentStreamEvent event : events) {
+                if (event.getType() == AgentStreamEvent.Type.TOOL_START) {
+                    inputs.add(event.getToolInput() == null ? "" : event.getToolInput());
+                } else if (event.getType() == AgentStreamEvent.Type.TOOL_RESULT) {
+                    outputs.add(event.getToolOutput() == null ? "" : event.getToolOutput());
+                }
+            }
+            assertEquals(2, inputs.size(), "两个子 Agent 都要收到输入: " + inputs);
+            assertEquals(2, outputs.size(), "两个子 Agent 都要产出结果: " + outputs);
+            assertEquals("FAN-TOKEN", inputs.get(0).trim(), "并行分支都收到初始输入: " + inputs.get(0));
+            assertEquals("FAN-TOKEN", inputs.get(1).trim(), "并行分支不串联: " + inputs.get(1));
+        }
+    }
+
     /* ---------------- fixtures ---------------- */
 
     /**
