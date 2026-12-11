@@ -338,9 +338,49 @@ public class NettyWebSocketSyncServer extends AbstractServer implements SyncServ
                 }
                 String finalBody = body;
                 String finalTopic = topic;
+                if ("register".equals(finalTopic)) {
+                    // 传输层注册握手：把临时会话 id（netty-ws-N）重键到真实 clientId，
+                    // 之后 send(clientId) / getConnectedClients() / 掉线回收都按真实 id 路由
+                    // （与 WebSocketSyncServer、TCP/UDP 传输同口径；缺了它客户端注册帧会被
+                    //  当成普通业务消息投给监听器，服务端只能按临时 id 寻址）
+                    registerConnection(conn, finalBody);
+                    continue;
+                }
                 notifyListener(l -> l.onMessage(conn.sessionId, finalTopic, finalBody));
             }
         }
+    }
+
+    /**
+     * 登记 WebSocket 客户端身份：把会话重键到真实 clientId 并回执 {@code registered}。
+     *
+     * @param conn     连接
+     * @param clientId 客户端标识（空则忽略）
+     */
+    private void registerConnection(Connection conn, String clientId) {
+        if (clientId == null) {
+            return;
+        }
+        String id = clientId.trim();
+        if (id.isEmpty()) {
+            return;
+        }
+        String old = conn.sessionId;
+        if (!id.equals(old)) {
+            if (clients.remove(old) != null) {
+                subscriptions.values().forEach(set -> set.remove(old));
+            }
+            conn.sessionId = id;
+        }
+        clients.putIfAbsent(id, Wraps.map());
+        try {
+            synchronized (conn) {
+                conn.send("registered:" + id);
+            }
+        } catch (Exception ignored) {
+            // 回执失败不影响注册结果，客户端下次心跳会重发
+        }
+        notifyListener(l -> l.onClientConnected(id, clients.get(id)));
     }
 
     /**
