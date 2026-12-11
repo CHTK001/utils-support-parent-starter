@@ -1,0 +1,196 @@
+package com.chua.deeplearning.support.langchain4j;
+
+import com.chua.common.support.ai.agent.AgentDefinition;
+import com.chua.common.support.ai.agent.AgentFlow;
+import com.chua.common.support.ai.agent.AgentMode;
+import com.chua.common.support.ai.agent.AgentResponse;
+import com.chua.common.support.ai.chat.ChatClient;
+import com.chua.common.support.ai.chat.ChatClientSetting;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+/**
+ * {@link AgentFlow} 的真实模型链路测试（Agnes OpenAI 兼容端点）。
+ *
+ * <p>两种上下文策略各一条：SHARED 证明主 Agent 的统筹上下文与前段输出真的进了后段的
+ * 请求；ISOLATED 证明成员只回放自己的历史。断言以「真实收到的提示词」为主，模型措辞
+ * 与是否为空不参与判定（最终正文只要求非空）。凭据取自 {@code AGNES_TEST_KEY}，
+ * 缺失时自动跳过，不伪造数据。</p>
+ *
+ * @author CH
+ */
+class AgentFlowLiveTest {
+
+    /** 凭据环境变量。 */
+    private static final String ENV_KEY = "AGNES_TEST_KEY";
+
+    /** 端点环境变量。 */
+    private static final String ENV_BASE = "AGNES_TEST_BASE_URL";
+
+    /** 模型环境变量。 */
+    private static final String ENV_MODEL = "AGNES_TEST_MODEL";
+
+    /** 端点。 */
+    private static String baseUrl;
+
+    /** 模型。 */
+    private static String model;
+
+    /** 凭据。 */
+    private static String key;
+
+    /**
+     * 读取凭据并确认端点可达。
+     */
+    @BeforeAll
+    static void prepareRealLink() {
+        key = System.getenv(ENV_KEY);
+        assumeTrue(key != null && !key.isBlank(),
+                ENV_KEY + " is not set; the AgentFlow real-link test is skipped");
+        baseUrl = env(ENV_BASE, "https://api.agnes-ai.cn/v1");
+        model = env(ENV_MODEL, "agnes-3.0-flash");
+        Recording client = new Recording(real());
+        String probe = client.chatSync("只回复 OK");
+        assumeTrue(probe != null && !probe.isBlank(), "upstream returned no text; skipping");
+    }
+
+    /**
+     * SHARED：主指令、总体目标与前段输出进入后段真实请求。
+     */
+    @Test
+    void sharedFlowFeedsMasterContextIntoRealRequests() {
+        Recording first = new Recording(real());
+        Recording second = new Recording(real());
+        try (AgentFlow flow = AgentFlow.create()
+                .master("保持整体目标与已完成步骤一致")
+                .agent(definition("first", "原样转述收到的任务", first))
+                .agent(definition("second", "原样转述收到的任务", second))) {
+
+            AgentResponse response = flow.run("AGNES-FLOW");
+
+            assertNotNull(response, "必须返回结果");
+            assertNotNull(response.getOutput(), "最终正文不能为 null");
+            assertEquals(2, flow.transcript().size(), "两段各记录一条");
+            assertEquals("SHARED", response.getMetadata().get("flow.contextMode"));
+
+            String firstPrompt = first.prompts.get(0);
+            String secondPrompt = second.prompts.get(0);
+            assertTrue(firstPrompt.contains("[统筹上下文]"), "第一段必须有统筹上下文");
+            assertTrue(firstPrompt.contains("总体目标: AGNES-FLOW"), "必须注入总体目标: " + firstPrompt);
+            assertTrue(firstPrompt.contains("保持整体目标与已完成步骤一致"), "必须注入主指令");
+            assertTrue(secondPrompt.contains("1. first:"), "第二段必须看到第一段步骤: " + secondPrompt);
+            assertFalse(response.getOutput().isBlank(), "真实模型必须返回非空正文");
+        }
+    }
+
+    /**
+     * ISOLATED：成员不注入主指令与总体目标，跨轮只回放自己的历史。
+     */
+    @Test
+    void isolatedFlowKeepsRealRequestsApart() {
+        Recording first = new Recording(real());
+        Recording second = new Recording(real());
+        try (AgentFlow flow = AgentFlow.create()
+                .contextMode(AgentFlow.ContextMode.ISOLATED)
+                .master("这条主指令不应出现在独立上下文")
+                .agent(definition("first", "只回复收到内容的前三个字符", first))
+                .agent(definition("second", "只回复收到内容的前三个字符", second))
+                .mode(AgentMode.FAN_OUT)) {
+
+            flow.run("ISO-ONE");
+            assertNotNull(first.prompts.get(0), "第一段必须真实调用");
+            for (String prompt : List.of(first.prompts.get(0), second.prompts.get(0))) {
+                assertFalse(prompt.contains("统筹上下文"), "独立上下文不得注入统筹块: " + prompt);
+                assertFalse(prompt.contains("不应出现在独立上下文"), "独立上下文不得注入主指令: " + prompt);
+                assertFalse(prompt.contains("总体目标"), "独立上下文不得注入总体目标: " + prompt);
+                assertTrue(prompt.contains("ISO-ONE"), "必须收到本轮任务: " + prompt);
+            }
+
+            flow.run("ISO-TWO");
+            String firstSecond = first.prompts.get(1);
+            String secondSecond = second.prompts.get(1);
+            assertTrue(firstSecond.contains("[历史对话]"), "必须回放自己的历史: " + firstSecond);
+            assertTrue(firstSecond.contains("用户: ISO-ONE"), "必须回放自己的上一轮任务: " + firstSecond);
+            assertFalse(firstSecond.contains("[统筹上下文]"), "独立上下文不得注入统筹块: " + firstSecond);
+            assertTrue(secondSecond.contains("用户: ISO-ONE"), "第二段同样只回放自己的历史");
+        }
+    }
+
+    /* ---------------- fixtures ---------------- */
+
+    /**
+     * 真实 OpenAI 兼容客户端。
+     *
+     * @return ChatClient
+     */
+    private static ChatClient real() {
+        Map<String, String> extra = new LinkedHashMap<>();
+        return ChatClient.create(ChatClientSetting.builder()
+                .provider("openai").model(model).baseUrl(baseUrl)
+                .appKey(key).extraHeaders(extra).build());
+    }
+
+    /**
+     * 构造成员定义。
+     *
+     * @param id          标识
+     * @param instruction 指令
+     * @param client      客户端
+     * @return 定义
+     */
+    private static AgentDefinition definition(String id, String instruction, ChatClient client) {
+        return AgentDefinition.builder()
+                .id(id).name(id).description(id).instruction(instruction).chatClient(client).build();
+    }
+
+    /**
+     * 记录真实请求的装饰器；不改变上游行为（流式默认回落同步）。
+     */
+    private static final class Recording implements ChatClient {
+        private final ChatClient delegate;
+        private final List<String> prompts = new CopyOnWriteArrayList<>();
+
+        private Recording(ChatClient delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public String chatSync(String prompt) {
+            prompts.add(prompt == null ? "" : prompt);
+            return delegate.chatSync(prompt);
+        }
+
+        @Override
+        public ChatClientSetting getSetting() {
+            return delegate.getSetting();
+        }
+
+        @Override
+        public String getModel() {
+            return delegate.getModel();
+        }
+    }
+
+    /**
+     * 读环境变量。
+     *
+     * @param name         变量名
+     * @param defaultValue 缺省值
+     * @return 值
+     */
+    private static String env(String name, String defaultValue) {
+        String value = System.getenv(name);
+        return value == null || value.isBlank() ? defaultValue : value;
+    }
+}
