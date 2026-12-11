@@ -117,6 +117,14 @@ public class VertxWebSocketServer extends AbstractServer {
                     } catch (Exception e) {
                         log.warn("Vert.x WebSocket handler error: {}", e.getMessage(), e);
                     }
+                    // 回写统一出口：`end(...)` 走 setBody、`setResult(...)` 走 result，
+                    // 两条路径都必须在这里写出——此前只有 setResult 自写，`resp.end(body)`
+                    // 永远不回帧（JDK 版是在 handler 后统一检查 getResult，两版口径不一致）
+                    String out = resultText(response.getResult());
+                    if (out != null && !ws.isClosed()) {
+                        ws.writeTextMessage(out);
+                        response.reset();
+                    }
                 }
             });
 
@@ -147,6 +155,14 @@ public class VertxWebSocketServer extends AbstractServer {
                         handler.handle(request, response);
                     } catch (Exception e) {
                         log.warn("Vert.x WebSocket handler error: {}", e.getMessage(), e);
+                    }
+                    // 回写统一出口：`end(...)` 走 setBody、`setResult(...)` 走 result，
+                    // 两条路径都必须在这里写出——此前只有 setResult 自写，`resp.end(body)`
+                    // 永远不回帧（JDK 版是在 handler 后统一检查 getResult，两版口径不一致）
+                    String out = resultText(response.getResult());
+                    if (out != null && !ws.isClosed()) {
+                        ws.writeTextMessage(out);
+                        response.reset();
                     }
                 }
             });
@@ -489,6 +505,23 @@ public class VertxWebSocketServer extends AbstractServer {
         }
     }
 
+    /**
+     * 把 handler 的返回值转成文本：{@code end(byte[])} 与 {@code end(String)} 都走这里。
+     *
+     * @param result handler 结果
+     * @return 文本；null 表示无内容可回写
+     */
+    private static String resultText(Object result) {
+        if (result == null) {
+            return null;
+        }
+        if (result instanceof byte[] bytes) {
+            return bytes.length == 0 ? null : new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String s = result.toString();
+        return s.isEmpty() ? null : s;
+    }
+
     private static class VertxServerResponse implements ServerResponse {
 
         /**
@@ -687,10 +720,9 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public ServerResponse setResult(Object result) {
+            // 只记录，不在这里写：写出统一由 handler 循环后的出口负责（与 JDK 版同口径），
+            // 否则 end()/setBody() 与 setResult() 会有两套回写路径、且当场写会与循环重复
             this.result = result;
-            if (result != null && ws != null && !ws.isClosed()) {
-                ws.writeTextMessage(result.toString());
-            }
             return this;
         }
 
