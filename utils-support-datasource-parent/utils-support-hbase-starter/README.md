@@ -108,6 +108,24 @@
 | `getDialect()` / `setDialect(...)` | 非 SQL 方言：`getDialect()` 返回 `null`，`setDialect()` 忽略 |
 | `username()` / `password()` | 无用户名/密码概念，返回 `null` |
 
+### 2.6 HBaseSink（datalake 落地，SPI 键 `hbase`，可选能力）
+
+把管线数据写成 HBase 行：
+
+```java
+HBaseSink sink = new HBaseSink()
+        .withTable("datalake_event", "cf")
+        .withRowkeyField("id");          // 缺省用 traceId，再缺省「时间戳-序号」
+sink.write(envelope, Map.of("quorum", "127.0.0.1:2181"));
+```
+
+- **依赖是 optional**：`utils-support-datalake-sink-starter` 用 `<optional>true</optional>` 引入，不向所有 hbase 消费方传递；datalake 宿主需显式声明。
+- **一行 = 一条 envelope**：rowkey 按 `rowkeyField` → `traceId` → 「时间戳-序号」依次回落，保证不覆盖已有行。
+- **表名**：`config.table` → 实例 `withTable` → `envelope.pipelineId` → `datalake_event`；列族默认 `cf`，必须与表定义一致。
+- **单元格**：嵌套结构转 JSON 文本，其余取 `String.valueOf`（HBase 只存字节）；`_cdc_` 前缀列跳过。
+- **失败语义**：put 抛异常返回 `false` 并记日志（契约要求不抛给管线）；表不存在按失败处理，不静默。
+- **未实测**：本机无 HBase 集群，真实写入未联调；单测用 `Connection`/`Table` 替身验证 rowkey、列族与值编码。
+
 ---
 
 ## 3. 快速开始

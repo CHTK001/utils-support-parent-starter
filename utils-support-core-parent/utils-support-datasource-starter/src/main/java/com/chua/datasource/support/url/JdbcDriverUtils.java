@@ -44,6 +44,10 @@ public final class JdbcDriverUtils {
         PREFIX_DRIVERS.put("jdbc:clickhouse:", "com.clickhouse.jdbc.ClickHouseDriver");
         PREFIX_DRIVERS.put("jdbc:trino:", "io.trino.jdbc.TrinoDriver");
         PREFIX_DRIVERS.put("jdbc:presto:", "com.facebook.presto.jdbc.PrestoDriver");
+        // 时序库（TDengine：REST 无本地客户端依赖，native 需客户端原生库）
+        // 注意：匹配时 URL 已转小写，键必须全小写
+        PREFIX_DRIVERS.put("jdbc:taos-rs:", "com.taosdata.jdbc.rs.RestfulDriver");
+        PREFIX_DRIVERS.put("jdbc:taos:", "com.taosdata.jdbc.TSDBDriver");
         // 其它常见库
         PREFIX_DRIVERS.put("jdbc:informix:", "com.informix.jdbc.IfxDriver");
         PREFIX_DRIVERS.put("jdbc:sybase:", "com.sybase.jdbc4.jdbc.SybDriver");

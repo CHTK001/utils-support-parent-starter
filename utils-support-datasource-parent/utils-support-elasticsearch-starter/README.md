@@ -200,6 +200,24 @@ engine.close();     // 幂等；仅回收引擎自建的 RestClient，不关外�
 engine.isClosed();  // true
 ```
 
+### 3.8 datalake Sink（DataSink，SPI 键 `elasticsearch`，可选能力）
+
+把管线数据写入 ES 索引：
+
+```java
+ElasticsearchSink sink = new ElasticsearchSink()
+        .withUrl("http://127.0.0.1:9200")
+        .withIndex("datalake_event");
+sink.write(envelope, Map.of());              // 逐条 index 请求
+sink.stop();
+```
+
+- **依赖是 optional**：`utils-support-datalake-sink-starter` 用 `<optional>true</optional>` 引入，不向所有 elasticsearch 消费方传递；datalake 宿主需显式声明。
+- **索引优先级**：`config.index` → 实例 `withIndex` → `envelope.pipelineId` → `datalake_event`。
+- **逐条 index**：`DataSink.write` 是逐条调用，攒批需要额外缓冲语义；需要高吞吐时在管线层批量后再调用本 Sink。
+- **id 可选**：`config.id` 非空时显式指定文档 id（可覆盖），缺省由 ES 生成。
+- **未实测**：本机没有 ES 集群，真实写入未联调；单元测试用客户端替身覆盖「写一次调一次 index」与失败返回 false。
+
 ---
 
 ## 4. 配置项

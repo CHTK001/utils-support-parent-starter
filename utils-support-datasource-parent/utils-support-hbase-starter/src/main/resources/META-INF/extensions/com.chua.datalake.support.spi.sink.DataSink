@@ -1,0 +1,1 @@
+hbase=com.chua.hbase.support.sink.HBaseSink

@@ -16,6 +16,13 @@
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
 
+        <!-- Engine / AbstractEngine / SqlExecutor 契约：由宿主或上层提供，故 provided -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datasource-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
         <!-- QuestDB 官方 Java 客户端：内含 ILP over HTTP/TCP Sender，无运行期传递依赖 -->
         <dependency>
             <groupId>org.questdb</groupId>
@@ -26,6 +33,21 @@
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
+        </dependency>
+
+        <!-- Engine 与 SeriesEngine 门户测试：JUnit 5，版本由 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- datalake Sink 契约（DataSink / DataEnvelope）：只有 QuestdbSink 使用，
+             可选能力，不向所有 questdb 消费方强制传递；datalake 宿主显式声明 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+            <optional>true</optional>
         </dependency>
 
     </dependencies>

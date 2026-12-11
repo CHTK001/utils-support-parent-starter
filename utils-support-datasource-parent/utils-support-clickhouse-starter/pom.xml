@@ -48,11 +48,11 @@
             <scope>test</scope>
         </dependency>
         <!-- 主动采集契约（ActiveCollector / DataHandler）与数据模型：只有 server 与 collector 两条实现使用，
-             不向所有 clickhouse 消费方强制传递，故 provided；datalake 宿主运行时自行提供 -->
+             可选能力，不向所有 clickhouse 消费方强制传递；datalake 宿主运行时显式声明 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datalake-sink-starter</artifactId>
-            <scope>provided</scope>
+            <optional>true</optional>
         </dependency>
         <!-- 主动采集器门户测试用真实 H2 内存库自证轮询链路，生产驱动仍由部署侧提供 -->
         <dependency>

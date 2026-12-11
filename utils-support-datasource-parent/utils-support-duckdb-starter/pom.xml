@@ -25,10 +25,12 @@
             <groupId>org.duckdb</groupId>
             <artifactId>duckdb_jdbc</artifactId>
         </dependency>
+        <!-- datalake Sink 契约（DataSink / DataEnvelope）：只有 DuckDbLogSink 使用，
+             可选能力，不向所有 duckdb 消费方强制传递；datalake 宿主运行时显式声明 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datalake-sink-starter</artifactId>
-            <scope>provided</scope>
+            <optional>true</optional>
         </dependency>
     </dependencies>
 </project>

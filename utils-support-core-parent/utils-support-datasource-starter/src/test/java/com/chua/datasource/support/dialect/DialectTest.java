@@ -30,6 +30,43 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DialectTest {
 
     /**
+     * 国产 / 协议兼容数据库：新增协议必须能解析出方言，且引用符与分页能力与家族一致。
+     *
+     * <p>这一组是 2026-12-11 补充的 A 档（协议兼容，只差方言配置）：达梦走双引号，
+     * MySQL 家族（TiDB/Doris/StarRocks/OceanBase）走反引号，PG 家族（Kingbase/GaussDB）
+     * 与 Trino 走双引号；全部分页走 LIMIT/OFFSET。</p>
+     */
+    @Test
+    void dialectRegistryResolvesVendorCompatibleProtocols() {
+        for (String protocol : new String[]{"dm", "tidb", "doris", "starrocks", "oceanbase",
+                "kingbase", "gaussdb", "trino"}) {
+            Dialect dialect = Dialect.require(protocol);
+            assertEquals(protocol, dialect.protocol(), "protocol() 必须回显注册键: " + protocol);
+            assertTrue(dialect.supportsLimit(), protocol + " 必须声明 LIMIT/OFFSET 分页");
+        }
+
+        // MySQL 家族：反引号
+        for (String protocol : new String[]{"tidb", "doris", "starrocks", "oceanbase"}) {
+            assertEquals("`user_name`", Dialect.require(protocol).quote("user_name"),
+                    protocol + " 必须用反引号");
+        }
+        // 达梦 / PG 家族 / Trino：双引号
+        for (String protocol : new String[]{"dm", "kingbase", "gaussdb", "trino"}) {
+            assertEquals("\"user_name\"", Dialect.require(protocol).quote("user_name"),
+                    protocol + " 必须用双引号");
+        }
+
+        // MPP 分析库与 Trino 没有通用 upsert 语义
+        assertFalse(Dialect.require("doris").supportsUpsert(), "Doris 依赖 Unique Key 表模型，不支持通用 upsert");
+        assertFalse(Dialect.require("starrocks").supportsUpsert(), "StarRocks 依赖主键模型，不支持通用 upsert");
+        assertFalse(Dialect.require("trino").supportsUpsert(), "Trino 不支持 upsert");
+        assertFalse(Dialect.require("dm").supportsUpsert(), "达梦 upsert 走 MERGE INTO，无通用模板");
+        // MySQL 家族与 PG 家族支持
+        assertTrue(Dialect.require("tidb").supportsUpsert(), "TiDB 支持 ON DUPLICATE KEY UPDATE");
+        assertTrue(Dialect.require("kingbase").supportsUpsert(), "金仓支持 ON CONFLICT");
+    }
+
+    /**
      * 方言注册表：核心协议必须可解析；未知协议返回 null，require 必须显式报错。
      */
     @Test

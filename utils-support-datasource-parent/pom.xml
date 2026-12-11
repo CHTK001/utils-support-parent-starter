@@ -42,7 +42,17 @@
       <module>utils-support-vector-starter</module>
       <module>utils-support-h2-starter</module>
       <module>utils-support-rocksdb-starter</module>
-      <module>utils-support-supabase-starter</module>
+      <!--
+        utils-support-supabase-starter：目录只剩 target 产物（jar），pom.xml 与源码在早前 git clean 中丢失
+        且从未进 git（git log/status 均无记录）。缺 pom 会让整个 datasource-parent reactor 无法 validate，
+        故暂时注释掉本条目；补回 pom + 源码后取消注释即可。
+      -->
+      <!-- <module>utils-support-supabase-starter</module> -->
+      <module>utils-support-tdengine-starter</module>
+      <module>utils-support-meilisearch-starter</module>
+      <module>utils-support-opensearch-starter</module>
+      <module>utils-support-qdrant-starter</module>
+      <module>utils-support-weaviate-starter</module>
     </modules>
     <properties>
         <rocksdb.version>9.7.3</rocksdb.version>

@@ -269,10 +269,10 @@ utils-support-duckdb-starter (com.chua:4.0.0.51)
 ├── com.chua:utils-support-common-starter          compile   Engine/MetaData/ScriptConverter 等契约与工具
 ├── org.duckdb:duckdb_jdbc:1.5.6.0                 compile   DuckDB 官方 JDBC 驱动
 ├── com.chua:utils-support-datasource-starter      provided  JdbcEngine / JdbcReactorEngine 基类
-└── com.chua:utils-support-datalake-sink-starter   provided  DataSink 契约（仅 sink 能力用到）
+└── com.chua:utils-support-datalake-sink-starter   optional  DataSink 契约（可选能力，仅 sink 用到）
 ```
 
-> `provided` 依赖**不传递**：宿主若需要 Engine SPI 装配或数据湖 sink 能力，请自行引入 `utils-support-datasource-starter` / `utils-support-datalake-sink-starter`。
+> `provided` / `optional` 依赖**都不传递**：宿主若需要 Engine SPI 装配或数据湖 sink 能力，请自行引入 `utils-support-datasource-starter` / `utils-support-datalake-sink-starter`。
 
 构建（仓库 `utils-support-parent-starter` 根目录，JDK 25）：
 

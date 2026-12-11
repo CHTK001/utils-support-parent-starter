@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-datasource-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-tdengine-starter</artifactId>
+    <name>TDengine Starter</name>
+    <description>TDengine 时序数据库适配：Engine（JdbcEngine 子类，REST/native 连接）+ 方言</description>
+    <dependencies>
+        <!-- Engine / SqlExecutor / Dialect 契约与工具：由宿主或上层提供，故 provided -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datasource-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 连接池：与其它 JDBC 类数据源 starter 同口径 -->
+        <dependency>
+            <groupId>com.zaxxer</groupId>
+            <artifactId>HikariCP</artifactId>
+        </dependency>
+        <!--
+            TDengine JDBC 驱动（com.taosdata.jdbc:taos-jdbcdriver）不在此声明：
+            数据库驱动属于部署决定，由部署壳或宿主以 runtime 引入（规则.md R7/R8）。
+            本模块只拼 JDBC URL，不 import 任何驱动类，因此编译不依赖该制品。
+        -->
+        <!-- 门户测试：JUnit 5，版本由 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

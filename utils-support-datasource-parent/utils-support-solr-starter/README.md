@@ -46,8 +46,8 @@
 
 ### 1.3 规模
 
-- 主源码 **7** 个 Java 文件：`engine`（`SolrEngine`、`SolrFields`、`SolrDataSyncSource`）、`meta`（`SolrMetaData`、`SolrMeta`、`SolrSearchEngine`）、`ddl`（`SolrDdlManager`）。
-- SPI 扩展声明文件 **3** 个（`src/main/resources/META-INF/extensions/`）。
+- 主源码 **8** 个 Java 文件：`engine`（`SolrEngine`、`SolrFields`、`SolrDataSyncSource`）、`meta`（`SolrMetaData`、`SolrMeta`、`SolrSearchEngine`）、`ddl`（`SolrDdlManager`）、`sink`（`SolrSink`）。
+- SPI 扩展声明文件 **4** 个（`src/main/resources/META-INF/extensions/`）。
 - 内置 GraalVM `native-image` 配置：`reflect-config.json`、`resource-config.json`。
 
 ### 1.4 常用能力速查
@@ -60,6 +60,7 @@
 | 分组统计 | `SolrEngine#groupBy(Class, cols...)` | JSON Facet terms 分组，返回每组 group_key 与 count |
 | 更新 / 删除 | `SolrEngine#update(Class)` / `#delete(Class)` | 游标深分页重建文档 / 先 count 再 deleteByQuery |
 | 索引（集合）管理 | `engine.meta().search()` → `SolrMeta` | `list` / `get` / `create` / `drop` / `refresh` / `optimize` |
+| datalake 落地 | `new SolrSink().withUrl(url, core).withIdField("id")` | `DataSink` SPI 键 `solr`；HTTP `{url}/{core}/update/json/docs?commit=true`，缺 id 用 traceId 补齐 |
 | DDL（集合 ≙ 表） | `SolrDdlManager` | `listTables` / `getTable` / `createTableDDL` / `createCollection` / `addField` / `dropCollection` |
 | 数据同步输出 | `SolrDataSyncSource.output(...)` | `Direction.OUTPUT`，`Flux<Map>` 按批写入并 commit |
 

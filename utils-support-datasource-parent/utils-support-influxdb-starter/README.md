@@ -212,6 +212,24 @@ ds.database();      // "monitor"
 ds.close();         // 关闭底层客户端
 ```
 
+### 3.6 datalake Sink（DataSink，SPI 键 `influxdb`，可选能力）
+
+把管线数据按行协议写入 InfluxDB（v2 `/api/v2/write`、v3 `/api/v3/write_lp`，只依赖 JDK HttpClient）：
+
+```java
+InfluxdbSink sink = new InfluxdbSink()
+        .withUrl("http://127.0.0.1:8086")
+        .withV2("datalake", "chua", "token")     // 或 withV3("datalake", token)
+        .withMeasurement(null, "host");          // measurement 缺省取 pipelineId；host 做 tag
+sink.write(envelope, Map.of());                  // field 由其余列自动生成
+```
+
+- **依赖是 optional**：`utils-support-datalake-sink-starter` 用 `<optional>true</optional>` 引入，
+  不向所有 influxdb 消费方强制传递；datalake 宿主需**显式声明**该依赖。
+- **行协议类型**：整数带 `i` 后缀、浮点原样、布尔小写、字符串加引号；嵌套结构转 JSON 字符串。
+- **转义**：measurement / tag key / tag value / field key 的逗号、空格、等号统一加反斜杠，字符串值转义引号与反斜杠。
+- **失败语义**：非 2xx 或网络异常返回 `false` 并记日志（契约要求不抛给管线）。
+
 `setSource(...)` 运行期不支持替换，会抛 `UnsupportedOperationException`（需重新注册新数据源）。
 
 ---

@@ -35,12 +35,12 @@
 
 | 维度 | 是 | 不是 |
 | --- | --- | --- |
-| 实现 | `SeriesEngine` SPI 的 QuestDB 实现（`QuestdbSeriesEngine`，`@Spi("questdb")`），实现 `AutoCloseable` | 不是 QuestDB 服务端，不包含安装、部署、运维能力 |
-| 写入 | ILP over HTTP（官方 `Sender`，`/write?precision=n`），measurement = `target`，tag = `monitor_id` | 不提供 JDBC / SQL 写入通道 |
-| 查询 | HTTP REST `/exec` 执行 SQL，结果按 JSON 解析 | 不含 SQL 方言转换层、ORM 或查询构建器 |
+| 实现 | `SeriesEngine` SPI 的 QuestDB 实现（`QuestdbSeriesEngine`）与 `Engine` SPI 的 QuestDB 实现（`QuestdbEngine`），均为 `@Spi("questdb")` | 不是 QuestDB 服务端，不包含安装、部署、运维能力 |
+| 写入 | ILP over HTTP（官方 `Sender`），measurement = `target`，tag = `monitor_id`；`QuestdbEngine.store` 按实体字段写 | 不需要 JDBC 驱动 |
+| 查询 | HTTP REST `/exec` 执行 SQL，结果按 JSON 解析；`QuestdbEngine` 支持 Lambda 查询与原生 SQL | 不含 SQL 方言转换层 |
 | 依赖 | 只依赖 `utils-support-common-starter`、`utils-support-datasource-starter`（provided）、`org.questdb:questdb`、`jackson-databind` | 不依赖 Spring，不提供自动装配 |
 
-**判断口径**：需要 QuestDB 作为监控时序后端时引入本模块；时序契约与其它后端（DataSource / Redis / InfluxDB 等）的实现分别在 `utils-support-common-starter` 与各自 starter 中。
+**判断口径**：需要 QuestDB 作为监控时序后端时用 `SeriesEngine`；需要通用查询/写入（Lambda ORM 或原生 SQL）时用 `Engine.create("questdb")`。
 
 ---
 
@@ -48,8 +48,16 @@
 
 | 需求 | 入口 | 说明 |
 | --- | --- | --- |
-| 创建引擎 | `ServiceProvider.of(SeriesEngine.class).getNewExtension("questdb", props)` | `props` 至少提供 `url`；每次新建实例 |
-| 写入单点 | `engine.writePoint(target, monitorId, metricName, value, timestampMillis)` | 逐点同步刷写，失败抛异常，绝不静默丢点 |
+| 创建时序引擎 | `ServiceProvider.of(SeriesEngine.class).getNewExtension("questdb", props)` | `props` 至少提供 `url`；每次新建实例 |
+| 创建通用引擎 | `Engine.create("questdb")` 或 `new QuestdbEngine()` | 补齐此前缺失的 `Engine` 通道；查询走 HTTP、写入走 ILP |
+| 注册数据源 | `engine.addDataSource("default", "http://127.0.0.1:9000", null, "admin", "pwd")` | 也接受 `EngineDataSource<String>`（底层源为地址字符串） |
+| 实体写入 | `engine.store("metric", List.of(entity))` | 按实体字段映射列；时间戳列默认 `ts`，symbol 列经 `setSymbolColumn` 指定 |
+| Lambda 查询 | `engine.query(Metric.class).eq(Metric::getHost, "node-1").list()` | WHERE/ORDER BY/LIMIT/OFFSET 下推为 SQL |
+| 原生 SQL | `engine.querySql(sql, params)` / `engine.executeSql(sql, params)` | `?` 占位按字面量安全内联（HTTP /exec 无服务端参数绑定） |
+| 删除 | `engine.delete(Metric.class).eq(...).remove()` | 必须带 WHERE；QuestDB 不回传精确行数，返回 0 |
+| 不支持 UPDATE | `engine.update(...).update()` | 抛 `UnsupportedOperationException`（相同 symbol + 时间戳重写即为覆盖） |
+| datalake 落地 | `new QuestdbSink().withConnection(url, token, user, pwd).withMeasurement(null, "host")` | `DataSink` SPI 键 `questdb`；ILP 写入，`config.measurement`/`config.tags` 可逐次覆盖 |
+| 写入单点 | `series.writePoint(target, monitorId, metricName, value, timestampMillis)` | 逐点同步刷写，失败抛异常，绝不静默丢点 |
 | 批量写入 | `engine.writeBatch(target, monitorId, metricsMap, timestampMillis)` | 接口默认实现，逐个委托 `writePoint` |
 | 指标发现 | `engine.metrics(target, monitorId)` | 返回该目标下已写入的数值指标名，字典序升序 |
 | 均值曲线 | `engine.series(target, monitorId, metricName, hours, window)` | `window` 如 `5m`；Java 侧窗口均值降采样，最多返回 1440 点 |

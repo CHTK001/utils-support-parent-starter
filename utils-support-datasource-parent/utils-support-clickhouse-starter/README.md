@@ -36,7 +36,7 @@
 | --- | --- | --- |
 | 定位 | ClickHouse 的 JDBC / R2DBC 驱动适配（同步侧 `ClickHouseEngine`、响应式侧 `ClickHouseReactorEngine`）、时序存储实现（`ClickHouseSeriesEngine`）、迁移脚本转换（`ClickHouseScriptConverter`）与主动采集器（`ClickHouseActiveCollector`） | 不是 ClickHouse 服务端，也不是 ClickHouse 管理控制台 |
 | 形态 | 纯 SPI 扩展模块：6 个类 + 5 个 `META-INF/extensions` 登记文件，统一按扩展键 `clickhouse` 装配 | 不是 Spring Boot 自动装配 starter：无 `spring.factories`、无任何配置属性键 |
-| 依赖 | 只携带 HikariCP、reactor-core 与 ClickHouse 官方 `clickhouse-jdbc` / `clickhouse-r2dbc` 驱动；`datalake-sink` 契约以 `provided` 引入 | 不定义 ClickHouse 方言（`Dialect` 由 `utils-support-datasource-starter` 提供，本模块经 `Dialect.require("clickhouse")` 消费） |
+| 依赖 | 只携带 HikariCP、reactor-core 与 ClickHouse 官方 `clickhouse-jdbc` / `clickhouse-r2dbc` 驱动；`datalake-sink` 契约以 `optional` 引入 | 不定义 ClickHouse 方言（`Dialect` 由 `utils-support-datasource-starter` 提供，本模块经 `Dialect.require("clickhouse")` 消费） |
 
 ### 1.3 模块组成（全部源码，共 6 个类）
 
@@ -269,7 +269,7 @@ HikariCP 连接池大小在引擎中固定为 `10`，未开放为配置项。Cli
 | `io.projectreactor:reactor-core` | 由父 POM 管理 | compile | 响应式引擎（`Flux` / `Mono`），随核心 starter 传递给宿主应用 |
 | `com.clickhouse:clickhouse-r2dbc` | `0.6.0` | runtime | R2DBC 驱动，运行时经 SPI 被 `JdbcReactorEngine` 发现 |
 | `com.clickhouse:clickhouse-jdbc` | `0.6.0` | runtime | JDBC 驱动 |
-| `com.chua:utils-support-datalake-sink-starter` | 随版本链 | `provided` | `ActiveCollector` / `DataHandler` 契约与 `DataEnvelope` 模型；datalake 宿主运行时提供 |
+| `com.chua:utils-support-datalake-sink-starter` | 随版本链 | `optional` | `ActiveCollector` / `DataHandler` 契约与 `DataEnvelope` 模型；可选能力，datalake 宿主显式声明 |
 | `org.junit.jupiter:junit-jupiter` | 由 BOM 托管 | test | 时序引擎与主动采集器的门户测试 |
 | `com.h2database:h2` | 由 BOM 托管 | test | 主动采集器用真实 H2 内存库自证轮询链路（本机无 ClickHouse） |
 

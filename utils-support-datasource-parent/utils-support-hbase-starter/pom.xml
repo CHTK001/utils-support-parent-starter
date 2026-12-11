@@ -45,6 +45,26 @@
             <artifactId>hbase-client</artifactId>
             <version>2.5.12</version>
         </dependency>
+
+        <!-- datalake Sink 契约（DataSink / DataEnvelope）：只有 HBaseSink 使用，
+             可选能力，不向所有 hbase 消费方强制传递；datalake 宿主显式声明 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <!-- Sink 门户测试：JUnit 5 + Mockito（Connection/Table 替身只替换外部集群），版本由 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
+            <scope>test</scope>
+        </dependency>
         </dependencies>
 
     <build>

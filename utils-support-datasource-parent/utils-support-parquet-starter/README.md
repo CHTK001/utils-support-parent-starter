@@ -335,7 +335,7 @@ mvn -pl utils-support-datasource-parent/utils-support-parquet-starter -am clean 
 | `javax.inject:javax.inject` | `1`（根 POM 托管） | compile | JSR-330 标准注入注解（`@Inject`） |
 | `jakarta.annotation:jakarta.annotation-api` | `3.0.0`（根 POM 托管） | compile | `@PostConstruct`/`@PreDestroy` 生命周期 |
 | `org.junit.jupiter:junit-jupiter` / `org.mockito:mockito-core` | 随父 POM | test | 迁移能力 + 时序引擎 + SQL 通道 + ParquetSink 单元测试 |
-| `com.chua:utils-support-datalake-sink-starter` | 随父 POM | provided | `DataSink` / `DataEnvelope` 契约；只有 `ParquetSink` 使用，datalake 宿主运行时提供 |
+| `com.chua:utils-support-datalake-sink-starter` | 随父 POM | optional | `DataSink` / `DataEnvelope` 契约；只有 `ParquetSink` 使用，可选能力，datalake 宿主显式声明 |
 
 > 运行期本引擎走 `LocalInputFile`/`LocalOutputFile` 本地文件通道，不会触发 Hadoop `FileSystem`/`UGI`。
 

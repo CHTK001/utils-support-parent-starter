@@ -127,6 +127,25 @@ List<List<Object>> curve = series.series("monitor_metric", 1L, "cpu_usage", 1, "
 > **未实测**：本机无 GreptimeDB 实例，`date_bin` 聚合与 `PRIMARY KEY` 建表按官方文档口径编写，
 > 真实链路（写入/曲线/清理）**尚未联调验证**；单元测试用 JDBC 客户端替身验证 SQL 拼装、结果映射与错误分支。
 
+## Sink（DataSink，SPI 键 `greptimedb`，可选能力）
+
+把 datalake 管线数据经 MySQL 协议 `INSERT` 落地到 GreptimeDB：
+
+```java
+DataSink sink = ServiceProvider.of(DataSink.class).getExtension("greptimedb");
+// 或 new GreptimeDbSink(client) 注入已有连接
+sink.start();
+sink.write(envelope, Map.of("table", "datalake_event"));
+sink.stop();
+```
+
+- **依赖是 optional**：`utils-support-datalake-sink-starter` 用 `<optional>true</optional>` 引入，
+  不向所有 greptimedb 消费方强制传递；datalake 宿主需**显式声明**该依赖才会装配本 Sink。
+- **目标表需预先创建**：GreptimeDB 的自动建表只发生在 gRPC/ILP 写入路径；SQL INSERT 的表不存在时
+  `write` 返回 `false` 并把服务端错误记进日志（不谎报成功）。
+- **表名优先级**：`config.table` → 实例 `withTable` → `envelope.pipelineId` → `datalake_event`。
+- **列名**：`envelope.parsed` 的键统一转 snake_case；`_cdc_` 前缀元数据列跳过；嵌套结构按 JSON 文本落列。
+
 ---
 
 ## Docker 部署（172.16.0.40）
