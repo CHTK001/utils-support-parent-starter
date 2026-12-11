@@ -274,8 +274,9 @@ public final class DefaultTaskEngine implements TaskEngine {
         }
         persist(task);
         accepted.incrementAndGet();
-        if (spec.delay() != null) {
-            TimerTask handle = timer.schedule(() -> enqueue(task), spec.delay().toMillis(), TimeUnit.MILLISECONDS);
+        long waitMillis = spec.waitMillis(System.currentTimeMillis());
+        if (waitMillis > 0L) {
+            TimerTask handle = timer.schedule(() -> enqueue(task), waitMillis, TimeUnit.MILLISECONDS);
             if (handle == null) {
                 tasks.remove(task.taskId());
                 cancellations.remove(task.taskId());

@@ -1,11 +1,9 @@
 package com.chua.opentelemetry.support.otlp;
 
-import com.chua.common.support.utils.StringUtils;
 import io.opentelemetry.sdk.trace.SpanProcessor;
 import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
 
-import java.util.Map;
 
 /**
  * OTLP 导出门户。
@@ -17,12 +15,13 @@ import java.util.Map;
  *       {@code SpanProcessor} 时用；</li>
  *   <li>{@link #processor(OtlpSetting)}：取 {@link SpanProcessor}，推荐路径——
  *       后台批量导出，不阻塞业务线程（OTLP 是网络传输，同步导出会把延迟压进业务）；</li>
- *   <li>{@link #create(String, String, String, long, String)}：从配置值直接组装处理器，
- *       未配置端点返回 null（调用方回落内存导出器）。</li>
+ *   <li>{@link #create(OtlpSetting)}：从设置直接组装处理器，未配置端点返回 null
+ *       （调用方回落内存导出器）。</li>
  * </ul>
  * <p>
- * 配置绑定在 {@code OpenTelemetryProperties.otlp}，由
- * {@code OpenTelemetryAutoConfiguration} 注入到 {@code OpenTelemetryClient}。
+ * 配置绑定在 Spring 层 {@code spring-support-apm-opentelemetry-starter} 的
+ * {@code plugin.otlp.*}（{@code OtlpProperties}），由 {@code OpenTelemetryApmAutoConfiguration}
+ * 注入到 {@code OpenTelemetryClient}；本模块不读配置。
  * </p>
  *
  * @author CH
@@ -66,21 +65,15 @@ public final class OtlpExporters {
     }
 
     /**
-     * 从配置值创建导出处理器；未配置端点时返回 null（调用方回落内存导出器）
+     * 从配置对象创建导出处理器；未配置端点时返回 null（调用方回落内存导出器）
      *
-     * @param endpoint    端点，可空
-     * @param publicKey   Basic 用户名，可空
-     * @param secretKey   Basic 口令，可空
-     * @param timeoutMs   超时毫秒
-     * @param compression 压缩方式
+     * @param setting 设置
      * @return 处理器，未配置返回 null
      */
-    public static SpanProcessor create(String endpoint, String publicKey, String secretKey,
-                                       long timeoutMs, String compression) {
-        if (StringUtils.isBlank(endpoint)) {
+    public static SpanProcessor create(OtlpSetting setting) {
+        if (setting == null || !setting.usable()) {
             return null;
         }
-        return processor(new OtlpSetting(endpoint, OtlpSetting.PROTOCOL_JSON, Map.of(),
-                publicKey, secretKey, compression, timeoutMs));
+        return processor(setting);
     }
 }

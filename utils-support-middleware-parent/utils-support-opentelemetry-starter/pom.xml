@@ -49,17 +49,6 @@
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
-        <!-- Spring Boot 自动配置（运行时反射 @AutoConfiguration/@ConfigurationProperties） -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-autoconfigure</artifactId>
-            <scope>compile</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-configuration-processor</artifactId>
-            <scope>provided</scope>
-        </dependency>
         <!-- 单元测试：JUnit 5，版本由根 POM 导入的 BOM 托管 -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

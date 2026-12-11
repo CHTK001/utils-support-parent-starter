@@ -263,9 +263,9 @@ HttpDatalakeQueryEngine（实现 Engine）
 
 - **数据湖独立宿主**：`spring-support-api-starter` 的 `spring-api-support-datalake-starter`（`DatalakeApplication`，默认端口 18196）→ `spring-support-parent-starter/spring-support-datalake-starter` → 本仓库的 starter/sink/subscribe；`datalake.enabled=true` 时装配 `DatalakeServer` 与 `/v2/datalake/**` 管理端点。
 - **数据抓取**：`spring-support-collect-starter`（`/v2/collect/**`）通过 `datalake` 输出节点投递，不共享数据湖进程状态。
-- **数据源中心**：`spring-support-datapool-starter` **只依赖 `utils-support-datalake-sink-starter` 的 `PassiveCollector` 契约**（+ `utils-support-debezium-starter` 的 CDC 实现）用于同步任务，**不依赖 `spring-support-datalake-starter` / `DatalakeServer` / 18196 进程**；方向是 datapool → datalake 契约，datalake 不依赖 datapool。
+- **数据源中心**：`spring-support-datapool-starter` 直接依赖 common 的 `PolledDirectory` 契约与 `utils-support-debezium-starter`（CDC 实现）做同步任务，**不依赖本仓库（datalake）任何模块**；方向是 datapool → common/debezium，datalake 不依赖 datapool。
 
-> 即：datapool 与 datalake 的依赖仅为「CDC 同步读取器」的 SPI 契约，不是数据湖宿主依赖。
+> 即：datapool 与 datalake 没有依赖关系；CDC 同步复用底层 `PolledDirectory`，不是数据湖宿主依赖。
 
 扩展点（详见[扩展插件的实现和集成](#扩展插件的实现和集成)）：`DataSink`（数据下沉）、`RealTimeChannel`（实时投递通道）、`ActiveCollector`（主动采集）、`PassiveCollector`（被动采集，CDC/MQ）、`Subscriber`（业务订阅器）。类级细节、失败语义与各适配器字段见 [`架构图.md`](架构图.md)。
 
@@ -290,15 +290,19 @@ CDC / MQTT 不再是 datalake 模块。它们实现 `PassiveCollector`，注册�
 
 | 实现 | 模块 | SPI 名 | 依赖 |
 |---|---|---|---|
-| `DebeziumPassiveCollector` | `utils-support-debezium-starter` | `debezium` | `datalake-sink-starter`（optional）、`debezium-connector-mysql` |
+| `DebeziumPassiveCollector` | `utils-support-debezium-starter` | `debezium` | `datalake-sink-starter`（optional）、Debezium connector（mysql/postgres/oracle/sqlserver） |
 | `MqttV5PassiveCollector` | `utils-support-mqtt-starter` | `mqtt-v5` | `datalake-sink-starter`（optional）、Paho v5 |
 | `HttpInboundCollector` | `spring-support-datalake-starter` | `HTTP` | Spring Bean；数据经 `POST /v2/datalake/ingest/{source}` 投喂 |
 
-宿主通过 `ServiceLookup` 选择来源：SPI（默认）、`OsgiServiceLookup`（运行时安装/卸载）、`ObjectContextServiceLookup`、Spring（`SpringServiceLookup`）：
+宿主通过 `ServiceLookup` 选择来源：SPI（默认）、`OsgiServiceLookup`（运行时安装/卸载）、`ObjectContextServiceLookup`、Spring（`SpringServiceLookup`）。需要构造参数的实现（Debezium/MQTT）直接编程注册：
 
 ```java
+PassiveCollector collector = new DebeziumPassiveCollector(
+        "debezium", "cdc-order", props, startPosition, offsetListener);
+
 DatalakeServer server = DatalakeServerBuilder.builder()
-        .serviceLookup(new OsgiServiceLookup(launcher))   // 或 ObjectContext / Spring 实现
+        .serviceLookup(new OsgiServiceLookup(launcher)) // 或 ObjectContext / Spring
+        .collector(collector)                            // 构造参数实现走这里
         .build();
 server.start();
 
@@ -306,7 +310,7 @@ server.start();
 server.getCollectorManager().bind("order_db.t_order", "order-pipeline");
 ```
 
-`CollectorManager` 按 `实现类名#protocol` 去重；OSGi 卸载后调用 `refresh()` 会停止并摘除已移除的采集器。
+`CollectorManager` 按 `实现类名#protocol` 去重；`start()` 后每 5 秒自动 `refresh()` 一次（OSGi 安装/卸载自动对账），也可手动 `POST /v2/datalake/collectors/refresh`。
 
 ## 模块结构
 

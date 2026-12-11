@@ -92,6 +92,9 @@ public final class AgentFlow implements Agent {
     /** 主 Agent 统筹指令；仅在 {@link ContextMode#SHARED} 下注入。 */
     private volatile String masterInstruction;
 
+    /** 可选的监督者客户端：每次调用前由它把本轮任务改写为成员可执行的任务。 */
+    private volatile ChatClient supervisor;
+
     /** 可选的真实主 Agent；存在时直接委托，不再使用流程内成员。 */
     private Agent masterAgent;
 
@@ -139,6 +142,30 @@ public final class AgentFlow implements Agent {
     public AgentFlow master(String instruction) {
         this.masterInstruction = instruction;
         return this;
+    }
+
+    /**
+     * 启用模型驱动的任务改写：每次成员调用前，由监督者按整体上下文把本轮任务改写成
+     * 该成员要执行的任务；改写为空时回退原文，不改编排的失败语义。
+     *
+     * <p>默认不启用。<b>每次成员调用多一次模型请求</b>，按需开启；监督者只看到整体
+     * 上下文与待改写任务，不直接产出成员答复。</p>
+     *
+     * @param client 监督者客户端，传 null 关闭
+     * @return 当前实例
+     */
+    public AgentFlow supervisor(ChatClient client) {
+        this.supervisor = client;
+        return this;
+    }
+
+    /**
+     * 是否启用了模型驱动的任务改写。
+     *
+     * @return 启用时为 true
+     */
+    public boolean supervised() {
+        return supervisor != null;
     }
 
     /**
@@ -410,6 +437,40 @@ public final class AgentFlow implements Agent {
     }
 
     /**
+     * 监督者任务改写提示词。
+     *
+     * @param agentId     成员标识
+     * @param instruction 成员指令
+     * @param task        待改写任务
+     * @return 提示词
+     */
+    private String planPrompt(String agentId, String instruction, String task) {
+        StringBuilder builder = new StringBuilder(256);
+        builder.append("[统筹规划]\n");
+        if (StringUtils.isNotBlank(masterInstruction)) {
+            builder.append("# 主 Agent 指令: ").append(masterInstruction).append('\n');
+        }
+        builder.append("# 总体目标: ").append(goal == null ? "" : goal).append('\n');
+        builder.append("# 当前成员: ").append(agentId);
+        if (StringUtils.isNotBlank(instruction)) {
+            builder.append("（").append(instruction).append("）");
+        }
+        builder.append('\n');
+        List<FlowTurn> turns = transcript;
+        if (!turns.isEmpty()) {
+            builder.append("# 已完成步骤:\n");
+            int index = 1;
+            for (FlowTurn turn : turns) {
+                builder.append(index++).append(". ").append(turn.agentId())
+                        .append(": ").append(turn.output()).append('\n');
+            }
+        }
+        builder.append("[待改写任务]\n").append(task == null ? "" : task).append('\n');
+        builder.append("[要求]\n只输出该成员本轮要执行的任务文本，不要解释。");
+        return builder.toString();
+    }
+
+    /**
      * 独立上下文提示词：只含本成员自己的历史。
      *
      * @param instruction 成员指令
@@ -478,11 +539,19 @@ public final class AgentFlow implements Agent {
          * @return 提示词
          */
         private String compose(String task) {
+            String effective = task;
+            if (flow.supervisor != null) {
+                String planned = flow.supervisor.chatSync(flow.planPrompt(definition.getId(),
+                        definition.getInstruction(), task));
+                if (StringUtils.isNotBlank(planned)) {
+                    effective = planned;
+                }
+            }
             if (flow.contextMode == ContextMode.ISOLATED) {
-                return isolatedPrompt(definition.getInstruction(), task,
+                return isolatedPrompt(definition.getInstruction(), effective,
                         flow.isolatedHistory.get(definition.getId()));
             }
-            return flow.sharedPrompt(definition.getInstruction(), task);
+            return flow.sharedPrompt(definition.getInstruction(), effective);
         }
 
         /**

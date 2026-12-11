@@ -2,6 +2,32 @@
 
 Debezium CDC 集成模块：基于 Debezium Engine 把数据库变更（insert/update/delete）适配为本仓库通用的目录轮询 SPI（`PolledDirectory` / `PolledListener`）。隶属于 `com.chua:utils-support-parent-starter`（当前版本 `4.0.0.51`，JDK 25），父模块为 `utils-support-datasource-parent`；代码位于三个包：`com.chua.debezium.support.environment`、`com.chua.debezium.support.directory`、`com.chua.datasource.support.config.debezium`。集成的 Debezium 版本为 `3.6.3.Final`。
 
+## 2026-12 能力补充
+
+| 能力 | 说明 |
+|---|---|
+| `DebeziumPolledDirectory` | 实现 `PolledDirectory`；新增 `seedPosition(String)` / `currentPosition()` / `drain(long)` / `isRunning()`，位点走 `DebeziumOffsetStore`，可做有界窗口续读 |
+| `DebeziumPassiveCollector` | 实现 `com.chua.datalake.support.spi.collection.PassiveCollector`，SPI `debezium`；把 Debezium JSON 归一化为 `DataEnvelope`（`_cdc_op` / `_cdc_db` / `_cdc_table` / `before` / `after` / `_cdc_raw`）交给管线 |
+| `DebeziumOffsetStore` | Kafka Connect `OffsetBackingStore`：种子位点、提交回调、当前位点；`file:pos`（MySQL）与 `lsn`（PostgreSQL）互转 |
+| connector | 已声明 `debezium-connector-mysql` / `postgres` / `oracle` / `sqlserver`；MySQL 自动补 `FileSchemaHistory` |
+
+- **datapool** 直接使用 `PolledDirectory`（`DebeziumPolledDirectory`）+ `PolledListener`，不依赖 datalake；
+- **datalake** 使用 `PassiveCollector`（`DebeziumPassiveCollector`）由 `CollectorManager` 启停。
+
+### 运行约束（2026-12-11 真实 MySQL 链路实测）
+
+| 约束 | 说明 |
+|---|---|
+| Kafka 客户端 | 必须 **4.3.x**（根 POM `kafka.version` 单源）。Spring Boot 4.2 BOM 的 4.4.0 会因 `Sanitizer` 被删除导致 `NoClassDefFoundError`；`connect-*` 需与 `kafka-clients` 同版本 |
+| `snapshot.mode` | Debezium 3.x 只认 `no_data` / `recovery`；旧 `schema_only` / `schema_only_recovery` 由 `DebeziumConnectorDefaults` 自动归一 |
+| `database.server.id` | MySQL 连接器必填；缺省按库名派生稳定值，多实例监听同库时应显式指定 |
+| 属性映射 | `db.host/port/username/password/name` 会映射到 `database.*`（仅补齐缺失项）；除 `db.*`/`debezium.*` 外的属性全部透传 |
+| 事件格式 | `record.value()` 是 `{schema,payload}` 信封，解析 `op`/`source`/`before`/`after` 必须取 `payload` |
+| 失败可见性 | 两个包装都挂 completion callback：引擎终止会把 `running` 置 false 并上报错误 |
+| 权限/配置 | 账号需 `REPLICATION SLAVE/CLIENT`，源库 `binlog_format=ROW`、`binlog_row_image=FULL` |
+
+实测证据（194 MySQL 8.0.45）：`PolledDirectoryProbe` 20/20（三类事件 + `before/after` + 位点前移 + 按位点续读不重放 + `drain`/`isRunning`），`PassiveCdcProbe` 19/19（`DataEnvelope` 字段、源→管线映射、`getStatus().position`、`CollectorManager` 编程注册启停）。探针在 `temp/datalake-cdc-probe`。
+
 ---
 
 ## 目录

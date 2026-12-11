@@ -90,6 +90,10 @@
         <maven.resolver.transport.http.version>2.0.0-alpha-2</maven.resolver.transport.http.version>
         <maven.invoker.version>3.3.0</maven.invoker.version>
         <slf4j.version>2.0.20</slf4j.version>
+        <!-- Kafka 客户端版本：不能跟 Spring Boot 4.2 的 4.4.0。
+             Debezium 3.6.3 仍引用 org.apache.kafka.common.utils.Sanitizer（4.4.0 已删除），
+             用 4.4.0 时 CDC 引擎启动即 NoClassDefFoundError；4.3.1 同时满足两者。 -->
+        <kafka.version>4.3.1</kafka.version>
         <!-- ASM：全仓库统一版本，禁止下游硬编码。
              字节码生成实现统一放在 utils-support-asm-starter
              （rule/codegen 表达式编译器、BeanCopier、ProxyFactory），
@@ -1984,8 +1988,39 @@
             <dependency>
                 <groupId>org.apache.kafka</groupId>
                 <artifactId>kafka-clients</artifactId>
-                <!-- 2026-11-22 依赖升级：4.3.1 → 4.4.0（同 major minor，客户端向后兼容） -->
-                <version>4.4.0</version>
+                <!-- 版本由根属性 kafka.version 单源管理：4.4.0 会让 Debezium 3.6.3 启动即
+                     NoClassDefFoundError（Sanitizer 已被移除），故统一 4.3.1 -->
+                <version>${kafka.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>connect-api</artifactId>
+                <version>${kafka.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>connect-runtime</artifactId>
+                <version>${kafka.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>connect-json</artifactId>
+                <version>${kafka.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>connect-file</artifactId>
+                <version>${kafka.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>connect-transforms</artifactId>
+                <version>${kafka.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kafka</groupId>
+                <artifactId>connect</artifactId>
+                <version>${kafka.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.elasticsearch.client</groupId>
@@ -2546,6 +2581,21 @@
                 <groupId>io.debezium</groupId>
                 <artifactId>debezium-connector-mysql</artifactId>
                 <!-- 版本单源：被动采集 CDC 原生连接器，与 debezium-embedded 同版本 -->
+                <version>3.6.3.Final</version>
+            </dependency>
+            <dependency>
+                <groupId>io.debezium</groupId>
+                <artifactId>debezium-connector-postgres</artifactId>
+                <version>3.6.3.Final</version>
+            </dependency>
+            <dependency>
+                <groupId>io.debezium</groupId>
+                <artifactId>debezium-connector-oracle</artifactId>
+                <version>3.6.3.Final</version>
+            </dependency>
+            <dependency>
+                <groupId>io.debezium</groupId>
+                <artifactId>debezium-connector-sqlserver</artifactId>
                 <version>3.6.3.Final</version>
             </dependency>
             <dependency>

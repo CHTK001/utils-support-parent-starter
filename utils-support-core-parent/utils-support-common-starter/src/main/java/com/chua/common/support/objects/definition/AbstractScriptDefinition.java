@@ -142,12 +142,16 @@ public abstract class AbstractScriptDefinition extends AbstractBeanDefinition im
 
         synchronized (hotReloadLock) {
  // 检测脚本源码是否变化，变化则销毁旧 类加载 并断开旧实例引用
-            if (listener.isChange()) {
+            boolean changed = listener.isChange();
+            if (changed) {
                 if (log.isDebugEnabled()) {
                     log.debug("[ScriptDefinition] 检测到脚本源码变更，执行热重载: name={}", getName());
                 }
                 destroyScriptClassLoader();
                 this.scriptInstance = null;
+            } else if (this.scriptInstance != null) {
+                // 源码未变化：复用已缓存实例，避免每次 createInstance 都重新编译并更换 ClassLoader
+                return this.scriptInstance;
             }
 
  // 获取当前 类加载，首次使用时取默认类加载器
@@ -264,6 +268,10 @@ public abstract class AbstractScriptDefinition extends AbstractBeanDefinition im
      * 避免 类加载 成为孤儿对象。</p>
      */
     public void destroyScriptClassLoader() {
+        // 先释放标记器为热重载保留的上一代类加载器（Groovy 的 previousClassLoader 等）
+        if (scriptMarker != null) {
+            scriptMarker.close();
+        }
         ClassLoader classLoader = this.scriptClassLoader.getAndSet(null);
         if (classLoader == null) {
             return;

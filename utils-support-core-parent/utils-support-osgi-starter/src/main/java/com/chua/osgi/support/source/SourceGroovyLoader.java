@@ -1,7 +1,7 @@
 package com.chua.osgi.support.source;
 
 import com.chua.common.support.collection.wrap.Wraps;
-import com.chua.common.support.task.script.ScriptProviders;
+import com.chua.common.support.task.script.ScriptFlow;
 import lombok.extern.slf4j.Slf4j;
 
 import java.nio.file.Files;
@@ -93,7 +93,7 @@ public class SourceGroovyLoader {
      * @return 本轮扩展点声明
      */
     public List<SourceExtensionFactory> load() {
-        if (ScriptProviders.resolve(engine) == null) {
+        if (ScriptFlow.resolve(engine) == null) {
             log.warn("[osgi-source] 脚本引擎 {} 不可用（缺少对应 ScriptProvider 实现），跳过 .groovy 源码",
                     engine);
             return List.of();
@@ -122,7 +122,7 @@ public class SourceGroovyLoader {
     public void unloadAll() {
         for (Path script : loadedScripts) {
             try {
-                ScriptProviders.resolve(engine).unloadScript(script);
+                ScriptFlow.resolve(engine).unloadScript(script);
             } catch (Exception e) {
                 log.debug("[osgi-source] 卸载脚本 {} 失败: {}", script.getFileName(), e.getMessage());
             }
@@ -137,7 +137,7 @@ public class SourceGroovyLoader {
      * @return 扩展点声明列表
      */
     private List<SourceExtensionFactory> loadOne(Path script) {
-        var provider = ScriptProviders.resolve(engine);
+        var provider = ScriptFlow.resolve(engine);
         try {
             if (!provider.loadScript(script)) {
                 log.warn("[osgi-source] 脚本加载失败: {}", script.getFileName());

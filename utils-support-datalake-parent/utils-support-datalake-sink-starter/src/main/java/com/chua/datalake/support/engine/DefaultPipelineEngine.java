@@ -1,5 +1,7 @@
 package com.chua.datalake.support.engine;
 
+import com.chua.common.support.concurrent.dispatcher.ConsumerDispatcherDefinition;
+import com.chua.common.support.concurrent.dispatcher.DispatcherDefinition;
 import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datalake.support.model.DataEnvelope;
@@ -9,6 +11,7 @@ import com.chua.datalake.support.spi.pipeline.PipelineConfig;
 import com.chua.datalake.support.spi.pipeline.PipelineConfig.PipelineStageConfig;
 import com.chua.datalake.support.spi.pipeline.PipelineEngine;
 import com.chua.datalake.support.spi.pipeline.PipelineManager;
+import com.chua.datalake.support.spi.sink.AccessSink;
 import com.chua.datalake.support.spi.sink.DataSink;
 import com.chua.datalake.support.spi.stage.StageProcessor;
 import lombok.extern.slf4j.Slf4j;
@@ -134,6 +137,20 @@ public class DefaultPipelineEngine implements PipelineEngine {
     private final Map<String, CompiledPipeline> sinkCompileCache = new ConcurrentHashMap<>();
 
     /**
+     * 访问型 Sink 的队列订阅：{@code pipelineId#type} → 订阅定义。
+     *
+     * <p>访问型 Sink（{@code AccessSink}：log / statistic / realtime）按契约是队列消费者，
+     * 引擎把信封 publish 到 {@code 管线主题}，由这里的订阅把消息交回 {@code sink.write}；
+     * 存储型 Sink（如 jdbc）仍由引擎直接写，避免把落库也压进队列承担序列化与失败语义变化。</p>
+     */
+    private final Map<String, DispatcherDefinition> accessSubscriptions = new ConcurrentHashMap<>();
+
+    /**
+     * 访问型 Sink 是否走队列（默认开启；无 dispatcher 时自动退回直接写）。
+     */
+    private volatile boolean queueDelivery = true;
+
+    /**
      * 追踪 消息前缀常量（预分配，避免每次 执行 都创建新字符串对象）。
      *
      * <p>原代码：envelope.addTrace("[Sink] written to type=" + type)
@@ -142,6 +159,10 @@ public class DefaultPipelineEngine implements PipelineEngine {
      */
     private static final String TRACE_SINK_OK_PREFIX = "[Sink] written to type=";
     private static final String TRACE_SINK_FAIL_PREFIX = "[Sink][ERROR] "; // 追踪sink失败前缀
+    /**
+     * 访问型 Sink 投递到队列时的追踪前缀
+     */
+    private static final String TRACE_QUEUE_PREFIX = "[Sink][QUEUE] published to "; // 追踪队列投递前缀
     /**
      * 处理段丢弃前缀（过滤未通过、实现抛异常、声明了未注册的实现）
      */
@@ -332,26 +353,30 @@ public class DefaultPipelineEngine implements PipelineEngine {
         }
         CompiledSink[] compiledSinks = compiled.sinks;
 
-        // ── 步骤5：依次执行每个 Sink ────────────────────────────────────
- // 使用预编译的 compiledsink 数组，无 映射 查找开销
+        // ── 步骤5：投递 ────────────────────────────────────────────────
+        // 访问型 Sink（log/statistic/realtime）是队列消费者：引擎把信封 publish 到管线主题，
+        // 由订阅在消费者线程里调 sink.write；存储型 Sink 仍直接写（不把落库压进队列）。
+        boolean queued = queueDelivery && dispatcher != null;
         for (CompiledSink cs : compiledSinks) {
-            try {
-                // 调用 Sink 写入方法：返回 false 即该 Sink 的处理失败（DataSink#write 契约）
-                boolean written = cs.sink.write(envelope, cs.config);
-                if (written) {
- // 追加 追踪 信息（使用预定义常量前缀，减少字符串分配）
-                    envelope.addTrace(TRACE_SINK_OK_PREFIX + cs.type);
-                    // 标记成功状态
-                    envelope.setState(PipelineState.SINK_OK);
-                } else {
-                    // 不抛异常的失败同样要让链路看得见，否则丢数据无从判断
-                    envelope.addTrace(TRACE_SINK_FAIL_PREFIX + cs.type + " write=false");
-                    envelope.setState(PipelineState.SINK_FAIL);
+            if (queued && cs.sink instanceof AccessSink) {
+                continue;
+            }
+            writeToSink(cs, envelope);
+        }
+        if (queued) {
+            for (CompiledSink cs : compiledSinks) {
+                if (!(cs.sink instanceof AccessSink)) {
+                    continue;
                 }
-            } catch (Exception e) {
- // Sink 异常时记录错误 追踪，继续处理后续 Sink（不中断整条管线）
-                envelope.addTrace(TRACE_SINK_FAIL_PREFIX + e.getMessage());
-                envelope.setState(PipelineState.SINK_FAIL);
+                try {
+                    ensureSubscribed(pipelineId, cs);
+                    dispatcher.publish(topicOf(pipelineId), envelope);
+                    envelope.addTrace(TRACE_QUEUE_PREFIX + topicOf(pipelineId));
+                } catch (Exception e) {
+                    // 队列不可用时退回直接写，不能让访问型 Sink 整体失效
+                    envelope.addTrace(TRACE_SINK_FAIL_PREFIX + "queue publish failed: " + e.getMessage());
+                    writeToSink(cs, envelope);
+                }
             }
         }
 
@@ -359,6 +384,68 @@ public class DefaultPipelineEngine implements PipelineEngine {
         // 必须留下判据，否则调用方只能看到 state=null 并误判成"管线不存在"
         if (compiledSinks.length == 0 && compiled.declaredSinks) {
             envelope.addTrace(TRACE_SINK_FAIL_PREFIX + "no sink resolved for pipeline=" + pipelineId);
+            envelope.setState(PipelineState.SINK_FAIL);
+        }
+    }
+
+    /**
+     * 访问型 Sink 是否走队列（默认开启；无 dispatcher 时自动退回直接写）。
+     *
+     * @param enabled true 表示访问型 Sink 通过队列投递
+     */
+    public void setQueueDelivery(boolean enabled) {
+        this.queueDelivery = enabled;
+    }
+
+    /**
+     * 管线主题名：按管线隔离，避免不同管线的访问型 Sink 串流。
+     *
+     * @param pipelineId 管线标识
+     * @return 主题名
+     */
+    private static String topicOf(String pipelineId) {
+        return "datalake-pipeline-" + pipelineId;
+    }
+
+    /**
+     * 确保「管线 + Sink 类型」的队列订阅已建立。
+     *
+     * @param pipelineId 管线标识
+     * @param cs         编译后的 Sink
+     */
+    private void ensureSubscribed(String pipelineId, CompiledSink cs) {
+        String key = pipelineId + "#" + cs.type;
+        accessSubscriptions.computeIfAbsent(key, ignored -> {
+            ConsumerDispatcherDefinition<DataEnvelope> definition = new ConsumerDispatcherDefinition<>(
+                    envelope -> writeToSink(cs, envelope), DataEnvelope.class, List.of(topicOf(pipelineId)));
+            dispatcher.subscribe(definition);
+            log.info("[datalake-pipeline] 访问型 Sink 已订阅队列: pipeline={}, type={}, topic={}",
+                    pipelineId, cs.type, topicOf(pipelineId));
+            return definition;
+        });
+    }
+
+    /**
+     * 写入单个 Sink 并记录状态/痕迹（异常隔离，不中断其它 Sink）。
+     *
+     * @param cs       编译后的 Sink
+     * @param envelope 数据信封
+     */
+    private static void writeToSink(CompiledSink cs, DataEnvelope envelope) {
+        try {
+            // 调用 Sink 写入方法：返回 false 即该 Sink 的处理失败（DataSink#write 契约）
+            boolean written = cs.sink.write(envelope, cs.config);
+            if (written) {
+                envelope.addTrace(TRACE_SINK_OK_PREFIX + cs.type);
+                envelope.setState(PipelineState.SINK_OK);
+            } else {
+                // 不抛异常的失败同样要让链路看得见，否则丢数据无从判断
+                envelope.addTrace(TRACE_SINK_FAIL_PREFIX + cs.type + " write=false");
+                envelope.setState(PipelineState.SINK_FAIL);
+            }
+        } catch (Exception e) {
+            // Sink 异常时记录错误痕迹，继续处理后续 Sink（不中断整条管线）
+            envelope.addTrace(TRACE_SINK_FAIL_PREFIX + e.getMessage());
             envelope.setState(PipelineState.SINK_FAIL);
         }
     }

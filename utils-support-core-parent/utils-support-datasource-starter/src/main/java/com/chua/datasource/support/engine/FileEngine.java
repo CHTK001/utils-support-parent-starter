@@ -4,6 +4,7 @@ import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.file.FileSystem;
 import com.chua.common.support.file.builder.ReadBuilder;
 import com.chua.common.support.file.builder.WriteBuilder;
+import com.chua.common.support.lang.datasource.engine.Engine;
 import com.chua.common.support.lang.datasource.engine.EngineDataSource;
 import com.chua.common.support.lang.datasource.engine.wrapper.DeleteSql;
 import com.chua.common.support.lang.datasource.engine.wrapper.UpdateSql;
@@ -14,10 +15,12 @@ import com.chua.common.support.utils.FileUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.chua.common.support.utils.StringUtils;
@@ -26,12 +29,18 @@ import com.chua.common.support.utils.CollectionUtils;
 /**
  * 文件引擎实现，支持 CSV、Excel、JSON、DBF 等表格文件的 Lambda ORM 查询。
  * <p>
- * 通过 {@link #load(String, String)} 加载文件数据到内存，利用 {@link MemoryWhereParser}
- * 解析 WHERE 条件进行内存过滤，完整支持 lambda查询包装器 / lambda更新包装器 / lambda删除包装器。
+ * 通过 {@link #load(String, String)} 加载表格文件，利用 {@link MemoryWhereParser}
+ * 解析 WHERE 条件，完整支持 lambda 查询包装器 / 更新包装器 / 删除包装器。
  * </p>
  * <p>
  * 支持自动持久化：更新 / 删除 操作默认写回源文件，可通过 {@link #autoPersist(boolean)} 全局关闭，
  * 或通过 {@link #autoPersist(String, boolean)} 按表关闭。也可手动调用 {@link #save(String)} / {@link #saveAll()}。
+ * </p>
+ * <p>
+ * <b>冷热分离（可选）</b>：默认 10 万行以内的文件整表进内存；达到 {@link #autoSegmentThreshold(long)}
+ * 阈值（或用 {@link #segmentStore(boolean)} 显式开启）后改为「热行内存 + {@code <源文件>.d/part-*.jsonl} 分片」：
+ * 插入只追加、更新/删除只重写命中段、查询逐段流式扫描，常驻内存从「整表」降到「一个段」。
+ * 分段模式下源文件只是首次导入的种子，需要同步回去用 {@link #export(String)}。
  * </p>
  *
  * <pre>{@code
@@ -52,9 +61,6 @@ import com.chua.common.support.utils.CollectionUtils;
  *
  * // 删除（自动写回 user.csv）
  * engine.delete(User.class)
- *     .eq(User::getId, 1L)
- *     .remove();
- * }</pre>gine.delete(User.class)
  *     .eq(User::getId, 1L)
  *     .remove();
  * }</pre>
@@ -89,11 +95,23 @@ public class FileEngine extends AbstractEngine {
         String fileType; // 文件类型
         boolean autoPersist; // autopersist
         /**
+         * 加载时使用的数据源名称。
+         * <p>实体表名（如 {@code Row → row}）常与加载名（如 {@code users}）不一致，
+         * 写入/写回必须回到「这个」列表，否则会写到另一张影子表、把源文件截断。</p>
+         */
+        String name;
+        /**
          * 加载时识别出的列顺序，写回时固定表头。
          * <p>为空表写回时没有行可以推断列，必须靠它保留表头，
          * 否则文件会被清成 0 字节，下次 load 连列名都没有。</p>
          */
         List<String> columns;
+
+        /**
+         * 分片存储（非 null 表示该表走分段模式：冷数据在 {@code <源文件>.d/part-*.jsonl}，
+         * 内存只保留未落盘热行）。
+         */
+        FileSegmentStore store;
 
         /**
          * Table Meta
@@ -107,6 +125,15 @@ public class FileEngine extends AbstractEngine {
             this.fileType = fileType;
             this.autoPersist = autoPersist;
         }
+
+        /**
+         * 是否走分段模式。
+         *
+         * @return true 表示该表的数据在分片目录而非内存
+         */
+        boolean segmented() {
+            return store != null;
+        }
     }
 
     /**
@@ -118,6 +145,93 @@ public class FileEngine extends AbstractEngine {
      * 默认自动持久化开关
      */
     private boolean defaultAutoPersist = true;
+
+    /**
+     * 自动切换分段模式的行数阈值：源文件行数达到该值即以分片段承载，
+     * 不再把整表常驻内存。≤0 关闭自动切换（只按 {@link #segmentStore(boolean)} 显式开启）。
+     * <p>默认 10 万行——低于此值的文件行为与历史版本完全一致。</p>
+     */
+    private long autoSegmentThreshold = FileSegmentStore.DEFAULT_AUTO_SEGMENT_THRESHOLD;
+
+    /**
+     * 显式开启分段模式（对所有后续 load 的表生效）
+     */
+    private boolean segmentEnabled;
+
+    /**
+     * 每段行数
+     */
+    private int rowsPerSegment = FileSegmentStore.DEFAULT_ROWS_PER_SEGMENT;
+
+    /**
+     * 定时刷盘间隔（毫秒，≤0 表示不定时刷、只在显式 flush/close 时落盘）
+     */
+    private long flushIntervalMs = FileSegmentStore.DEFAULT_FLUSH_INTERVAL_MS;
+
+    /**
+     * 每次写入立即落盘（实时持久化；代价是每批一次文件写）
+     */
+    private boolean syncOnWrite;
+
+    // ==================== 分段存储配置 ====================
+
+    /**
+     * 开启/关闭分段模式（对后续 {@code load} 的表生效）。
+     *
+     * <p>开启后：整表不再常驻内存——冷数据落在 {@code <源文件>.d/part-*.jsonl}，
+     * 内存只保留未落盘热行；写入是追加 + 定时/即时刷盘，不再每次整表重写。</p>
+     *
+     * @param enabled 是否开启
+     * @return 当前引擎实例
+     */
+    public FileEngine segmentStore(boolean enabled) {
+        this.segmentEnabled = enabled;
+        return this;
+    }
+
+    /**
+     * 自动切换分段模式的行数阈值。
+     *
+     * @param rows 行数阈值，≤0 关闭自动切换
+     * @return 当前引擎实例
+     */
+    public FileEngine autoSegmentThreshold(long rows) {
+        this.autoSegmentThreshold = rows;
+        return this;
+    }
+
+    /**
+     * 每段行数（越小越省内存、段越多；越大则单段扫描更快）。
+     *
+     * @param rows 每段行数，≤0 用默认值
+     * @return 当前引擎实例
+     */
+    public FileEngine rowsPerSegment(int rows) {
+        this.rowsPerSegment = rows > 0 ? rows : FileSegmentStore.DEFAULT_ROWS_PER_SEGMENT;
+        return this;
+    }
+
+    /**
+     * 定时刷盘间隔。
+     *
+     * @param millis 间隔毫秒，≤0 表示不定时刷（只在显式 flush/close 时落盘）
+     * @return 当前引擎实例
+     */
+    public FileEngine flushInterval(long millis) {
+        this.flushIntervalMs = millis;
+        return this;
+    }
+
+    /**
+     * 是否每次写入立即落盘（实时持久化）。
+     *
+     * @param sync true 表示每条写入即刷盘
+     * @return 当前引擎实例
+     */
+    public FileEngine syncOnWrite(boolean sync) {
+        this.syncOnWrite = sync;
+        return this;
+    }
 
     // ==================== 加载 ====================
 
@@ -169,6 +283,13 @@ public class FileEngine extends AbstractEngine {
     @SuppressWarnings("unchecked")
     public <T> FileEngine load(String name, File file, String type) {
         String resolved = resolveSupportedType(file, type);
+        TableMeta meta = new TableMeta(file, resolved, defaultAutoPersist);
+
+        // 磁盘上已有分片段目录：直接沿用，不再把整个文件解析进内存
+        if (FileSegmentStore.hasSegments(file)) {
+            attachSegmentStore(meta, name, null);
+            return finishLoad(name, meta);
+        }
 
         FileSystem fs = FileSystem.create(resolved);
         ReadBuilder reader = fs.read(file);
@@ -179,14 +300,66 @@ public class FileEngine extends AbstractEngine {
         List<Map<String, Object>> rows = (List<Map<String, Object>>) result;
         rows = normalizeEmptyStrings(rows);
 
-        TableMeta meta = new TableMeta(file, resolved, defaultAutoPersist);
         // 记录列顺序：空表写回时必须靠它保留表头
         if (!rows.isEmpty()) {
             meta.columns = new ArrayList<>(rows.getFirst().keySet());
         }
-        tableMetas.put(name, meta);
 
-        dataStores.put(name, Wraps.list(rows));
+        if (shouldSegment(rows.size())) {
+            attachSegmentStore(meta, name, rows);
+        } else {
+            tableMetas.put(name, meta);
+            dataStores.put(name, Wraps.list(rows));
+        }
+        return finishLoad(name, meta);
+    }
+
+    /**
+     * 是否应走分段模式（显式开启，或行数达到自动阈值）。
+     *
+     * @param rows 源文件行数
+     * @return true 表示以分片目录承载
+     */
+    private boolean shouldSegment(int rows) {
+        return segmentEnabled || (autoSegmentThreshold > 0 && rows >= autoSegmentThreshold);
+    }
+
+    /**
+     * 挂载分片存储：成功后该表由 {@code <源文件>.d/part-*.jsonl} 承载，
+     * 内存只留未落盘热行。
+     *
+     * @param meta 表元数据
+     * @param name 数据源名称
+     * @param rows 首次导入的行（目录已存在时传 null）
+     */
+    private void attachSegmentStore(TableMeta meta, String name, List<Map<String, Object>> rows) {
+        meta.name = name;
+        try {
+            FileSegmentStore store = FileSegmentStore.open(meta.file, meta.columns, rows,
+                    rowsPerSegment, flushIntervalMs, syncOnWrite);
+            meta.store = store;
+            if (meta.columns == null || meta.columns.isEmpty()) {
+                meta.columns = new ArrayList<>(store.columns());
+            }
+            tableMetas.put(name, meta);
+            // 分段表不在内存保留整表；空列表用于标识「表已挂载」而非「未加载」
+            dataStores.put(name, Wraps.list());
+        } catch (IOException e) {
+            throw new IllegalStateException("打开分片存储失败: " + meta.file.getAbsolutePath(), e);
+        }
+    }
+
+    /**
+     * 加载收尾：登记默认数据源名。
+     *
+     * @param name 数据源名称
+     * @param meta 表元数据
+     * @param <T>  实体类型
+     * @return 当前引擎实例
+     */
+    private <T> FileEngine finishLoad(String name, TableMeta meta) {
+        meta.name = name;
+        tableMetas.putIfAbsent(name, meta);
         if (defaultDataSourceName == null) {
             defaultDataSourceName = name;
         }
@@ -215,12 +388,15 @@ public class FileEngine extends AbstractEngine {
         if (CollectionUtils.isNotEmpty(normalized)) {
             meta.columns = new ArrayList<>(normalized.getFirst().keySet());
         }
-        tableMetas.put(name, meta);
-        dataStores.put(name, Wraps.list(normalized == null ? List.of() : normalized));
-        if (defaultDataSourceName == null) {
-            defaultDataSourceName = name;
+
+        List<Map<String, Object>> safeRows = normalized == null ? List.of() : normalized;
+        if (FileSegmentStore.hasSegments(file) || shouldSegment(safeRows.size())) {
+            attachSegmentStore(meta, name, safeRows);
+        } else {
+            tableMetas.put(name, meta);
+            dataStores.put(name, Wraps.list(safeRows));
         }
-        return this;
+        return finishLoad(name, meta);
     }
 
     /**
@@ -299,6 +475,12 @@ public class FileEngine extends AbstractEngine {
         if (meta == null) {
             return;
         }
+        if (meta.segmented()) {
+            // 分段表的数据已经在分片段里：这里的「保存」= 把热行刷盘，
+            // 不再整表重写源文件（那正是历史上的写放大来源）。
+            meta.store.flush();
+            return;
+        }
 
         List<?> raw = resolveDataStore(name);
         if (raw == null || raw.isEmpty()) {
@@ -321,14 +503,54 @@ public class FileEngine extends AbstractEngine {
      * @return resolveMeta的结果
      */
     private TableMeta resolveMeta(String name) {
-        TableMeta meta = tableMetas.get(name);
+        if (tableMetas.isEmpty()) {
+            return null;
+        }
+        TableMeta meta = name == null ? null : tableMetas.get(name);
         if (meta == null && defaultDataSourceName != null) {
             meta = tableMetas.get(defaultDataSourceName);
         }
-        if (meta == null && !tableMetas.isEmpty()) {
+        if (meta == null) {
             meta = tableMetas.values().iterator().next();
         }
         return meta;
+    }
+
+    /**
+     * 取实体类对应的表元数据（兼容「加载名」与「实体表名」不一致）。
+     *
+     * @param entityClass 实体类
+     * @return 表元数据，null 表示没有已加载的表
+     */
+    private TableMeta metaOf(Class<?> entityClass) {
+        if (tableMetas.isEmpty() || entityClass == null) {
+            return null;
+        }
+        String table = getTableName(entityClass);
+        TableMeta meta = tableMetas.get(table);
+        return meta != null ? meta : resolveMeta(table);
+    }
+
+    /**
+     * 取实体类对应的分片存储（非分段表返回 null）。
+     *
+     * @param entityClass 实体类
+     * @return 分片存储，null 表示该表走内存模式
+     */
+    private FileSegmentStore storeOf(Class<?> entityClass) {
+        TableMeta meta = metaOf(entityClass);
+        return meta == null ? null : meta.store;
+    }
+
+    /**
+     * 取表名对应的分片存储（非分段表返回 null）。
+     *
+     * @param table 表名
+     * @return 分片存储，null 表示该表走内存模式
+     */
+    private FileSegmentStore storeOfTable(String table) {
+        TableMeta meta = resolveMeta(table);
+        return meta == null ? null : meta.store;
     }
 
     /**
@@ -368,6 +590,131 @@ public class FileEngine extends AbstractEngine {
         }
     }
 
+    /**
+     * 把所有分段表的热行刷盘。
+     */
+    public void flushAll() {
+        for (TableMeta meta : tableMetas.values()) {
+            if (meta.segmented()) {
+                meta.store.flush();
+            }
+        }
+    }
+
+    /**
+     * 把分段表的全部数据导出回源文件（一次性整表写出）。
+     *
+     * <p>分段模式下源文件只是「首次导入的种子」，日常读写都走分片段；
+     * 需要把最新数据同步回源文件（交给只认原文件的工具）时才调用本方法。
+     * 导出需要把整表读成列表，内存开销随表大小线性增长，请按需调用。</p>
+     *
+     * @param name 表名
+     */
+    @SuppressWarnings("unchecked")
+    public void export(String name) {
+        TableMeta meta = resolveMeta(name);
+        if (meta == null) {
+            return;
+        }
+        if (!meta.segmented()) {
+            save(name);
+            return;
+        }
+        List<Map<String, Object>> rows = materialize(meta);
+        writeFile(meta, rows);
+    }
+
+    /**
+     * 把所有分段表的数据导出回各自源文件。
+     */
+    public void exportAll() {
+        for (String name : tableMetas.keySet()) {
+            export(name);
+        }
+    }
+
+    /**
+     * 关闭引擎：先刷盘并关闭全部分片存储（停后台刷盘线程），再走基类收尾。
+     */
+    @Override
+    public void close() {
+        for (TableMeta meta : tableMetas.values()) {
+            if (meta.store != null) {
+                try {
+                    meta.store.close();
+                } catch (RuntimeException e) {
+                    log.warn("[file-engine] 关闭分片存储失败: {}, cause={}",
+                            meta.file == null ? null : meta.file.getAbsolutePath(), e.getMessage());
+                }
+            }
+        }
+        super.close();
+    }
+
+    /**
+     * 卸载数据源：关闭分片存储（把热行刷盘并停掉后台线程）并移除表登记。
+     *
+     * <p>基类只处理 {@code addDataSource} 注册的数据源，文件表挂在 {@code tableMetas} 上，
+     * 不覆写的话「卸载」是空操作：热行不刷盘、刷盘线程也不会退出。
+     * 只卸载内存视图，磁盘上的 {@code .d/} 段目录保留，可再次 {@code load} 回来。</p>
+     *
+     * @param name 数据源名称
+     * @return 当前引擎实例
+     */
+    @Override
+    public Engine removeDataSource(String name) {
+        if (name == null) {
+            throw new IllegalArgumentException("数据源名称不能为空");
+        }
+        TableMeta meta = tableMetas.remove(name);
+        TableMeta aliased = null;
+        if (meta == null && tableMetas.size() == 1) {
+            // 只有一张表时才回落到它（实体表名与加载名不一致的常见情形）；多表时不猜
+            String only = tableMetas.keySet().iterator().next();
+            aliased = tableMetas.remove(only);
+            if (aliased != null) {
+                meta = aliased;
+                dataStores.remove(only);
+            }
+        }
+        if (meta != null && meta.store != null) {
+            try {
+                meta.store.close();
+            } catch (RuntimeException e) {
+                log.warn("[file-engine] 卸载时关闭分片存储失败: {}, cause={}",
+                        meta.file == null ? null : meta.file.getAbsolutePath(), e.getMessage());
+            }
+        }
+        if (aliased != null && meta != null && meta.store != null) {
+            try {
+                meta.store.close();
+            } catch (RuntimeException e) {
+                log.warn("[file-engine] 卸载时关闭分片存储失败: {}, cause={}",
+                        meta.file == null ? null : meta.file.getAbsolutePath(), e.getMessage());
+            }
+        }
+        dataStores.remove(name);
+        if (name.equals(defaultDataSourceName)) {
+            defaultDataSourceName = tableMetas.isEmpty() ? null : tableMetas.keySet().iterator().next();
+        }
+        return super.removeDataSource(name);
+    }
+
+    /**
+     * 把一张分段表的全部行读成列表（冷数据逐段读、读完即释放）。
+     *
+     * @param meta 表元数据
+     * @return 全部行
+     */
+    private List<Map<String, Object>> materialize(TableMeta meta) {
+        List<Map<String, Object>> rows = Wraps.list();
+        if (meta == null || !meta.segmented()) {
+            return rows;
+        }
+        meta.store.scan(null, 0, 0, null, (raw, out) -> rows.add(raw));
+        return rows;
+    }
+
     // ==================== 查询 ====================
 
     /**
@@ -383,6 +730,10 @@ public class FileEngine extends AbstractEngine {
     @Override
     @SuppressWarnings("unchecked")
     protected <T> List<T> executeNewQuery(String where, Object[] args, Class<T> clazz, int limit, int offset) {
+        FileSegmentStore store = storeOf(clazz);
+        if (store != null) {
+            return segmentQuery(store, where, args, clazz, limit, offset);
+        }
         List<T> data = getData(clazz);
         if (data.isEmpty()) {
             return data;
@@ -400,6 +751,75 @@ public class FileEngine extends AbstractEngine {
     }
 
     /**
+     * 分段表查询：逐段流式扫描，命中行即时转实体并收集，
+     * 全程只把「本次结果」留在内存，不加载整表。
+     *
+     * @param store  分片存储
+     * @param where  WHERE 条件（null/空 表示全表）
+     * @param args   WHERE 绑定参数
+     * @param clazz  实体类型
+     * @param limit  最大命中行数（≤0 不限）
+     * @param offset 跳过命中行数
+     * @param <T>    实体类型
+     * @return 结果
+     */
+    private <T> List<T> segmentQuery(FileSegmentStore store, String where, Object[] args,
+                                     Class<T> clazz, int limit, int offset) {
+        Predicate<Object> predicate = compileWhere(where, args);
+        RowEvaluator<T> evaluator = new RowEvaluator<>(clazz);
+        List<T> out = Wraps.list();
+        store.scan(
+                predicate == null ? null : row -> predicate.test(evaluator.entity(row)),
+                limit, offset, null,
+                (row, ignored) -> out.add(evaluator.entity(row)));
+        return out;
+    }
+
+    /**
+     * 编译 WHERE 谓词，空条件返回 null（表示全命中）。
+     *
+     * @param where WHERE 子句
+     * @param args  绑定参数
+     * @return 谓词，null 表示无过滤
+     */
+    private static Predicate<Object> compileWhere(String where, Object[] args) {
+        if (StringUtils.isBlank(where)) {
+            return null;
+        }
+        List<Object> params = args == null ? Collections.emptyList() : Arrays.asList(args);
+        return new MemoryWhereParser().parse(where, params);
+    }
+
+    /**
+     * 行求值器：同一行的「谓词判定」与「结果输出」复用同一次 Map→实体 转换。
+     *
+     * @param <T> 实体类型
+     */
+    private static final class RowEvaluator<T> {
+        /**
+         * 目标实体类型
+         */
+        private final Class<T> clazz;
+        /**
+         * 上一次转换的行引用与结果
+         */
+        private Map<String, Object> lastRow;
+        private T lastEntity;
+
+        private RowEvaluator(Class<T> clazz) {
+            this.clazz = clazz;
+        }
+
+        private T entity(Map<String, Object> row) {
+            if (row != lastRow) {
+                lastRow = row;
+                lastEntity = mapToEntity(row, clazz);
+            }
+            return lastEntity;
+        }
+    }
+
+    /**
      * 获取指定实体类对应的数据列表，并在首次访问时将 列表&lt;映射&gt; 惰性转换为 列表&lt;T&gt;。
      * <p>
      * 转换后 数据存储 中存储实体对象，后续 更新 / 删除 的 入-内存 操作可直接使用 getter/setter。
@@ -410,6 +830,17 @@ public class FileEngine extends AbstractEngine {
     @Override
     @SuppressWarnings("unchecked")
     protected <T> List<T> getData(Class<T> entityClass) {
+        TableMeta segmented = metaOf(entityClass);
+        if (segmented != null && segmented.segmented()) {
+            // 分段表：只返回本次读到的实体副本，绝不写回 dataStores
+            List<Map<String, Object>> rows = materialize(segmented);
+            List<T> entities = Wraps.list(rows.size());
+            for (Map<String, Object> row : rows) {
+                entities.add(mapToEntity(row, entityClass));
+            }
+            return entities;
+        }
+
         String tableName = getTableName(entityClass);
         String storeKey = tableName;
         List<?> data = dataStores.get(tableName);
@@ -448,8 +879,138 @@ public class FileEngine extends AbstractEngine {
         return (List<T>) data;
     }
 
-    // ==================== 更新 / 删除（自动持久化） ====================
+    // ==================== 插入 / 整体写入（分段模式直接追加） ====================
 
+    /**
+     * 插入单个实体。
+     *
+     * <p>实体表名（{@code Row → row}）与加载名（{@code users}）常不一致，
+     * 因此这里统一解析到「加载时那张表」再写：分段表追加到分片，内存表追加到同一行列表。
+     * 否则会写到另一张影子表，{@code save} 再把影子表整表写回源文件 —— 源文件被截断。</p>
+     *
+     * @param entityClass 实体类类型
+     * @param entity      待插入实体
+     * @param <T>         实体类型
+     * @return 影响行数
+     */
+    @Override
+    public <T> int insert(Class<T> entityClass, T entity) {
+        if (entity == null) {
+            throw new IllegalArgumentException("待插入实体不能为空");
+        }
+        return insertBatch(entityClass, List.of(entity));
+    }
+
+    /**
+     * 批量插入：统一写入「加载时那张表」（分段表追加到分片，内存表追加到同一行列表）。
+     *
+     * @param entityClass 实体类类型
+     * @param entities    待插入实体列表
+     * @param <T>         实体类型
+     * @return 影响行数
+     */
+    @Override
+    public <T> int insertBatch(Class<T> entityClass, List<T> entities) {
+        if (entityClass == null) {
+            throw new IllegalArgumentException("实体类不能为空");
+        }
+        if (CollectionUtils.isEmpty(entities)) {
+            return 0;
+        }
+        ensureOpen("批量插入 " + getTableName(entityClass));
+        for (T entity : entities) {
+            if (entity == null) {
+                throw new IllegalArgumentException("待插入实体列表中存在 null 元素");
+            }
+        }
+        TableMeta meta = metaOf(entityClass);
+        if (meta == null) {
+            return super.insertBatch(entityClass, entities);
+        }
+        if (meta.segmented()) {
+            // 一次批量追加：实时持久化下也只是一次落盘，不是每行一次文件开闭
+            List<Map<String, Object>> rows = Wraps.list(entities.size());
+            for (T entity : entities) {
+                rows.add(toRow(entity));
+            }
+            meta.store.appendAll(rows);
+            return entities.size();
+        }
+        List<Object> target = rowStoreOf(meta);
+        for (T entity : entities) {
+            target.add(toRow(entity));
+        }
+        afterMemoryInsert(entityClass, entities.size());
+        return entities.size();
+    }
+
+    /**
+     * 取「加载时那张表」的可变行列表（不新建影子表）。
+     *
+     * @param meta 表元数据
+     * @return 可变行列表
+     */
+    @SuppressWarnings("unchecked")
+    private List<Object> rowStoreOf(TableMeta meta) {
+        String key = meta.name != null ? meta.name : defaultDataSourceName;
+        if (key == null) {
+            key = "default";
+        }
+        List<Object> rows = (List<Object>) dataStores.get(key);
+        if (rows == null) {
+            rows = Wraps.list();
+            dataStores.put(key, rows);
+        }
+        return rows;
+    }
+
+    /**
+     * 整体写入：分段表清空后按段大小重新切段（不会常驻内存）。
+     *
+     * @param name 表名
+     * @param data 行数据（实体或 Map）
+     * @param <T>  数据类型
+     * @return 当前引擎实例
+     */
+    @Override
+    public <T> Engine store(String name, List<T> data) {
+        FileSegmentStore store = storeOfTable(name);
+        if (store == null) {
+            return super.store(name, data);
+        }
+        ensureOpen("写入分段表 " + name);
+        List<Map<String, Object>> rows = Wraps.list();
+        if (data != null) {
+            for (T item : data) {
+                if (item instanceof Map<?, ?> map) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> row = (Map<String, Object>) map;
+                    rows.add(row);
+                } else if (item != null) {
+                    rows.add(toRow(item));
+                }
+            }
+        }
+        store.replaceAll(rows);
+        if (defaultDataSourceName == null) {
+            defaultDataSourceName = name;
+        }
+        return this;
+    }
+
+    /**
+     * 实体摊平为「列名 → 值」的有序映射（列序按声明顺序，父类字段在前）。
+     *
+     * @param entity 实体实例
+     * @return 列值映射
+     */
+    private Map<String, Object> toRow(Object entity) {
+        Map<String, Object> row = Wraps.linkedMap();
+        collectFields(entity, entity.getClass(), row);
+        return row;
+    }
+
+    // ==================== 更新 / 删除（自动持久化） ====================
     /**
      * 执行更新
      *
@@ -459,11 +1020,48 @@ public class FileEngine extends AbstractEngine {
     @Override
     @SuppressWarnings("unchecked")
     public <T> int executeUpdate(UpdateSql<T> sql) {
+        FileSegmentStore store = storeOf(sql.entityClass());
+        if (store != null) {
+            Object[] args = sql.params() == null ? new Object[0] : sql.params().toArray(new Object[0]);
+            return interceptUpdate(sql.whereClause(), args, () -> updateSegment(store, sql));
+        }
         int rows = super.executeUpdate(sql);
         if (rows > 0) {
             persistIfAuto(sql.entityClass());
         }
         return rows;
+    }
+
+    /**
+     * 分段表更新：只重写「有命中行」的段，未命中的段原样跳过。
+     *
+     * @param store 分片存储
+     * @param sql   更新信息
+     * @param <T>   实体类型
+     * @return 影响行数
+     */
+    private <T> int updateSegment(FileSegmentStore store, UpdateSql<T> sql) {
+        if (!sql.hasSet()) {
+            return 0;
+        }
+        List<Object> params = sql.params() == null ? Collections.emptyList() : sql.params();
+        int[] paramIdx = new int[]{0};
+        Map<String, Object> setValues = parseSetClause(sql.setClause(), params, paramIdx);
+        if (setValues.isEmpty()) {
+            return 0;
+        }
+        int setParamCount = paramIdx[0];
+        List<Object> whereParams = params.size() > setParamCount
+                ? params.subList(setParamCount, params.size())
+                : Collections.emptyList();
+        Class<T> clazz = sql.entityClass();
+        Predicate<Object> predicate = sql.hasWhere()
+                ? new MemoryWhereParser().parse(sql.whereClause(), Wraps.list(whereParams))
+                : null;
+        RowEvaluator<T> evaluator = new RowEvaluator<>(clazz);
+        return store.update(
+                predicate == null ? null : row -> predicate.test(evaluator.entity(row)),
+                row -> row.putAll(setValues));
     }
 
     /**
@@ -475,11 +1073,35 @@ public class FileEngine extends AbstractEngine {
     @Override
     @SuppressWarnings("unchecked")
     public <T> int executeDelete(DeleteSql<T> sql) {
+        FileSegmentStore store = storeOf(sql.entityClass());
+        if (store != null) {
+            Object[] args = sql.params() == null ? new Object[0] : sql.params().toArray(new Object[0]);
+            return interceptUpdate(sql.whereClause(), args, () -> deleteSegment(store, sql));
+        }
         int rows = super.executeDelete(sql);
         if (rows > 0) {
             persistIfAuto(sql.entityClass());
         }
         return rows;
+    }
+
+    /**
+     * 分段表删除：只重写「有命中行」的段，删空的段直接移除。
+     *
+     * @param store 分片存储
+     * @param sql   删除信息
+     * @param <T>   实体类型
+     * @return 删除行数
+     */
+    private <T> int deleteSegment(FileSegmentStore store, DeleteSql<T> sql) {
+        if (!sql.hasWhere()) {
+            return 0;
+        }
+        List<Object> params = sql.params() == null ? Collections.emptyList() : sql.params();
+        Class<T> clazz = sql.entityClass();
+        Predicate<Object> predicate = new MemoryWhereParser().parse(sql.whereClause(), Wraps.list(params));
+        RowEvaluator<T> evaluator = new RowEvaluator<>(clazz);
+        return store.remove(row -> predicate.test(evaluator.entity(row)));
     }
 
     // ==================== 原生 SQL（AST → 行引用 + 自动持久化） ====================
@@ -502,7 +1124,10 @@ public class FileEngine extends AbstractEngine {
         }
         Object[] args = params == null ? new Object[0] : params;
         String table = extractTable(sql);
-        List<?> rows = dataStores.getOrDefault(table, Collections.emptyList());
+        FileSegmentStore store = storeOfTable(table);
+        List<?> rows = store != null
+                ? materialize(resolveMeta(table))
+                : dataStores.getOrDefault(table, Collections.emptyList());
         return interceptQuery(sql, args, () -> new MemorySqlParser().executeQuery(sql, rows, args));
     }
 
@@ -556,6 +1181,22 @@ public class FileEngine extends AbstractEngine {
         return interceptUpdate(sql, args, () -> {
             var plan = new MemorySqlParser().parseDml(sql);
             List<Object> plist = Arrays.asList(args);
+            FileSegmentStore store = storeOfTable(plan.table());
+            if (store != null) {
+                // 分段表：原生 DML 需要完整行集，这里按段读入一次性执行后整体重写分片
+                List<Object> rows = new ArrayList<>(materialize(resolveMeta(plan.table())));
+                int affected = MemorySqlAst.executeDml(plan, plist, () -> rows);
+                if (affected > 0) {
+                    List<Map<String, Object>> after = Wraps.list(rows.size());
+                    for (Object row : rows) {
+                        if (row instanceof Map<?, ?> map) {
+                            after.add((Map<String, Object>) map);
+                        }
+                    }
+                    store.replaceAll(after);
+                }
+                return affected;
+            }
             List<Object> rows = resolveMutableRows(plan.table());
             int affected = MemorySqlAst.executeDml(plan, plist, () -> rows);
             if (affected > 0) {
@@ -704,7 +1345,7 @@ public class FileEngine extends AbstractEngine {
          * @return 映射转为实体的结果
          */
 @SuppressWarnings("unchecked")
-    private <T> T mapToEntity(Map<String, Object> map, Class<T> clazz) {
+    private static <T> T mapToEntity(Map<String, Object> map, Class<T> clazz) {
         try {
             T instance = ReflectUtils.instantiate(clazz);
             for (Map.Entry<String, Object> entry : map.entrySet()) {
@@ -769,7 +1410,7 @@ public class FileEngine extends AbstractEngine {
      * @param field 字段
      * @param value 值
      */
-    private void setFieldValue(Object obj, String field, Object value) {
+    private static void setFieldValue(Object obj, String field, Object value) {
         MethodCache.setValue(obj, field, value);
     }
 

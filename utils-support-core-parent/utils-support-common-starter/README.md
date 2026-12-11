@@ -2616,7 +2616,7 @@ String back = sql.generate(tree);
 | 表达式 AST | `ExpressionParser`：`sql`、`cypher`、`lucene`、`expr`（正反向解析） |
 | 表达式求值 | `expression.ExpressionResolver`（SPI `default`） |
 | 脚本执行 | `task.script.ScriptFlow.of("java")` / `of("python")`，`execute(Path, context)` / `executeBatch(Path, context)` |
-| 脚本提供者 | `ScriptProvider`：`java`、`python`；`ScriptProviders.engines()` 查询可用引擎 |
+| 脚本提供者 | `ScriptProvider`：`java`、`python`、`groovy`、`shell`、`node`、`powershell`、`php`、`kotlin`；`ScriptFlow.engines()` 查询可用引擎 |
 | CLI 工具 | `lang.cmd.CliTool`：`tshark`、`aria2c`、`nvidia-smi`；`Cmd` / `Commands` 注册自定义命令 |
 
 ### 13.4 二维码与条码

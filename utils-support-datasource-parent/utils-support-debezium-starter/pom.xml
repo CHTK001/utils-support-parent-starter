@@ -32,10 +32,23 @@
             <groupId>io.debezium</groupId>
             <artifactId>debezium-embedded</artifactId>
         </dependency>
-        <!-- 原生 CDC 连接器实现：没有它 Debezium Engine 找不到 connector.class -->
+        <!-- 原生 CDC 连接器实现：MySQL / PostgreSQL / Oracle / SQL Server；
+             按源库类型选择，未用到的 connector 由 Maven 依赖收敛 -->
         <dependency>
             <groupId>io.debezium</groupId>
             <artifactId>debezium-connector-mysql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.debezium</groupId>
+            <artifactId>debezium-connector-postgres</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.debezium</groupId>
+            <artifactId>debezium-connector-oracle</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.debezium</groupId>
+            <artifactId>debezium-connector-sqlserver</artifactId>
         </dependency>
     </dependencies>
 </project>

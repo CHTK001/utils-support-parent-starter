@@ -1,2 +1,0 @@
-com.chua.common.support.task.script.ScriptProvider=\
-  com.chua.groovy.support.script.GroovyScriptProvider

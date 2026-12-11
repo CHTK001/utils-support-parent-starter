@@ -56,7 +56,7 @@ public record SpeedTestResult(String ip,
         if (bitsPerSecond < 0 || lossPercent < 0 || lossPercent > 100) {
             throw new IllegalArgumentException("数值域非法");
         }
-        if ((status != SpeedTestStatus.SUCCESS) != (error == null)) {
+        if ((status == SpeedTestStatus.SUCCESS) != (error == null)) {
             throw new IllegalArgumentException("status 与 error 必须一致");
         }
     }

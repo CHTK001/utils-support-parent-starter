@@ -43,7 +43,7 @@ package "utils-support-common-starter\n(com.chua.common.support.taskdistribution
     rectangle "DispatchStrategy\n(strategy/)" as DST
 }
 
-package "spring-support-taskdistribution-starter" {
+package "spring-support-asynctask-starter\n(taskdistribution 子包)" {
     rectangle "TaskDistributionAutoConfiguration" as AC
     rectangle "TaskDistributionProperties\n(@ConfigurationProperties)" as PROP
     rectangle "TaskDistributionController\n(/v2/taskdistribution)" as CTRL
@@ -415,7 +415,7 @@ skinparam backgroundColor #FEFEFE
 
 database "MySQL / H2 / PostgreSQL" as DB
 
-package "spring-support-taskdistribution-starter" {
+package "spring-support-asynctask-starter\n(taskdistribution 子包)" {
     [DbTaskStore] --> [TaskStoreMapper]
     [TaskStoreMapper] --> [SysTaskStore]
 }

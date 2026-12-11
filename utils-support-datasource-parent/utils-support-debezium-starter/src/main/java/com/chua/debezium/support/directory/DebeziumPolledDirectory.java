@@ -10,6 +10,7 @@ import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datasource.support.config.debezium.DebeziumConnectorConfig;
 import com.chua.datasource.support.config.debezium.DebeziumEnvironmentSetup;
 import com.chua.debezium.support.collector.DebeziumOffsetStore;
+import com.chua.debezium.support.environment.DebeziumConnectorDefaults;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.debezium.engine.ChangeEvent;
 import io.debezium.engine.DebeziumEngine;
@@ -73,7 +74,12 @@ public class DebeziumPolledDirectory implements PolledDirectory {
     /**
      * 续读起点（file:pos / LSN），可为空
      */
-    private final String startPosition;
+    private volatile String startPosition;
+
+    /**
+     * 运行标记
+     */
+    private volatile boolean running;
 
     /**
      * 位点存储
@@ -125,6 +131,16 @@ public class DebeziumPolledDirectory implements PolledDirectory {
     @Override
     public void addListener(PolledListener listener) {
         listeners.add(listener);
+    }
+
+    @Override
+    public void seedPosition(String position) {
+        this.startPosition = position;
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
     }
 
     /**
@@ -183,12 +199,15 @@ public class DebeziumPolledDirectory implements PolledDirectory {
         }
 
         if (connectorClass == null) {
-            connectorClass = "io.debezium.connector.mysql.MySqlConnector";
-            props.setProperty("database.hostname", environment.getString("db.host", "localhost"));
-            props.setProperty("database.port", environment.getString("db.port", "3306"));
-            props.setProperty("database.user", environment.getString("db.username", "root"));
-            props.setProperty("database.password", environment.getString("db.password", ""));
-            props.setProperty("database.include.list", environment.getString("db.name", listenPath));
+            String byType = connectorType == null || connectorType.isBlank()
+                    ? DebeziumConnectorDefaults.connectorClassFor("mysql")
+                    : DebeziumConnectorDefaults.connectorClassFor(connectorType);
+            if (byType == null) {
+                // 不要静默回落到 MySQL：那会让 PostgreSQL/Oracle 的调用方拿到一个永远失败的任务
+                throw new IllegalStateException("无法解析 Debezium 连接器类型: " + connectorType
+                        + "，请显式设置 connector.class");
+            }
+            connectorClass = byType;
         }
 
         props.setProperty("connector.class", connectorClass);
@@ -200,15 +219,21 @@ public class DebeziumPolledDirectory implements PolledDirectory {
         props.setProperty(DebeziumOffsetStore.KEY_PROPERTY, offsetStoreKey);
         seedOffset();
 
- // 透传额外的 database./snapshot./tombstones./键. 开头的属性
+ // 透传额外的 Debezium 属性：除本地映射用的 db.* / debezium.* 外全部放行，
+ // 避免 table.include.list、decimal.handling.mode 等配置被静默丢弃
         for (var entry : environment.getProperties().entrySet()) {
             String k = entry.getKey();
-            if (k.startsWith("database.") || k.startsWith("snapshot.")
-                    || k.startsWith("tombstones.") || k.startsWith("key.")
-                    || k.startsWith("offset.") || k.startsWith("heartbeat.")) {
-                props.setProperty(k, entry.getValue());
+            if (k == null || entry.getValue() == null) {
+                continue;
             }
+            if (k.startsWith("db.") || k.startsWith("debezium.")) {
+                continue;
+            }
+            props.setProperty(k, entry.getValue());
         }
+
+        // db.* → 连接器键；旧 snapshot.mode 归一为 3.x 名字；MySQL 补显式 server id
+        DebeziumConnectorDefaults.applyEnvironment(props, environment.getProperties(), connectorType, listenPath);
 
         engine = DebeziumEngine.create(Json.class)
                 .using(props)
@@ -219,13 +244,49 @@ public class DebeziumPolledDirectory implements PolledDirectory {
                     }
                     dispatch(value);
                 })
+                // 引擎自行终止（连接失败、鉴权失败、连接器异常）时必须让监听方感知，
+                // 否则调用方只看到「running=true 却再也收不到事件」，属静默失效。
+                .using((success, message, error) -> {
+                    running = false;
+                    if (!success || error != null) {
+                        notifyEngineFailure(message, error);
+                    }
+                })
                 .build();
 
         executor = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(),
                 new ThreadFactoryBuilder().setNameFormat("debezium-" + listenPath + "-%d").setDaemon(true).build());
         executor.execute(engine);
+        running = true;
 
         log.info("[debezium-cdc] CDC 已启动: listenPath={}, connectorClass={}", listenPath, connectorClass);
+    }
+
+    /**
+     * 引擎异常终止时通知监听方：调用方据 {@code onError} 感知「监听已失效」。
+     *
+     * @param message 引擎返回的描述
+     * @param error   异常，可为 null
+     */
+    private void notifyEngineFailure(String message, Throwable error) {
+        if (error != null) {
+            log.error("[debezium-cdc] CDC 引擎终止: listenPath={}, message={}", listenPath, message, error);
+        } else {
+            log.warn("[debezium-cdc] CDC 引擎结束: listenPath={}, message={}", listenPath, message);
+        }
+        EventObserver observer = EventObserver.builder()
+                .currentPath(listenPath)
+                .triggerFile(listenPath)
+                .eventType(WatcherEvent.OVERFLOW)
+                .build();
+        Throwable cause = error != null ? error : new IllegalStateException("CDC 引擎已结束: " + message);
+        for (PolledListener listener : listeners) {
+            try {
+                listener.onError(WatcherEvent.OVERFLOW, observer, cause);
+            } catch (Exception e) {
+                log.warn("[debezium-cdc] onError 回调失败: {}", e.getMessage());
+            }
+        }
     }
 
     /**
@@ -408,9 +469,13 @@ public class DebeziumPolledDirectory implements PolledDirectory {
     */
     @Override
     public void close() {
+        running = false;
         if (engine != null) {
             try {
                 engine.close();
+            } catch (IllegalStateException e) {
+                // 引擎已自行终止（连接失败/连接器异常）时再 close 会抛此异常，属正常收尾
+                log.debug("[debezium] 引擎已终止，跳过关闭: {}", e.getMessage());
             } catch (IOException e) {
                 log.debug("[debezium] 关闭引擎失败，已忽略: {}", e.getMessage());
             }

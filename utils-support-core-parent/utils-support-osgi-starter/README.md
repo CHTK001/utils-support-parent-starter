@@ -206,7 +206,7 @@ watcher.stop();    // 停止
 | --- | --- |
 | `SourceSpi`（注解） | 标注「本身不实现业务接口、只作为若干 SPI 实现宿主」的类；编译器扫描后把其中**所有 public 字段**按「字段静态类型 = SPI 类型、字段名 = 扩展名」翻译成注册动作（`@since 4.0.0.43`） |
 | `SourceJavaCompiler` | 编译目录下 `.java` → 扩展点声明；每轮新建 `SourceClassLoader`（父加载器为应用 ClassLoader，目录为唯一 classpath 条目）；编译失败或收集失败时**保留上一轮注册** |
-| `SourceGroovyLoader` | 加载 `.groovy` 脚本 → 扩展点声明；复用 `ScriptProviders` 探测引擎，groovy 不在 classpath 时自动跳过不报错 |
+| `SourceGroovyLoader` | 加载 `.groovy` 脚本 → 扩展点声明；复用 `ScriptFlow` 探测引擎，groovy 不在 classpath 时自动跳过不报错 |
 | `SourceExtensionFactory` | 源码扩展点的注册契约：`create()` / `spiType()` / `extensionName()`；是无状态工厂而非单例持有者 |
 | `SourceExtensionResolver` | 实现 `ServiceResolver`，把声明翻译为可注销的 SPI 服务定义（`finderType = SourceExtensionResolver.class`，`isDynamic() = true`，同名覆盖） |
 | `SourceExtensionScheduler` | 轮询调度：目录指纹未变直接返回；变化则重编译并整体替换发布；任一语言编译失败**跳过整轮发布**，保留上一轮注册状态 |
@@ -299,7 +299,7 @@ scheduler.stop();         // 注销全部扩展点 + 卸载脚本 + 释放 Class
 | `BundleApplication` | `com.chua.common.support.osgi`（common-starter） | `FelixOsgiLauncher` 启动时经 `ServiceProvider` 发现并回调 `onBundleStart(ctx)`，停止时回调 `onBundleStop(ctx)`；单个应用异常被隔离并告警 |
 | `BundleLifecycleListener` | `com.chua.common.support.osgi`（common-starter） | 经 `FelixOsgiLauncher.addListener` 注册；框架事件统一投递，单个监听器异常隔离 |
 | `BeanAcceptance` | `com.chua.common.support.objects.acceptance`（common-starter） | `OsgiBeanDefinitionRegister` 的桥接验收器链：SPI 装载 + `extraAcceptances` 显式追加；验收器异常按拒绝处理 |
-| `ScriptProvider`（经 `ScriptProviders` 探测） | `com.chua.common.support.task.script`（common-starter） | `SourceGroovyLoader` 依赖 `groovy` 引擎（源码注释：由 `utils-support-groovy-starter` 提供）；引擎缺失时自动跳过 `.groovy` 源码，不影响 Java 侧 |
+| `ScriptProvider`（经 `ScriptFlow` 探测） | `com.chua.common.support.task.script`（common-starter） | `SourceGroovyLoader` 依赖 `groovy` 引擎（源码注释：由 `utils-support-groovy-starter` 提供）；引擎缺失时自动跳过 `.groovy` 源码，不影响 Java 侧 |
 | `OsgiBeanDefinitionRegister` 自身 | 本模块 | 标记 `@SpiIgnore`，不参与 SPI 自动注册；launcher 由注入装配 |
 | 抽象层实现（非 SPI 注册） | `com.chua.common.support.osgi`（common-starter） | `OsgiLauncher` / `OsgiBundle` / `BundleContext` / `BundleStateQuery` / `OsgiServiceDescriptor` 的 Felix 实现落在 `com.chua.osgi.support` |
 
@@ -325,7 +325,7 @@ utils-support-osgi-starter
 ```
 
 - 源码中直接使用 Felix Framework API 的类只有 `com.chua.osgi.support` 三个主类与部署/桥接类；Gogo shell 套件（telnet 远程管理）与 Apache SSHD（SSH 远程管理，注释要求先装 sshd-core 再装 sshd-osgi/sshd-sftp/sshd-scp）作为 Felix 配套引入，其交互入口在本模块源码中未提供。
-- groovy **不在**生产依赖：`SourceGroovyLoader` 靠 `ScriptProviders.resolve` 探测引擎是否可用，缺失时降级为「只支持 Java 源码」。
+- groovy **不在**生产依赖：`SourceGroovyLoader` 靠 `ScriptFlow.resolve` 探测引擎是否可用，缺失时降级为「只支持 Java 源码」。
 
 ---
 

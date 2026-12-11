@@ -14,7 +14,7 @@
 |---|---|---|
 | **本模块** | 一次任务怎么跑、进度、取消 | `TaskEngine` / `TaskSpec` / `TaskContext` |
 | `spring-support-job-starter` | 何时跑、谁跑、集群去重 | `@Job` / `JobOperator` / `JobLeaderLoop` |
-| `spring-support-taskdistribution-starter` | 派给哪个 worker 节点 | `TaskManager` / `DispatcherProvider` |
+| **本模块 `dispatch` 子包**（装配层注册 `dispatch` 处理器） | 派给哪个 worker 节点 | `TaskDispatchClient` / `TaskManager` / `DispatcherProvider` |
 | `utils-support-datalake-*` | 数据从哪到哪（源→变换→汇） | `PipelineEngine` |
 
 共同点是「有序过滤器 + 链式处理」；区别是本模块有**任务实例生命周期**（状态机、取消、重播、超时、任务链），datalake 没有。两者不互相依赖，业务侧要「任务里跑一条数据管道」时自行组合。
@@ -54,6 +54,7 @@ submit ──► Sinks.Many（受理队列，容量满即拒收）
 |---|---|---|
 | `handler` / `inlineHandler` | 注册名 或 内联实现（适配器/脚本用） | 二选一，必填 |
 | `delay` | 延迟多久后才入队执行（时间轮调度，可取消） | 空 = 立即入队 |
+| `at` | 绝对执行时刻（与 `delay` 互斥） | 空 = 不按时刻 |
 | `timeout` | 单轮执行超时 | 空 = 不限（可被引擎默认值覆盖） |
 | `coolDown` + `coolDownScope` | 两次执行之间的最小间隔；按任务或按处理器 | 不冷却；`TASK` |
 | `exclusiveKey` + `onConflict` | 互斥键（**运行期**互斥）；冲突时 `SKIP` 或 `REJECT` | 不互斥；`SKIP` |
@@ -146,7 +147,7 @@ engine.run(TaskSpec.builder("script:groovy")
         .build());
 ```
 
-- 引擎经仓库公共 SPI `ScriptProvider` 解析（`ScriptProviders.resolve(engine)`），**本模块不依赖任何脚本引擎**；宿主要装对应 starter（如 `utils-support-groovy-starter`）才有该引擎
+- 引擎经仓库公共 SPI `ScriptProvider` 解析（`ScriptFlow.resolve(engine)`），**本模块不依赖任何脚本引擎**；宿主要装对应 starter（如 `utils-support-groovy-starter`）才有该引擎
 - 可用引擎：`ScriptTaskHandler.engines()`（**返回大写**，`getExtension` 大小写不敏感）
 - 脚本可见变量：`task`（`TaskContext`）、`param`、`progress`（`(int,String)` 的 Consumer）、`log`（`String` 的 Consumer）、`cancelled`（BooleanSupplier）；Groovy 里用 `log.accept("x")` / `progress.accept(50, "p")`
 - 返回值：`null`/`true` = 成功；`false` = 失败；`TaskResult` 原样采用；`Map` 取 `success/message/payload`；其它当 payload
@@ -180,8 +181,28 @@ engine.run(TaskSpec.builder("script:groovy")
 | `nodeId` | `local` | 节点标识 |
 
 ## 14. 已知边界
-
 - **单机**：不做跨实例去重，多实例想「同一任务只跑一次」用 job 的选主。
 - **进度帧不持久化**：只在内存，重启后只能拿到终态。
 - **重试未内建**：失败补救由上层决定（job 的 `failRetry` 语义留在了 job）。
 - **冷却不复用 `CooldownGate`**：那个原语按失败次数套退避且全局一个 base/max，任务冷却是「计划内固定节拍、每个任务自带时长」，复用会逼调用方为每个时长建一个门。
+
+## 15. 任务分发（`dispatch`）
+
+把一次任务交给任务分发框架（本机或远端 worker）执行，结果回传到本任务。
+
+```java
+engine.run(TaskSpec.builder("dispatch")
+        .param("""
+            {"taskType":"image.generate","payload":"{\\"prompt\\":\\"cat\\"}",
+             "targetNodeId":"worker-1","waitTimeoutMs":60000}
+            """)
+        .build());
+```
+
+- 契约：`TaskDispatchRequest` / `TaskDispatchResult` / `TaskDispatchClient`；实现 `LocalTaskDispatchClient`（本机）、`HttpTaskDispatchClient`（远端 HTTP）、`RoutingTaskDispatchClient`（按目标二选一）
+- 工作端执行器仍是 `com.chua.common.support.taskdistribution.spi.TaskExecutor`，按 `taskType` 选择；**缺执行器时任务立即失败**并回传「未找到任务执行器」
+- 路由：`remote=false`（默认）且无 `targetNodeId`/`tags` → 只走本机；显式目标、标签或 `remote=true` 才选远端。**远端不可用不静默回落本机**
+- 远端协议：`POST /v2/taskdistribution/task/submit` + `GET /v2/taskdistribution/task/{id}`；配置 `plugin.taskdistribution.token` 时需 `X-Task-Token`
+- 装配层 `spring-support-asynctask-starter` 在 `plugin.taskdistribution.enabled`（缺省 true）下注册 `dispatch` 处理器，并用 `TaskExecutorDispatcherListener` 把派发器接到执行器；不需要任务分发的宿主显式关闭
+- 配置：`plugin.taskdistribution.nodes[]`（node-id/host/port/tags/weight）、`token`、`connect-timeout-ms`；节点每 20s 重登记（心跳超时 60s）
+- 验收：`temp/asynctask-context-probe/TaskDistributionContextProbe`（12/12）与 `temp/asynctask-dispatch-probe/HttpDispatchProbe`（7/7）

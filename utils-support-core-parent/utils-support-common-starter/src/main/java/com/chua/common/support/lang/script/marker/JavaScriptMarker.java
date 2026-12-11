@@ -59,6 +59,11 @@ public class JavaScriptMarker extends AbstractScriptMarker {
     private volatile ClassLoader lastClassLoader;
 
     /**
+     * 上一代类加载器（热重载后暂存一代，供旧实例安全退出）
+     */
+    private volatile ClassLoader previousClassLoader;
+
+    /**
      * 创建Object
      */
     @Override
@@ -80,6 +85,11 @@ public class JavaScriptMarker extends AbstractScriptMarker {
 
         try {
             this.compiledClass = compiler.compiler(source, dynamicClassLoader);
+            if (this.lastClassLoader != null && this.lastClassLoader != dynamicClassLoader) {
+                // 只保留最近两代；更早的一代在这里断开引用，交给 GC 回收 Metaspace
+                cleanupPreviousClassLoader();
+                this.previousClassLoader = this.lastClassLoader;
+            }
             this.lastClassLoader = dynamicClassLoader;
             return ClassUtils.forObject(compiledClass, args);
         } catch (Exception e) {
@@ -99,5 +109,30 @@ public class JavaScriptMarker extends AbstractScriptMarker {
     @Override
     public ClassLoader getScriptClassLoader() {
         return lastClassLoader;
+    }
+
+    /**
+     * 断开上一代类加载器的引用。
+     *
+     * <p>{@link JdkCompiler.DynamicClassLoader} 没有 close()，Metaspace 只能靠
+     * ClassLoader 不可达后由 GC 回收；因此这里只负责解除引用并从全局注册表移除，
+     * 保证热重载后旧一代 Class 不会因为标记器持有而被永久滞留。</p>
+     */
+    public void cleanupPreviousClassLoader() {
+        ClassLoader prev = this.previousClassLoader;
+        if (prev != null) {
+            ClassUtils.unregisterClassLoader(prev);
+            this.previousClassLoader = null;
+        }
+    }
+
+    /**
+     * 释放标记器保留的上一代类加载器；当前一代由脚本定义销毁时关闭。
+     */
+    @Override
+    public void close() {
+        cleanupPreviousClassLoader();
+        this.lastClassLoader = null;
+        this.compiledClass = null;
     }
 }

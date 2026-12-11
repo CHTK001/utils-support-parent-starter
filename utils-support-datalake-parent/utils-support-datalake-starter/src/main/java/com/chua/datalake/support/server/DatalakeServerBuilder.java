@@ -5,9 +5,13 @@ import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
 import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
 import com.chua.common.support.concurrent.offset.OffsetFlow;
 import com.chua.common.support.network.server.Server;
+import com.chua.common.support.objects.ObjectContext;
+import com.chua.common.support.osgi.OsgiLauncher;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datalake.support.engine.DefaultPipelineEngine;
 import com.chua.datalake.support.executor.DatalakeExecutorManager;
+import com.chua.datalake.support.lookup.ObjectContextServiceLookup;
+import com.chua.datalake.support.lookup.OsgiServiceLookup;
 import com.chua.datalake.support.lookup.ServiceLookup;
 import com.chua.datalake.support.lookup.SpiServiceLookup;
 import com.chua.datalake.support.manager.CollectorManager;
@@ -45,6 +49,12 @@ public class DatalakeServerBuilder {
      * sink 注册表
      */
     private final Map<String, DataSink> sinkRegistry = new ConcurrentHashMap<>();
+
+    /**
+     * 编程注册的被动采集器（需要构造参数的实现）
+     */
+    private final java.util.List<com.chua.datalake.support.spi.collection.PassiveCollector> collectors =
+            new java.util.ArrayList<>();
 
     /**
      * 外部注入的 数据同步服务端
@@ -125,6 +135,33 @@ public class DatalakeServerBuilder {
     }
 
     /**
+     * 编程注册一个被动采集器（需要构造参数的实现，如 Debezium/MQTT）。
+     *
+     * @param collector 采集器
+     * @return 当前构建器
+     */
+    public DatalakeServerBuilder collector(com.chua.datalake.support.spi.collection.PassiveCollector collector) {
+        if (collector != null) {
+            this.collectors.add(collector);
+        }
+        return this;
+    }
+
+    /**
+     * 批量注册被动采集器。
+     *
+     * @param collectors 采集器集合
+     * @return 当前构建器
+     */
+    public DatalakeServerBuilder collectors(
+            java.util.Collection<com.chua.datalake.support.spi.collection.PassiveCollector> collectors) {
+        if (collectors != null) {
+            this.collectors.addAll(collectors);
+        }
+        return this;
+    }
+
+    /**
      * 注入 数据同步服务端
      *
      * @param dataSyncServer 数据同步服务端 实例
@@ -172,6 +209,28 @@ public class DatalakeServerBuilder {
     }
 
     /**
+     * 使用 OSGi 服务注册表发现采集器。
+     *
+     * @param launcher OSGi 启动器
+     * @return 当前构建器
+     */
+    public DatalakeServerBuilder osgiLauncher(OsgiLauncher launcher) {
+        this.serviceLookup = new OsgiServiceLookup(launcher);
+        return this;
+    }
+
+    /**
+     * 使用轻量 IoC 容器发现采集器。
+     *
+     * @param context 对象容器
+     * @return 当前构建器
+     */
+    public DatalakeServerBuilder objectContext(ObjectContext context) {
+        this.serviceLookup = new ObjectContextServiceLookup(context);
+        return this;
+    }
+
+    /**
      * 构建 数据湖服务端 实例
      *
      * @return 已配置的服务器
@@ -209,6 +268,9 @@ public class DatalakeServerBuilder {
         SubscriberManager subscriberManager = new SubscriberManager();
         CollectorManager collectorManager = new CollectorManager(
                 serviceLookup != null ? serviceLookup : new SpiServiceLookup());
+        for (com.chua.datalake.support.spi.collection.PassiveCollector collector : collectors) {
+            collectorManager.register(collector);
+        }
 
         if (dataSyncServer instanceof DefaultDataSyncServer) {
             DefaultDataSyncServer defaultServer = (DefaultDataSyncServer) dataSyncServer;

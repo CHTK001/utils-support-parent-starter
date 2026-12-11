@@ -4,6 +4,7 @@ import com.chua.common.support.spi.annotations.Spi;
 import com.chua.datalake.support.model.DataEnvelope;
 import com.chua.datalake.support.spi.collection.DataHandler;
 import com.chua.datalake.support.spi.collection.PassiveCollector;
+import com.chua.debezium.support.environment.DebeziumConnectorDefaults;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.debezium.engine.ChangeEvent;
@@ -178,8 +179,11 @@ public class DebeziumPassiveCollector implements PassiveCollector {
      *   <li>{@code schema.history.internal}：MySQL 需要 schema history 才能启动，
      *       用 {@code FileSchemaHistory} 写到临时目录，避免启动即失败</li>
      *   <li>{@code offset.flush.interval.ms}：默认 1s 提交一次位点</li>
-     *   <li>{@code snapshot.mode}：默认 {@code schema_only}（不重做全量快照，
-     *       续读语义由调用方控制；需要全量时显式传 {@code initial}）</li>
+     *   <li>{@code snapshot.mode}：默认 {@code no_data}（不重做全量快照，
+     *       续读语义由调用方控制；需要全量时显式传 {@code initial}）。
+     *       旧值 {@code schema_only} / {@code schema_only_recovery} 会被自动归一为
+     *       {@code no_data} / {@code recovery}（Debezium 3.x 只认新名字）</li>
+     *   <li>{@code database.server.id}：MySQL 连接器必填，缺省按库名派生稳定值</li>
      *   <li>{@code name}：引擎名，缺省用 listenPath</li>
      * </ul>
      *
@@ -194,12 +198,16 @@ public class DebeziumPassiveCollector implements PassiveCollector {
         props.putIfAbsent("connector.class", DEFAULT_CONNECTOR);
         props.putIfAbsent("name", "debezium-passive");
         props.putIfAbsent("offset.flush.interval.ms", "1000");
-        props.putIfAbsent("snapshot.mode", "schema_only");
+        props.putIfAbsent("snapshot.mode", "no_data");
+        // Debezium 3.x：旧 snapshot.mode 名字会被校验拒绝，MySQL 还要求显式 server id
+        DebeziumConnectorDefaults.apply(props, null,
+                props.getProperty("database.include.list", props.getProperty("topic.prefix", "debezium-passive")));
         if ("io.debezium.connector.mysql.MySqlConnector".equals(props.getProperty("connector.class"))
                 && !props.containsKey("schema.history.internal")) {
             java.nio.file.Path history;
             try {
                 history = java.nio.file.Files.createTempFile("debezium-schema-history", ".json");
+                history.toFile().deleteOnExit();
                 // 引擎持有它直到 stop；进程退出时由 JVM 清理临时目录
             } catch (java.io.IOException e) {
                 throw new IllegalStateException("无法创建 schema history 临时文件", e);
@@ -248,13 +256,21 @@ public class DebeziumPassiveCollector implements PassiveCollector {
         props.setProperty("offset.storage", DebeziumOffsetStore.class.getName());
         props.setProperty(DebeziumOffsetStore.KEY_PROPERTY, offsetStoreKey);
         if (resumePosition != null && !resumePosition.isBlank()) {
-            byte[] seed = resumePosition.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            offsetStore.seed(Map.of(java.nio.ByteBuffer.wrap(listenPath.getBytes(
-                    java.nio.charset.StandardCharsets.UTF_8)), java.nio.ByteBuffer.wrap(seed)));
+            offsetStore.seedFromPosition(listenPath, resumePosition);
         }
         engine = DebeziumEngine.create(Json.class)
                 .using(props)
                 .notifying(this::onEvent)
+                // 引擎自行终止（鉴权/连接器异常）必须能被宿主与日志感知，避免「running=true 但再无事件」
+                .using((success, message, error) -> {
+                    running = false;
+                    if (!success || error != null) {
+                        failureCount.incrementAndGet();
+                        log.error("[debezium-collector] CDC 引擎终止: protocol={}, message={}", protocol, message, error);
+                    } else {
+                        log.info("[debezium-collector] CDC 引擎结束: protocol={}, message={}", protocol, message);
+                    }
+                })
                 .build();
         executor = Executors.newSingleThreadExecutor(r -> {
             Thread thread = new Thread(r, "debezium-" + listenPath);
@@ -357,26 +373,28 @@ public class DebeziumPassiveCollector implements PassiveCollector {
      * @return 行数据
      */
     private static Map<String, Object> toRow(JsonNode root) {
+        // Debezium Engine 的 JSON 是 {schema, payload} 信封；老库/纯 payload 都可能出现
+        JsonNode node = root.has("payload") && root.get("payload").isObject() ? root.get("payload") : root;
         Map<String, Object> data = new LinkedHashMap<>();
-        String op = root.path("op").asText("");
+        String op = node.path("op").asText("");
         data.put("_cdc_op", switch (op) {
             case "c" -> "INSERT";
             case "u" -> "UPDATE";
             case "d" -> "DELETE";
             default -> op;
         });
-        long ts = root.hasNonNull("ts_ms") ? root.get("ts_ms").asLong() : System.currentTimeMillis();
+        long ts = node.hasNonNull("ts_ms") ? node.get("ts_ms").asLong() : System.currentTimeMillis();
         data.put("_cdc_ts", ts);
-        JsonNode source = root.path("source");
+        JsonNode source = node.path("source");
         if (source.isObject()) {
             data.put("_cdc_db", source.path("db").asText(""));
             data.put("_cdc_table", source.path("table").asText(""));
         }
-        if (root.hasNonNull("before")) {
-            data.put("before", MAPPER.convertValue(root.get("before"), Map.class));
+        if (node.hasNonNull("before")) {
+            data.put("before", MAPPER.convertValue(node.get("before"), Map.class));
         }
-        if (root.hasNonNull("after")) {
-            data.put("after", MAPPER.convertValue(root.get("after"), Map.class));
+        if (node.hasNonNull("after")) {
+            data.put("after", MAPPER.convertValue(node.get("after"), Map.class));
         }
         data.put("_cdc_raw", root.toString());
         return data;
@@ -461,6 +479,8 @@ public class DebeziumPassiveCollector implements PassiveCollector {
         status.put("sources", sources);
         status.put("eventCount", eventCount.get());
         status.put("failureCount", failureCount.get());
+        // 契约要求 CDC 状态带 position（宿主按位点续读/落库）
+        status.put("position", offsetStore.currentPosition());
         status.put("offset", offsetStore.currentOffset());
         return status;
     }

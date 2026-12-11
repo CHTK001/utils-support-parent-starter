@@ -27,7 +27,7 @@ WARN  TaskDistributionAutoConfiguration : storeType=db 但未引入 mybatis 依�
    ```
 2. 主类添加 `@MapperScan("com.chua.starter.taskdistribution.support.mapper")`
 3. 确认 `application.yml` 配置了 `spring.datasource.*`
-4. 执行建表 SQL（见 [README](../../../../../spring-support-taskdistribution-starter/README.md#数据库模式)）
+4. 执行建表 SQL（`spring-support-asynctask-starter` 的 `V2.0__init_all_asynctask.sql` 已含 `sys_task_store`）
 
 ---
 

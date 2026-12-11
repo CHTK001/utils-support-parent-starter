@@ -10,7 +10,7 @@ import java.util.Objects;
  * OTLP 导出设置（不可变）。
  * <p>
  * 只描述「把 Span 送到哪里、怎么认证」，不持有 SDK 对象，便于
- * {@code opentelemetry.otlp.*} 配置绑定后转成实例交给 {@link OtlpExporters}。
+ * {@code plugin.otlp.*} 配置绑定后转成实例交给 {@link OtlpExporters}。
  * </p>
  * <h3>端点口径</h3>
  * <ul>

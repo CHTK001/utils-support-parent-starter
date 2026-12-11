@@ -120,6 +120,8 @@ public class GroovyScriptMarker extends AbstractScriptMarker {
 
  // 新增：保存旧 类加载 引用，供后续清理 Groovy 内部缓存
             if (this.lastClassLoader != null && this.lastClassLoader != groovyClassLoader) {
+                // 只保留最近两代：更早的一代在这里真正释放，避免 previousClassLoader 链式滞留
+                cleanupPreviousClassLoader();
                 this.previousClassLoader = this.lastClassLoader;
             }
 
@@ -174,16 +176,24 @@ public class GroovyScriptMarker extends AbstractScriptMarker {
         ClassLoader prev = this.previousClassLoader;
         if (prev instanceof GroovyClassLoader groovyCL) {
             if (log.isDebugEnabled()) {
-                log.debug("[GroovyScriptMarker] 清理旧 ClassLoader 的 Groovy 缓存: hash={}",
+                log.debug("[GroovyScriptMarker] 释放旧 ClassLoader: hash={}",
                         System.identityHashCode(prev));
             }
-            try {
-                groovyCL.clearCache();
-            } catch (Exception e) {
-                log.warn("[GroovyScriptMarker] 清理旧 ClassLoader 缓存失败", e);
-            }
+            closeSilently(groovyCL);
         }
         this.previousClassLoader = null;
+    }
+
+    /**
+     * 释放标记器保留的旧类加载器。
+     *
+     * <p>由脚本定义销毁或脚本卸载时调用；当前一代类加载器由调用方负责关闭。</p>
+     */
+    @Override
+    public void close() {
+        cleanupPreviousClassLoader();
+        this.lastClassLoader = null;
+        this.compiledClass = null;
     }
 
     /**

@@ -249,6 +249,51 @@ class AgentFlowTest {
         }
     }
 
+    /**
+     * 监督者按整体上下文改写任务：成员实际执行的是改写结果，不是原始任务。
+     */
+    @Test
+    void supervisorRewritesTaskUsingOverallContext() {
+        RecordingClient worker = new RecordingClient("a");
+        RecordingClient supervisor = new RecordingClient("PLAN");
+        try (AgentFlow flow = AgentFlow.create()
+                .master("M-INS")
+                .supervisor(supervisor)
+                .agent(definition("a", "A-INS", worker))) {
+
+            flow.run("GOAL");
+
+            assertEquals(1, supervisor.prompts.size(), "每个成员调用前改写一次");
+            String planPrompt = supervisor.prompts.get(0);
+            assertTrue(planPrompt.contains("总体目标: GOAL"), "改写必须看到总体目标: " + planPrompt);
+            assertTrue(planPrompt.contains("当前成员: a"), "改写必须知道当前成员: " + planPrompt);
+            assertTrue(planPrompt.contains("A-INS"), "改写必须看到成员指令: " + planPrompt);
+            assertTrue(worker.prompts.get(0).contains("[本轮任务]\nPLAN#1"),
+                    "成员必须执行改写后的任务: " + worker.prompts.get(0));
+            assertFalse(worker.prompts.get(0).contains("[本轮任务]\nGOAL"),
+                    "原始任务不应原样下发");
+            assertTrue(flow.supervised(), "启用了监督者");
+        }
+    }
+
+    /**
+     * 监督者返回空文本时回退原文，不把编排变成空任务。
+     */
+    @Test
+    void supervisorBlankPlanFallsBackToTask() {
+        RecordingClient worker = new RecordingClient("a");
+        ChatClient supervisor = new BlankClient();
+        try (AgentFlow flow = AgentFlow.create()
+                .supervisor(supervisor)
+                .agent(definition("a", "A-INS", worker))) {
+
+            flow.run("GOAL");
+
+            assertTrue(worker.prompts.get(0).contains("[本轮任务]\nGOAL"),
+                    "空改写必须回退原始任务: " + worker.prompts.get(0));
+        }
+    }
+
     /* ---------------- fixtures ---------------- */
 
     /**
@@ -312,6 +357,16 @@ class AgentFlowTest {
         @Override
         public String getModel() {
             return id;
+        }
+    }
+
+    /**
+     * 恒返回空文本的监督者：证明空改写会回退原始任务。
+     */
+    private static final class BlankClient implements ChatClient {
+        @Override
+        public String chatSync(String prompt) {
+            return "";
         }
     }
 

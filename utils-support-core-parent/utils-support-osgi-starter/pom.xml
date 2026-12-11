@@ -30,7 +30,7 @@
              打桩反而测不到「注册表里到底存了什么」这个关键点。 -->
 
         <!-- Groovy 引擎 + GroovyScriptProvider。生产依赖里本模块<b>不</b>引入 groovy：
-             SourceGroovyLoader 靠 ScriptProviders.resolve 探测引擎是否可用，
+             SourceGroovyLoader 靠 ScriptFlow.resolve 探测引擎是否可用，
              缺失时降级为「只支持 Java 源码」。放 test 作用域是为了让
              groovy 那条代码路径真正被执行到，而不是永远未被覆盖。 -->
 

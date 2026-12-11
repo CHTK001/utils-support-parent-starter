@@ -879,7 +879,7 @@ public abstract class AbstractEngine implements Engine {
      * @param <T>       实体类型
      * @return 列名 → 值 的映射
      */
-    private static <T> Map<String, Object> parseSetClause(String setClause, List<Object> params, int[] paramIdx) {
+    protected static <T> Map<String, Object> parseSetClause(String setClause, List<Object> params, int[] paramIdx) {
         Map<String, Object> setValues = Wraps.linkedMap();
         for (String setPart : splitSetParts(setClause)) {
             int eqIdx = indexOfUnquoted(setPart, '=');

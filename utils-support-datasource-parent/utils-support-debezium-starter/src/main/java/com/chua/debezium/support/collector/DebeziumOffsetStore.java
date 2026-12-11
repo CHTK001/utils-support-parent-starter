@@ -165,6 +165,57 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
     }
 
     /**
+     * 以「文件:位点」或 LSN 预置位点。
+     *
+     * <p>Debezium 的 offset 是 Kafka Connect 的分区→JSON 字节。MySQL 需要
+     * {@code {"file":...,"pos":...}}，PostgreSQL 需要 {@code {"lsn":...}}；
+     * 分区键用 {@code {"server":"<listenPath>"}}。</p>
+     *
+     * @param listenPath Debezium 的 server name / topic prefix
+     * @param position   位点串，可为空
+     */
+    public void seedFromPosition(String listenPath, String position) {
+        if (position == null || position.isBlank() || listenPath == null) {
+            return;
+        }
+        String value;
+        Matcher matcher = MYSQL_POSITION.matcher(position.trim());
+        if (matcher.matches()) {
+            value = "{\"file\":\"" + matcher.group(1) + "\",\"pos\":" + matcher.group(2) + "}";
+        } else {
+            value = "{\"lsn\":\"" + position.trim() + "\"}";
+        }
+        String key = "{\"server\":\"" + listenPath + "\"}";
+        Map<ByteBuffer, ByteBuffer> seed = new HashMap<>();
+        seed.put(ByteBuffer.wrap(key.getBytes(StandardCharsets.UTF_8)),
+                ByteBuffer.wrap(value.getBytes(StandardCharsets.UTF_8)));
+        seed(seed);
+    }
+
+    /**
+     * 读取当前位点：MySQL 返回 {@code 文件:位点}，PostgreSQL 返回 LSN。
+     *
+     * @return 位点串；取不到返回 null
+     */
+    public String currentPosition() {
+        for (ByteBuffer value : currentOffset().values()) {
+            String text = text(value);
+            try {
+                JsonNode node = MAPPER.readTree(text);
+                if (node.hasNonNull("file") && node.hasNonNull("pos")) {
+                    return node.get("file").asText() + ":" + node.get("pos").asLong();
+                }
+                if (node.hasNonNull("lsn")) {
+                    return node.get("lsn").asText();
+                }
+            } catch (Exception ignored) {
+                // 非 JSON 的 offset（其它 connector）跳过
+            }
+        }
+        return null;
+    }
+
+    /**
      * 当前位点快照（非接口方法，供宿主读取）。
      *
      * @return 位点快照

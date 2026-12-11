@@ -1,17 +1,21 @@
 package com.chua.opentelemetry.support.otlp;
 
+import com.chua.common.support.network.http.HttpMethod;
+import com.chua.common.support.network.server.transfer.HttpTransferConnector;
+import com.chua.common.support.network.server.transfer.TransferConnector;
+import com.chua.common.support.network.server.transfer.TransferContext;
+import com.chua.common.support.network.server.transfer.TransferFrame;
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.utils.StringUtils;
 import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.ByteArrayOutputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -20,10 +24,15 @@ import java.util.zip.GZIPOutputStream;
 /**
  * OTLP/HTTP JSON Span 导出器。
  * <p>
- * 这是本仓库唯一的 OTLP 外发实现：把 {@link SpanData} 按 OTLP/JSON 序列化后 POST 到
- * {@code <endpoint>/v1/traces}。用 JDK {@link HttpClient} 发送，不引入官方
- * {@code opentelemetry-exporter-otlp} 及其 sender 依赖（离线仓缺件）。
+ * 这是本仓库的 OTLP 外发实现：把 {@link SpanData} 按 OTLP/JSON 序列化后，交给
+ * {@link TransferConnector} 转发到 {@code <endpoint>/v1/traces}。用连接器而不是自带
+ * HTTP 客户端，是为了让「旧版本兼容转换」插入同一链路：
  * </p>
+ * <ul>
+ *   <li>{@code http}（默认）：原样转发，标准 OTLP/HTTP JSON；</li>
+ *   <li>{@code skywalking-11.0}：把十六进制 ID 改写为 base64，绕开 11.0.x 的 JSON ID 缺陷；</li>
+ *   <li>{@code skywalking-10}：转成 Zipkin v2 JSON，投递 SkyWalking 的 Zipkin 接收端。</li>
+ * </ul>
  * <h3>失败语义</h3>
  * <p>
  * 导出失败只记录并返回失败结果，绝不向上抛异常：观测链路不能把宿主业务带崩。
@@ -38,14 +47,24 @@ import java.util.zip.GZIPOutputStream;
 public final class OtlpSpanExporter implements SpanExporter {
 
     /**
+     * traces 信号路径
+     */
+    private static final String TRACES_PATH = "/v1/traces";
+
+    /**
      * 导出设置
      */
     private final OtlpSetting setting;
 
     /**
-     * HTTP 客户端（HTTP/1.1，与多数 Collector 的兼容性最好）
+     * 目标基址（不含 {@code /v1/traces}）
      */
-    private final HttpClient httpClient;
+    private final String baseUrl;
+
+    /**
+     * 传输连接器
+     */
+    private final TransferConnector connector;
 
     /**
      * 关闭标记
@@ -63,11 +82,9 @@ public final class OtlpSpanExporter implements SpanExporter {
         }
         setting.validate();
         this.setting = setting;
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(setting.timeoutMs()))
-                .version(HttpClient.Version.HTTP_1_1)
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .build();
+        String tracesEndpoint = setting.tracesEndpoint();
+        this.baseUrl = tracesEndpoint.substring(0, tracesEndpoint.length() - TRACES_PATH.length());
+        this.connector = resolve(setting.connector());
     }
 
     /**
@@ -77,6 +94,15 @@ public final class OtlpSpanExporter implements SpanExporter {
      */
     public OtlpSetting setting() {
         return setting;
+    }
+
+    /**
+     * 当前传输连接器
+     *
+     * @return 连接器
+     */
+    public TransferConnector connector() {
+        return connector;
     }
 
     @Override
@@ -89,31 +115,35 @@ public final class OtlpSpanExporter implements SpanExporter {
         }
         CompletableResultCode result = new CompletableResultCode();
         try {
-            byte[] body = OtlpJsonSerializer.serialize(spans);
-            HttpRequest.Builder builder = HttpRequest.newBuilder()
-                    .uri(URI.create(setting.tracesEndpoint()))
-                    .timeout(Duration.ofMillis(setting.timeoutMs()))
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(compress(body)));
-            for (Map.Entry<String, String> header : setting.resolvedHeaders().entrySet()) {
-                builder.header(header.getKey(), header.getValue());
-            }
+            byte[] body = compress(OtlpJsonSerializer.serialize(spans));
+            Map<String, Object> metadata = new LinkedHashMap<>();
+            metadata.put("uri", TRACES_PATH);
+            metadata.put("method", HttpMethod.POST.name());
+            metadata.put("contentType", "application/json");
+            Map<String, String> headers = new LinkedHashMap<>(setting.resolvedHeaders());
+            // 内容类型由连接器按 metadata 统一设置，避免重复头
+            headers.remove("Content-Type");
             if (setting.gzip()) {
-                builder.header("Content-Encoding", "gzip");
+                headers.put("Content-Encoding", "gzip");
             }
-            HttpResponse<String> response = httpClient.send(builder.build(),
-                    HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
-            int status = response.statusCode();
-            if (status >= 200 && status < 300) {
+            if (!headers.isEmpty()) {
+                metadata.put("headers", headers);
+            }
+            TransferContext context = new TransferContext("otlp", baseUrl, Map.of());
+            TransferFrame response = connector
+                    .transferOnce(context, new TransferFrame(TransferFrame.Type.REQUEST, body, metadata))
+                    .block(Duration.ofMillis(setting.timeoutMs()));
+            if (response == null) {
+                log.warn("[OTLP] 导出无响应 endpoint={}", setting.tracesEndpoint());
+                result.fail();
+            } else if (isSuccess(response.metadata().get("status"))) {
                 result.succeed();
             } else {
-                log.warn("[OTLP] 导出失败 status={} endpoint={} body={}", status,
-                        setting.tracesEndpoint(), truncate(response.body()));
+                log.warn("[OTLP] 导出失败 status={} endpoint={} body={}",
+                        response.metadata().get("status"), setting.tracesEndpoint(),
+                        truncate(response.payload()));
                 result.fail();
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            log.warn("[OTLP] 导出被中断: {}", e.getMessage());
-            result.failExceptionally(e);
         } catch (Throwable e) {
             log.warn("[OTLP] 导出异常 endpoint={}: {}", setting.tracesEndpoint(), e.toString());
             result.failExceptionally(e);
@@ -129,7 +159,6 @@ public final class OtlpSpanExporter implements SpanExporter {
     @Override
     public CompletableResultCode shutdown() {
         if (closed.compareAndSet(false, true)) {
-            // JDK HttpClient 在 JDK 21+ 才提供 close()，这里只置标记
             return CompletableResultCode.ofSuccess();
         }
         return CompletableResultCode.ofSuccess();
@@ -147,6 +176,41 @@ public final class OtlpSpanExporter implements SpanExporter {
      */
     public boolean isClosed() {
         return closed.get();
+    }
+
+    /**
+     * 解析连接器；名字未注册时回落原始 HTTP 转发
+     *
+     * @param name SPI 名
+     * @return 连接器
+     */
+    private static TransferConnector resolve(String name) {
+        if (StringUtils.isNotBlank(name) && !"http".equalsIgnoreCase(name)) {
+            try {
+                TransferConnector found = ServiceProvider.of(TransferConnector.class).getExtension(name);
+                if (found != null) {
+                    return found;
+                }
+                log.warn("[OTLP] 未找到转换连接器 {}，回落 http 原样转发", name);
+            } catch (Throwable e) {
+                log.warn("[OTLP] 加载转换连接器 {} 失败，回落 http: {}", name, e.toString());
+            }
+        }
+        return new HttpTransferConnector();
+    }
+
+    /**
+     * 判断响应是否成功
+     *
+     * @param status 状态对象
+     * @return 2xx 返回 true
+     */
+    private static boolean isSuccess(Object status) {
+        if (status instanceof Number number) {
+            int code = number.intValue();
+            return code >= 200 && code < 300;
+        }
+        return false;
     }
 
     /**
@@ -170,13 +234,14 @@ public final class OtlpSpanExporter implements SpanExporter {
     /**
      * 截断日志正文
      *
-     * @param text 正文
+     * @param payload 响应载荷
      * @return 截断结果
      */
-    private static String truncate(String text) {
-        if (text == null) {
+    private static String truncate(Object payload) {
+        if (!(payload instanceof byte[] bytes) || bytes.length == 0) {
             return "";
         }
+        String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
         return text.length() <= 512 ? text : text.substring(0, 512) + "...";
     }
 }

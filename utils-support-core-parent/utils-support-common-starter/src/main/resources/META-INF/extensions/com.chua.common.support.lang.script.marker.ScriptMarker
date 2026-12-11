@@ -1,0 +1,2 @@
+# 脚本标记器 SPI 注册：别名=实现类
+java=com.chua.common.support.lang.script.marker.JavaScriptMarker

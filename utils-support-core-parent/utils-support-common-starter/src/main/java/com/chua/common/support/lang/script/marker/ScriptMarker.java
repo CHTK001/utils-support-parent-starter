@@ -77,4 +77,14 @@ public interface ScriptMarker {
      * @return 最近编译的类类型，未编译时返回 {@code null}
      */
     Class<?> getType();
+
+    /**
+     * 释放标记器为热重载保留的旧类加载器及其缓存。
+     *
+     * <p>标记器在每次重新编译后可能保留上一代 ClassLoader（供旧实例安全退出），
+     * 调用方在脚本被卸载或脚本定义销毁时必须调用本方法，否则旧 Class 及其
+     * Metaspace 会一直可达。默认实现为空，不破坏既有实现。</p>
+     */
+    default void close() {
+    }
 }

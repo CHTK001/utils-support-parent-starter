@@ -3,6 +3,7 @@ package com.chua.asynctask.runtime;
 import com.chua.asynctask.spi.TaskHandler;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -230,6 +231,11 @@ public record TaskSpec(
         private Duration delay;
 
         /**
+         * 绝对执行时刻
+         */
+        private Instant at;
+
+        /**
          * 超时
          */
         private Duration timeout;
@@ -390,6 +396,17 @@ public record TaskSpec(
          */
         public Builder delayMillis(long millis) {
             this.delay = millis > 0 ? Duration.ofMillis(millis) : null;
+            return this;
+        }
+
+        /**
+         * 设置绝对执行时刻（与 {@link #delay} 互斥）。
+         *
+         * @param value 时刻
+         * @return 构造器
+         */
+        public Builder at(Instant value) {
+            this.at = value;
             return this;
         }
 
@@ -575,7 +592,7 @@ public record TaskSpec(
          * @return 规格
          */
         public TaskSpec build() {
-            return new TaskSpec(taskId, handler, inlineHandler, script, param, delay, timeout, coolDown,
+            return new TaskSpec(taskId, handler, inlineHandler, script, param, delay, at, timeout, coolDown,
                     coolDownScope, exclusiveKey, onConflict, handlerConcurrency, idempotencyKey,
                     nextTaskId, replay, replayOnFailure, taskTraceId, parentTaskId, pipelineId,
                     maxDepth, tags);

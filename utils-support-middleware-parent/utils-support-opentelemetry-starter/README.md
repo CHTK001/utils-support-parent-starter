@@ -31,7 +31,7 @@
 ```
 
 模块位置：`utils-support-parent-starter/utils-support-middleware-parent/utils-support-opentelemetry-starter`。
-POM 描述：*「OpenTelemetry 可观测性中间件集成模块，提供 Engine 引擎、OpenTelemetryClient 与自动装配」*。全部公开类自 `4.0.0.50` 引入（各源码文件 `@since 4.0.0.50`）。
+POM 描述：*「OpenTelemetry 可观测性中间件集成模块，提供 Engine 引擎与 OpenTelemetryClient（纯 Java，不含 Spring）」*。核心类自 `4.0.0.50` 引入；OTLP 外发与旧版兼容连接器自 `4.0.0.51` 引入。Spring 绑定在 parent 层的 `spring-support-apm-opentelemetry-starter`，本模块**不声明任何 Spring 依赖**（`规则.md` §8.1）。
 
 ### 1.2 它是什么 / 不是什么
 
@@ -40,7 +40,7 @@ POM 描述：*「OpenTelemetry 可观测性中间件集成模块，提供 Engine
 | SDK 封装 | `OpenTelemetrySdk` / `SdkTracerProvider` 的生命周期封装；未指定导出器时用 `InMemorySpanExporter` 把 Span 缓存到进程内存 | 不是 APM 后端，也没有官方 OTLP exporter 依赖；OTLP 外发由模块内的 `OtlpSpanExporter` 自己实现 |
 | OTLP 外发 | `otlp/*`：把 `SpanData` 序列化为 OTLP/HTTP **JSON** 后 POST 到 `<endpoint>/v1/traces`，支持附加头与 Basic 认证 | **不支持 gRPC 与 protobuf**；不支持指标/日志信号外发（本模块只发 traces） |
 | 查询模型 | 把 SDK `SpanData` 转成 `utils-support-runtime-protocol` 的 `Span` / `Trace` / `SpanEvent` / `StatusCode`，提供 `traces()` / `spans()` 等轻量查询入口 | 不提供指标时序、拓扑、告警、日志的存储与查询（OtnlEngine 侧明确返回空/不支持） |
-| 接入方式 | Spring Boot 自动装配（`opentelemetry.enabled`，默认 `true`）；`OpenTelemetryClient.builder()` 裸用；`Engine.create("opentelemetry")` SPI 装配 | 不提供 Java Agent / 字节码增强自动埋点，Span 需通过 `startSpan()` / `tracer()` 自行创建 |
+| 接入方式 | `OpenTelemetryClient.builder()` 裸用；`Engine.create("opentelemetry")` / `ServiceProvider.of(OtnlEngine.class).getExtension("opentelemetry")` SPI 装配；Spring Boot 自动装配见 parent 层的 `spring-support-apm-opentelemetry-starter` | 不提供 Java Agent / 字节码增强自动埋点，Span 需通过 `startSpan()` / `tracer()` 自行创建 |
 | 引擎能力 | `OpenTelemetryEngine` 实现只读数据源引擎；`OpenTelemetryOtnlEngine` 提供服务/实例/端点/链路四类 APM 查询 | 不支持 SQL 执行、元数据、Lambda 增删改与数据写入（相关方法一律抛 `UnsupportedOperationException` 或返回 null） |
 
 ### 1.3 常用能力速查
@@ -54,7 +54,8 @@ POM 描述：*「OpenTelemetry 可观测性中间件集成模块，提供 Engine
 | 采样策略 | `OpenTelemetrySampler.of(name, ratio)` | `always_on` / `always_off` / `parent_based` / `trace_id_ratio`，非法名直接抛异常 |
 | 当数据源引擎 | `OpenTelemetryEngine`（`@Spi("opentelemetry")`） | 多数据源管理 + `traces()` / `spans()` 委托，只读 |
 | APM 查询 | `OpenTelemetryOtnlEngine`（`@Spi("opentelemetry")`） | `services` / `instances` / `endpoints` / `traces` / `trace` / `health` |
-| Spring Boot 接入 | `opentelemetry.*` 配置 + `OpenTelemetryAutoConfiguration` | 默认注册 `OpenTelemetryClient` 与 `OpenTelemetryEngine` 两个 Bean |
+| Spring Boot 接入 | 由 `spring-support-apm-opentelemetry-starter` 提供：`plugin.otlp.*` 配置 + `OpenTelemetryApmAutoConfiguration` + `ApmProvider`（`plugin.apm.type=opentelemetry`） | 本模块保持纯 Java，单独引入不会注册任何 Bean |
+| 链路上下文 | `OtelTraceContextProvider`（SPI `opentelemetry`） | 读当前线程活动 Span 的 `traceId`/`spanId`（无 segment 概念），供 `spring-support-logger-starter` 写 MDC |
 
 ---
 
@@ -121,7 +122,7 @@ POM 描述：*「OpenTelemetry 可观测性中间件集成模块，提供 Engine
 | --- | --- |
 | `name()` | 返回 `"opentelemetry"` |
 | `capabilities()` | 服务、实例、端点、链路四项（`CAP_SERVICES` / `CAP_INSTANCES` / `CAP_ENDPOINTS` / `CAP_TRACES`） |
-| `status()` | 未装配客户端（`opentelemetry.enabled=false` 或模块未引入）或已关闭 → `OtnlStatus.unavailable`；否则 `available`（SDK 版本、`in-memory`、`agent`） |
+| `status()` | 未装配客户端（`plugin.otlp.enabled=false` 或模块未引入）或已关闭 → `OtnlStatus.unavailable`；否则 `available`（SDK 版本、`in-memory`、`agent`） |
 | `services(OtnlQuery)` | 单个 `OtnlService`：按时间窗口聚合 Span 的调用数、avg/p95/p99、错误率，标签 `source=opentelemetry-sdk` |
 | `instances(serviceName, query)` | 单个 `OtnlInstance`：平台 `JAVA`，附 `host` / `pid` 标签 |
 | `endpoints(serviceName, query)` | 按 Span 名聚合的 `OtnlEndpoint` 列表，支持关键字过滤；Span 名为空时用 `class#method` |
@@ -146,62 +147,28 @@ POM 描述：*「OpenTelemetry 可观测性中间件集成模块，提供 Engine
 
 ## 3. 快速开始
 
-### 3.1 Spring Boot 自动装配（推荐）
+### 3.1 Spring Boot 自动装配
 
-引入依赖：
+本模块是纯 Java 库，不注册任何 Bean。自动装配由 parent 层模块提供：
 
 ```xml
 <dependency>
     <groupId>com.chua</groupId>
-    <artifactId>utils-support-opentelemetry-starter</artifactId>
+    <artifactId>spring-support-apm-opentelemetry-starter</artifactId>
     <version>4.0.0.51</version>
 </dependency>
 ```
 
-配置：
-
 ```yaml
-opentelemetry:
-  enabled: true            # 默认 true，可省略
-  service-name: demo-service
-  sampler: always_on       # always_on / always_off / parent_based / trace_id_ratio
-  # ratio: 1.0             # 仅 trace_id_ratio 需要
+plugin:
+  otlp:
+    enabled: true
+    endpoint: http://127.0.0.1:4318   # 留空则只保留进程内存查询
 ```
 
-使用：
-
-```java
-@SpringBootApplication
-public class DemoApplication {
-
-    public static void main(String[] args) {
-        ConfigurableApplicationContext context = SpringApplication.run(DemoApplication.class, args);
-        OpenTelemetryClient client = context.getBean(OpenTelemetryClient.class);
-
-        // 1. 记录一个 Span
-        io.opentelemetry.api.trace.Span span = client.startSpan("demo-request");
-        span.end();
-
-        // 2. 查询内存中的链路
-        List<Trace> traces = client.traces();
-        System.out.println("traces = " + traces.size());
-
-        context.close();   // 触发 client/engine 的 destroyMethod="close" 与 Holder 注销
-    }
-}
-```
-
-自动装配行为（`OpenTelemetryAutoConfiguration`，经 `AutoConfiguration.imports` 注册）：
-
-- `opentelemetry.enabled=false` 时整体关闭（`@ConditionalOnProperty`，缺省视为开启）。
-- 注册 `OpenTelemetryClient` Bean（`@ConditionalOnMissingBean`，`destroyMethod="close"`）：服务名取 `opentelemetry.service-name`，采样器由 `OpenTelemetrySampler.of(sampler, ratio)` 生成；未配置导出器 → 内存导出器。
-- 注册 `OpenTelemetryEngine` Bean（`destroyMethod="close"`），并把客户端以 `"default"` 名登记为数据源。
-- 客户端创建后登记到 `OpenTelemetryClientHolder`（供 SPI 引擎读取）；容器关闭时 `unregister(null)` 注销。
-- 初始化日志：`[OpenTelemetry] 客户端初始化: {服务名} (采样器 {}, 采样比 {})`。
+它注册 `OpenTelemetryClient` 与 `OpenTelemetryEngine` 两个 Bean，把客户端登记到 `OpenTelemetryClientHolder`（供 SPI 引擎取用），并提供 SPI 名 `opentelemetry` 的 `ApmProvider`（可用 `plugin.apm.type=opentelemetry` 选中）。完整键位与装配细节见 `spring-support-apm-opentelemetry-starter` 的 README。
 
 ### 3.2 纯 SDK（无需 Spring 容器）
-
-> 该用法不要求 Spring 容器；但本模块 POM 仍以 `compile` 声明 `spring-boot-autoconfigure` 供自动配置使用，依赖树里会带上它。
 
 ```java
 import com.chua.opentelemetry.support.client.OpenTelemetryClient;
@@ -247,43 +214,46 @@ engine.close();
 
 ## 4. 配置项
 
-前缀 `opentelemetry`（`com.chua.opentelemetry.support.config.OpenTelemetryProperties`，`@ConfigurationProperties`）：
+本模块**没有任何配置项**：它是纯 Java 库，不解析 yaml、不注册 Bean。
+
+OTLP 与 SDK 的配置前缀是 `plugin.otlp`，由 parent 层 `spring-support-apm-opentelemetry-starter` 的 `OtlpProperties`（`@ConfigurationProperties(prefix = "plugin.otlp")`）绑定：
 
 | 键 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `opentelemetry.enabled` | `boolean` | `true` | 是否启用自动装配；`false` 时关闭，且 OtnlEngine 的 `status()` 报告不可用 |
-| `opentelemetry.service-name` | `String` | `unknown-service` | 服务名，用于客户端内部 `InstrumentationScopeInfo` 的标识 |
-| `opentelemetry.sampler` | `String` | `always_on` | 采样策略：`always_on` / `always_off` / `parent_based` / `trace_id_ratio` |
-| `opentelemetry.ratio` | `double` | `1.0` | 采样概率，仅 `trace_id_ratio` 有效，须在 0.0~1.0 |
-| `opentelemetry.url` | `String` | 无（null） | **已废弃**：OTLP 地址改用 `opentelemetry.otlp.endpoint`；本字段保留仅为兼容旧配置，装配时不再读取 |
-| `opentelemetry.otlp.enabled` | `boolean` | `false` | 是否启用 OTLP 外发；`false` 时维持内存导出 + 本地查询 |
-| `opentelemetry.otlp.endpoint` | `String` | 无（null） | OTLP/HTTP 基础地址或完整 traces 地址；留空不导出 |
-| `opentelemetry.otlp.public-key` | `String` | 无 | Basic 认证用户名，可空 |
-| `opentelemetry.otlp.secret-key` | `String` | 无 | Basic 认证口令，可空 |
-| `opentelemetry.otlp.compression` | `String` | 空 | `gzip` 或空（不压缩） |
-| `opentelemetry.otlp.timeout-ms` | `long` | `10000` | 单次导出超时毫秒 |
+| `plugin.otlp.enabled` | `boolean` | `true` | 是否装配客户端与引擎；`false` 时本模块零装配 |
+| `plugin.otlp.service-name` | `String` | `unknown-service` | 服务名，用于 `InstrumentationScopeInfo` 标识 |
+| `plugin.otlp.sampler` | `String` | `always_on` | 采样策略：`always_on` / `always_off` / `parent_based` / `trace_id_ratio` |
+| `plugin.otlp.ratio` | `double` | `1.0` | 采样概率，仅 `trace_id_ratio` 有效，须在 0.0~1.0 |
+| `plugin.otlp.endpoint` | `String` | 无（null） | OTLP/HTTP 基础地址或完整 traces 地址；留空只在进程内存保留 Span |
+| `plugin.otlp.public-key` | `String` | 无 | Basic 认证用户名，可空 |
+| `plugin.otlp.secret-key` | `String` | 无 | Basic 认证口令，可空 |
+| `plugin.otlp.compression` | `String` | 空 | `gzip` 或空（不压缩） |
+| `plugin.otlp.timeout-ms` | `long` | `10000` | 单次导出超时毫秒 |
+| `plugin.otlp.connector` | `String` | `http` | 传输连接器：`http`（标准 OTLP/JSON）/ `skywalking-11.0` / `skywalking-10` |
 
 > 键名说明：`service-name` 对应字段 `serviceName`，Spring Boot 宽松绑定下两种写法均可；其余键与字段同名。
+> 旧的顶层 `opentelemetry.*` 前缀已不再读取（Spring 绑定随模块迁出），部署侧按 `plugin.otlp.*` 配置。
 
 ---
 
-## 5. SPI 扩展点与自动装配
+## 5. SPI 扩展点
 
-本模块提供 4 个注册文件（`src/main/resources/META-INF/`）：
+本模块提供 4 个注册文件（`src/main/resources/META-INF/extensions/`，均不含 Spring）：
 
 | 文件 | 注册内容 |
 | --- | --- |
-| `spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` | `OpenTelemetryAutoConfiguration` |
-| `extensions/com.chua.common.support.lang.datasource.engine.Engine` | `opentelemetry=com.chua.opentelemetry.support.engine.OpenTelemetryEngine` |
-| `extensions/com.chua.common.support.apm.OtnlEngine` | `opentelemetry=...OpenTelemetryOtnlEngine` |
+| `com.chua.common.support.lang.datasource.engine.Engine` | `opentelemetry=com.chua.opentelemetry.support.engine.OpenTelemetryEngine` |
+| `com.chua.common.support.apm.OtnlEngine` | `opentelemetry=...OpenTelemetryOtnlEngine` |
+| `com.chua.common.support.trace.TraceContextProvider` | `opentelemetry=...OtelTraceContextProvider` |
+| `com.chua.common.support.network.server.transfer.TransferConnector` | `skywalking-11.0=...SkywalkingLegacyIdsConnector`、`skywalking-10=...SkywalkingZipkinConnector` |
 
-`OtnlEngine` 实现（`opentelemetry`）与 `Engine` 实现均标注 `@Spi(...)`；SPI 注册文件格式为「名称=实现类全限定名」。
+SPI 注册文件格式为「名称=实现类全限定名」；实现类均标注 `@Spi(...)`。
 
 扩展指引：
 
-- **OTLP 外发**：直接用 `opentelemetry.otlp.*` 配置（自动装配已接）；需自定义目标时用门户 `OtlpExporters.processor(OtlpSetting)` 或 `OtlpExporters.exporter(OtlpSetting)`，不要自己拼报文。
+- **OTLP 外发**：自动装配在 `spring-support-apm-opentelemetry-starter` 里接好了 `plugin.otlp.*`；需自定义目标时用门户 `OtlpExporters.processor(OtlpSetting)` 或 `OtlpExporters.exporter(OtlpSetting)`，不要自己拼报文。
 - **接别的 APM 后端**：实现 `OtnlEngine` 契约（契约在 `utils-support-common-starter` 的 `com.chua.common.support.apm` 包），按「名称=实现类」格式登记到对应 extensions 文件即可；本模块的 `OpenTelemetryOtnlEngine` 可作参考实现。
-- **数据源引擎侧**：实现 `com.chua.common.support.lang.datasource.engine.Engine` 并登记 SPI。
+- **链路上下文**：其它 APM 需要把 traceId 写进日志时，实现 `com.chua.common.support.trace.TraceContextProvider` 并登记；`spring-support-logger-starter` 会按 `skywalking` / `opentelemetry` 两个名称读取，不需要 logger 依赖具体 SDK。
 
 ---
 
@@ -304,13 +274,13 @@ mvn -o -q compile -DskipTests   # 在 utils-support-parent-starter 下
 | `io.opentelemetry:opentelemetry-sdk-trace` | compile | `1.68.0`（与 `opentelemetry-sdk` 带入的 `sdk-common 1.68` 对齐；1.62 的 `SimpleSpanProcessor` 依赖已被删除的 `SemConvAttributes`，会运行期 `NoClassDefFoundError`） |
 | `io.opentelemetry:opentelemetry-sdk-testing` | compile | `1.62.0`，`InMemorySpanExporter`（默认无 OTLP 传输时缓存 Span） |
 | `com.fasterxml.jackson.core:jackson-databind` | compile | OTLP/HTTP JSON 报文序列化（与 SkyWalking 同口径只用 Jackson，不引入官方 exporter） |
-| `org.springframework.boot:spring-boot-autoconfigure` | compile | `@AutoConfiguration` / `@ConfigurationProperties` |
-| `org.springframework.boot:spring-boot-configuration-processor` | provided | 配置元数据生成 |
-| `org.projectlombok:lombok` | provided | `@Slf4j` / `@Data` |
+| `org.projectlombok:lombok` | provided | `@Slf4j` |
 
 版本口径：模块版本随父工程 `utils-support-middleware-parent`（当前 `4.0.0.51`）；`opentelemetry-sdk` 由根 POM 管理（1.66.0 聚合包，实际带入 `sdk-common 1.68`）；`opentelemetry-sdk-trace` 根 POM 已对齐到 **1.68.0**（与 sdk-common 同版本），`opentelemetry-sdk-testing` 为 `1.62.0`（仓库只有该版本，`InMemorySpanExporter` 与 1.68 兼容）。
 
-模块当前无 `src/test` 测试目录；POM 注释提示：单元测试仅使用 `InMemorySpanExporter` 缓存，不依赖外部服务。
+**本模块不声明任何 Spring 依赖**；消费方若是 Spring 宿主，同时引入 `spring-support-apm-opentelemetry-starter` 获得 `plugin.otlp.*` 绑定与 Bean 装配。
+
+测试：`src/test` 共 12 个用例（`OtlpExportersTest` 6 / `SkywalkingTransferConnectorsTest` 4 / `OtelTraceContextProviderTest` 2），全部走本地真实 HTTP 桩或官方 API，不 mock 产品逻辑。跑法见 `utils-support-parent-starter/AGENTS.md`。
 
 ---
 
@@ -323,7 +293,7 @@ mvn -o -q compile -DskipTests   # 在 utils-support-parent-starter 下
 | SQL / 元数据 / 写操作 | `OpenTelemetryEngine` 为只读数据源：`store` / `execute` / `query` / `update` / `delete` / `meta` 抛 `UnsupportedOperationException`；`getExecutor` / `getDialect` 返回 null |
 | 自动埋点 | 无 Java Agent / 字节码增强；Span 需通过 `startSpan(...)` 或 `tracer()` 手动创建 |
 | 多实例 Span 互通 | 每个 `OpenTelemetryClient` 持有独立 `TracerProvider`，Span 不互通；SPI 引擎只读 `OpenTelemetryClientHolder` 登记的那一个 |
-| 指标/日志的 OTLP 外发 | 未实现：`opentelemetry.otlp.*` 只导出 traces（`/v1/traces`） |
+| 指标/日志的 OTLP 外发 | 未实现：`plugin.otlp.*` 只导出 traces（`/v1/traces`） |
 
 ---
 
@@ -332,16 +302,20 @@ mvn -o -q compile -DskipTests   # 在 utils-support-parent-starter 下
 ### 8.1 导出到 OTLP/HTTP 后端（SkyWalking OAP / Collector 等）
 
 ```yaml
-opentelemetry:
-  service-name: my-app
+plugin:                   # Spring 自定义配置统一口径：plugin.<业务>.<实际配置>
   otlp:
     enabled: true
-    endpoint: http://172.16.9.194:4318     # 基础地址即可，门户会自动补 /v1/traces
+    service-name: my-app                   # SDK 服务名
+    sampler: always_on                     # always_on / always_off / parent_based / trace_id_ratio
+    endpoint: http://172.16.9.194:4318     # 基础地址即可，门户会自动补 /v1/traces；留空只保留内存查询
     # 需要认证时（如带 Basic 的 Collector）：
     # public-key: user
     # secret-key: pass
     # compression: gzip
+    connector: http                        # 或 skywalking-11.0 / skywalking-10
 ```
+
+> 该段配置由 `spring-support-apm-opentelemetry-starter` 绑定（本模块不读配置）。
 
 门户行为（`OtlpExporters`）：
 
@@ -351,9 +325,16 @@ opentelemetry:
 - 只支持 `http/json`；`gRPC` 与 `protobuf` 会显式抛错；
 - 启用后本地内存查询关闭（数据走外发，读侧用对应 `OtnlEngine`）。
 
-### 8.2 目标后端
+### 8.2 目标后端与版本兼容（`connector`）
 
-- **SkyWalking OAP**：自带 OTLP 接收端（HTTP `4318` / gRPC `4317`，需 `SW_OTEL_RECEIVER=default`），可直接作为目标；本导出器发 JSON，接 OAP 前先验一条（OTLP 规范要求接收端同时支持 JSON 与 protobuf，实现有差异）。
-- **OpenTelemetry Collector**：推荐入口，可在 Collector 侧做批处理、脱敏与多后端分发。
+| connector | 适用后端 | 行为 |
+|---|---|---|
+| `http`（默认） | OpenTelemetry Collector、SkyWalking 11.1+ | 标准 OTLP/HTTP JSON，`POST <endpoint>/v1/traces` |
+| `skywalking-11.0` | SkyWalking 11.0.x | 只把 `traceId`/`spanId`/`parentSpanId`（含 link）从十六进制改写为 base64，绕开 11.0.0 的 JSON ID 缺陷；路径不变 |
+| `skywalking-10` | SkyWalking 10.x 及更早 | 转成 **Zipkin v2 JSON**，路径改为 `POST <endpoint>/api/v2/spans`（OAP Zipkin 接收端，默认 9411），由 `receiver-zipkin` 落库 |
+
+- **SkyWalking 11.0.x** 必须用 `skywalking-11.0`：11.0.0 把规范要求的 hex ID 当 base64 解码，导入的链路 ID 长度错误；11.1.0 已修复，不要对它启用该模式。
+- **SkyWalking 10.x** 只有 OTLP/gRPC、没有 OTLP/HTTP，所以走 Zipkin 转换；目标地址填 Zipkin 接收端（`http://host:9411`），不要填 OAP 的 11800/12800。
+- 连接器未注册或加载失败时回落 `http`，不阻断导出（会打 warn）。
 - 读侧仍由 `OtnlEngine` 实现决定；本模块只提供 `opentelemetry`（进程内 SDK）一个实现。
 

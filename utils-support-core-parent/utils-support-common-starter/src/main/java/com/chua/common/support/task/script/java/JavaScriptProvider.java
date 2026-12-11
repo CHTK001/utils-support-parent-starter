@@ -5,19 +5,16 @@ import com.chua.common.support.lang.compile.Compiler;
 import com.chua.common.support.lang.compile.JdkCompiler;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.annotations.Spi;
+import com.chua.common.support.task.script.AbstractScriptProvider;
 import com.chua.common.support.task.script.ScriptHost;
-import com.chua.common.support.task.script.ScriptProvider;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 
 /**
@@ -28,8 +25,7 @@ import java.util.regex.Matcher;
  * 入口方法。这样「保存时校验可编译」与「运行时执行」共享同一次编译，不重复编译。</p>
  *
  * <p>本类位于 {@code ScriptProvider} 所在包的子包中，仓库自带的同包 SPI 扫描
- * （{@code ServiceProvider}）可直接发现；Spring 宿主下则由
- * {@code META-INF/spring.factories} + {@code SpringFactoriesLoader} 发现。
+ * （{@code ServiceProvider}）可直接发现；{@code META-INF/extensions} 也登记了同样条目。
  * 本类不引用任何 Spring 类型，保持 {@code utils-support-common-starter} 纯 JDK 工具层。</p>
  *
  * <p>入口方法三级回退、实参绑定规则见 {@link #resolveEntry(Class)} 与
@@ -39,15 +35,7 @@ import java.util.regex.Matcher;
  * @since 4.0.0.43
  */
 @Spi("java")
-public class JavaScriptProvider implements ScriptProvider {
-
-    /**
-     * 编译产物缓存：脚本路径 -> 编译结果。
-     *
-     * <p>静态缓存保证同一进程内「保存时校验编译」与「执行」复用同一个编译产物对象，
-     * 不重复编译。</p>
-     */
-    private static final Map<Path, Compiled> CACHE = new ConcurrentHashMap<>();
+public class JavaScriptProvider extends AbstractScriptProvider {
 
     /**
      * 入口方法上宿主 {@code @Job} 注解的简单名。
@@ -79,30 +67,17 @@ public class JavaScriptProvider implements ScriptProvider {
     }
 
     /**
-     * 加载（编译并缓存）Java 代码片段。
+     * 编译 Java 代码片段并解析入口方法。
      *
-     * <p>这是「保存时校验可编译」的入口：读取源码后解析全限定类名，再用
-     * {@link JdkCompiler} 编译。编译失败时 {@link JdkCompiler} 抛出携带 javac 诊断的
-     * {@link IllegalStateException}，此处原样向上抛，不做任何吞并。编译成功后把类与已解析的
-     * 入口方法一起缓存，后续执行复用同一编译产物，不重复编译。</p>
+     * <p>编译失败时 {@link JdkCompiler} 抛出携带 javac 诊断的 {@link IllegalStateException}，
+     * 此处原样向上抛，不做任何吞并。</p>
      *
      * @param scriptPath 脚本文件路径
-     * @return 加载成功返回 true；同一路径已在缓存中时直接返回 true，不重复编译
+     * @param source     脚本源码
+     * @return 编译产物
      */
     @Override
-    public boolean loadScript(Path scriptPath) {
-        if (scriptPath == null) {
-            throw new IllegalArgumentException("Java 片段路径不能为 null");
-        }
-        if (CACHE.containsKey(scriptPath)) {
-            return true;
-        }
-        String source;
-        try {
-            source = Files.readString(scriptPath, StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            throw new IllegalStateException("Java 片段读取失败: " + scriptPath + ", cause: " + e.getMessage(), e);
-        }
+    protected Object compile(Path scriptPath, String source) {
         String className = resolveClassName(source);
         Class<?> type;
         try {
@@ -116,65 +91,33 @@ public class JavaScriptProvider implements ScriptProvider {
         if (type == null) {
             throw new IllegalStateException("Java 片段编译结果为空: " + scriptPath);
         }
-        Method entry = resolveEntry(type);
-        CACHE.put(scriptPath, new Compiled(className, type, entry, source));
-        return true;
+        return new Compiled(className, type, resolveEntry(type), source);
     }
 
     /**
-     * 执行 Java 代码片段：复用缓存中的编译产物。
+     * 执行 Java 代码片段：无参实例化、按上下文做宿主装配、绑定实参并调用入口方法。
      *
-     * <p>缓存未命中时先调用 {@link #loadScript(Path)}，取到的仍是同一个编译产物对象，
-     * 不重复编译。随后无参实例化、按上下文做宿主装配、绑定实参并调用入口方法。</p>
-     *
-     * @param scriptPath 脚本路径
-     * @param context    执行上下文（可为 Map / 普通对象 / null）
+     * @param compiled 编译产物
+     * @param context  执行上下文（可为 Map / 普通对象 / null）
      * @return 入口方法返回值
      */
     @Override
-    public Object executeScript(Path scriptPath, Object context) {
-        Compiled compiled = CACHE.get(scriptPath);
-        if (compiled == null) {
-            loadScript(scriptPath);
-            compiled = CACHE.get(scriptPath);
-        }
-        if (compiled == null) {
-            throw new IllegalStateException("Java 片段未加载: " + scriptPath);
-        }
-        Object instance = ReflectUtils.instantiate(compiled.type());
+    protected Object doExecute(Object compiled, Object context) {
+        Compiled script = (Compiled) compiled;
+        Object instance = ReflectUtils.instantiate(script.type());
         if (instance == null) {
-            throw new IllegalStateException("Java 片段无法实例化（需要一个可访问的无参构造器）: " + compiled.className());
+            throw new IllegalStateException("Java 片段无法实例化（需要一个可访问的无参构造器）: " + script.className());
         }
         injectHost(instance, context);
-        Object[] args = bindArguments(compiled.entry(), context);
+        Object[] args = bindArguments(script.entry(), context);
         try {
-            return ReflectUtils.invokeProxy(instance, compiled.entry(), args);
+            return ReflectUtils.invokeProxy(instance, script.entry(), args);
         } catch (RuntimeException | Error e) {
             throw e;
         } catch (Throwable e) {
-            throw new IllegalStateException("Java 片段执行失败: " + scriptPath + ", cause: " + e.getMessage(), e);
+            throw new IllegalStateException("Java 片段执行失败: " + script.className()
+                    + ", cause: " + e.getMessage(), e);
         }
-    }
-
-    /**
-     * 移出缓存。
-     *
-     * @param scriptPath 脚本路径
-     */
-    @Override
-    public void unloadScript(Path scriptPath) {
-        CACHE.remove(scriptPath);
-    }
-
-    /**
-     * 判断脚本是否已加载。
-     *
-     * @param scriptPath 脚本路径
-     * @return 缓存命中返回 true
-     */
-    @Override
-    public boolean isLoaded(Path scriptPath) {
-        return CACHE.containsKey(scriptPath);
     }
 
     /**

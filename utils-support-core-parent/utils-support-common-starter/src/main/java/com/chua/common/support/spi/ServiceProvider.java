@@ -83,7 +83,17 @@ public interface ServiceProvider<T> {
      * 缓存已创建的服务提供者实例。
      * 使用弱引用映射以避免内存泄漏，初始容量为 256。
      */
-    Map<Class<?>, ServiceProvider<?>> CACHE = new ConcurrentReferenceHashMap<>(256);
+    /**
+     * 服务提供者缓存。
+     *
+     * <p><b>必须是强引用。</b>这里曾用 {@code ConcurrentReferenceHashMap}（SOFT 引用）：
+     * 内存压力下 provider 实例会被 GC，下一次 {@code of(type)} 重建一个空表，
+     * 之前 {@code register(...)} 的本地登记全部丢失——表现是「注册了但 getExtension 取不到」，
+     * 且只在内存紧张时复现（OSGi bundle 发布、运行期注册都会中招）。
+     * 键是接口 {@code Class}、值是 provider（只强引用接口与已登记定义，
+     * 卸载时 {@code unregister} 会摘除定义），数量级等于接口数，不构成泄漏。</p>
+     */
+    Map<Class<?>, ServiceProvider<?>> CACHE = new ConcurrentHashMap<>(256);
 
     /**
      * 根据类名字符串获取服务提供者。

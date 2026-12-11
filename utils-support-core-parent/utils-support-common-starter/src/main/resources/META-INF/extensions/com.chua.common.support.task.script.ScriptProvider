@@ -1,0 +1,9 @@
+# 脚本引擎 SPI 注册：别名=实现类
+# 一个实现可声明多个引擎名（来自实现类 @Spi），这里只登记主名
+java=com.chua.common.support.task.script.java.JavaScriptProvider
+python=com.chua.common.support.task.script.python.PythonScriptProvider
+shell=com.chua.common.support.task.script.process.ShellScriptProvider
+node=com.chua.common.support.task.script.process.NodeScriptProvider
+powershell=com.chua.common.support.task.script.process.PowerShellScriptProvider
+php=com.chua.common.support.task.script.process.PhpScriptProvider
+kotlin=com.chua.common.support.task.script.process.KotlinScriptProvider

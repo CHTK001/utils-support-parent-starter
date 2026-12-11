@@ -106,6 +106,44 @@ List<User> users = engine.query(User.class)
 
 `FileEngine.SUPPORTED_TYPES` 白名单：`csv / tsv / excel / xls / xlsx / json / json5 / dbf`。
 
+#### 3.1 大数据量：冷热分离（分片存储）
+
+小于 **10 万行**的文件与历史行为完全一致（整表进内存）；达到阈值自动切换，也可显式开启：
+
+```java
+FileEngine file = (FileEngine) Engine.create("file");
+file.segmentStore(true)      // 强制分段；也可 autoSegmentThreshold(行数) 调阈值（≤0 关闭自动切换）
+    .rowsPerSegment(50_000)  // 每段行数
+    .flushInterval(1_000)    // 热行刷盘间隔（毫秒；≤0 只在显式 flush/close 时刷）
+    .syncOnWrite(false)      // true = 每条写入立即落盘（实时持久化）
+    .load("users", "D:/data/users.csv");
+```
+
+- **目录**：`<源文件>.d/`（`meta.properties` 记列顺序 + `part-000001.jsonl …`）。段内是
+  **JSON Lines**——CSV 往返会把数字/布尔统一变成字符串，刷盘后 `age > 60` 这类比较与排序会
+  静默失效，因此段文件必须保留原始类型。
+- **源文件只是「首次导入的种子」**：之后读写都走段目录。`save()` 对分段表 = 把热行刷盘
+  （不再整表重写）；需要把最新数据同步回源文件时用 `export(name)` / `exportAll()`。
+- **写路径**：插入只追加；批量插入在一次锁内落盘（`syncOnWrite` 实时持久化也不会每行开关文件）；
+  更新/删除只重写「有命中行」的段，删空的段直接移除。
+- **读路径**：`query` / `querySql` 逐段流式扫描，只把本次结果留在内存。整表 SQL
+  （含 ORDER BY / GROUP BY / 聚合）仍需全量扫描，会短暂装载全表。
+- **单写者**：同一段目录只应由一个引擎实例打开（刷盘线程按实例维护）。
+- **实体插入**：`load("users")` + 实体 `User`（表名 `user`）时，插入统一落到**加载时那张表**；
+  历史实现会写到影子表、`save` 再把影子表整表写回源文件，导致源文件被截断（已修复）。
+
+实测（30 万行 / 5 MB CSV / 追加 20×1000 行，本机 JDK 25，探针 `temp/file-engine-probe`）：
+
+| 指标 | 整表进内存（默认 <10 万行） | 冷热分离 |
+| --- | --- | --- |
+| 首次加载 | ~0.75–1.3 s | ~1.8–2.9 s（含导入并写段） |
+| 二次加载 | ~0.75–1.3 s（重新解析源文件） | **~0.08–0.21 s**（直接用段） |
+| 常驻堆 | **~137 MB** | **~10.8 MB** |
+| 20×1000 追加 | **6.3–9.2 s**（每批整表重写） | **0.13–0.25 s** |
+| 全表扫描查询 | ~0.19–0.21 s | ~1.2–1.6 s（需读段） |
+
+取舍：写吞吐与内存大幅改善，代价是全表扫描要读磁盘。小文件保持默认；长期追加 / 大文件用分段。
+
 ### 4. JDBC 引擎（示意）
 
 `JdbcEngine` 为抽象基类，具体注册引擎由各数据库 starter 提供；子类需要数据源里携带 `javax.sql.DataSource` 与 `Dialect`（`EngineDataSource`），之后 `query/update/delete` 的完整 SQL（SELECT 列、JOIN、WHERE、GROUP BY、HAVING、ORDER BY、分页）会下推给数据库执行，`page()` 走 `executeCount` + 物理分页。

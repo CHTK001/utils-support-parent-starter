@@ -60,8 +60,11 @@ public class FileScriptListener implements Listener {
             long current = Files.getLastModifiedTime(scriptPath).toMillis();
             if (lastContent == null || current != lastModified) {
                 lastModified = current;
-                lastContent = Files.readString(scriptPath, StandardCharsets.UTF_8);
-                return true;
+                String content = Files.readString(scriptPath, StandardCharsets.UTF_8);
+                // 时间戳变化不代表内容变化（touch / 同秒写入）；按内容判定，避免无谓重编译
+                boolean changed = !content.equals(lastContent);
+                lastContent = content;
+                return changed;
             }
             return false;
         } catch (IOException e) {

@@ -5,8 +5,9 @@ package com.chua.opentelemetry.support.client;
  * <p>
  * {@code OtnlEngine} 实现是 SPI 无参构造出来的，拿不到 Spring Bean；但 Span 数据又只能
  * 来自应用真正在用的那一个 {@link OpenTelemetryClient}（多个实例各自持有独立
- * {@code TracerProvider}，Span 不互通）。因此由 {@code OpenTelemetryAutoConfiguration}
- * 在创建客户端后登记到这里，SPI 引擎再来取。
+ * {@code TracerProvider}，Span 不互通）。因此由 Spring 层的
+ * {@code OpenTelemetryApmAutoConfiguration}（{@code spring-support-apm-opentelemetry-starter}）
+ * 在创建客户端后登记到这里，SPI 引擎再来取；纯 Java 用法自行调用 {@link #register}。
  * </p>
  *
  * @author CH

@@ -411,6 +411,6 @@ public ThreadPoolTaskExecutor taskExecutor() {
 
 ## 提交贡献
 
-- 提交到 `spring-support-parent-starter/spring-support-taskdistribution-starter/src/main/java/com/chua/starter/taskdistribution/support/example/`
+- 提交到 `spring-support-parent-starter/spring-support-asynctask-starter/src/main/java/com/chua/starter/taskdistribution/support/`
 - 包含完整单元测试（`src/test/java/.../example/`）
 - 在 PR 中描述业务场景与权衡

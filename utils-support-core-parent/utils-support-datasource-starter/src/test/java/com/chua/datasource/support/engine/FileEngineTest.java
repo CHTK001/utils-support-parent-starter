@@ -24,12 +24,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * SQL 查询/写入 → 自动回写文件 → 重新 load 复核。断言落在「查出来的行与值」上，
  * 不 mock 产品逻辑。</p>
  */
-class FileEngineTest {
+public class FileEngineTest {
 
     private static final String CSV = "id,name,age\n1,Alice,20\n2,Bob,17\n3,Cara,30\n";
 
-    private static FileEngine csvEngine(Path dir) throws Exception {
-        Path csv = dir.resolve("users.csv");
+    /**
+     * 取一个**全新的** file 引擎实例。
+     *
+     * <p>{@code Engine.create} 走 SPI 缓存、返回同一实例，测试里 close 之后会污染后续用例；
+     * 需要独立生命周期的场景用 {@code getNewExtension}（仍是 SPI 主入口）。</p>
+     */
+    private static FileEngine newFileEngine() {
+        Engine engine = com.chua.common.support.spi.ServiceProvider.of(Engine.class).getNewExtension("file");
+        assertNotNull(engine, "file 引擎必须已注册");
+        return (FileEngine) engine;
+    }
+
+    private static FileEngine csvEngine(Path dir) throws Exception {        Path csv = dir.resolve("users.csv");
         Files.writeString(csv, CSV, StandardCharsets.UTF_8);
         FileEngine engine = (FileEngine) Engine.create("file");
         assertNotNull(engine, "file 引擎必须已注册");
@@ -119,5 +130,215 @@ class FileEngineTest {
         assertThrows(UnsupportedOperationException.class,
                 () -> engine.load("data", txt.toString()),
                 "非表格类扩展名必须显式拒绝，不能静默当空表");
+    }
+
+    // ==================== 分段模式（冷热分离） ====================
+
+    /**
+     * 分段模式：数据落在 {@code <源文件>.d/part-*.csv}，查询走流式扫描。
+     *
+     * <p>关键断言：**删掉源文件后重新加载仍能读到全部行** ——
+     * 证明数据既不在内存（引擎已 close），也不在原文件（已被删）。</p>
+     */
+    @Test
+    void segmentedStoreSurvivesSourceRemoval(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(2).flushInterval(0).load("users", csv.toString());
+
+        Path parts = dir.resolve("users.csv.d");
+        assertTrue(Files.isDirectory(parts), "分段模式必须建立分片目录: " + parts);
+        try (var stream = Files.list(parts)) {
+            assertTrue(stream.anyMatch(p -> p.getFileName().toString().startsWith("part-")),
+                    "分片目录里必须有段文件");
+        }
+
+        assertEquals(3, engine.querySql("select * from users").size(), "分段表必须能全量读出");
+        List<Map<String, Object>> filtered =
+                engine.querySql("select id,name from users where age > 18");
+        assertEquals(List.of("1", "3"),
+                filtered.stream().map(r -> String.valueOf(r.get("id"))).toList(),
+                "分段扫描的 WHERE 必须生效，实际 " + filtered);
+        engine.close();
+
+        Files.delete(csv);
+
+        FileEngine reloaded = newFileEngine();
+        reloaded.load("users", csv.toString());
+        List<Map<String, Object>> rows = reloaded.querySql("select id,name,age from users");
+        assertEquals(3, rows.size(), "源文件删除后仍必须从分片段读出全部行，实际 " + rows);
+        assertEquals("Alice", rows.get(0).get("name"));
+        assertEquals("Cara", rows.get(2).get("name"));
+        reloaded.close();
+    }
+
+    /**
+     * 分段模式追加写：插入只追加到热行/新段，不整表重写源文件。
+     */
+    @Test
+    void segmentedInsertAppendsAndPersists(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(2).flushInterval(0)
+                .syncOnWrite(true).load("users", csv.toString());
+
+        assertEquals(1, engine.insert(Row.class, row("4", "Dora", "22")), "单条插入必须成功");
+        assertEquals(1, engine.insertBatch(Row.class, List.of(row("5", "Evan", "28"))),
+                "批量插入必须成功");
+
+        int counted = ((Number) engine.querySql("select count(*) as c from users")
+                .get(0).get("c")).intValue();
+        assertEquals(5, counted, "追加插入必须反映在查询结果里，实际 " + counted);
+        engine.close();
+
+        FileEngine reloaded = newFileEngine();
+        reloaded.load("users", csv.toString());
+        List<Map<String, Object>> rows = reloaded.querySql("select id from users");
+        assertEquals(5, rows.size(), "关闭后重新加载仍必须有 5 行，实际 " + rows);
+        reloaded.close();
+    }
+
+    /**
+     * 分段模式更新/删除：只改命中行所在的段，结果必须落盘（重新加载仍在）。
+     */
+    @Test
+    void segmentedUpdateAndDeletePersist(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(2).flushInterval(0).load("users", csv.toString());
+
+        assertEquals(1, engine.update(Row.class).set(Row::getAge, "21").eq(Row::getId, "1").update(),
+                "Lambda 更新必须命中 1 行");
+        assertEquals(1, engine.delete(Row.class).eq(Row::getId, "2").remove(),
+                "Lambda 删除必须命中 1 行");
+        assertEquals(1, engine.executeSql("update users set name = 'Cara2' where id = 3"),
+                "原生 UPDATE 必须命中 1 行");
+        assertEquals(1, engine.executeSql("insert into users (id,name,age) values (4,'Dora',22)"),
+                "原生 INSERT 必须命中 1 行");
+
+        List<Map<String, Object>> current = engine.querySql("select id,name,age from users");
+        assertEquals(3, current.size(), "更新/删除/插入后必须剩 3 行，实际 " + current);
+        assertEquals(List.of("1", "3", "4"),
+                current.stream().map(r -> String.valueOf(r.get("id"))).toList());
+        assertEquals("21", String.valueOf(current.get(0).get("age")), "更新后的值必须可查");
+        assertEquals("Cara2", String.valueOf(current.get(1).get("name")), "原生 UPDATE 后的值必须可查");
+        engine.close();
+
+        FileEngine reloaded = newFileEngine();
+        reloaded.load("users", csv.toString());
+        assertEquals(asText(current),
+                asText(reloaded.querySql("select id,name,age from users")),
+                "分段模式下改动必须已落盘，重新加载后保持一致");
+        reloaded.close();
+    }
+
+    /**
+     * 分段模式必须保留值类型：CSV 读到的 {@code age} 是数值，
+     * 落段再读回若退化成字符串，{@code age > 18} 会静默恒不命中。
+     */
+    @Test
+    void segmentedStorePreservesValueTypesAcrossFlush(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(2).flushInterval(0)
+                .syncOnWrite(true).load("users", csv.toString());
+
+        assertEquals(2, engine.querySql("select id from users where age > 18").size(),
+                "落段后数字比较必须仍然有效（值不能退化成字符串）");
+        engine.close();
+
+        FileEngine reloaded = newFileEngine();
+        reloaded.load("users", csv.toString());
+        assertEquals(2, reloaded.querySql("select id from users where age > 18").size(),
+                "从分片段重新加载后数字比较必须仍然有效");
+        reloaded.close();
+    }
+
+    /**
+     * 实体类表名（{@code Row → row}）与加载名（{@code users}）不一致时，
+     * 实体插入必须写回同一张表：源文件不能被截断成「只剩新插入的行」。
+     */
+    @Test
+    void entityInsertKeepsWholeTableInSourceFile(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.autoSegmentThreshold(0).load("users", csv.toString());
+        assertEquals(2, engine.insertBatch(Row.class,
+                List.of(row("4", "Dora", "22"), row("5", "Evan", "28"))));
+        assertEquals(5, count(engine), "插入后内存视图必须是 5 行，实际 " + count(engine));
+        engine.close();
+
+        FileEngine reloaded = newFileEngine();
+        reloaded.autoSegmentThreshold(0).load("users", csv.toString());
+        assertEquals(5, count(reloaded),
+                "插入后源文件必须保留全表（历史上会被截断成只剩新插入的行）");
+        reloaded.close();
+    }
+
+    /**
+     * 统计总行数。
+     */
+    private static int count(FileEngine engine) {
+        return ((Number) engine.querySql("select count(*) as c from users").get(0).get("c")).intValue();
+    }
+
+    /**
+     * 上传/写入用的最小实体：列名与 CSV 表头一致。
+     *
+     * <p>必须是 public + public 无参构造：{@code ReflectUtils.instantiate} 走
+     * {@code MethodHandles.lookup().findConstructor(...)}，包级私有类型不可见。</p>
+     */
+    public static class Row {
+        private String id;
+        private String name;
+        private String age;
+
+        /**
+         * 反射实例化需要显式无参构造。
+         */
+        public Row() {
+        }
+
+        public String getId() {
+            return id;
+        }
+
+        public void setId(String id) {
+            this.id = id;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        public String getAge() {
+            return age;
+        }
+
+        public void setAge(String age) {
+            this.age = age;
+        }
+    }
+
+    private static Row row(String id, String name, String age) {
+        Row row = new Row();
+        row.setId(id);
+        row.setName(name);
+        row.setAge(age);
+        return row;
     }
 }

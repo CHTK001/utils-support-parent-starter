@@ -1,6 +1,7 @@
 package com.chua.datalake.support.manager;
 
 import com.chua.datalake.support.lookup.ServiceLookup;
+import com.chua.datalake.support.spi.collection.ActiveCollector;
 import com.chua.datalake.support.spi.collection.DataHandler;
 import com.chua.datalake.support.spi.collection.PassiveCollector;
 import lombok.extern.slf4j.Slf4j;
@@ -10,6 +11,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -44,6 +48,24 @@ public class CollectorManager {
     private final Map<String, PassiveCollector> active = new ConcurrentHashMap<>();
 
     /**
+     * 编程注册的采集器（需要构造参数、无法走无参 SPI 的实现）。
+     */
+    private final Map<String, PassiveCollector> manual = new ConcurrentHashMap<>();
+
+    /**
+     * 已启动的主动采集器：去重键 → 实例。
+     *
+     * <p>主动采集器只在编程注册时启动：它们通常需要脚本路径/连接串等配置，
+     * 无参发现的实例没有配置，直接启动只会抛异常。</p>
+     */
+    private final Map<String, ActiveCollector> activeActives = new ConcurrentHashMap<>();
+
+    /**
+     * 编程注册的主动采集器。
+     */
+    private final Map<String, ActiveCollector> manualActives = new ConcurrentHashMap<>();
+
+    /**
      * 源 → 管线映射。
      */
     private final Map<String, String> mappings = new ConcurrentHashMap<>();
@@ -64,6 +86,21 @@ public class CollectorManager {
     private final AtomicBoolean refreshing = new AtomicBoolean(false);
 
     /**
+     * 周期刷新线程（OSGi 后装/卸载自动对账）。
+     */
+    private ScheduledExecutorService refresher;
+
+    /**
+     * 是否自动刷新（默认 true）。
+     */
+    private volatile boolean autoRefresh = true;
+
+    /**
+     * 自动刷新间隔（毫秒，默认 5000）。
+     */
+    private volatile long refreshIntervalMillis = 5000L;
+
+    /**
      * 构造管理器。
      *
      * @param lookup 服务查找器
@@ -82,6 +119,75 @@ public class CollectorManager {
     }
 
     /**
+     * 编程注册一个采集器（适用于需要构造参数的 Debezium/MQTT 实现）。
+     *
+     * <p>注册后由 {@link #refresh()} 统一起停；重复注册按 {@code 类名#protocol} 覆盖。</p>
+     *
+     * @param collector 采集器
+     * @return this
+     */
+    public CollectorManager register(PassiveCollector collector) {
+        if (collector != null) {
+            manual.put(keyOf(collector), collector);
+        }
+        return this;
+    }
+
+    /**
+     * 注销编程注册的采集器。
+     *
+     * @param collector 采集器
+     * @return this
+     */
+    public CollectorManager unregister(PassiveCollector collector) {
+        if (collector != null) {
+            manual.remove(keyOf(collector));
+        }
+        return this;
+    }
+
+    /**
+     * 编程注册一个主动采集器（如脚本采集器，需要脚本路径等配置）。
+     *
+     * <p>已在运行时立即启动；未运行则等 {@link #start()} 统一起停。</p>
+     *
+     * @param collector 主动采集器
+     * @return this
+     */
+    public CollectorManager registerActive(ActiveCollector collector) {
+        if (collector != null) {
+            manualActives.put(keyOf(collector), collector);
+            if (running) {
+                startActive(collector);
+            }
+        }
+        return this;
+    }
+
+    /**
+     * 注销编程注册的主动采集器。
+     *
+     * @param collector 主动采集器
+     * @return this
+     */
+    public CollectorManager unregisterActive(ActiveCollector collector) {
+        if (collector == null) {
+            return this;
+        }
+        String key = keyOf(collector);
+        manualActives.remove(key);
+        ActiveCollector current = activeActives.remove(key);
+        if (current != null) {
+            try {
+                current.stop();
+            } catch (Throwable t) {
+                log.warn("[datalake-collector] 主动采集器停止失败: {}, {}", key, t.getMessage());
+            }
+        }
+        return this;
+    }
+
+    /**
      * 绑定源到管线。
      *
      * @param source     源标识（表名 / topic）
@@ -95,6 +201,13 @@ public class CollectorManager {
         mappings.put(source, pipelineId);
         for (PassiveCollector collector : active.values()) {
             applyMappings(collector);
+        }
+        for (ActiveCollector collector : activeActives.values()) {
+            try {
+                collector.registerMapping(source, pipelineId);
+            } catch (Throwable t) {
+                log.warn("[datalake-collector] 主动采集器绑定失败: {}, {}", source, t.getMessage());
+            }
         }
         return this;
     }
@@ -120,6 +233,13 @@ public class CollectorManager {
                 log.warn("[datalake-collector] 注销映射失败: {}, {}", source, t.getMessage());
             }
         }
+        for (ActiveCollector collector : activeActives.values()) {
+            try {
+                collector.unregisterMapping(source);
+            } catch (Throwable t) {
+                log.warn("[datalake-collector] 主动采集器注销映射失败: {}, {}", source, t.getMessage());
+            }
+        }
         return this;
     }
 
@@ -136,8 +256,21 @@ public class CollectorManager {
      * 启动全部采集器。
      */
     public synchronized void start() {
+        if (running) {
+            return;
+        }
         running = true;
         refresh();
+        startActives();
+        if (autoRefresh) {
+            refresher = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread thread = new Thread(r, "datalake-collector-refresh");
+                thread.setDaemon(true);
+                return thread;
+            });
+            refresher.scheduleWithFixedDelay(this::refreshQuietly,
+                    refreshIntervalMillis, refreshIntervalMillis, TimeUnit.MILLISECONDS);
+        }
     }
 
     /**
@@ -145,10 +278,89 @@ public class CollectorManager {
      */
     public synchronized void stop() {
         running = false;
+        ScheduledExecutorService current = refresher;
+        refresher = null;
+        if (current != null) {
+            current.shutdownNow();
+        }
         for (PassiveCollector collector : active.values()) {
             stopQuietly(collector);
         }
         active.clear();
+        for (ActiveCollector collector : activeActives.values()) {
+            try {
+                collector.stop();
+            } catch (Throwable t) {
+                log.warn("[datalake-collector] 主动采集器停止失败: {}", t.getMessage());
+            }
+        }
+        activeActives.clear();
+    }
+
+    /**
+     * 启动全部编程注册的主动采集器（已在运行的跳过）。
+     */
+    private void startActives() {
+        for (ActiveCollector collector : manualActives.values()) {
+            startActive(collector);
+        }
+    }
+
+    /**
+     * 启动单个主动采集器：注入处理器并补齐映射。
+     *
+     * @param collector 主动采集器
+     */
+    private void startActive(ActiveCollector collector) {
+        if (collector == null) {
+            return;
+        }
+        String key = keyOf(collector);
+        if (activeActives.containsKey(key) && collector.isRunning()) {
+            return;
+        }
+        try {
+            if (handler != null) {
+                collector.setHandler(handler);
+            }
+            for (Map.Entry<String, String> entry : mappings.entrySet()) {
+                collector.registerMapping(entry.getKey(), entry.getValue());
+            }
+            collector.start(collector.defaultPort());
+            activeActives.put(key, collector);
+            log.info("[datalake-collector] 主动采集器已启动: {}", key);
+        } catch (Throwable t) {
+            log.warn("[datalake-collector] 主动采集器启动失败: {}, {}", key, t.getMessage());
+        }
+    }
+
+    /**
+     * 自动刷新开关（默认开启，5s 一轮，用于 OSGi 后装/卸载对账）。
+     *
+     * @param autoRefresh true 表示开启
+     */
+    public void setAutoRefresh(boolean autoRefresh) {
+        this.autoRefresh = autoRefresh;
+    }
+
+    /**
+     * 自动刷新间隔。
+     *
+     * @param millis 毫秒
+     */
+    public void setRefreshIntervalMillis(long millis) {
+        this.refreshIntervalMillis = millis <= 0 ? 5000L : millis;
+    }
+
+    /**
+     * 周期刷新（异常不终止调度）。
+     */
+    private void refreshQuietly() {
+        try {
+            refresh();
+        } catch (Throwable t) {
+            log.warn("[datalake-collector] 周期刷新异常: {}", t.getMessage());
+        }
     }
 
     /**
@@ -169,6 +381,12 @@ public class CollectorManager {
                 if (next.putIfAbsent(key, collector) != null) {
                     // 重复实例：保留第一个，其余不启动
                     log.debug("[datalake-collector] 跳过重复采集器: {}", key);
+                }
+            }
+            // 编程注册的实例优先（需要构造参数的实现走这里）
+            for (PassiveCollector collector : manual.values()) {
+                if (collector != null) {
+                    next.putIfAbsent(keyOf(collector), collector);
                 }
             }
 
@@ -225,6 +443,11 @@ public class CollectorManager {
      */
     private static void stopQuietly(PassiveCollector collector) {
         try {
+            collector.drain(2000L);
+        } catch (Throwable t) {
+            log.warn("[datalake-collector] 采集器排空异常: {}", t.getMessage());
+        }
+        try {
             collector.stop();
         } catch (Throwable t) {
             log.warn("[datalake-collector] 采集器停止异常: {}", t.getMessage());
@@ -239,6 +462,25 @@ public class CollectorManager {
      */
     private static String keyOf(PassiveCollector collector) {
         return collector.getClass().getName() + "#" + collector.protocol();
+    }
+
+    /**
+     * 主动采集器去重键。
+     *
+     * @param collector 主动采集器
+     * @return 实现类名#协议名
+     */
+    private static String keyOf(ActiveCollector collector) {
+        return collector.getClass().getName() + "#" + collector.protocol();
+    }
+
+    /**
+     * 当前已启动的主动采集器快照。
+     *
+     * @return 主动采集器列表
+     */
+    public Collection<ActiveCollector> activeCollectors() {
+        return List.copyOf(activeActives.values());
     }
 
     /**

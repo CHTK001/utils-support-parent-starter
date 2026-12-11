@@ -43,7 +43,7 @@ import com.chua.common.support.utils.CollectionUtils;
  * <ul>
  *   <li>支持：服务、实例、端点、链路（均由 Span 反推）；</li>
  *   <li>不支持：指标时序、拓扑、告警、日志 —— 这些需要 Collector/后端，SDK 侧没有；</li>
- *   <li>未装配客户端（{@code opentelemetry.enabled=false} 或模块未引入）时，
+ *   <li>未装配客户端（{@code plugin.otlp.enabled=false} 或模块未引入）时，
  *       {@link #status()} 明确报告不可用，前端据此降级。</li>
  * </ul>
  *
@@ -74,7 +74,7 @@ public class OpenTelemetryOtnlEngine implements OtnlEngine {
         OpenTelemetryClient client = OpenTelemetryClientHolder.get();
         if (client == null) {
             return OtnlStatus.unavailable(name(),
-                    "未装配 OpenTelemetry 客户端（opentelemetry.enabled=false 或模块未引入）");
+                    "未装配 OpenTelemetry 客户端（plugin.otlp.enabled=false 或模块未引入）");
         }
         if (client.isClosed()) {
             return OtnlStatus.unavailable(name(), "OpenTelemetry 客户端已关闭");
