@@ -310,6 +310,11 @@ public class ProtocolSniffingTcpServer extends AbstractServer implements TcpServ
             int headLen = readHeader(in, head);
             ProtocolSniffHandler matched = headLen > 0 ? match(Arrays.copyOf(head, headLen)) : null;
             if (matched == null) {
+                // 兜底处理器与命中的处理器同一契约：窥探到的头部必须回推，
+                // 否则兜底 handler 从流里读不到任何字节、会一直阻塞等永远不来的数据
+                if (headLen > 0) {
+                    in.unread(head, 0, headLen);
+                }
                 handleUnknown(socket, in, out, head, headLen);
                 return;
             }
