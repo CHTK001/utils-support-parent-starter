@@ -60,6 +60,10 @@ public class GetObjectRequest {
         if (StringUtils.isBlank(filePath)) {
             return fileName;
         }
+        if (StringUtils.isBlank(fileName)) {
+            // 只给 filePath 时它就是完整 key；拼 "/" + null 会得到 "a/b.txt/null"
+            return filePath;
+        }
         return filePath.endsWith("/") ? filePath + fileName : filePath + "/" + fileName;
     }
 }

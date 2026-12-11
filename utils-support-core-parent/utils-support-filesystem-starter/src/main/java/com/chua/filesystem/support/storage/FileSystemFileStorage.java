@@ -118,12 +118,29 @@ public class FileSystemFileStorage extends AbstractFileStorage {
      * @return 构建键的结果
      */
     private String buildKey(PutObjectRequest request) {
-        String path = request.getFilePath();
-        String name = request.getFileName();
-        if (StringUtils.isNotEmpty(path)) {
-            return path.replace('\\', '/') + "/" + name;
+        return joinKey(request.getFilePath(), request.getFileName());
+    }
+
+    /**
+     * 拼装对象 key：只给 filePath 时它就是完整 key。
+     *
+     * <p>旧实现无条件拼 {@code path + "/" + name}，name 为 null 时会得到
+     * {@code a/b.txt/null}，把对象写进一个字面名为 "null" 的文件，
+     * 随后按 {@code a/b.txt} 读取/删除都对不上。</p>
+     *
+     * @param path 目录或完整 key
+     * @param name 文件名，可为空
+     * @return 对象 key
+     */
+    private static String joinKey(String path, String name) {
+        if (StringUtils.isEmpty(path)) {
+            return name;
         }
-        return name;
+        String normalized = path.replace('\\', '/');
+        if (StringUtils.isEmpty(name)) {
+            return normalized;
+        }
+        return normalized.endsWith("/") ? normalized + name : normalized + "/" + name;
     }
 
     /**
@@ -133,12 +150,7 @@ public class FileSystemFileStorage extends AbstractFileStorage {
      * @return 构建键的结果
      */
     private String buildKey(GetObjectRequest request) {
-        String path = request.getFilePath();
-        String name = request.getFileName();
-        if (StringUtils.isNotEmpty(path)) {
-            return path.replace('\\', '/') + "/" + name;
-        }
-        return name;
+        return joinKey(request.getFilePath(), request.getFileName());
     }
 
     /**
