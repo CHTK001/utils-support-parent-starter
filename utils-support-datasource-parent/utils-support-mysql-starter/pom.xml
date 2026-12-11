@@ -39,5 +39,17 @@
             <artifactId>r2dbc-mysql</artifactId>
             <scope>runtime</scope>
         </dependency>
+        <!-- 门户单元测试：JUnit 5，版本由根 POM 或 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 门户单元测试：用本地 H2 DataSource 验证构造契约，不连真实 MySQL -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

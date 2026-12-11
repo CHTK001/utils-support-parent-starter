@@ -4,6 +4,7 @@ import com.chua.common.support.lang.datasource.engine.Engine;
 import com.chua.common.support.lang.datasource.meta.SearchEngine;
 import com.chua.common.support.lang.datasource.meta.model.SearchFieldDef;
 import com.chua.common.support.lang.datasource.meta.model.SearchIndexDef;
+import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -20,8 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * {@link SearchEngine} 门户测试：H2 实现的真实索引生命周期。
  *
- * <p>门户口径：调用方只经 {@code Engine.meta()} 拿搜索引擎，用
- * {@code createIndex / listIndexes / getIndex / deleteIndex} 管理检索索引；
+ * <p>门户口径：调用方经 SPI 门户
+ * {@code ServiceProvider.of(SearchEngine.class).getNewExtension("h2", engine)}
+ * 取搜索引擎，用 {@code createIndex / listIndexes / getIndex / deleteIndex} 管理检索索引；
  * 断言落在「建出来的索引能被列出来、定义能被读回、删掉后不复存在」。</p>
  *
  * <p>H2 2.x 无内置全文检索，实现把检索门面落地为普通二级索引
@@ -53,7 +55,9 @@ class SearchEngineTest {
                 "jdbc:h2:mem:search_engine_test;DB_CLOSE_DELAY=-1;MODE=MySQL");
         engine.execute("create table se_book (id bigint primary key, title varchar(128))");
         engine.execute("create table se_user (id bigint primary key, name varchar(64))");
-        search = new H2SearchEngineImpl(engine);
+        // 经门户取实现：生产调用方就是这么拿 SearchEngine 的
+        search = ServiceProvider.of(SearchEngine.class).getNewExtension("h2", engine);
+        assertNotNull(search, "SPI 门户必须能按 h2 构造搜索引擎");
     }
 
     /**
@@ -65,6 +69,20 @@ class SearchEngineTest {
             engine.execute("drop table if exists se_book");
             engine.execute("drop table if exists se_user");
         }
+    }
+
+    /**
+     * 门户：SPI 目录必须暴露 h2，且按名称能构造出实现。
+     */
+    @Test
+    void spiDiscoveryExposesH2SearchEngine() {
+        ServiceProvider<SearchEngine> provider = ServiceProvider.of(SearchEngine.class);
+        assertTrue(provider.getExtensions().contains("H2"),
+                "SPI 必须暴露 H2 扩展名，实际 " + provider.getExtensions());
+        SearchEngine created = provider.getNewExtension("h2", engine);
+        assertNotNull(created, "按 h2 必须能构造搜索引擎");
+        assertEquals(H2SearchEngineImpl.class, created.getClass());
+        assertEquals("h2", created.type());
     }
 
     /**
