@@ -3864,6 +3864,18 @@ public class OpencodeServerAgent implements Agent {
          */
         private final Map<String, TextSegment> textSegments = new ConcurrentHashMap<>();
 
+        /** 正文分段的顺序闸门：同一轮内多个 textID 的到达顺序不稳定。 */
+        private final Object textOrderLock = new Object();
+
+        /** 当前正在下发的正文分段 key；null 表示尚未开始。 */
+        private String activeTextKey;
+
+        /** 后续分段的待发增量（到达早于前一段结束时缓冲）。 */
+        private final Map<String, List<String>> deferredTextDeltas = new LinkedHashMap<>();
+
+        /** 后续分段的权威完整文本（text.ended 已到，等轮到时一次补发）。 */
+        private final Map<String, String> deferredTextFull = new LinkedHashMap<>();
+
         /**
          * 各思考片段的投递状态（口径同 {@link #textSegments}）
          */
@@ -4150,6 +4162,7 @@ public class OpencodeServerAgent implements Agent {
             if (!finished.compareAndSet(false, true)) {
                 return;
             }
+            flushDeferredText();
             closeQuietly();
             clearPendingRequests();
             sink.next(AgentStreamEvent.builder()
@@ -4389,8 +4402,29 @@ public class OpencodeServerAgent implements Agent {
                 return;
             }
             TextSegment segment = segments.computeIfAbsent(segmentKey(data), key -> new TextSegment());
-            if (segment.acceptDelta(delta)) {
-                emitDelta(type, delta);
+            if (type != AgentStreamEvent.Type.REASONING_DELTA) {
+                // 思考片段保持原有语义（不参与正文排序闸门）。
+                if (segment.acceptDelta(delta)) {
+                    emitDelta(type, delta);
+                }
+                return;
+            }
+            String key = segmentKey(data);
+            synchronized (textOrderLock) {
+                if (activeTextKey == null) {
+                    activeTextKey = key;
+                }
+                if (key.equals(activeTextKey)) {
+                    if (segment.acceptDelta(delta)) {
+                        emitDelta(type, delta);
+                    }
+                } else if (segmentOrder(key) > segmentOrder(activeTextKey)) {
+                    // 后序分段先到：缓冲，等当前分段结束后再按序号补发。
+                    deferredTextDeltas.computeIfAbsent(key, ignored -> new ArrayList<>()).add(delta);
+                } else if (segment.acceptDelta(delta)) {
+                    // 更早的分段迟到：已下发内容无法回退，直接补发保证不丢字。
+                    emitDelta(type, delta);
+                }
             }
         }
 
@@ -4427,10 +4461,144 @@ public class OpencodeServerAgent implements Agent {
          * @param segments 片段投递状态
          */
         private void onTextEnded(JsonNode data, AgentStreamEvent.Type type, Map<String, TextSegment> segments) {
-            TextSegment segment = segments.computeIfAbsent(segmentKey(data), key -> new TextSegment());
-            String remainder = segment.acceptFull(data.path("text").asText(""));
-            if (!remainder.isEmpty()) {
-                emitDelta(type, remainder);
+            String key = segmentKey(data);
+            TextSegment segment = segments.computeIfAbsent(key, ignored -> new TextSegment());
+            String full = data.path("text").asText("");
+            if (type != AgentStreamEvent.Type.REASONING_DELTA) {
+                String remainder = segment.acceptFull(full);
+                if (!remainder.isEmpty()) {
+                    emitDelta(type, remainder);
+                }
+                return;
+            }
+            synchronized (textOrderLock) {
+                if (key.equals(activeTextKey)) {
+                    String remainder = segment.acceptFull(full);
+                    if (!remainder.isEmpty()) {
+                        emitDelta(type, remainder);
+                    }
+                    advanceTextSegment(type);
+                } else {
+                    // 结束文本是权威：以完整文本为准，等轮到时一次补发。
+                    segment.acceptFull(full);
+                    deferredTextDeltas.remove(key);
+                    deferredTextFull.put(key, full);
+                }
+            }
+        }
+
+        /**
+         * 轮末兜底：把仍缓冲的后续分段按序号补发（防止只到 text-1、text-0 缺失而卡字）。
+         */
+        private void flushDeferredText() {
+            synchronized (textOrderLock) {
+                while (!deferredTextFull.isEmpty() || !deferredTextDeltas.isEmpty()) {
+                    String next = null;
+                    int best = Integer.MAX_VALUE;
+                    for (String key : deferredTextFull.keySet()) {
+                        int order = segmentOrder(key);
+                        if (order < best) {
+                            best = order;
+                            next = key;
+                        }
+                    }
+                    for (String key : deferredTextDeltas.keySet()) {
+                        int order = segmentOrder(key);
+                        if (order < best) {
+                            best = order;
+                            next = key;
+                        }
+                    }
+                    if (next == null) {
+                        return;
+                    }
+                    String full = deferredTextFull.remove(next);
+                    if (full != null) {
+                        deferredTextDeltas.remove(next);
+                        if (!full.isEmpty()) {
+                            emitDelta(AgentStreamEvent.Type.REASONING_DELTA, full);
+                        }
+                    } else {
+                        List<String> buffered = deferredTextDeltas.remove(next);
+                        if (buffered != null) {
+                            for (String delta : buffered) {
+                                emitDelta(AgentStreamEvent.Type.REASONING_DELTA, delta);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        /**
+         * 正文分段序号：{@code text-3} / {@code msg#3} 取尾部数字，取不到按 0。
+         *
+         * @param key 分段键
+         * @return 序号
+         */
+        private static int segmentOrder(String key) {
+            if (StringUtils.isEmpty(key)) {
+                return 0;
+            }
+            int end = key.length();
+            int start = end;
+            while (start > 0 && Character.isDigit(key.charAt(start - 1))) {
+                start--;
+            }
+            if (start == end || end - start > 6) {
+                return 0;
+            }
+            try {
+                return Integer.parseInt(key.substring(start, end));
+            } catch (NumberFormatException ignored) {
+                return 0;
+            }
+        }
+
+        /**
+         * 当前正文分段结束后，按序号补发下一个分段（轮末也由它兜底刷新）。
+         *
+         * @param type 下发事件类型
+         */
+        private void advanceTextSegment(AgentStreamEvent.Type type) {
+            activeTextKey = null;
+            String next = null;
+            int best = Integer.MAX_VALUE;
+            for (String key : deferredTextFull.keySet()) {
+                int order = segmentOrder(key);
+                if (order < best) {
+                    best = order;
+                    next = key;
+                }
+            }
+            for (String key : deferredTextDeltas.keySet()) {
+                int order = segmentOrder(key);
+                if (order < best) {
+                    best = order;
+                    next = key;
+                }
+            }
+            if (next == null) {
+                return;
+            }
+            activeTextKey = next;
+            String full = deferredTextFull.remove(next);
+            if (full != null) {
+                deferredTextDeltas.remove(next);
+                if (!full.isEmpty()) {
+                    emitDelta(type, full);
+                }
+                return;
+            }
+            List<String> buffered = deferredTextDeltas.remove(next);
+            if (buffered == null) {
+                return;
+            }
+            TextSegment segment = textSegments.computeIfAbsent(next, ignored -> new TextSegment());
+            for (String delta : buffered) {
+                if (segment.acceptDelta(delta)) {
+                    emitDelta(type, delta);
+                }
             }
         }
 
