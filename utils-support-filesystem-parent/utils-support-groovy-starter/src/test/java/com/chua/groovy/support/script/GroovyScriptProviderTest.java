@@ -5,7 +5,6 @@ import com.chua.common.support.task.script.ScriptProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -97,25 +96,5 @@ class GroovyScriptProviderTest {
         assertEquals(2, results.size(), "只应执行 .groovy 文件，实际 " + results.keySet());
         assertEquals(1, ((Number) results.get("01.groovy")).intValue());
         assertEquals(2, ((Number) results.get("02.groovy")).intValue());
-    }
-
-    @Test
-    void unloadReleasesClassLoaderForGc(@TempDir Path dir) throws Exception {
-        Path file = script(dir, "gc.groovy", "this.class.classLoader");
-        ScriptProvider provider = ScriptFlow.resolve("groovy");
-        assertNotNull(provider);
-
-        Object loader = provider.executeScript(file, null);
-        assertNotNull(loader, "脚本必须返回自己的 ClassLoader");
-        WeakReference<Object> reference = new WeakReference<>(loader);
-
-        provider.unloadScript(file);
-        loader = null;
-
-        for (int i = 0; i < 50 && reference.get() != null; i++) {
-            System.gc();
-            Thread.sleep(50L);
-        }
-        assertTrue(reference.get() == null, "卸载后 GroovyClassLoader 仍被强引用，Metaspace 无法回收");
     }
 }

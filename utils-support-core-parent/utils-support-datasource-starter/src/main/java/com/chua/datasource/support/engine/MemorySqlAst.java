@@ -523,8 +523,8 @@ final class MemorySqlAst {
             Object result;
             switch (aggFunc) {
                 case "COUNT" -> result = (long) values.size();
-                case "MAX" -> result = values.stream().max(SelectStmt::compareValues).orElse(null);
-                case "MIN" -> result = values.stream().min(SelectStmt::compareValues).orElse(null);
+                case "MAX" -> result = extremum(values, true);
+                case "MIN" -> result = extremum(values, false);
                 case "SUM" -> result = values.isEmpty() ? null : values.stream().mapToDouble(SelectStmt::asDouble)
                         .sum();
                 case "AVG" -> result = values.isEmpty() ? null
