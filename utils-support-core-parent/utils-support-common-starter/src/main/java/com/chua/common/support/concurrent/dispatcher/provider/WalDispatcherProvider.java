@@ -490,9 +490,12 @@ public class WalDispatcherProvider extends AbstractDispatcherProvider implements
          */
         void close() {
             // 先解除 mmap，再关通道；顺序反了文件删不掉（Windows 文件锁定）
+            // invokeCleaner 是静态方法，必须以 Unsafe 单例为 receiver 调用
+            // （JDK 9+ 的 sun.misc.Unsafe.invokeCleaner 声明为 static，传 null receiver 会抛异常被吞掉，
+            // 映射不解除，文件仍删不掉——与 SimpleWalLog.unmapMmap 的调用方式保持一致）。
             try {
-                if (mappedBuf != null && UNMAP != null) {
-                    UNMAP.invoke(null, mappedBuf);
+                if (mappedBuf != null && UNMAP != null && UNMAP_INSTANCE != null) {
+                    UNMAP.invoke(UNMAP_INSTANCE, mappedBuf);
                 }
             } catch (Exception ignored) {
                 // 解映射失败只记日志，通道仍走 try 关闭；文件删除由调用方重试兜底。
@@ -507,15 +510,25 @@ public class WalDispatcherProvider extends AbstractDispatcherProvider implements
         }
 
         /** {@code sun.misc.Unsafe.invokeCleaner(ByteBuffer)}，与 SimpleWalLog 同口径静态取法。 */
-        private static final java.lang.reflect.Method UNMAP = resolveUnmap();
+        private static final java.lang.reflect.Method UNMAP;
+        /** {@code Unsafe.theUnsafe} 单例（invokeCleaner 的 receiver）。 */
+        private static final Object UNMAP_INSTANCE;
 
-        private static java.lang.reflect.Method resolveUnmap() {
+        static {
+            java.lang.reflect.Method method = null;
+            Object instance = null;
             try {
                 Class<?> unsafeCls = Class.forName("sun.misc.Unsafe");
-                return unsafeCls.getMethod("invokeCleaner", java.nio.ByteBuffer.class);
-            } catch (Exception e) {
-                return null;
+                java.lang.reflect.Field field = unsafeCls.getDeclaredField("theUnsafe");
+                field.setAccessible(true);
+                instance = field.get(null);
+                method = unsafeCls.getMethod("invokeCleaner", java.nio.ByteBuffer.class);
+            } catch (Exception ignored) {
+                method = null;
+                instance = null;
             }
+            UNMAP = method;
+            UNMAP_INSTANCE = instance;
         }
     }
 }
