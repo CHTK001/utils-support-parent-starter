@@ -26,9 +26,13 @@ public class InnerJoinStrategy implements JoinStrategy {
 
     @Override
     public List<Map<String, Object>> execute(JoinContext ctx) {
-        Map<String, List<Map<String, Object>>> rightGrouped = groupBy(ctx.rightRows(), ctx.rightKey());
+        // JoinContext 契约：行集合为 null 按空集合处理（构造器保留 null 语义、实现侧归一，
+        // 与 projectColumns 允许 null 的口径一致；先判空再分组/迭代，避免 NPE 把合法空查询打成异常）
+        List<Map<String, Object>> leftRows = ctx.leftRows() == null ? Collections.emptyList() : ctx.leftRows();
+        List<Map<String, Object>> rightRows = ctx.rightRows() == null ? Collections.emptyList() : ctx.rightRows();
+        Map<String, List<Map<String, Object>>> rightGrouped = groupBy(rightRows, ctx.rightKey());
         List<Map<String, Object>> result = Wraps.list();
-        for (Map<String, Object> left : ctx.leftRows()) {
+        for (Map<String, Object> left : leftRows) {
             String leftVal = String.valueOf(left.get(ctx.leftKey()));
             List<Map<String, Object>> matchingRight = rightGrouped.getOrDefault(leftVal, Collections.emptyList());
             for (Map<String, Object> right : matchingRight) {
