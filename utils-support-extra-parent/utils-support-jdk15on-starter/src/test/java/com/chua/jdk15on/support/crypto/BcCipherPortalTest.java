@@ -3,7 +3,10 @@ package com.chua.jdk15on.support.crypto;
 import com.chua.common.support.lang.algorithm.cipher.CipherFlow;
 import com.chua.common.support.lang.algorithm.cipher.DesedeCipher;
 import com.chua.common.support.lang.algorithm.cipher.EciesCipher;
+import com.chua.common.support.lang.algorithm.cipher.HpkeCipher;
+import com.chua.common.support.lang.algorithm.cipher.HpkeFlow;
 import com.chua.common.support.lang.algorithm.cipher.NoekeonCipher;
+import com.chua.common.support.lang.algorithm.cipher.Sm2Cipher;
 import com.chua.common.support.lang.algorithm.cipher.TwofishCipher;
 import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
@@ -21,8 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * BC 密码三门户测试：{@link DesedeCipher}、{@link NoekeonCipher}、{@link EciesCipher}、
- * {@link TwofishCipher} 的 bc 实现真实往返。
+ * BC 密码门户测试：{@link DesedeCipher}、{@link NoekeonCipher}、{@link EciesCipher}、
+ * {@link TwofishCipher}、{@link HpkeCipher}、{@link Sm2Cipher} 的 bc 实现真实往返。
  *
  * <p>门户入口 = 各契约 {@code create("bc")}（SPI 按名取实现）与 {@link CipherFlow}
  * 的算法名解析。断言落在业务结论上：注册表、24/16 字节密钥往返与字符串模式、
@@ -43,10 +46,16 @@ class BcCipherPortalTest {
                 "EciesCipher 注册表必须含 BC");
         assertTrue(ServiceProvider.of(TwofishCipher.class).getExtensions().contains("BC"),
                 "TwofishCipher 注册表必须含 BC");
+        assertTrue(ServiceProvider.of(HpkeCipher.class).getExtensions().contains("BC"),
+                "HpkeCipher 注册表必须含 BC");
+        assertTrue(ServiceProvider.of(Sm2Cipher.class).getExtensions().contains("BC"),
+                "Sm2Cipher 注册表必须含 BC");
         assertEquals(BcDesedeCipher.class, DesedeCipher.create("bc").getClass());
         assertEquals(BcNoekeonCipher.class, NoekeonCipher.create("bc").getClass());
         assertEquals(BcEciesCipher.class, EciesCipher.create("bc").getClass());
         assertEquals(BcTwofishCipher.class, TwofishCipher.create("bc").getClass());
+        assertEquals(BcHpkeCipher.class, HpkeCipher.create("bc").getClass());
+        assertEquals(BcSm2Cipher.class, Sm2Cipher.create("bc").getClass());
     }
 
     @Test
@@ -121,11 +130,54 @@ class BcCipherPortalTest {
     }
 
     @Test
+    void hpkeFivePrimitivesRoundTripAndRejectWrongAad() {
+        HpkeCipher cipher = HpkeCipher.create("bc");
+        byte[][] keys = cipher.generateKeyPair();
+        assertEquals(32, keys[0].length, "公钥必须 32 字节（X25519）");
+        assertEquals(32, keys[1].length, "私钥必须 32 字节");
+        byte[][] encap = cipher.encap(keys[0], null);
+        assertEquals(32, encap[0].length);
+        assertEquals(32, encap[1].length);
+        byte[] recovered = cipher.recoverKey(keys[1], encap[0], null);
+        assertArrayEquals(encap[1], recovered, "KEM 开包恢复的对称密钥必须与封装侧逐字节一致");
+        byte[] aad = "ctx".getBytes(StandardCharsets.UTF_8);
+        byte[] sealed = cipher.seal(encap[1], aad, MESSAGE);
+        assertArrayEquals(MESSAGE, cipher.open(recovered, aad, sealed), "AEAD 必须真实往返");
+        assertThrows(RuntimeException.class,
+                () -> cipher.open(recovered, "bad".getBytes(StandardCharsets.UTF_8), sealed),
+                "错 AAD 必须被认证标签拒绝");
+        HpkeFlow.SealedMessage flowMessage = CipherFlow.of("hpke").hpkeFlow()
+                .receiverPk(keys[0]).aad(aad).seal(MESSAGE);
+        byte[] flowOut = CipherFlow.of("hpke").hpkeFlow()
+                .secretKey(keys[1]).enc(flowMessage.enc()).aad(aad).open(flowMessage.ciphertext());
+        assertArrayEquals(MESSAGE, flowOut, "HpkeFlow 门面链必须真实往返");
+    }
+
+    @Test
+    void sm2EncryptSignRoundTrip() {
+        Sm2Cipher cipher = Sm2Cipher.create("bc");
+        KeyPair keyPair = cipher.generateKeyPair();
+        assertNotNull(keyPair.getPublic());
+        assertNotNull(keyPair.getPrivate());
+        byte[] ciphertext = cipher.encrypt(keyPair.getPublic().getEncoded(), MESSAGE);
+        assertArrayEquals(MESSAGE, cipher.decrypt(keyPair.getPrivate().getEncoded(), ciphertext),
+                "SM2 加密必须真实往返");
+        byte[] signature = cipher.sign(keyPair.getPrivate().getEncoded(), MESSAGE);
+        assertTrue(cipher.verify(keyPair.getPublic().getEncoded(), MESSAGE, signature),
+                "合法签名必须验签通过");
+        assertEquals(false, cipher.verify(keyPair.getPublic().getEncoded(),
+                "tampered".getBytes(StandardCharsets.UTF_8), signature),
+                "篡改数据验签必须失败");
+    }
+
+    @Test
     void cipherFlowResolvesAlgorithimsAndRejectsUnknown() {
         assertEquals(BcDesedeCipher.class, CipherFlow.of("desede").desede().getClass());
         assertEquals(BcNoekeonCipher.class, CipherFlow.of("noekeon").noekeon().getClass());
         assertEquals(BcEciesCipher.class, CipherFlow.of("ecies").ecies().getClass());
         assertEquals(BcTwofishCipher.class, CipherFlow.of("twofish").twofish().getClass());
+        assertEquals(BcHpkeCipher.class, CipherFlow.of("hpke").hpke().getClass());
+        assertEquals(BcSm2Cipher.class, CipherFlow.of("sm2").sm2().getClass());
         assertEquals("desede", CipherFlow.of("desede").algorithm());
         assertEquals("bc", CipherFlow.of("desede").provider());
         assertThrows(IllegalArgumentException.class, () -> CipherFlow.of("no-such-algo").resolve(),
