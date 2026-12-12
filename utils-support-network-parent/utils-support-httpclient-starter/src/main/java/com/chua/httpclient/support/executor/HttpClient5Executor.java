@@ -36,13 +36,43 @@ public class HttpClient5Executor implements HttpClientExecutor {
     /**
      * Apache HTTP客户端5 客户端实例
      */
-    private CloseableHttpClient client;
+    private volatile CloseableHttpClient client;
+
+    /**
+     * Apache HTTP客户端5 流式客户端实例（关闭内容解码，execute 只读响应头）
+     */
+    private volatile CloseableHttpClient streamingClient;
 
     /**
      * 创建 HTTP客户端5执行器 实例
     */
     public HttpClient5Executor() {
         this.client = HttpClients.createDefault();
+    }
+
+    /**
+     * 构建流式友好的客户端：关闭内容解码（gzip 等由调用方按 Content-Encoding 自行处理），
+     * 使 execute 只读响应头、不预读响应体。
+     *
+     * <p>默认 createDefault() 在 execute 阶段就会按 Content-Encoding 解码并校验
+     * chunked 终止块：不完整的 chunked 报文会在响应头阶段直接抛
+     * ConnectionClosedException，流式调用拿不到头；关闭解码后 execute 只解析头、
+     * 实体流原样透传，断流留到读体时抛错，与 JDK 执行器的流式口径一致。</p>
+     *
+     * @return 可流式读取的客户端
+     */
+    private CloseableHttpClient streaming() {
+        CloseableHttpClient c = this.streamingClient;
+        if (c == null) {
+            synchronized (this) {
+                c = this.streamingClient;
+                if (c == null) {
+                    c = HttpClients.custom().disableContentCompression().build();
+                    this.streamingClient = c;
+                }
+            }
+        }
+        return c;
     }
 
     /**
@@ -155,11 +185,8 @@ public class HttpClient5Executor implements HttpClientExecutor {
      */
     @Override
     public ClientResponse executeStreaming(ClientRequest request) throws Exception {
-        if (client == null) {
-            this.client = HttpClients.createDefault();
-        }
         HttpUriRequestBase req = toRequest(request);
-        CloseableHttpResponse resp = client.execute(req);
+        CloseableHttpResponse resp = streaming().execute(req);
         ClientResponse cr = new ClientResponse();
         cr.setStatusCode(resp.getCode());
         for (org.apache.hc.core5.http.Header h : resp.getHeaders()) {
@@ -207,6 +234,13 @@ public class HttpClient5Executor implements HttpClientExecutor {
                 client.close();
             } catch (Exception e) {
                 log.debug("[httpclient] 关闭 HTTP 客户端失败，已忽略: {}", e.getMessage());
+            }
+        }
+        if (streamingClient != null) {
+            try {
+                streamingClient.close();
+            } catch (Exception e) {
+                log.debug("[httpclient] 关闭流式 HTTP 客户端失败，已忽略: {}", e.getMessage());
             }
         }
     }
