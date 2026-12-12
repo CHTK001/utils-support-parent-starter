@@ -179,6 +179,17 @@ public class NioServerRequest implements ServerRequest {
     private Map<String, String> paramsCache;
 
     /**
+     * 表单字段解析缓存（不可变副本，null 表示尚未解析；随 {@link #resetForNextRequest()} 失效，与 paramsCache 同口径）。
+     */
+    private Map<String, String> formDataCache;
+
+    /**
+     * 上传文件解析缓存（不可变列表，null 表示尚未解析；随 {@link #resetForNextRequest()} 失效）。
+     * 含已读出的字节，跨请求复用同一实例时必须清空，否则会把上一个请求的文件带到下一个请求。
+     */
+    private List<FormFile> filesCache;
+
+    /**
      * 头部行解析结果:空行,头部结束。
      */
     private static final int HEADER_END = 1;
@@ -1343,6 +1354,16 @@ public class NioServerRequest implements ServerRequest {
     }
     @Override public void setAttribute(String name, Object value) { getAttributes().put(name, value); }
     @Override public Map<String, String> getFormData() {
+        Map<String, String> cached = formDataCache;
+        if (cached != null) {
+            return cached;
+        }
+        Map<String, String> resolved = resolveFormData();
+        formDataCache = resolved;
+        return resolved;
+    }
+
+    private Map<String, String> resolveFormData() {
         String ct = getContentType();
         if (ct == null) {
             return Collections.emptyMap();
@@ -1360,26 +1381,31 @@ public class NioServerRequest implements ServerRequest {
                     form.put(decode(kv[0]), kv.length > 1 ? decode(kv[1]) : "");
                 }
             }
-            return form;
+            return Map.copyOf(form);
         }
         if (lower.startsWith("multipart/form-data")) {
             MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
             if (parser != null) {
-                return parser.parseFormFields(getBody(), ct);
+                return Map.copyOf(parser.parseFormFields(getBody(), ct));
             }
         }
         return Collections.emptyMap();
     }
     @Override public List<FormFile> getFiles() {
+        List<FormFile> cached = filesCache;
+        if (cached != null) {
+            return cached;
+        }
         String ct = getContentType();
+        List<FormFile> resolved;
         if (ct == null || !ct.toLowerCase().startsWith("multipart/form-data")) {
-            return Collections.emptyList();
+            resolved = Collections.emptyList();
+        } else {
+            MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
+            resolved = parser == null ? Collections.emptyList() : List.copyOf(parser.parse(getBody(), ct));
         }
-        MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
-        if (parser == null) {
-            return Collections.emptyList();
-        }
-        return parser.parse(getBody(), ct);
+        filesCache = resolved;
+        return resolved;
     }
 
     /**
@@ -1439,6 +1465,8 @@ public class NioServerRequest implements ServerRequest {
         bodyLength = 0;
         attributes = null;
         paramsCache = null;
+        formDataCache = null;
+        filesCache = null;
         // 重置状态机(保留缓冲中未消费的数据,供 Keep-Alive 下一条请求复用)
         parseState = ParseState.REQUEST_LINE;
         bodyRemaining = 0;

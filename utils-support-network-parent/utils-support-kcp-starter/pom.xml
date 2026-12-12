@@ -38,6 +38,11 @@
                     <groupId>io.netty</groupId>
                     <artifactId>netty-all</artifactId>
                 </exclusion>
+                <!-- kcp-base 默认带 slf4j-simple 日志绑定，与宿主 Logback 冲突（双绑定启动失败）；日志接口由 slf4j-api 提供，绑定归宿主 -->
+                <exclusion>
+                    <groupId>org.slf4j</groupId>
+                    <artifactId>slf4j-simple</artifactId>
+                </exclusion>
             </exclusions>
         </dependency>
         <!-- 显式声明 kcp-fec (排除 netty-all, 改用项目统一 netty 4.2 模块) -->
@@ -49,6 +54,11 @@
                 <exclusion>
                     <groupId>io.netty</groupId>
                     <artifactId>netty-all</artifactId>
+                </exclusion>
+                <!-- kcp-fec 同样带 slf4j-simple 绑定，排除后日志走宿主 Logback（slf4j-api 由 utils-common 传递） -->
+                <exclusion>
+                    <groupId>org.slf4j</groupId>
+                    <artifactId>slf4j-simple</artifactId>
                 </exclusion>
             </exclusions>
         </dependency>

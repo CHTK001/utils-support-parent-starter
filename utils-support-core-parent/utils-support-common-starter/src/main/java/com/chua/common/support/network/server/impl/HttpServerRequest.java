@@ -59,6 +59,14 @@ public class HttpServerRequest implements ServerRequest {
      */
     private HttpHeader cachedHeaders;
     /**
+     * 表单字段缓存（不可变副本，null 表示未解析）
+     */
+    private Map<String, String> formDataCache;
+    /**
+     * 上传文件缓存（不可变列表，null 表示未读取）
+     */
+    private List<FormFile> filesCache;
+    /**
      * 缓存的查询参数(懒解析,避免每次调用重复解析 query)
      */
     private Map<String, String> cachedParams;
@@ -267,32 +275,39 @@ public class HttpServerRequest implements ServerRequest {
      */
     @Override
     public Map<String, String> getFormData() {
+        Map<String, String> cached = formDataCache;
+        if (cached != null) {
+            return cached;
+        }
         String ct = getContentType();
+        Map<String, String> resolved;
         if (ct == null) {
-            return Collections.emptyMap();
-        }
-        String lower = ct.toLowerCase();
-        if (lower.startsWith("application/x-www-form-urlencoded")) {
-            String body = getBodyString();
-            if (StringUtils.isEmpty(body)) {
-                return Collections.emptyMap();
-            }
-            Map<String, String> form = Wraps.linkedMap();
-            for (String pair : body.split("&")) {
-                String[] kv = pair.split("=", 2);
-                if (kv.length > 0) {
-                    form.put(decode(kv[0]), kv.length > 1 ? decode(kv[1]) : "");
+            resolved = Collections.emptyMap();
+        } else {
+            String lower = ct.toLowerCase();
+            if (lower.startsWith("application/x-www-form-urlencoded")) {
+                String body = getBodyString();
+                if (StringUtils.isEmpty(body)) {
+                    resolved = Collections.emptyMap();
+                } else {
+                    Map<String, String> form = Wraps.linkedMap();
+                    for (String pair : body.split("&")) {
+                        String[] kv = pair.split("=", 2);
+                        if (kv.length > 0) {
+                            form.put(decode(kv[0]), kv.length > 1 ? decode(kv[1]) : "");
+                        }
+                    }
+                    resolved = Map.copyOf(form);
                 }
-            }
-            return form;
-        }
-        if (lower.startsWith("multipart/form-data")) {
-            MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
-            if (parser != null) {
-                return parser.parseFormFields(getBody(), ct);
+            } else if (lower.startsWith("multipart/form-data")) {
+                MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
+                resolved = parser == null ? Collections.emptyMap() : Map.copyOf(parser.parseFormFields(getBody(), ct));
+            } else {
+                resolved = Collections.emptyMap();
             }
         }
-        return Collections.emptyMap();
+        formDataCache = resolved;
+        return resolved;
     }
 
     /**
@@ -300,15 +315,20 @@ public class HttpServerRequest implements ServerRequest {
      */
     @Override
     public List<FormFile> getFiles() {
+        List<FormFile> cached = filesCache;
+        if (cached != null) {
+            return cached;
+        }
         String ct = getContentType();
+        List<FormFile> resolved;
         if (ct == null || !ct.toLowerCase().startsWith("multipart/form-data")) {
-            return Collections.emptyList();
+            resolved = Collections.emptyList();
+        } else {
+            MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
+            resolved = parser == null ? Collections.emptyList() : List.copyOf(parser.parse(getBody(), ct));
         }
-        MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
-        if (parser == null) {
-            return Collections.emptyList();
-        }
-        return parser.parse(getBody(), ct);
+        filesCache = resolved;
+        return resolved;
     }
 
     /**

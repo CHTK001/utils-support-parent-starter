@@ -41,7 +41,9 @@ class OkHttpExecutorTest {
                 os.write(body);
             }
         });
-        server.setExecutor(Executors.newCachedThreadPool(r -> {
+        server.setExecutor(new java.util.concurrent.ThreadPoolExecutor(
+                0, Integer.MAX_VALUE, 60L, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.SynchronousQueue<>(), r -> {
             Thread thread = new Thread(r, "okhttp-executor-test-worker");
             thread.setDaemon(true);
             return thread;

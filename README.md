@@ -26,9 +26,9 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 
 ## 完整模块目录
 
-标记 **未登记** 的 3 个叶子目录有独立 POM，但没有登记在所属父 POM 的 `<modules>` 中，因此根目录默认 reactor 不构建它们。索引收录不改变构建登记。
+标记 **未登记** 的叶子目录有独立 POM，但没有登记在所属父 POM 的 `<modules>` 中，因此根目录默认 reactor 不构建它们。索引收录不改变构建登记。
 
-### 核心工具（11）
+### 核心工具（12）
 
 父模块：[utils-support-core-parent](utils-support-core-parent/README.md)。
 
@@ -43,6 +43,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-osgi-starter](utils-support-core-parent/utils-support-osgi-starter/README.md)：Apache Felix 插件容器与 SPI 桥接。
 - [utils-support-spring-starter](utils-support-core-parent/utils-support-spring-starter/README.md)：Spring 环境、Bean、日期转换与 Web 工具桥接。
 - [utils-support-springboot-starter](utils-support-core-parent/utils-support-springboot-starter/README.md)：Spring Boot 自动配置与 API 配置桥接。
+- [utils-support-support-starter](utils-support-core-parent/utils-support-support-starter/README.md)：认证对象分片分发底座（清单/分片、keylog 传输复用、ScriptMarker 创建与热替换）。
 
 ### 文件与格式（30）
 
@@ -125,7 +126,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-vector-starter](utils-support-datasource-parent/utils-support-vector-starter/README.md)：cuVS GPU 向量检索与 JVector CPU 回退。
 - [utils-support-zvec-starter](utils-support-datasource-parent/utils-support-zvec-starter/README.md)：Zvec JNI 嵌入式向量数据库。
 
-### 网络、浏览器与协议（36）
+### 网络、浏览器与协议（37）
 
 父模块：[utils-support-network-parent](utils-support-network-parent/README.md)。
 

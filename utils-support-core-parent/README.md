@@ -17,6 +17,7 @@
 | [spring](utils-support-spring-starter/README.md) | Spring 上下文、配置注入、日期转换与 Web 工具 |
 | [springboot](utils-support-springboot-starter/README.md) | Spring Boot 自动装配、对象上下文和 API 配置 |
 | [osgi](utils-support-osgi-starter/README.md) | Felix 框架、bundle 管理、动态服务与 SPI 桥 |
+| [support](utils-support-support-starter/README.md) | 认证对象分片分发底座：清单/分片重组、keylog 传输复用、ScriptMarker 创建与热替换 |
 
 ## 安装与使用
 
@@ -34,6 +35,6 @@
 
 ## 构建
 
-在仓库根执行 `mvn -pl utils-support-core-parent -am compile -DskipTests`。离线仓库已备齐时可加 `-o`。表内 11 个模块均登记在本父 POM 的 reactor 中；本目录不包含独立业务服务。
+在仓库根执行 `mvn -pl utils-support-core-parent -am compile -DskipTests`。离线仓库已备齐时可加 `-o`。表内 12 个模块均登记在本父 POM 的 reactor 中；本目录不包含独立业务服务。
 
 返回 [仓库完整目录](../README.md)。
