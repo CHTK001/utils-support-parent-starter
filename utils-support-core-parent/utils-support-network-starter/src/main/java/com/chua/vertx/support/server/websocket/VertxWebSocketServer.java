@@ -132,17 +132,21 @@ public class VertxWebSocketServer extends AbstractServer {
             });
 
             ws.binaryMessageHandler(data -> {
+                // 按字节找首个 '\n' 分主题，避免整帧 toString() 再编码回 byte[] 的往返。
+                int nl = -1;
+                for (int i = 0; i < data.length(); i++) {
+                    if (data.getByte(i) == '\n') { nl = i; break; }
+                }
                 String topic = "default";
-                String body = data.toString();
-                int idx = body.indexOf('\n');
-                if (idx > 0) {
-                    topic = body.substring(0, idx).trim();
-                    body = body.substring(idx + 1);
-                } else if (idx == 0) {
-                    body = body.substring(1);
+                io.vertx.core.buffer.Buffer bodyBuf = data;
+                if (nl > 0) {
+                    topic = data.getString(0, nl, "UTF-8").trim();
+                    bodyBuf = data.slice(nl + 1, data.length());
+                } else if (nl == 0) {
+                    bodyBuf = data.slice(1, data.length());
                 }
                 String finalTopic = topic;
-                String finalBody = body;
+                byte[] finalBody = bodyBuf.getBytes();
                 List<ServerHandler> handlers = topicHandlers.get(finalTopic);
                 if (handlers == null) {
                     return;
@@ -512,6 +516,14 @@ public class VertxWebSocketServer extends AbstractServer {
             }
             return cached;
         }
+
+        private String bodyText() {
+            if (body != null) {
+                return body;
+            }
+            byte[] bytes = bodyBytes;
+            return bytes == null ? null : new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+        }
         /**
          * attributes（惰性创建：绝大多数请求不设属性，避免每消息新建 ConcurrentHashMap）
          */
@@ -526,6 +538,18 @@ public class VertxWebSocketServer extends AbstractServer {
         VertxServerRequest(String topic, String body) {
             this.topic = topic;
             this.body = body;
+        }
+
+        /**
+         * 二进制帧构造：字节体直接缓存，文本体首次读取才解码（省整帧转字符串再编码往返）。
+         *
+         * @param topic      主题
+         * @param bodyBytes 已切掉主题前缀的字节体
+         */
+        VertxServerRequest(String topic, byte[] bodyBytes) {
+            this.topic = topic;
+            this.body = null;
+            this.bodyBytes = bodyBytes;
         }
 
         /**
@@ -597,7 +621,7 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public long getContentLength() {
-            return body != null ? bodyBytes().length : -1;
+            return body != null || bodyBytes != null ? bodyBytes().length : -1;
         }
 
         /**
@@ -605,7 +629,7 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public byte[] getBody() {
-            return body != null ? bodyBytes() : new byte[0];
+            return body != null || bodyBytes != null ? bodyBytes() : new byte[0];
         }
 
         /**
@@ -613,7 +637,7 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public String getBodyString() {
-            return body;
+            return bodyText();
         }
 
         /**
@@ -621,7 +645,7 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public java.io.InputStream getInputStream() {
-            return new java.io.ByteArrayInputStream(body != null ? bodyBytes() : new byte[0]);
+            return new java.io.ByteArrayInputStream(body != null || bodyBytes != null ? bodyBytes() : new byte[0]);
         }
 
         /**
