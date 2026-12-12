@@ -120,7 +120,43 @@ public class MemorySqlParser {
         TokenStream ts = new TokenStream(sql);
         expectKeyword(ts, "SELECT");
         SelectStmt stmt = new SelectStmt();
-        // 聚合投影：COUNT(*) 与标量聚合 FUNC(列)。
+        if (matchKeyword(ts, "DISTINCT")) {
+            stmt.distinct = true;
+        }
+        selectColumnList(ts, stmt);       // 填充 selectColumns/selectAll/聚合
+        expectKeyword(ts, "FROM");
+        stmt.table = consumeIdentifier(ts);
+        if (matchKeyword(ts, "WHERE")) {
+            stmt.where = parseOr(ts);
+        }
+        if (matchKeyword(ts, "ORDER")) {
+            expectKeyword(ts, "BY");
+            do {
+                String col = consumeIdentifier(ts);
+                boolean desc = matchKeyword(ts, "DESC");
+                if (!desc) {
+                    matchKeyword(ts, "ASC");
+                }
+                stmt.orderBys.add(new OrderItem(col, desc));
+            } while (match(ts, ","));
+        }
+        if (matchKeyword(ts, "LIMIT")) {
+            stmt.limit = consumeNonNegativeInt(ts, "LIMIT");
+            if (matchKeyword(ts, "OFFSET")) {
+                stmt.offset = consumeNonNegativeInt(ts, "OFFSET");
+            }
+        }
+        expectEnd(ts);
+        return stmt;
+    }
+
+    /**
+     * 投影、聚合解析：{@code *} / 列清单 / DISTINCT / 单聚合。
+     *
+     * @param ts   词法流
+     * @param stmt 填充目标
+     */
+    private static void selectColumnList(TokenStream ts, SelectStmt stmt) {
         // Engine 接口的 queryValue 明确以 SELECT max(id) 为适用场景，
         // 内存/文件引擎必须支持，否则能力声明与该文档冲突。
         String aggregate = peekAggregate(ts);
@@ -151,30 +187,10 @@ public class MemorySqlParser {
                 stmt.selectAliases.add(parseOptionalAsAlias(ts));
             } while (match(ts, ","));
         }
-        expectKeyword(ts, "FROM");
-        stmt.table = consumeIdentifier(ts);
-        if (matchKeyword(ts, "WHERE")) {
-            stmt.where = parseOr(ts);
-        }
-        if (matchKeyword(ts, "ORDER")) {
-            expectKeyword(ts, "BY");
-            do {
-                String col = consumeIdentifier(ts);
-                boolean desc = matchKeyword(ts, "DESC");
-                if (!desc) {
-                    matchKeyword(ts, "ASC");
-                }
-                stmt.orderBys.add(new OrderItem(col, desc));
-            } while (match(ts, ","));
-        }
-        if (matchKeyword(ts, "LIMIT")) {
-            stmt.limit = consumeInt(ts);
-            if (matchKeyword(ts, "OFFSET")) {
-                stmt.offset = consumeInt(ts);
-            }
-        }
-        return stmt;
     }
+
+    /**
+     * 期望语句已到末尾：尾随未识别内容必须拒绝（静默忽略会悄悄漏语义）。
 
     /* ==================== 表达式树：优先级递归下降 ==================== */
 

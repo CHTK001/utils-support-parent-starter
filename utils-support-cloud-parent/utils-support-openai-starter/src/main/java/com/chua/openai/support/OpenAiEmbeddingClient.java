@@ -338,12 +338,9 @@ public class OpenAiEmbeddingClient implements EmbeddingClient {
                 .startTime(startTime)
                 .durationMillis(duration);
 
-        CreateEmbeddingResponse.Usage u = response.usage();
-        if (u != null) {
-            usageBuilder
-                    .inputTokens((int) u.promptTokens())
-                    .totalTokens((int) u.totalTokens());
-        }
+        response.usage().ifPresent(u -> usageBuilder
+                .inputTokens(u.promptTokens().map(Long::intValue).orElse(null))
+                .totalTokens(u.totalTokens().map(Long::intValue).orElse(null)));
         return usageBuilder.build();
     }
 
@@ -369,16 +366,16 @@ public class OpenAiEmbeddingClient implements EmbeddingClient {
      * @return 浮点数向量列表
      */
     private static List<float[]> parseEmbeddings(CreateEmbeddingResponse response) {
-        if (response == null || response.data() == null || response.data().isEmpty()) {
+        if (response == null || response.data().isEmpty() || response.data().get().isEmpty()) {
             return List.of();
         }
 
-        List<float[]> results = Wraps.list(response.data().size());
-        for (Embedding item : response.data()) {
-            if (item == null || item.embedding() == null || item.embedding().isEmpty()) {
+        List<float[]> results = Wraps.list(response.data().get().size());
+        for (Embedding item : response.data().get()) {
+            if (item == null || item.embedding().isEmpty() || item.embedding().get().isEmpty()) {
                 continue;
             }
-            List<Float> embedding = item.embedding();
+            List<Float> embedding = item.embedding().get();
             float[] vector = new float[embedding.size()];
             for (int i = 0; i < embedding.size(); i++) {
                 Float value = embedding.get(i);

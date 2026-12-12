@@ -383,12 +383,12 @@ public class OpenAiTranslateClient implements TranslateClient {
                     if (chunk.usage().isPresent()) {
                         CompletionUsage usage = chunk.usage().get();
                         usageBuilder
-                                .inputTokens((int) usage.promptTokens())
-                                .outputTokens((int) usage.completionTokens())
-                                .totalTokens((int) usage.totalTokens())
+                                .inputTokens(usage.promptTokens().map(Long::intValue).orElse(null))
+                                .outputTokens(usage.completionTokens().map(Long::intValue).orElse(null))
+                                .totalTokens(usage.totalTokens().map(Long::intValue).orElse(null))
                                 .cacheTokens(extractCacheTokens(usage));
                     }
-                    List<ChatCompletionChunk.Choice> choices = chunk.choices();
+                    List<ChatCompletionChunk.Choice> choices = chunk.choices().orElse(java.util.Collections.emptyList());
                     if (CollectionUtils.isNotEmpty(choices)) {
                         ChatCompletionChunk.Choice choice = choices.getFirst();
 
@@ -397,8 +397,9 @@ public class OpenAiTranslateClient implements TranslateClient {
                             usageBuilder.finishReason(finishReason.get().toString());
                         }
 
-                        ChatCompletionChunk.Choice.Delta delta = choice.delta();
-                        if (delta != null) {
+                        Optional<ChatCompletionChunk.Choice.Delta> deltaOpt = choice.delta();
+                        if (deltaOpt.isPresent()) {
+                            ChatCompletionChunk.Choice.Delta delta = deltaOpt.get();
                             Optional<String> content = delta.content();
                             if (content.isPresent()) {
                                 if (firstTokenAt == 0) {
@@ -415,25 +416,24 @@ public class OpenAiTranslateClient implements TranslateClient {
             } else {
                 // 非流式请求：一次返回完整结果，避免部分中转服务商流式长连接挂起
                 ChatCompletion completion = client.chat().completions().create(params);
-                if (completion.choices() != null && !completion.choices().isEmpty()) {
-                    ChatCompletion.Choice choice = completion.choices().getFirst();
-                    ChatCompletionMessage message = choice.message();
-                    if (message != null) {
+                if (completion.choices().isPresent() && !completion.choices().get().isEmpty()) {
+                    ChatCompletion.Choice choice = completion.choices().get().getFirst();
+                    Optional<ChatCompletionMessage> messageOpt = choice.message();
+                    if (messageOpt.isPresent()) {
+                        ChatCompletionMessage message = messageOpt.get();
                         message.content().ifPresent(content -> consumer.accept(TranslateResponse.builder()
                                 .state(TranslateResponse.State.STREAMING)
                                 .content(content)
                                 .build()));
                     }
-                    if (choice.finishReason() != null) {
-                        usageBuilder.finishReason(choice.finishReason().toString());
-                    }
+                    choice.finishReason().ifPresent(fr -> usageBuilder.finishReason(fr.toString()));
                 }
-                if (completion.usage() != null) {
+                if (completion.usage().isPresent()) {
                     CompletionUsage usage = completion.usage().get();
                     usageBuilder
-                            .inputTokens((int) usage.promptTokens())
-                            .outputTokens((int) usage.completionTokens())
-                            .totalTokens((int) usage.totalTokens())
+                            .inputTokens(usage.promptTokens().map(Long::intValue).orElse(null))
+                            .outputTokens(usage.completionTokens().map(Long::intValue).orElse(null))
+                            .totalTokens(usage.totalTokens().map(Long::intValue).orElse(null))
                             .cacheTokens(extractCacheTokens(usage));
                 }
             }

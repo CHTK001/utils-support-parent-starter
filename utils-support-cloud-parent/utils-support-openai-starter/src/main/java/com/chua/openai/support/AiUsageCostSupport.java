@@ -55,7 +55,8 @@ public final class AiUsageCostSupport {
         if (pricePer1m == null || pricePer1m.signum() <= 0 || usage == null) {
             return;
         }
-        long tokens = Math.max(0L, usage.promptTokens()) + Math.max(0L, usage.completionTokens());
+        long tokens = Math.max(0L, usage.promptTokens().orElse(0L))
+                + Math.max(0L, usage.completionTokens().orElse(0L));
         if (tokens <= 0) {
             return;
         }

@@ -838,14 +838,14 @@ public class OpenAiChatClient implements ChatClient {
                     if (chunk.usage().isPresent()) {
                         CompletionUsage usage = chunk.usage().get();
                         usageBuilder
-                                .inputTokens((int) usage.promptTokens())
-                                .outputTokens((int) usage.completionTokens())
-                                .totalTokens((int) usage.totalTokens())
+                                .inputTokens(usage.promptTokens().map(Long::intValue).orElse(null))
+                                .outputTokens(usage.completionTokens().map(Long::intValue).orElse(null))
+                                .totalTokens(usage.totalTokens().map(Long::intValue).orElse(null))
                                 .cacheTokens(extractCacheTokens(usage));
                         // 流式末帧仍可能带 usage.cost_micros；routing 单价拿不到（chunk 不回）就跳过
                         AiUsageCostSupport.apply(usageBuilder, usage, null, model);
                     }
-                    List<ChatCompletionChunk.Choice> choices = chunk.choices();
+                    List<ChatCompletionChunk.Choice> choices = chunk.choices().orElse(java.util.Collections.emptyList());
                     if (CollectionUtils.isNotEmpty(choices)) {
                         ChatCompletionChunk.Choice choice = choices.getFirst();
 
@@ -856,8 +856,9 @@ public class OpenAiChatClient implements ChatClient {
                         }
 
                         // 提取内容片段
-                        ChatCompletionChunk.Choice.Delta delta = choice.delta();
-                        if (delta != null) {
+                        Optional<ChatCompletionChunk.Choice.Delta> deltaOpt = choice.delta();
+                        if (deltaOpt.isPresent()) {
+                            ChatCompletionChunk.Choice.Delta delta = deltaOpt.get();
                             Optional<String> content = delta.content();
                             String reasoning = extractReasoning(delta._additionalProperties());
                             if (content.isPresent() || reasoning != null) {
@@ -923,10 +924,11 @@ public class OpenAiChatClient implements ChatClient {
                 } else {
                     completion = client.chat().completions().create(params);
                 }
-                if (completion.choices() != null && !completion.choices().isEmpty()) {
-                    ChatCompletion.Choice choice = completion.choices().getFirst();
-                    ChatCompletionMessage message = choice.message();
-                    if (message != null) {
+                if (completion.choices().isPresent() && !completion.choices().get().isEmpty()) {
+                    ChatCompletion.Choice choice = completion.choices().get().getFirst();
+                    Optional<ChatCompletionMessage> messageOpt = choice.message();
+                    if (messageOpt.isPresent()) {
+                        ChatCompletionMessage message = messageOpt.get();
                         String reasoning = extractReasoning(message._additionalProperties());
                         message.content().ifPresent(content -> consumer.accept(ChatResponse.builder()
                                 .state(ChatResponse.State.STREAMING)
@@ -943,17 +945,11 @@ public class OpenAiChatClient implements ChatClient {
                                         ChatCompletionMessageFunctionToolCall fn = raw.asFunction();
                                         ChatToolCallData.ChatToolCallDataBuilder dataBuilder =
                                                 ChatToolCallData.builder().index(idx++);
-                                        if (fn.id() != null) {
-                                            dataBuilder.id(fn.id());
-                                        }
-                                        if (fn.function() != null) {
-                                            if (fn.function().name() != null) {
-                                                dataBuilder.name(fn.function().name());
-                                            }
-                                            if (fn.function().arguments() != null) {
-                                                dataBuilder.arguments(fn.function().arguments());
-                                            }
-                                        }
+                                        fn.id().ifPresent(dataBuilder::id);
+                                        fn.function().ifPresent(fnDef -> {
+                                            fnDef.name().ifPresent(dataBuilder::name);
+                                            fnDef.arguments().ifPresent(dataBuilder::arguments);
+                                        });
                                         toolCallData.add(dataBuilder.build());
                                     }
                                 }
@@ -965,17 +961,15 @@ public class OpenAiChatClient implements ChatClient {
                                 }
                             }
                         });
-                        if (choice.finishReason() != null) {
-                            usageBuilder.finishReason(choice.finishReason().toString());
-                        }
+                        choice.finishReason().ifPresent(fr -> usageBuilder.finishReason(fr.toString()));
                     }
                 }
-                if (completion.usage() != null) {
+                if (completion.usage().isPresent()) {
                     CompletionUsage usage = completion.usage().get();
                     usageBuilder
-                            .inputTokens((int) usage.promptTokens())
-                            .outputTokens((int) usage.completionTokens())
-                            .totalTokens((int) usage.totalTokens())
+                            .inputTokens(usage.promptTokens().map(Long::intValue).orElse(null))
+                            .outputTokens(usage.completionTokens().map(Long::intValue).orElse(null))
+                            .totalTokens(usage.totalTokens().map(Long::intValue).orElse(null))
                             .cacheTokens(extractCacheTokens(usage));
                     // 上游自报花费 / 路由观测单价（中转网关常无价目表，见 AiUsageCostSupport）
                     AiUsageCostSupport.apply(usageBuilder, usage, completion._additionalProperties(), model);

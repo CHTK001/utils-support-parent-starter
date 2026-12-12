@@ -181,7 +181,31 @@ public class WebRtcSignalingHandler implements ServerHandler {
     }
 
     private static boolean isWebSocketUpgradeRequest(String request) {
-        return request.contains("Upgrade: websocket") && request.contains("Connection: Upgrade");
+        if (request == null || request.isBlank()) {
+            return false;
+        }
+        boolean upgrade = false;
+        boolean connection = false;
+        for (String line : request.split("\r\n")) {
+            int idx = line.indexOf(':');
+            if (idx <= 0) {
+                continue;
+            }
+            String name = line.substring(0, idx).trim();
+            String value = line.substring(idx + 1).trim();
+            if ("Upgrade".equalsIgnoreCase(name) && value.equalsIgnoreCase("websocket")) {
+                upgrade = true;
+            }
+            if ("Connection".equalsIgnoreCase(name)) {
+                for (String token : value.split(",")) {
+                    if ("upgrade".equalsIgnoreCase(token.trim())) {
+                        connection = true;
+                        break;
+                    }
+                }
+            }
+        }
+        return upgrade && connection;
     }
 
     /**
@@ -237,8 +261,9 @@ public class WebRtcSignalingHandler implements ServerHandler {
         byte[] buf = new byte[1024];
         int read = in.read(buf);
         while (read > 0) {
-            sb.append(new String(buf, 0, read, StandardCharsets.ISO_8859_1));
-            if (sb.indexOf("\r\n\r\n") != -1) {
+            int take = Math.min(read, 16384 - sb.length());
+            sb.append(new String(buf, 0, take, StandardCharsets.ISO_8859_1));
+            if (sb.indexOf("\r\n\r\n") != -1 || sb.length() >= 16384) {
                 break;
             }
             read = in.read(buf);
@@ -259,7 +284,13 @@ public class WebRtcSignalingHandler implements ServerHandler {
             return null;
         }
         int opcode = head & 0x0f;
-        long len = in.read() & 0x7f;
+        int second = in.read();
+        if (second < 0) {
+            return null;
+        }
+        // RFC 6455：第二字节最高位是 Mask，低 7 位是长度编码
+        long len = second & 0x7f;
+        boolean masked = (second & 0x80) != 0;
         // WebSocket 扩展长度解析，数值为协议约定
         if (len == 126) {
             len = ((long) in.read() << 8) | in.read();
@@ -268,13 +299,16 @@ public class WebRtcSignalingHandler implements ServerHandler {
                     | ((long) in.read() << 32) | ((long) in.read() << 24) | ((long) in.read() << 16)
                     | ((long) in.read() << 8) | in.read();
         }
-        boolean masked = (head & 0x80) != 0;
+        if (len < 0) {
+            throw new IllegalArgumentException("Invalid WebSocket frame length: " + len);
+        }
         byte[] mask = null;
         if (masked) {
             mask = new byte[4];
             readFully(in, mask);
         }
-        if (len > Integer.MAX_VALUE - 8) {
+        // 信令帧只承载 SDP/ICE 文本，超过 1 MiB 一律拒绝，避免大 body 占内存
+        if (len > 1024 * 1024) {
             throw new IllegalArgumentException("WebSocket frame too large: " + len);
         }
         byte[] payload = new byte[(int) len];

@@ -136,10 +136,52 @@ public class JavaInputSender implements ControlService {
      * @param keyboardEvent 键盘事件
      */
     protected void injectKeyboard(ControlEvent.KeyboardEvent keyboardEvent) {
-        if (ControlEvent.ACTION_DOWN.equals(keyboardEvent.action())) {
+        boolean down = ControlEvent.ACTION_DOWN.equals(keyboardEvent.action());
+        // 先按下修饰键，再按下按键；松开顺序相反，避免浏览器组合键丢失
+        if (down) {
+            pressModifiers(keyboardEvent, true);
             robot.keyPress(keyboardEvent.keyCode());
         } else {
             robot.keyRelease(keyboardEvent.keyCode());
+            pressModifiers(keyboardEvent, false);
+        }
+    }
+
+    /**
+     * 按下或松开键盘修饰键。
+     *
+     * <p>浏览器事件中的 Ctrl/Alt/Shift/Meta 是瞬时状态，
+     * 需要在按键前后显式映射到 AWT 常量，松开时反序释放。</p>
+     *
+     * @param keyboardEvent 键盘事件
+     * @param down          true 表示按下，false 表示松开
+     */
+    private void pressModifiers(ControlEvent.KeyboardEvent keyboardEvent, boolean down) {
+        if (keyboardEvent.isControl()) {
+            applyKey(java.awt.event.KeyEvent.VK_CONTROL, down);
+        }
+        if (keyboardEvent.isAlt()) {
+            applyKey(java.awt.event.KeyEvent.VK_ALT, down);
+        }
+        if (keyboardEvent.isShift()) {
+            applyKey(java.awt.event.KeyEvent.VK_SHIFT, down);
+        }
+        if (keyboardEvent.isMeta()) {
+            applyKey(java.awt.event.KeyEvent.VK_META, down);
+        }
+    }
+
+    /**
+     * 执行单个按键的按下或松开。
+     *
+     * @param keyCode AWT 按键常量
+     * @param down    true 表示按下，false 表示松开
+     */
+    private void applyKey(int keyCode, boolean down) {
+        if (down) {
+            robot.keyPress(keyCode);
+        } else {
+            robot.keyRelease(keyCode);
         }
     }
 

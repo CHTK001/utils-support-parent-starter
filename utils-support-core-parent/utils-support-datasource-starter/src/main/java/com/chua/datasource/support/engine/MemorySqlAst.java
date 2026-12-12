@@ -372,6 +372,11 @@ final class MemorySqlAst {
         boolean countStar;
 
         /**
+         * 是否 SELECT DISTINCT（投影后按行去重）
+         */
+        boolean distinct;
+
+        /**
          * 是否 选择 全部
         */
         boolean selectAll;

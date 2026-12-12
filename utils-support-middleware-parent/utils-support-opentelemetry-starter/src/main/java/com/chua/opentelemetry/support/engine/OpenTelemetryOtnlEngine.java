@@ -79,7 +79,16 @@ public class OpenTelemetryOtnlEngine implements OtnlEngine {
         if (client.isClosed()) {
             return OtnlStatus.unavailable(name(), "OpenTelemetry 客户端已关闭");
         }
-        return OtnlStatus.available(name(), version(), "in-memory", "agent", capabilities());
+        if (client.locallyQueryable()) {
+            return OtnlStatus.available(name(), version(), "in-memory", "agent", capabilities());
+        }
+        // 已配置 processor/exporter 外发：进程内不保留 Span，本地查询必为空，
+        // 必须明确告诉调用方去接收端查，而不是报「链路未采样」。
+        String endpoint = client.getEndpoint();
+        String address = StringUtils.isNotBlank(endpoint) ? endpoint.trim() : "exported";
+        return new OtnlStatus(name(), version(), true, true, address, "remote", capabilities(),
+                "Span 已通过 OTLP 外发，本地查询不可用，请到接收端按 traceId 查询",
+                System.currentTimeMillis());
     }
 
     @Override
