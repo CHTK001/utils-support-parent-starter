@@ -1141,6 +1141,10 @@ public class VertxHttpServer extends AbstractServer {
          * 表单字段缓存（null 表示未解析，与 {@link #paramsCache} 同口径：不可变副本）。
          */
         private Map<String, String> formDataCache;
+        /**
+         * 上传文件缓存（null 表示未读取；首次读取后不再重复读盘）。
+         */
+        private List<FormFile> filesCache;
 
         /**
          * Vertx Server Request
@@ -1394,32 +1398,40 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public List<FormFile> getFiles() {
+            List<FormFile> cached = filesCache;
+            if (cached != null) {
+                return cached;
+            }
             List<io.vertx.ext.web.FileUpload> uploads = ctx.fileUploads();
+            List<FormFile> resolved;
             if (CollectionUtils.isEmpty(uploads)) {
                 // debug 关闭时原先也会求值参数（含 ctx.body().length()），无上传场景白付开销
                 if (log.isDebugEnabled()) {
                     log.debug("[VF] ct={} uploads=0", ctx.request().getHeader("Content-Type"));
                 }
-                return java.util.Collections.emptyList();
-            }
-            log.debug("[VF] ct={} uploads={} bodyLen={}",
-                    ctx.request().getHeader("Content-Type"),
-                    uploads.size(),
-                    ctx.body() == null ? -1 : ctx.body().length());
-            List<FormFile> files = Wraps.list();
-            for (io.vertx.ext.web.FileUpload fu : uploads) {
-                String filePath = fu.uploadedFileName();
-                byte[] data;
-                try {
-                    data = filePath != null
-                            ? java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(filePath))
-                            : new byte[0];
-                } catch (java.io.IOException e) {
-                    data = new byte[0];
+                resolved = java.util.Collections.emptyList();
+            } else {
+                log.debug("[VF] ct={} uploads={} bodyLen={}",
+                        ctx.request().getHeader("Content-Type"),
+                        uploads.size(),
+                        ctx.body() == null ? -1 : ctx.body().length());
+                List<FormFile> files = Wraps.list();
+                for (io.vertx.ext.web.FileUpload fu : uploads) {
+                    String filePath = fu.uploadedFileName();
+                    byte[] data;
+                    try {
+                        data = filePath != null
+                                ? java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(filePath))
+                                : new byte[0];
+                    } catch (java.io.IOException e) {
+                        data = new byte[0];
+                    }
+                    files.add(new FormFile(fu.name(), fu.fileName(), fu.contentType(), data));
                 }
-                files.add(new FormFile(fu.name(), fu.fileName(), fu.contentType(), data));
+                resolved = java.util.List.copyOf(files);
             }
-            return files;
+            filesCache = resolved;
+            return resolved;
         }
     }
 }

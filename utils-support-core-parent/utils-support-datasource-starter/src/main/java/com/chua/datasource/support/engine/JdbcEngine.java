@@ -721,9 +721,7 @@ public abstract class JdbcEngine extends AbstractEngine {
                     + (limit > 0 ? " LIMIT " + limit : "");
             return querySql(sql, params);
         }
-        List<ShardTable> shards = rule.key().isTimeBased()
-                ? rule.tablesBetween(from, to)
-                : rule.tablesForNumberRange(null, null);
+        List<ShardTable> shards = readShards(rule, from, to);
         List<Map<String, Object>> merged = Wraps.list();
         for (ShardTable shard : shards) {
             String physical = SqlName.check(shard.tableName(), "物理表名");
@@ -757,9 +755,7 @@ public abstract class JdbcEngine extends AbstractEngine {
             Object v = queryValue("SELECT COUNT(*) FROM " + safeLogic);
             return v instanceof Number n ? n.longValue() : 0L;
         }
-        List<ShardTable> shards = rule.key().isTimeBased()
-                ? rule.tablesBetween(from, to)
-                : rule.tablesForNumberRange(null, null);
+        List<ShardTable> shards = readShards(rule, from, to);
         long total = 0;
         for (ShardTable shard : shards) {
             String physical = SqlName.check(shard.tableName(), "物理表名");
@@ -837,6 +833,101 @@ public abstract class JdbcEngine extends AbstractEngine {
             created.add(physical);
         }
         return created;
+    }
+
+    /**
+     * 读取时要扫的物理分片。
+     *
+     * <p>半开区间有明确界时仍按 {@link ShardRule#tablesBetween} 枚举；两端都为空表示
+     * “全部已建分片”而不是“当天一片”，否则跨天后的历史事件会被当前日期枚举挡住。
+     * 数值分片在两端都为空时没有可枚举上界，同样改为只扫已存在物理表。</p>
+     */
+    private List<ShardTable> readShards(ShardRule rule, java.time.LocalDateTime from, java.time.LocalDateTime to) {
+        if (rule.key().isTimeBased()) {
+            if (from != null || to != null) {
+                return rule.tablesBetween(from, to);
+            }
+            List<ShardTable> existing = existingTimeShards(rule);
+            return existing.isEmpty() ? rule.tablesBetween(from, to) : existing;
+        }
+        return existingNumberShards(rule);
+    }
+
+    /** 扫 JDBC 元数据里已存在的本逻辑表时间分片（大小写不敏感，按后缀时间升序）。 */
+    private List<ShardTable> existingTimeShards(ShardRule rule) {
+        java.util.TreeMap<String, String> bySuffix = new java.util.TreeMap<>();
+        for (String table : existingTables()) {
+            String suffix = shardSuffixOf(rule.logicTable(), table);
+            if (suffix != null) {
+                bySuffix.putIfAbsent(suffix, table);
+            }
+        }
+        List<ShardTable> shards = Wraps.list();
+        for (Map.Entry<String, String> e : bySuffix.entrySet()) {
+            shards.add(new ShardTable(e.getValue(), e.getKey(), null, null, null, null));
+        }
+        return shards;
+    }
+
+    /** 扫 JDBC 元数据里已存在的本逻辑表数值分片（按片号升序）。 */
+    private List<ShardTable> existingNumberShards(ShardRule rule) {
+        java.util.TreeMap<Long, String> byIndex = new java.util.TreeMap<>();
+        for (String table : existingTables()) {
+            String suffix = shardSuffixOf(rule.logicTable(), table);
+            if (suffix == null) {
+                continue;
+            }
+            try {
+                long idx = Long.parseLong(suffix);
+                long from = idx * rule.shardSize();
+                byIndex.putIfAbsent(idx, table);
+                // 下方重建区间时统一按片号计算，避免保存中间对象。
+                byIndex.put(idx, table);
+                if (from == Long.MIN_VALUE) {
+                    break;
+                }
+            } catch (NumberFormatException ignored) {
+                // 非数值后缀不是数值分片表，跳过。
+            }
+        }
+        List<ShardTable> shards = Wraps.list();
+        for (Map.Entry<Long, String> e : byIndex.entrySet()) {
+            long from = e.getKey() * rule.shardSize();
+            shards.add(new ShardTable(e.getValue(), String.valueOf(e.getKey()), null, null, from, from + rule.shardSize()));
+        }
+        return shards;
+    }
+
+    /** 枚举当前数据源的全部物理表名（保留数据库返回的原大小写，后续校验照旧）。 */
+    private List<String> existingTables() {
+        List<String> tables = Wraps.list();
+        try (Connection conn = getJdbcConnection()) {
+            java.sql.DatabaseMetaData meta = conn.getMetaData();
+            String catalog = conn.getCatalog();
+            String schema = conn.getSchema();
+            try (ResultSet rs = meta.getTables(catalog, schema, null, new String[]{"TABLE"})) {
+                while (rs.next()) {
+                    String name = rs.getString("TABLE_NAME");
+                    if (name != null && !name.isBlank()) {
+                        tables.add(name);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            throw new RuntimeException("枚举已存在分片表失败", e);
+        }
+        return tables;
+    }
+
+    /** 从物理表名提取分片后缀；不属于该逻辑表或后缀不合法时返回 null。 */
+    private String shardSuffixOf(String logicTable, String physicalTable) {
+        String prefix = logicTable + "_";
+        if (physicalTable.length() <= prefix.length()
+                || !physicalTable.regionMatches(true, 0, prefix, 0, prefix.length())) {
+            return null;
+        }
+        String suffix = physicalTable.substring(prefix.length());
+        return suffix.isBlank() ? null : suffix;
     }
 
     /** 物理表是否存在（走 JDBC 元数据，不依赖方言）。 */

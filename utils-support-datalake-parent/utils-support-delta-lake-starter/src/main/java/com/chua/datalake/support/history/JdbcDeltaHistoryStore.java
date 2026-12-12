@@ -422,8 +422,50 @@ public class JdbcDeltaHistoryStore implements DeltaHistoryStore {
 
     @Override
     public Set<String> shardTables() {
-        // 只报已实际确保存在的分片（写入路径建表时登记），不预建空表污染结构
-        return new LinkedHashSet<>(ensured);
+        // 诊断口径必须反映数据库里的真实分片：重启后本进程登记必然为空，
+        // 故并入元数据中已存在的物理表（只查不建，不污染结构）。
+        Set<String> tables = new LinkedHashSet<>(ensured);
+        try {
+            tables.addAll(discoverShardTables());
+        } catch (Exception e) {
+            log.debug("[delta-history] 分片表清单枚举失败: {}", e.getMessage());
+        }
+        return tables;
+    }
+
+    /** 枚举数据源里已存在的事件分片表（按物理表名升序）。 */
+    private Set<String> discoverShardTables() {
+        Set<String> tables = new LinkedHashSet<>();
+        Engine e = engine;
+        if (e == null) {
+            return tables;
+        }
+        try (Connection conn = e.getDataSource() == null ? null : connectionOf(e)) {
+            if (conn == null) {
+                return tables;
+            }
+            java.sql.DatabaseMetaData meta = conn.getMetaData();
+            try (ResultSet rs = meta.getTables(conn.getCatalog(), conn.getSchema(), null, new String[]{"TABLE"})) {
+                while (rs.next()) {
+                    String name = rs.getString("TABLE_NAME");
+                    if (name != null && name.toLowerCase(java.util.Locale.ROOT).startsWith(LOGIC_TABLE + "_")) {
+                        tables.add(name);
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            throw new IllegalStateException("枚举事件分片表失败", ex);
+        }
+        return tables;
+    }
+
+    /** 从引擎默认数据源取连接（只读枚举用；连接由调用方关闭）。 */
+    private Connection connectionOf(Engine e) throws Exception {
+        Object source = e.getDataSource() == null ? null : e.getDataSource().getSource();
+        if (source instanceof javax.sql.DataSource ds) {
+            return ds.getConnection();
+        }
+        return null;
     }
 
     /** 建固定表（计数表 + 配置表）；事件分片表由 Engine 按样本行自动建。 */

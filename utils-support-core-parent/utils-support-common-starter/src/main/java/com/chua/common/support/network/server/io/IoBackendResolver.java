@@ -1,6 +1,7 @@
 package com.chua.common.support.network.server.io;
 
 import com.chua.common.support.network.server.ServerSetting;
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.ServiceProvider;
 import lombok.extern.slf4j.Slf4j;
 
@@ -455,13 +456,8 @@ public final class IoBackendResolver {
 
         @Override
         public boolean available() {
-            try {
-                Class.forName("io.netty.channel.nio.NioEventLoopGroup", false,
-                        Thread.currentThread().getContextClassLoader());
-                return true;
-            } catch (Throwable t) {
-                return false;
-            }
+            return ReflectUtils.forNameWithoutInit("io.netty.channel.nio.NioEventLoopGroup",
+                    Thread.currentThread().getContextClassLoader()) != null;
         }
 
         @Override

@@ -589,17 +589,14 @@ public class SamePackageServiceResolver implements ServiceResolver {
      * @return 加载成功的类对象；若失败则返回 {@code null}
      */
     private Class<?> loadClassWithoutInit(String className, ClassLoader classLoader) {
-        try {
-            if (log.isTraceEnabled()) {
-                log.trace("[SPI] 加载类：{}", className);
-            }
-            return Class.forName(className, false, classLoader); // SPI 扫描基础设施（仅加载不初始化）
-        } catch (Throwable e) {
-            if (log.isTraceEnabled()) {
-                log.trace("[SPI] 类加载失败：{}", className, e);
-            }
-            return null;
+        if (log.isTraceEnabled()) {
+            log.trace("[SPI] 加载类：{}", className);
         }
+        Class<?> clazz = com.chua.common.support.reflection.ReflectUtils.forNameWithoutInit(className, classLoader);
+        if (clazz == null && log.isTraceEnabled()) {
+            log.trace("[SPI] 类加载失败：{}", className);
+        }
+        return clazz;
     }
 
     /**

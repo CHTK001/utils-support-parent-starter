@@ -52,11 +52,17 @@ class DeltaHistoryStoreTest {
     }
 
     private DeltaEvent event(String trace, String pipeline, Map<String, Object> payload) {
+        return event(trace, pipeline, payload, LocalDateTime.of(2026, 12, 12, 10, 0));
+    }
+
+    private DeltaEvent event(String trace, String pipeline, Map<String, Object> payload, LocalDateTime at) {
         return DeltaEvent.builder()
                 .traceId(trace)
                 .pipelineId(pipeline)
                 .source("test")
                 .topics(Set.of("topic-a"))
+                .eventTime(at)
+                .ingestTime(at)
                 .payload(payload)
                 .build();
     }
@@ -79,6 +85,25 @@ class DeltaHistoryStoreTest {
                 "时刻旅行必须读到两条");
         assertEquals(2L, store.countRange(DeltaTimeRange.all()));
         assertEquals(2L, store.maxSeq());
+    }
+
+    @Test
+    void openRangeReadsAcrossDayShardsAfterRollover() {
+        DeltaHistoryStore store = store("delta_rollover");
+        store.append(event("day-1", "p-roll", Map.of("id", 1), LocalDateTime.of(2026, 12, 12, 23, 59)));
+        store.append(event("day-2", "p-roll", Map.of("id", 2), LocalDateTime.of(2026, 12, 13, 0, 1)));
+
+        List<DeltaEvent> all = store.readRange(DeltaTimeRange.all());
+        assertEquals(2, all.size(), "开放区间必须扫两天的已存在分片，不能只读当前片");
+        assertEquals("day-1", all.get(0).getTraceId());
+        assertEquals("day-2", all.get(1).getTraceId());
+        assertEquals(2, store.asOfSeq(2).size(), "按位点回读也不能被当天分片挡住");
+        assertTrue(store.shardTables().contains("dl_history_event_20261212"), "首日分片表必须在清单中: " + store.shardTables());
+        assertTrue(store.shardTables().contains("dl_history_event_20261213"), "次日分片表必须在清单中: " + store.shardTables());
+        // 模拟重启：新实例的进程内登记为空，也必须从库里枚举到真实分片表
+        DeltaHistoryStore restarted = store("delta_rollover");
+        assertTrue(restarted.shardTables().contains("dl_history_event_20261212"), "重启后首日分片仍须可见: " + restarted.shardTables());
+        assertEquals(2, restarted.readRange(DeltaTimeRange.all()).size(), "重启后开放区间仍须读回两天事件");
     }
 
     @Test

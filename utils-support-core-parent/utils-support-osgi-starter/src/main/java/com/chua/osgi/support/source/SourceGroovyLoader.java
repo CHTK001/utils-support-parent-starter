@@ -226,12 +226,11 @@ public class SourceGroovyLoader {
         if (loader == null) {
             loader = SourceGroovyLoader.class.getClassLoader();
         }
-        try {
-            return Class.forName(className, false, loader);
-        } catch (ClassNotFoundException e) {
+        Class<?> type = com.chua.common.support.reflection.ReflectUtils.forNameWithoutInit(className, loader);
+        if (type == null) {
             log.warn("[osgi-source] SPI 类型加载失败: {}", className);
-            return null;
         }
+        return type;
     }
 
     /**

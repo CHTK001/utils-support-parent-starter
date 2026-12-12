@@ -1445,7 +1445,10 @@ public class SqliteStorage implements ApmStorage {
      */
     private static boolean probeJson() {
         try {
-            Class.forName("com.fasterxml.jackson.databind.ObjectMapper", false, StorageConfig.class.getClassLoader());
+            if (com.chua.common.support.reflection.ReflectUtils.forNameWithoutInit(
+                    "com.fasterxml.jackson.databind.ObjectMapper", StorageConfig.class.getClassLoader()) == null) {
+                throw new ClassNotFoundException("com.fasterxml.jackson.databind.ObjectMapper");
+            }
             Json.toJson(Wraps.map());
             return true;
         } catch (Throwable e) {
