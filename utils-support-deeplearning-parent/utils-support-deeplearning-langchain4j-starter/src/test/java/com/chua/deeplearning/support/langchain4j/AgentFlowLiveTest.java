@@ -233,6 +233,49 @@ class AgentFlowLiveTest {
         }
     }
 
+    /**
+     * 同会话第二轮：主 Agent 统筹的上下文把第一轮真实输出带进第二次请求。
+     */
+    @Test
+    void sameFlowSecondRunSeesMasterSession() {
+        Recording worker = new Recording(real());
+        try (AgentFlow flow = AgentFlow.create()
+                .master("保持整体目标一致")
+                .agent(definition("worker", "原样转述收到的任务", worker))) {
+
+            flow.run("SESSION-A");
+            flow.run("SESSION-B");
+
+            assertEquals(2, worker.prompts.size(), "同一会话两轮各调一次");
+            String secondPrompt = worker.prompts.get(1);
+            assertTrue(secondPrompt.contains("总体目标: SESSION-B"), "目标属于当前轮: " + secondPrompt);
+            assertTrue(secondPrompt.contains("1. worker:"),
+                    "第二轮必须看到第一轮的真实步骤: " + secondPrompt);
+        }
+    }
+
+    /**
+     * 不同会话（两个 AgentFlow 实例）复用同一真实客户端，也不得泄漏上下文。
+     */
+    @Test
+    void separateFlowsKeepRealRequestsSeparate() {
+        Recording shared = new Recording(real());
+        AgentDefinition member = definition("worker", "原样转述收到的任务", shared);
+        try (AgentFlow first = AgentFlow.create().master("M-A").agent(member)) {
+            first.run("FLOW-A");
+        }
+        try (AgentFlow second = AgentFlow.create().master("M-B").agent(member)) {
+            second.run("FLOW-B");
+            assertEquals(1, second.transcript().size(), "新会话必须从零开始");
+        }
+
+        assertEquals(2, shared.prompts.size());
+        String secondPrompt = shared.prompts.get(1);
+        assertTrue(secondPrompt.contains("总体目标: FLOW-B"), "第二个会话看到自己的目标: " + secondPrompt);
+        assertFalse(secondPrompt.contains("FLOW-A"), "不同会话不得泄漏上下文: " + secondPrompt);
+        assertFalse(secondPrompt.contains("# 已完成步骤"), "新会话不应带历史步骤: " + secondPrompt);
+    }
+
     /* ---------------- fixtures ---------------- */
 
     /**

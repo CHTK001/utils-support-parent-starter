@@ -272,7 +272,9 @@ public class DebeziumPassiveCollector implements PassiveCollector {
                     }
                 })
                 .build();
-        executor = Executors.newSingleThreadExecutor(r -> {
+        executor = new java.util.concurrent.ThreadPoolExecutor(
+                1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
             Thread thread = new Thread(r, "debezium-" + listenPath);
             thread.setDaemon(true);
             return thread;

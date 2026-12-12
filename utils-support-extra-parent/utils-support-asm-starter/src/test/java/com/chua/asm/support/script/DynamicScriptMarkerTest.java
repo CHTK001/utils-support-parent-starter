@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.ref.WeakReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -58,6 +59,67 @@ class DynamicScriptMarkerTest {
         marker = null;
 
         assertTrue(waitCollected(reference), "关闭后类加载器仍被强引用，Metaspace 无法回收");
+    }
+
+    /**
+     * 链式构建：字段 / 构造器 / getter / setter / 带参数方法 / 继承与接口都能拼出来。
+     */
+    @Test
+    void buildsBeanThroughChainedMembers() throws Exception {
+        ScriptMarker marker = ServiceProvider.of(ScriptMarker.class).getExtension("dynamic");
+        assertNotNull(marker, "SPI 必须注册 dynamic 标记器");
+        DynamicScriptMarker builder = (DynamicScriptMarker) marker;
+
+        ScriptBeanBuilder definition = builder.create("probe.bean.Account")
+                .importType("java.util.List")
+                .implementsType("java.util.function.Supplier<String>")
+                .field("String", "name")
+                .field("private int visits;")
+                .field("private boolean active = true;")
+                .field("private List<String> tags = new java.util.ArrayList<>();")
+                .getter("name")
+                .setter("name")
+                .getter("visits")
+                .setter("visits")
+                .getter("active")
+                .constructor("String name", "this.name = name;")
+                .method("describe").returns("String").param("String", "prefix")
+                .body("return prefix + \":\" + name + \":\" + visits;")
+                .end()
+                .method("get", new String[]{}).returns("String")
+                .body("return name")
+                .end()
+                .methodDeclaration("public int bump() { return ++visits; }");
+
+        String source = definition.source();
+        assertTrue(source.contains("import java.util.List;"), "import 必须写入源码: " + source);
+        assertTrue(source.contains("public boolean isActive()"), "boolean 字段必须生成 isXxx: " + source);
+        assertTrue(source.contains("public String getName()"), source);
+        assertTrue(source.contains("public void setName(String name)"), source);
+        assertTrue(source.contains("public String describe(String prefix)"), source);
+        assertTrue(source.contains("private boolean active = true;"), "字段初始化必须保留: " + source);
+        assertTrue(source.contains("public Account(String name)"), "构造器必须保留: " + source);
+        assertTrue(source.contains("implements java.util.function.Supplier<String>"), source);
+        assertFalse(source.contains("{{"), "构造器方法体不应多包一层花括号: " + source);
+
+        Object bean = definition.build("zhuge");
+        assertNotNull(bean);
+        assertEquals("probe.bean.Account", bean.getClass().getName());
+        assertEquals("zhuge", bean.getClass().getMethod("getName").invoke(bean));
+        bean.getClass().getMethod("setName", String.class).invoke(bean, "kongming");
+        assertEquals("kongming", bean.getClass().getMethod("getName").invoke(bean));
+        bean.getClass().getMethod("setVisits", int.class).invoke(bean, 7);
+        assertEquals(8, bean.getClass().getMethod("bump").invoke(bean));
+        assertEquals(true, bean.getClass().getMethod("isActive").invoke(bean));
+        assertEquals("u:kongming:8",
+                bean.getClass().getMethod("describe", String.class).invoke(bean, "u"));
+        assertEquals("kongming", ((java.util.function.Supplier<?>) bean).get());
+
+        // 只编译：类型与实例化交给调用方
+        Class<?> type = definition.toClass();
+        assertEquals("probe.bean.Account", type.getName());
+        assertEquals("kongming", type.getMethod("getName").invoke(type.getDeclaredConstructor(String.class)
+                .newInstance("kongming")));
     }
 
     /**

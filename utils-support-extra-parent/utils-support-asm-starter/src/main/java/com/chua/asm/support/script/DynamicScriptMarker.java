@@ -44,6 +44,18 @@ import com.chua.common.support.utils.StringUtils;
  *   + "}");
  * }</pre>
  *
+ * <p><b>链式构建</b>（method / parameter / getter / setter 等按需拼装）：</p>
+ * <pre>{@code
+ * Object account = marker.create("demo.Account")
+ *         .field("String", "name")
+ *         .getter("name")
+ *         .setter("name")
+ *         .method("hello").returns("String").param("String", "who")
+ *             .body("return \"hi \" + who + \" from \" + name;")
+ *         .end()
+ *         .build();
+ * }</pre>
+ *
  * @author CH
  * @since 4.0.0.53
  */
@@ -59,6 +71,27 @@ public class DynamicScriptMarker extends AbstractScriptMarker {
      * 当前编译类使用的类加载器
      */
     private ClassLoader lastClassLoader;
+
+    /**
+     * 开启链式类构建：字段 / 构造器 / getter / setter / 带参数方法都由链式调用描述。
+     *
+     * <pre>{@code
+     * Object bean = marker.create("demo.Account")
+     *         .field("String", "name")
+     *         .getter("name")
+     *         .setter("name")
+     *         .method("hello").returns("String").param("String", "who")
+     *             .body("return \"hi \" + who + \" from \" + name;")
+     *         .end()
+     *         .build();
+     * }</pre>
+     *
+     * @param className 全限定类名，允许省略包名
+     * @return 链式类构建器
+     */
+    public ScriptBeanBuilder create(String className) {
+        return new ScriptBeanBuilder(this, className);
+    }
 
     /**
      * 直接按字符串源码创建对象（不经监听器 / 不落盘）。

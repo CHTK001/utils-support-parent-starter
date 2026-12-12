@@ -214,7 +214,7 @@ public class ScriptActiveCollector implements ActiveCollector {
         flow = openFlow(engine);
         bean = null;
         running = true;
-        scheduler = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
+        scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(1, new ThreadFactory() {
             @Override
             public Thread newThread(Runnable r) {
                 Thread thread = new Thread(r, "datalake-script-collector");

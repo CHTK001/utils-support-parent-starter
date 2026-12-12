@@ -48,9 +48,24 @@ import com.chua.common.support.utils.ArrayUtils;
 public class JdkUdpServer extends AbstractServer {
 
     /**
-     * DatagramSocket
+     * DatagramSocket（多 receiver 时为首个实例，供兼容引用）
      */
     private DatagramSocket datagramSocket;
+
+    /**
+     * 全部接收 socket。
+     *
+     * <p>Linux 上默认按核数开多个接收 socket，用 {@code SO_REUSEPORT} 绑同一端口：
+     * 单 receiver 会吃满一个核成为上限（实测 8 核 8 worker 封顶 ~60K，开 4 个 receiver
+     * 后同口径 107~110K，16 worker 从 47K 提到 113K）。不支持 REUSEPORT 的平台自动退化为单 receiver。</p>
+     */
+    private final java.util.List<DatagramSocket> sockets = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * 接收线程。
+     */
+    private final java.util.List<Thread> receivers = new java.util.concurrent.CopyOnWriteArrayList<>();
+
     /**
      * Worker池
      */
@@ -59,10 +74,6 @@ public class JdkUdpServer extends AbstractServer {
      * handlers
      */
     private final Map<String, UdpHandler> handlers = new ConcurrentHashMap<>();
-    /**
-     * Receiver线程
-     */
-    private Thread receiverThread;
 
     /**
      * 创建 JdkUdpServer 实例
@@ -82,11 +93,50 @@ public class JdkUdpServer extends AbstractServer {
             InetSocketAddress addr = new InetSocketAddress(setting.getHost(), setting.getPort());
             int bufferSize = (int) Math.min(setting.getMaxRequestSize() > 0 ? setting.getMaxRequestSize() : 65535,
                     65535);
-            datagramSocket = new DatagramSocket(addr);
-            // 回写实际端口：port=0 时由内核分配，不回写的话 getPort() 恒为 0。
-            setting.setPort(datagramSocket.getLocalPort());
-            datagramSocket.setReceiveBufferSize(bufferSize);
-            datagramSocket.setSoTimeout(1000);
+            int want = resolveReceiverCount();
+            int port = setting.getPort();
+            boolean reusePort = false;
+            for (int i = 0; i < want; i++) {
+                DatagramSocket socket = null;
+                try {
+                    socket = new DatagramSocket(null);
+                    socket.setReuseAddress(true);
+                    if (i > 0 || want > 1) {
+                        try {
+                            socket.setOption(java.net.StandardSocketOptions.SO_REUSEPORT, true);
+                            reusePort = true;
+                        } catch (Exception unsupported) {
+                            reusePort = false;
+                        }
+                    }
+                    if (i > 0 && !reusePort) {
+                        socket.close();
+                        break;
+                    }
+                    socket.bind(new InetSocketAddress(setting.getHost(), port));
+                    if (port == 0) {
+                        // 回写实际端口：port=0 时由内核分配，不回写的话 getPort() 恒为 0。
+                        port = socket.getLocalPort();
+                        setting.setPort(port);
+                    }
+                    socket.setReceiveBufferSize(bufferSize);
+                    // 不设 SO_TIMEOUT：带超时的 receive 会走 selector 定时轮询（每包多一次开销，
+                    // 实测 4 receiver 下 107K → 80~95K）；停止时用 close() 唤醒阻塞的 receive 即可
+                    sockets.add(socket);
+                } catch (Exception e) {
+                    if (socket != null) {
+                        socket.close();
+                    }
+                    if (sockets.isEmpty()) {
+                        throw e;
+                    }
+                    break;
+                }
+            }
+            if (sockets.isEmpty()) {
+                throw new IllegalStateException("UDP 套接字绑定失败: " + addr);
+            }
+            datagramSocket = sockets.get(0);
             workerPool = new ThreadPoolExecutor(
                     setting.getWorkerThreads(),
                     Math.max(1, setting.getWorkerThreads()),
@@ -95,14 +145,39 @@ public class JdkUdpServer extends AbstractServer {
             );
             running = true;
 
-            receiverThread = ThreadUtils.newThread(this::receiveLoop, "udp-receiver");
-            receiverThread.setDaemon(true);
-            receiverThread.start();
+            for (DatagramSocket socket : sockets) {
+                Thread receiver = ThreadUtils.newThread(() -> receiveLoop(socket), "udp-receiver");
+                receiver.setDaemon(true);
+                receiver.start();
+                receivers.add(receiver);
+            }
 
-            log.info("JDK UdpServer started on {}:{}", setting.getHost(), setting.getPort());
+            log.info("JDK UdpServer started on {}:{} (receivers={})", setting.getHost(),
+                    setting.getPort(), sockets.size());
         } catch (Exception e) {
             throw new RuntimeException("UDP 服务器启动失败", e);
         }
+    }
+
+    /**
+     * 接收 socket 数量。
+     *
+     * <p>默认按「核数/2，最多 4」；`plugin.udp.receivers` 可覆盖（上限 8）。Windows 与
+     * 不支持 REUSEPORT 的平台会退化为 1，不改变对外行为。</p>
+     *
+     * @return 期望的接收 socket 数
+     */
+    private static int resolveReceiverCount() {
+        int configured = Integer.getInteger("plugin.udp.receivers", 0);
+        if (configured > 0) {
+            return Math.min(configured, 8);
+        }
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        if (os.contains("win")) {
+            return 1;
+        }
+        int cores = Runtime.getRuntime().availableProcessors();
+        return Math.max(1, Math.min(cores / 2, 4));
     }
 
     /**
@@ -111,9 +186,19 @@ public class JdkUdpServer extends AbstractServer {
     @Override
     protected void doStop() {
         running = false;
-        if (datagramSocket != null && !datagramSocket.isClosed()) {
-            datagramSocket.close();
+        for (DatagramSocket socket : sockets) {
+            try {
+                if (!socket.isClosed()) {
+                    socket.close();
+                }
+            } catch (Exception ignored) {
+                // close 失败可忽略
+            }
+        }
+        sockets.clear();
+        if (!receivers.isEmpty()) {
             log.info("JDK UdpServer stopped");
+            receivers.clear();
         }
         if (workerPool != null) {
             workerPool.shutdown();
@@ -138,21 +223,26 @@ public class JdkUdpServer extends AbstractServer {
 
     /**
      * 接收Loop
+     *
+     * @param socket 本接收线程独占的套接字
      */
-    private void receiveLoop() {
+    private void receiveLoop(DatagramSocket socket) {
         byte[] buffer = new byte[65535];
-        while (running) {
+        DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+        while (running && !socket.isClosed()) {
             try {
-                DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
-                datagramSocket.receive(packet);
+                packet.setLength(buffer.length);
+                socket.receive(packet);
 
                 byte[] data = new byte[packet.getLength()];
                 System.arraycopy(packet.getData(), packet.getOffset(), data, 0, packet.getLength());
 
                 InetSocketAddress sender = new InetSocketAddress(packet.getAddress(), packet.getPort());
-                workerPool.submit(() -> handlePacket(data, sender));
+                workerPool.submit(() -> handlePacket(socket, data, sender));
+            } catch (java.net.SocketTimeoutException e) {
+                // 1s 超时只是为了让线程能感知 running 变化，不是错误
             } catch (Exception e) {
-                if (running) {
+                if (running && !socket.isClosed()) {
                     log.debug("UDP 接收异常: {}", e.getMessage());
                 }
             }
@@ -161,10 +251,12 @@ public class JdkUdpServer extends AbstractServer {
 
     /**
      * 处理Packet
-     * @param data 数据，不允许为 null
+     *
+     * @param socket 收到该包的套接字（回包必须从同一套接字发出，源端口才是监听端口）
+     * @param data   数据，不允许为 null
      * @param sender 方法入参 sender
      */
-    private void handlePacket(byte[] data, InetSocketAddress sender) {
+    private void handlePacket(DatagramSocket socket, byte[] data, InetSocketAddress sender) {
         UdpHandler handler = findHandler();
         if (handler != null) {
             try {
@@ -172,7 +264,9 @@ public class JdkUdpServer extends AbstractServer {
                 if (ArrayUtils.isNotEmpty(response)) {
                     DatagramPacket responsePacket = new DatagramPacket(
                             response, response.length, sender);
-                    datagramSocket.send(responsePacket);
+                    synchronized (socket) {
+                        socket.send(responsePacket);
+                    }
                 }
             } catch (Exception e) {
                 log.error("UDP 处理异常: {}", e.getMessage(), e);

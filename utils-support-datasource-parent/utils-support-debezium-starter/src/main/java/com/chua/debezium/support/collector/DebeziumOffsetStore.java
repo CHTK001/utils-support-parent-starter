@@ -257,7 +257,9 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
             return;
         }
         if (callbackExecutor == null) {
-            callbackExecutor = Executors.newSingleThreadExecutor(r -> {
+            callbackExecutor = new java.util.concurrent.ThreadPoolExecutor(
+                    1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
                 Thread t = new Thread(r, "debezium-offset-commit");
                 t.setDaemon(true);
                 return t;

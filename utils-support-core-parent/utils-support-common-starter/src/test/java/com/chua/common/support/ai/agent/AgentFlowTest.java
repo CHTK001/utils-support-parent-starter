@@ -124,6 +124,52 @@ class AgentFlowTest {
     }
 
     /**
+     * 不同会话（两个 AgentFlow 实例）即使复用同一个客户端，也不得共享主会话上下文。
+     */
+    @Test
+    void separateFlowsDoNotShareSharedSessionContext() {
+        RecordingClient shared = new RecordingClient("a");
+        AgentDefinition member = definition("a", "A-INS", shared);
+        try (AgentFlow first = AgentFlow.create().master("M-ONE").agent(member)) {
+            first.run("SESSION-ONE");
+            assertEquals(1, first.transcript().size());
+        }
+        try (AgentFlow second = AgentFlow.create().master("M-TWO").agent(member)) {
+            second.run("SESSION-TWO");
+            assertEquals(1, second.transcript().size(), "新会话必须从零开始");
+        }
+
+        assertEquals(2, shared.prompts.size(), "同一客户端各被两个会话调用一次");
+        String firstPrompt = shared.prompts.get(0);
+        String secondPrompt = shared.prompts.get(1);
+        assertTrue(firstPrompt.contains("总体目标: SESSION-ONE"), "第一个会话看到自己的目标");
+        assertTrue(secondPrompt.contains("总体目标: SESSION-TWO"), "第二个会话看到自己的目标");
+        assertFalse(secondPrompt.contains("SESSION-ONE"), "不同会话不得泄漏上下文: " + secondPrompt);
+        assertFalse(secondPrompt.contains("# 已完成步骤"), "新会话不应带历史步骤: " + secondPrompt);
+    }
+
+    /**
+     * 不同会话的从 Agent 独立上下文也不得互相回放历史。
+     */
+    @Test
+    void separateFlowsDoNotShareSubChatHistory() {
+        RecordingClient shared = new RecordingClient("a");
+        AgentDefinition member = definition("a", "A-INS", shared);
+        try (AgentFlow first = AgentFlow.create()
+                .contextMode(AgentFlow.ContextMode.ISOLATED).agent(member)) {
+            first.run("ISO-ONE");
+        }
+        try (AgentFlow second = AgentFlow.create()
+                .contextMode(AgentFlow.ContextMode.ISOLATED).agent(member)) {
+            second.run("ISO-TWO");
+            String prompt = shared.prompts.get(1);
+            assertFalse(prompt.contains("[历史对话]"),
+                    "不同会话不得回放别人的历史: " + prompt);
+            assertTrue(prompt.contains("[本轮]\nISO-TWO"), "只应收到本会话任务: " + prompt);
+        }
+    }
+
+    /**
      * 绑定真实主 Agent 时原样委托；与流程内成员互斥。
      */
     @Test

@@ -263,7 +263,7 @@ public class CollectorManager {
         refresh();
         startActives();
         if (autoRefresh) {
-            refresher = Executors.newSingleThreadScheduledExecutor(r -> {
+            refresher = new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
                 Thread thread = new Thread(r, "datalake-collector-refresh");
                 thread.setDaemon(true);
                 return thread;

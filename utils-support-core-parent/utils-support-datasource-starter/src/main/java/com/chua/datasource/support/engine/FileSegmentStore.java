@@ -166,7 +166,7 @@ final class FileSegmentStore implements AutoCloseable {
         this.rowsPerSegment = rowsPerSegment > 0 ? rowsPerSegment : DEFAULT_ROWS_PER_SEGMENT;
         this.syncImmediately = syncImmediately;
         this.flusher = flushIntervalMs > 0
-                ? Executors.newSingleThreadScheduledExecutor(r -> {
+                ? new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
                     Thread t = new Thread(r, "file-segment-flush-" + dir.getName());
                     t.setDaemon(true);
                     return t;
