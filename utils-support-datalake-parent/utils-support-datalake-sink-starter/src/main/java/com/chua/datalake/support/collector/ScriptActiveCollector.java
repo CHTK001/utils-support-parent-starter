@@ -52,7 +52,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 @Slf4j
 @Spi("script")
-public class ScriptActiveCollector implements ActiveCollector {
+public class ScriptActiveCollector implements ActiveCollector,
+        com.chua.datalake.support.spi.collection.ConfigurableCollector {
 
     /**
      * 协议名。

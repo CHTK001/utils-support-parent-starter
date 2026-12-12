@@ -26,5 +26,17 @@
             <groupId>com.ghgande</groupId>
             <artifactId>j2mod</artifactId>
         </dependency>
+        <!-- 数据湖采集契约（ActiveCollector / DataHandler）：Modbus 主动采集器向管线投递 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- 门户单元测试：真实 TCP 回环起 ModbusServer 从站四区，不 mock 协议 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

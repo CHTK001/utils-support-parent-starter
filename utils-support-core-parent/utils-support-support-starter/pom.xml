@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-core-parent</artifactId>
+        <version>4.0.0.51</version>
+    </parent>
+    <artifactId>utils-support-support-starter</artifactId>
+    <name>Utils Support Support Starter</name>
+    <description>认证对象分片分发底座：基于现有 TcpServer/TcpClient 与 keylog 传输加密，按 manifest + 分片下发源码，客户端重组后经 ScriptMarker 创建完整对象，支持定时拉取与版本热替换</description>
+    <properties>
+        <maven.compiler.parameters>true</maven.compiler.parameters>
+        <!-- 根 POM 默认 skipTests=true，本模块需要执行真实回环门户测试，必须显式关闭跳过 -->
+        <maven.test.skip>false</maven.test.skip>
+        <skipTests>false</skipTests>
+    </properties>
+    <dependencies>
+        <!-- 底层契约与现成能力：ScriptMarker 门户、KeyLogCodec/Codec、TcpClient/TcpServer 与 JdkTcpClient/JdkTcpServer、ServerSetting -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- 日志门面：全仓 starter 统一经 common-starter 传递的 slf4j-api -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <!-- 单元测试：JUnit 5 门户测试（真实回环 TCP + keylog 往返，不 mock 传输与加密） -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 测试期动态标记器实现：dynamic 标记器常驻 asm-starter，仅 test 作用域引入，不进生产模块 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-asm-starter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

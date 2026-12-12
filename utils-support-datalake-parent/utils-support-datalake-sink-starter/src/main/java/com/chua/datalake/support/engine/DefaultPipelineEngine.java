@@ -6,7 +6,14 @@ import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datalake.support.model.DataEnvelope;
 import com.chua.datalake.support.model.PipelineState;
+import com.chua.common.support.ai.chat.DecisionAnswer;
+import com.chua.common.support.ai.chat.DecisionQuestion;
+import com.chua.common.support.ai.chat.DecisionsClient;
+import com.chua.common.support.ai.chat.DecisionsResult;
+import com.chua.common.support.ai.decision.DecisionType;
+import com.chua.datalake.support.model.PipelineState;
 import com.chua.datalake.support.pipeline.DefaultPipelineManager;
+import com.chua.datalake.support.stage.StageSupport;
 import com.chua.datalake.support.spi.pipeline.PipelineConfig;
 import com.chua.datalake.support.spi.pipeline.PipelineConfig.PipelineStageConfig;
 import com.chua.datalake.support.spi.pipeline.PipelineEngine;
@@ -18,6 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -170,6 +178,13 @@ public class DefaultPipelineEngine implements PipelineEngine {
     private static final String TRACE_STAGE_FAIL_PREFIX = "[Stage][ERROR] ";
 
     /**
+     * 编排决策段：宿主已装配的决策客户端（可为 null）。
+     * <p>null 表示宿主没有提供决策能力（无 ai-starter 的决策渠道），
+     * 此时声明了决策段的管线一律 fail-closed 丢弃并留痕，不静默放行。</p>
+     */
+    private volatile DecisionsClient decisionsClient;
+
+    /**
      * 构建默认管线执行引擎。
      *
      * <p>传入 {@link DefaultPipelineManager} 时，本引擎会自动登记为该管理器的 Sink 缓存失效回调对象，
@@ -183,7 +198,16 @@ public class DefaultPipelineEngine implements PipelineEngine {
             PipelineManager pipelineManager,
             Map<String, DataSink> sinkRegistry,
             DispatcherProvider dispatcher) {
-        this(pipelineManager, sinkRegistry, dispatcher, loadStageProcessors());
+        this(pipelineManager, sinkRegistry, dispatcher, loadStageProcessors(), null);
+    }
+
+    /**
+     * 注入编排决策客户端。
+     *
+     * @param decisionsClient 宿主装配的决策客户端，可为 null（未装配时决策段 fail-closed）
+     */
+    public void setDecisionsClient(DecisionsClient decisionsClient) {
+        this.decisionsClient = decisionsClient;
     }
 
     /**
@@ -196,18 +220,22 @@ public class DefaultPipelineEngine implements PipelineEngine {
      * @param sinkRegistry    Sink 注册表
      * @param dispatcher      数据分发器
      * @param stageRegistry   处理段注册表（{@code 段名-实现名} → 实例），null 时走 SPI 发现
+     * @param decisionsClient 决策客户端（宿主装配的 ai 决策渠道），null 表示未装配决策能力
      */
     public DefaultPipelineEngine(
             PipelineManager pipelineManager,
             Map<String, DataSink> sinkRegistry,
             DispatcherProvider dispatcher,
-            Map<String, StageProcessor> stageRegistry) {
+            Map<String, StageProcessor> stageRegistry,
+            DecisionsClient decisionsClient) {
         this.pipelineManager = pipelineManager;
         this.sinkRegistry = sinkRegistry;
         this.dispatcher = dispatcher;
-        this.stageRegistry = stageRegistry == null
-                ? new ConcurrentHashMap<>()
-                : new ConcurrentHashMap<>(stageRegistry);
+        this.stageRegistry = new ConcurrentHashMap<>(loadStageProcessors());
+        if (stageRegistry != null) {
+            this.stageRegistry.putAll(stageRegistry);
+        }
+        this.decisionsClient = decisionsClient;
         // 绑定失效通知：管线重存后必须丢掉本引擎的 Sink 编译缓存，否则新配置永不生效
         if (pipelineManager instanceof DefaultPipelineManager) {
             ((DefaultPipelineManager) pipelineManager).setEngine(this);
@@ -351,6 +379,12 @@ public class DefaultPipelineEngine implements PipelineEngine {
         if (!runStages(pipelineId, compiled, envelope)) {
             return;
         }
+
+        // ── 步骤4b：编排决策段（可选）──
+        // 声明了决策段的管线在标准化之后、Sink 之前调用决策模型；未装配客户端或模型时 fail-closed。
+        if (!runDecision(pipelineId, stage, envelope)) {
+            return;
+        }
         CompiledSink[] compiledSinks = compiled.sinks;
 
         // ── 步骤5：投递 ────────────────────────────────────────────────
@@ -487,6 +521,211 @@ public class DefaultPipelineEngine implements PipelineEngine {
             }
         }
         return true;
+    }
+
+    /**
+     * 执行编排决策段。
+     *
+     * <p>决策配置落在 {@code stages.default.decision}：每项必须有 {@code name}
+     * （问题名）与 {@code instructions}（题面），可选 {@code type}（noul/choice/score，
+     * 缺省 noul）、{@code input}（证据文本，未给时用信封 parsed 的 JSON 序列化）、
+     * {@code outputField}（结论写入字段，缺省 {@code _decision.<name>}）、
+     * {@code dropWhen}（结论值满足时丢弃）、{@code model}（覆盖决策模型）。
+     * 单项配置不合法时按 fail-closed 丢弃并留痕，不静默放行。</p>
+     *
+     * @param pipelineId 管线标识（仅用于留痕）
+     * @param stage      管线阶段配置
+     * @param envelope   数据信封
+     * @return true 表示可继续写 Sink；false 表示已丢弃
+     */
+    private boolean runDecision(String pipelineId, PipelineStageConfig stage, DataEnvelope envelope) {
+        List<Map<String, Object>> declared = stage.getDecision();
+        if (declared == null || declared.isEmpty()) {
+            return true;
+        }
+        DecisionsClient client = decisionsClient;
+        if (client == null) {
+            envelope.addTrace(TRACE_STAGE_DROP_PREFIX + "decision 未装配决策客户端（无 ai-starter 决策渠道），已丢弃: pipeline=" + pipelineId);
+            envelope.setState(PipelineState.DECIDED);
+            return false;
+        }
+        List<DecisionQuestion> questions = new java.util.ArrayList<>();
+        Map<String, Map<String, Object>> byName = new LinkedHashMap<>();
+        for (Map<String, Object> item : declared) {
+            DecisionQuestion question = toDecisionQuestion(item);
+            if (question == null) {
+                envelope.addTrace(TRACE_STAGE_DROP_PREFIX + "decision 配置不合法（缺 name/instructions 或题型参数不对），已丢弃: " + item);
+                envelope.setState(PipelineState.DECIDED);
+                return false;
+            }
+            if (byName.putIfAbsent(question.name(), item) != null) {
+                envelope.addTrace(TRACE_STAGE_DROP_PREFIX + "decision 问题名重复: " + question.name());
+                envelope.setState(PipelineState.DECIDED);
+                return false;
+            }
+            questions.add(question);
+        }
+        DecisionsResult result;
+        try {
+            result = client.decide(decisionInput(stage, envelope), questions);
+        } catch (RuntimeException e) {
+            envelope.addTrace(TRACE_STAGE_FAIL_PREFIX + "decision 调用失败: " + e.getMessage());
+            envelope.setState(PipelineState.DECIDED);
+            log.warn("[datalake-pipeline] 决策调用失败: pipeline={}, {}", pipelineId, e.getMessage());
+            return false;
+        }
+        if (result == null || result.answers() == null || result.answers().isEmpty()) {
+            envelope.addTrace(TRACE_STAGE_DROP_PREFIX + "decision 无答案，已丢弃: pipeline=" + pipelineId);
+            envelope.setState(PipelineState.DECIDED);
+            return false;
+        }
+        Map<String, Object> parsed = envelope.getParsed();
+        if (parsed == null || parsed.isEmpty()) {
+            parsed = new LinkedHashMap<>();
+            envelope.setParsed(parsed);
+        } else {
+            // 信封 parsed 常是 Map.of 等不可变实现：决策写入必须先取可写副本
+            try {
+                parsed.put("_decision_probe_", null);
+                parsed.remove("_decision_probe_");
+                parsed = new LinkedHashMap<>(parsed);
+                envelope.setParsed(parsed);
+            } catch (UnsupportedOperationException e) {
+                parsed = new LinkedHashMap<>(parsed);
+                envelope.setParsed(parsed);
+            }
+        }
+        for (DecisionQuestion question : questions) {
+            DecisionAnswer answer = result.answers().get(question.name());
+            if (answer == null || answer.isRefusal()) {
+                envelope.addTrace(TRACE_STAGE_DROP_PREFIX + "decision 拒绝回答: " + question.name());
+                envelope.setState(PipelineState.DECIDED);
+                return false;
+            }
+            Map<String, Object> cfg = byName.get(question.name());
+            Object value = answer.value();
+            String outputField = StageSupport.str(cfg, "outputField", "_decision." + question.name());
+            setNested(parsed, outputField, value);
+            Object dropWhen = cfg == null ? null : cfg.get("dropWhen");
+            if (dropWhen != null && String.valueOf(dropWhen).equals(String.valueOf(value))) {
+                envelope.addTrace(TRACE_STAGE_DROP_PREFIX + "decision 命中丢弃条件: " + question.name()
+                        + "=" + String.valueOf(value));
+                envelope.setState(PipelineState.DECIDED);
+                return false;
+            }
+        }
+        envelope.setState(PipelineState.DECIDED);
+        return true;
+    }
+
+    /**
+     * 决策证据文本：配置项 {@code input} 优先，其次用信封 parsed 的 JSON。
+     *
+     * @param stage    管线阶段配置
+     * @param envelope 数据信封
+     * @return 证据文本
+     */
+    private static String decisionInput(PipelineStageConfig stage, DataEnvelope envelope) {
+        List<Map<String, Object>> declared = stage.getDecision();
+        if (declared != null) {
+            for (Map<String, Object> item : declared) {
+                if (item != null && item.get("input") != null) {
+                    return String.valueOf(item.get("input"));
+                }
+            }
+        }
+        Map<String, Object> parsed = envelope.getParsed();
+        if (parsed == null || parsed.isEmpty()) {
+            return "";
+        }
+        try {
+            return com.chua.common.support.lang.json.Json.toJson(parsed);
+        } catch (RuntimeException e) {
+            return String.valueOf(parsed);
+        }
+    }
+
+    /**
+     * 决策项转问题定义，配置不合法返回 null（由调用方 fail-closed）。
+     *
+     * @param item DSL 条目
+     * @return 问题定义；不合法返回 null
+     */
+    private static DecisionQuestion toDecisionQuestion(Map<String, Object> item) {
+        if (item == null) {
+            return null;
+        }
+        String name = StageSupport.str(item, "name", null);
+        String instructions = StageSupport.str(item, "instructions", null);
+        if (name == null || instructions == null) {
+            return null;
+        }
+        String typeRaw = StageSupport.str(item, "type", "noul");
+        try {
+            DecisionType type = DecisionType.valueOf(typeRaw.trim().toUpperCase(java.util.Locale.ROOT));
+            if (type.isNoul()) {
+                Map<String, String> criteria = stringMap(item.get("criteria"));
+                return criteria == null
+                        ? DecisionQuestion.noul(name, instructions)
+                        : DecisionQuestion.noul(name, instructions, criteria);
+            }
+            if (type.isChoice()) {
+                Map<String, String> criteria = stringMap(item.get("criteria"));
+                return criteria == null ? null : DecisionQuestion.choice(name, instructions, criteria);
+            }
+            List<Object> levelsRaw = StageSupport.list(item, "levels");
+            List<String> levels = new ArrayList<>(levelsRaw.size());
+            for (Object level : levelsRaw) {
+                levels.add(String.valueOf(level));
+            }
+            return levels.isEmpty() ? null : DecisionQuestion.score(name, instructions, levels);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 把 DSL 中的选项表转成字符串 Map，非 Map 或为空返回 null。
+     *
+     * @param value DSL 值
+     * @return 字符串 Map；不可用返回 null
+     */
+    private static Map<String, String> stringMap(Object value) {
+        if (!(value instanceof Map<?, ?> map) || map.isEmpty()) {
+            return null;
+        }
+        Map<String, String> result = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            result.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
+        }
+        return result;
+    }
+
+    /**
+     * 按点号路径写入嵌套字段，中间层不是 Map 时覆盖为新 Map。
+     *
+     * @param root  根 Map
+     * @param path  点号路径
+     * @param value 写入值
+     */
+    @SuppressWarnings("unchecked")
+    private static void setNested(Map<String, Object> root, String path, Object value) {
+        if (root == null || path == null || path.isBlank()) {
+            return;
+        }
+        String[] segments = path.split("\\.");
+        Map<String, Object> current = root;
+        for (int i = 0; i < segments.length - 1; i++) {
+            Object next = current.get(segments[i]);
+            if (next instanceof Map) {
+                current = (Map<String, Object>) next;
+            } else {
+                Map<String, Object> created = new LinkedHashMap<>();
+                current.put(segments[i], created);
+                current = created;
+            }
+        }
+        current.put(segments[segments.length - 1], value);
     }
 
     /**

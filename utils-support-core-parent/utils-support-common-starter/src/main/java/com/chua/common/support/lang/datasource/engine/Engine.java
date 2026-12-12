@@ -997,6 +997,114 @@ public interface Engine extends Invoker, AutoCloseable {
         return new DefaultEngineOrm();
     }
 
+    // ==================== 分表（逻辑表 → 物理表扇出） ====================
+
+    /**
+     * 是否支持分表读写。
+     *
+     * <p>默认 false：未实现的引擎调用分表方法一律抛 {@link UnsupportedOperationException}，
+     * 不静默换表。JDBC 引擎覆盖为 true（仅当已注册分表规则时）。</p>
+     *
+     * @return true 表示支持分表
+     */
+    default boolean supportsSharding() {
+        return false;
+    }
+
+    /**
+     * 注册（或替换）一张逻辑表的分表规则。
+     *
+     * <p>规则按逻辑表名登记，读写分表方法据此把逻辑表名换成物理表名。
+     * 未注册规则的逻辑表走单表直查/直写，不报错。</p>
+     *
+     * @param rule 分表规则
+     * @throws UnsupportedOperationException 当前引擎不支持分表时抛出
+     */
+    default void registerShardRule(ShardRule rule) {
+        throw new UnsupportedOperationException("当前引擎不支持分表注册: " + getClass().getName());
+    }
+
+    /**
+     * 摘除一张逻辑表的分表规则（回到单表形态）。
+     *
+     * @param logicTable 逻辑表名
+     * @throws UnsupportedOperationException 当前引擎不支持分表时抛出
+     */
+    default void unregisterShardRule(String logicTable) {
+        throw new UnsupportedOperationException("当前引擎不支持分表注销: " + getClass().getName());
+    }
+
+    /**
+     * 查询某逻辑表的分表规则，未注册返回 null。
+     */
+    default ShardRule shardRuleOf(String logicTable) {
+        return null;
+    }
+
+    /**
+     * 分表条件查询：按时间区间扇出，只读区间命中的物理表。
+     *
+     * <p>未注册规则时退化为单表 {@link #querySql(String, String, Object...)} 的逻辑表直查，
+     * 保证历史行为不变。多片结果按 {@code orderBy}（简单列名，默认按分片列升序）合并去重。</p>
+     *
+     * @param logicTable 逻辑表名（或带列名投影的 SELECT 语句由实现决定；本签名只接受表名）
+     * @param from       区间头（闭），null 表示不限（当前片）
+     * @param to         区间尾（开），null 表示不限（当前片）
+     * @param orderBy    排序列名（如 {@code seq}），null 表示按分片列升序
+     * @param limit      最多返回行数，&lt;=0 表示不限
+     * @param params     附加参数，占位符顺序与单表查询一致（实现负责各片复用）
+     * @return 合并后的行（Map）
+     * @throws UnsupportedOperationException 当前引擎不支持分表查询时抛出
+     */
+    default List<Map<String, Object>> shardedQuery(String logicTable, java.time.LocalDateTime from,
+                                                       java.time.LocalDateTime to, String orderBy,
+                                                       int limit, Object... params) {
+        throw new UnsupportedOperationException("当前引擎不支持分表查询: " + getClass().getName());
+    }
+
+    /**
+     * 分表计数：区间内各物理表行数求和。
+     *
+     * @param logicTable 逻辑表名
+     * @param from       区间头（闭），null 表示不限
+     * @param to         区间尾（开），null 表示不限
+     * @return 总行数
+     * @throws UnsupportedOperationException 当前引擎不支持分表计数时抛出
+     */
+    default long shardedCount(String logicTable, java.time.LocalDateTime from,
+                               java.time.LocalDateTime to) {
+        throw new UnsupportedOperationException("当前引擎不支持分表计数: " + getClass().getName());
+    }
+
+    /**
+     * 分表写入：按行内分片列值路由到对应物理表，表不存在时自动补建。
+     *
+     * @param logicTable 逻辑表名
+     * @param rows       行数据（列名 → 列值），分片列值决定落片
+     * @return 实际写入行数
+     * @throws UnsupportedOperationException 当前引擎不支持分表写入时抛出
+     */
+    default int shardedInsert(String logicTable, List<Map<String, Object>> rows) {
+        throw new UnsupportedOperationException("当前引擎不支持分表写入: " + getClass().getName());
+    }
+
+    /**
+     * 确保逻辑表在指定区间内的物理分片表存在（幂等建表）。
+     *
+     * <p>物理表结构由实现按实体类或既有行字段推导；无现成结构时抛可读异常，
+     * 不静默跳过。时间型按区间枚举，数值型按首行键值算片号建表。</p>
+     *
+     * @param logicTable 逻辑表名
+     * @param from       区间头（闭），null 表示当前片
+     * @param to         区间尾（开），null 表示当前片
+     * @return 实际确保存在的物理表名集合
+     * @throws UnsupportedOperationException 当前引擎不支持分表建表时抛出
+     */
+    default java.util.Set<String> ensureShardTables(String logicTable, java.time.LocalDateTime from,
+                                                     java.time.LocalDateTime to) {
+        throw new UnsupportedOperationException("当前引擎不支持分表建表: " + getClass().getName());
+    }
+
     /**
      * 通过 SPI 创建引擎实例。
      *

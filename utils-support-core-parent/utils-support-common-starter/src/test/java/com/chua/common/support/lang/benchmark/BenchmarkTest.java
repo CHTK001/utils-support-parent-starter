@@ -63,7 +63,9 @@ class BenchmarkTest {
             exchange.getResponseBody().write(body);
             exchange.close();
         });
-        server.setExecutor(Executors.newCachedThreadPool());
+        server.setExecutor(new java.util.concurrent.ThreadPoolExecutor(
+                0, Integer.MAX_VALUE, 60L, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.SynchronousQueue<>()));
         server.start();
         try {
             String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/echo";

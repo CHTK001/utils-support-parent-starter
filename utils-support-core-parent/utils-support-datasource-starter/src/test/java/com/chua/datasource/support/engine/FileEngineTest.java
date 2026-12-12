@@ -699,6 +699,211 @@ public class FileEngineTest {
     }
 
     /**
+     * 段加密：配了密钥时段文件内容逐行加密、文件名不透明化（不含明文序号），
+     * 源文件删掉后仍能用同一密钥读回；错密钥必须抛错而不是返回空表。
+     */
+    @Test
+    void encryptedSegmentsHideContentAndNames(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(2).flushInterval(0)
+                .segmentKey("probe-secret-1").load("users", csv.toString());
+        assertEquals(3, engine.querySql("select * from users").size());
+        engine.close();
+
+        Path segDir = dir.resolve("users.csv.d");
+        List<String> names;
+        try (var stream = Files.list(segDir)) {
+            names = stream.map(p -> p.getFileName().toString()).toList();
+        }
+        assertTrue(names.stream().anyMatch(n -> n.endsWith(".seg")),
+                "加密模式段文件必须是 .seg 后缀，实际 " + names);
+        assertFalse(names.stream().anyMatch(n -> n.startsWith("part-")),
+                "加密模式不得再出现明文 part- 文件名，实际 " + names);
+        for (String name : names) {
+            if (name.endsWith(".seg")) {
+                String body = Files.readString(segDir.resolve(name), StandardCharsets.UTF_8);
+                assertFalse(body.contains("Alice"), "密文段不得包含明文值，文件 " + name);
+                assertFalse(body.contains("\"name\""), "密文段不得包含明文字段名，文件 " + name);
+                assertTrue(body.lines().allMatch(l -> l.isBlank() || l.startsWith("enc1~")),
+                        "密文段每行必须带 enc1~ 前缀，实际首行=" + body.lines().findFirst().orElse(""));
+            }
+        }
+
+        Files.delete(csv);
+        FileEngine reloaded = newFileEngine();
+        reloaded.segmentKey("probe-secret-1").autoSegmentThreshold(0).load("users", csv.toString());
+        assertEquals(List.of("1", "2", "3"),
+                reloaded.querySql("select id from users order by id").stream()
+                        .map(r -> String.valueOf(r.get("id"))).toList(),
+                "同密钥重开必须能解密读回全部行");
+        reloaded.close();
+
+        // 错密钥在 load 期（解密文件名建序号表时）就必须 fail-fast，
+        // 不得先当空表挂载、查询时再静默返回 0 行冒充「已删光」。
+        FileEngine wrong = newFileEngine();
+        wrong.segmentKey("probe-wrong").autoSegmentThreshold(0);
+        assertThrows(RuntimeException.class,
+                () -> wrong.load("users", csv.toString()),
+                "错密钥打开密文目录必须抛错，不得静默当空表");
+    }
+
+    /**
+     * 旧明文分段目录兼容：未配密钥写出的目录，配上密钥打开仍能直读旧段，
+     * 新追加的段为密文；整表重写后全部转密。
+     */
+    @Test
+    void encryptedOpenReadsLegacyPlainSegments(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine plain = newFileEngine();
+        plain.segmentStore(true).rowsPerSegment(2).flushInterval(0).load("users", csv.toString());
+        plain.close();
+
+        Path segDir = dir.resolve("users.csv.d");
+        try (var stream = Files.list(segDir)) {
+            assertTrue(stream.anyMatch(p -> p.getFileName().toString().startsWith("part-")),
+                    "无密钥时必须仍写明文段");
+        }
+
+        FileEngine enc = newFileEngine();
+        enc.segmentStore(true).rowsPerSegment(2).flushInterval(0)
+                .segmentKey("probe-secret-2").load("users", csv.toString());
+        assertEquals(3, enc.querySql("select * from users").size(),
+                "配密钥打开旧明文目录必须能读到旧段");
+        enc.insert(Row.class, row("4", "Dora", "22"));
+        enc.flushAll();
+        assertEquals(4, enc.querySql("select * from users").size());
+        enc.close();
+
+        FileEngine again = newFileEngine();
+        again.segmentKey("probe-secret-2").autoSegmentThreshold(0).load("users", csv.toString());
+        assertEquals(List.of("1", "2", "3", "4"),
+                again.querySql("select id from users order by id").stream()
+                        .map(r -> String.valueOf(r.get("id"))).toList(),
+                "混写目录重开后旧明文段 + 新密文段必须按序读全");
+        again.close();
+    }
+
+    /**
+     * 可选自增主键：插入时为空自动回填并写回实体；重启后从存量最大值续号，不重号。
+     */
+    @Test
+    void autoIncrementFillsAndResumes(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(2).flushInterval(0)
+                .autoIncrement("id").load("users", csv.toString());
+        Row fresh = new Row();
+        fresh.setName("Dora");
+        fresh.setAge("22");
+        assertEquals(1, engine.insert(Row.class, fresh));
+        assertEquals("4", fresh.getId(), "id 为空必须回填下一个水位并写回实体，实际 " + fresh.getId());
+        Row explicit = row("100", "Evan", "28");
+        engine.insert(Row.class, explicit);
+        assertEquals("100", explicit.getId(), "显式 id 必须保留");
+        engine.close();
+
+        FileEngine reloaded = newFileEngine();
+        reloaded.segmentStore(true).rowsPerSegment(2).flushInterval(0)
+                .autoIncrement("id").load("users", csv.toString());
+        Row next = new Row();
+        next.setName("Fred");
+        next.setAge("30");
+        reloaded.insert(Row.class, next);
+        assertEquals("101", next.getId(),
+                "重启续号必须超过存量最大值 100，实际 " + next.getId());
+        assertEquals(List.of("1", "2", "3", "4", "100", "101"),
+                reloaded.querySql("select id from users order by id").stream()
+                        .map(r -> String.valueOf(r.get("id"))).toList());
+        reloaded.close();
+    }
+
+    /**
+     * 单写者：同一分片目录第二个引擎实例打开必须直接拒绝，不得静默双写。
+     */
+    @Test
+    void secondWriterIsRejected(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine first = newFileEngine();
+        first.segmentStore(true).rowsPerSegment(2).flushInterval(0).load("users", csv.toString());
+
+        FileEngine second = newFileEngine();
+        second.segmentStore(true).rowsPerSegment(2).flushInterval(0);
+        assertThrows(RuntimeException.class,
+                () -> second.load("users", csv.toString()),
+                "第二个写者打开同一分片目录必须被文件锁拒绝");
+        first.close();
+
+        // 释放后可重新打开
+        FileEngine again = newFileEngine();
+        again.segmentStore(true).rowsPerSegment(2).flushInterval(0).load("users", csv.toString());
+        assertEquals(3, again.querySql("select * from users").size());
+        again.close();
+    }
+
+    /**
+     * 行转换（TransferConnector 同步桥）：落盘前 rename/drop/defaults 生效，
+     * 读回即转换后形状；未配连接器时行直通（既有行为不变）。
+     */
+    @Test
+    void rowTransferConnectorTransformsOnWrite(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        // 按名取用 file-row（SPI 主入口）；上下文规则独立于引擎构造
+        com.chua.common.support.network.server.transfer.TransferConnector connector =
+                com.chua.common.support.spi.ServiceProvider.of(
+                        com.chua.common.support.network.server.transfer.TransferConnector.class)
+                        .getExtension("file-row");
+        assertNotNull(connector, "file-row 连接器必须已注册");
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(100).flushInterval(0)
+                .rowConnector(connector).load("users", csv.toString());
+        Map<String, Object> converted = engine.transferRow(
+                Map.of("id", "9", "name", " Zed ", "age", "", "secret", "x"), "write");
+        // 连接器本身（无 config 时直通结构）与引擎桥接各断一遍：
+        assertEquals("9", String.valueOf(converted.get("id")));
+        engine.close();
+
+        // 带规则的连接器实例：改名 + 丢列 + 补默认，落盘后读回即转换形状
+        com.chua.common.support.network.server.transfer.TransferConnector ruled =
+                new com.chua.datasource.support.engine.transfer.FileRowTransferConnector() {
+                    @Override
+                    public reactor.core.publisher.Flux<com.chua.common.support.network.server.transfer.TransferFrame> transfer(
+                            com.chua.common.support.network.server.transfer.TransferContext context,
+                            reactor.core.publisher.Flux<com.chua.common.support.network.server.transfer.TransferFrame> frames) {
+                        com.chua.common.support.network.server.transfer.TransferContext withRules =
+                                new com.chua.common.support.network.server.transfer.TransferContext(
+                                        context.source(), context.target(),
+                                        Map.of("rename", "name=display_name",
+                                                "drop", "secret",
+                                                "defaults", "age=0"));
+                        return super.transfer(withRules, frames);
+                    }
+                };
+        FileEngine e2 = newFileEngine();
+        e2.segmentStore(true).rowsPerSegment(2).flushInterval(0)
+                .rowConnector(ruled).load("users", csv.toString());
+        e2.insert(Row.class, row("9", "Zed", ""));
+        e2.flushAll();
+        List<Map<String, Object>> rows = e2.querySql(
+                "select id, display_name from users where id = '9'");
+        assertEquals(1, rows.size());
+        assertEquals("Zed", String.valueOf(rows.get(0).get("display_name")),
+                "rename 后列名必须为 display_name，实际 " + rows.get(0));
+        e2.close();
+    }
+
+    /**
      * 边写边读：分段表在持续追加的同时反复扫描，结果行数只增不减且不出现丢行/重复。
      */
     @Test

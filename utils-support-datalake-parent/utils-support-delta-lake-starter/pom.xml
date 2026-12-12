@@ -1,0 +1,61 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-datalake-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-delta-lake-starter</artifactId>
+    <name>Utils Support Delta Lake Starter</name>
+    <description>deltaLake：数据历史版本与时间旅行存储门户（append-only 事件日志 + 配置版本）</description>
+    <!-- 门户单元测试随模块执行：对外入口是 DeltaHistoryStore -->
+    <properties>
+        <maven.test.skip>false</maven.test.skip>
+        <skipTests>false</skipTests>
+    </properties>
+    <dependencies>
+        <!-- 数据事件模型与管线信封同源于 sink-starter（DataEnvelope / DataSink 契约） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+        </dependency>
+        <!-- Engine 分表契约（ShardKey/ShardRule）与 SPI 门户（ServiceProvider/Json/SqlName） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- 门户单元测试：只验证 DeltaHistoryStore 门户入口 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 门户测试用真实 H2 内存库自证分片落盘（与 datasource-starter 测试同口径） -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.zaxxer</groupId>
+            <artifactId>HikariCP</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 门户测试接线需要 JDBC 引擎实现（运行期 SPI），主代码仍只依赖 Engine 契约 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datasource-starter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- H2 具体引擎（Engine 门户按产品名 h2 取实例） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-h2-starter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

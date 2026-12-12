@@ -48,7 +48,7 @@ public class FakeMcpServer {
                 } catch (Exception ignored) {
                     // Test double: a broken worker must not hang the read loop.
                 }
-            });
+            }, "fake-mcp-worker");
             worker.setDaemon(true);
             worker.start();
         }

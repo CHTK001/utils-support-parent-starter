@@ -105,6 +105,16 @@
 
 - **Antigravity CLI（`agy`）适配（2026-12-10）**：`AntigravityAgent`（SPI `antigravity`，order −100）走官方 headless 协议——`--input-format stream-json` 从 stdin 读一条 `{"event":"user","message":{"content":...}}`，`--output-format stream-json` 解析 NDJSON `init` / `step_update` / `result`，`--conversation <uuid>` 按原生 `conversation_id` 续聊，`--model <agy models 的 slug>` 固定模型（未知 slug 显式失败、不回退）。账号 keyring 鉴权，所以 `requiresChannelKey()=false`（渠道 key 可空；`runtimeNamespace` 不再对 null key 做 sha256，否则 NPE）。进程内 MCP 桥写入**工作区** `.agents/mcp_config.json`：`serverUrl` + `Authorization: Bearer`，并对桥内每个工具标 `"eager": true`（Antigravity 默认懒加载只给工具名，还要读 schema 文件经 `call_mcp_tool` 转发）；回合结束只回滚本会话条目，用户其它 MCP 条目保留。`AbstractCliAgent` 为此抽出四个扩展点（`requiresChannelKey` / `stdinPayload` / `beforeNativeTurn` / `afterNativeTurn`）并把 `collectAnswerText` / `accumulateUsage` 改为 `protected`。不声明 `shell-control` / `native-read-only`（没有关闭命令工具的开关，`--sandbox` 也不是只读工作区保证）。本机未安装 `agy`，**真实链路未实测**；适配器行为由 `AntigravityAgentTest` 6/6（真子进程 + 假 agy 脚本，只替换外部二进制）覆盖。
 
+## FileEngine 分段文件表口径（2026-12-12 定版）
+
+- **落盘格式**：源文件（csv/tsv/excel/json/dbf）只是首次导入种子；`<源文件>.d/` 下明文段 `part-%09d.jsonl`（JSON Lines保类型）+ `meta.properties`；`<10万行` 纯内存，达阈值自动分段（每段 `5万行`、定时刷盘 `1s`）；`save()` 只刷段、`export()` 才回写源文件。
+- **加密只加密文件名等于没保护**：必须内容与文件名同口径加密——配密钥时逐行 AES-256-GCM（`enc1~` 前缀，每行新 IV）+ 序号加密成 `.seg` 不透明名，内存 `TreeMap<序号,File>` 解密建表按序扫描；旧明文段直读兼容，整表重写时转密；错密钥在 `load` 期 fail-fast 抛错（解密不出一��号 = 空表结论错误），不静默返回空表。
+- **单写者文件锁（`.lock`）**：双进程同开同一分片目录后者直接抛错，不排队不静默双写；进程内 `lock` 单锁只防同进程并发。
+- **fsync**：追加段写后 `force(true)`、整段原子改名后同步目标文件——无 `force` 时断电可能丢已「落盘」行。
+- **可选自增主键**（`FileEngine.autoIncrement(column)`，仅分段模式）：空值回填水位并写回实体（数字列 long / 字符串列数字文本），非空保留且水位至少推进到该值下界；重启取 `max(meta 落盘水位, 存量最大值+1)` 续号（水位随 `flush` 落 `meta.properties#autoSeqNext`）；内存模式不发号。
+- **行转换接 TransferConnector 用同步桥**：契约是 Reactor 帧流（AI 协议转换），同步落盘禁止把 `Flux` 塞进主路径——行组 `MESSAGE` 帧经 `transferOnce(...).block()` 换一帧，载荷再反序列化；未配/未注册告警直通（`TransferChatClient.wrap` 同口径）；内置 `file-row` 连接器（`rename/drop/defaults` 由 `TransferContext.config` 驱动）就是后续处理/转化的落点，SPI 索引在本模块同名文件。
+- **生产边界**：单机单写者低频写可用；无索引/谓词下推（全段解密扫描）、无跨进程锁以外的多进程并发、无 WAL/备份恢复——大文件点查与多实例部署不要拿它当存储引擎。
+
 ## 协议转换连接器与 Agent 连接器接口（2026-12-10 定版）
 
 - `TransferCapability` 新增 `toolCall` 能力位（第六个组件，缺省 **false**）：表示连接器会转换工具定义（`tools` / `tool_choice`）与工具调用（`tool_calls` / `function_call` / `tool_use` / `functionCall`），而不是丢字段；**只有真正实现了转换的连接器才声明 true**。`HttpTransferConnector` 是字节中继，工具随原报文透传，声明 true。

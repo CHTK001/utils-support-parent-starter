@@ -6,6 +6,7 @@ import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
 import com.chua.common.support.concurrent.queue.LockFreeQueue;
 import com.chua.common.support.concurrent.queue.LockFreeQueueFlow;
 import com.chua.common.support.concurrent.queue.QueueType;
+import com.chua.common.support.reflection.ReflectUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import java.nio.ByteBuffer;
@@ -520,7 +521,7 @@ public class WalDispatcherProvider extends AbstractDispatcherProvider implements
             try {
                 Class<?> unsafeCls = Class.forName("sun.misc.Unsafe");
                 java.lang.reflect.Field field = unsafeCls.getDeclaredField("theUnsafe");
-                field.setAccessible(true);
+                ReflectUtils.setAccessibleAccessible(field);
                 instance = field.get(null);
                 method = unsafeCls.getMethod("invokeCleaner", java.nio.ByteBuffer.class);
             } catch (Exception ignored) {

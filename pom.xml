@@ -253,6 +253,16 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-support-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-asm-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>com.github.loki4j</groupId>
                 <artifactId>loki-logback-appender</artifactId>
                 <version>${loki4j.version}</version>
@@ -286,6 +296,12 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-datasource-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- H2 具体引擎（Engine 门户按产品名 h2 取实例）：版本单源 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-h2-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -348,6 +364,12 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-datalake-subscribe-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- DeltaLake 历史版本与时间旅行（门户 + JDBC 存储） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-delta-lake-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- 数据同步核心 -->

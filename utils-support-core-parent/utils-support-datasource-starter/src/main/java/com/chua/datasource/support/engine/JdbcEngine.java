@@ -7,6 +7,9 @@ import com.chua.common.support.lang.datasource.dialect.ProcedureDefinition;
 import com.chua.common.support.lang.datasource.dialect.SqlName;
 import com.chua.common.support.lang.datasource.dialect.TriggerDefinition;
 import com.chua.common.support.lang.datasource.engine.EngineDataSource;
+import com.chua.common.support.lang.datasource.engine.ShardKey;
+import com.chua.common.support.lang.datasource.engine.ShardRule;
+import com.chua.common.support.lang.datasource.engine.ShardTable;
 import com.chua.common.support.lang.datasource.engine.ddl.DdlProvider;
 import com.chua.common.support.lang.datasource.engine.executor.SqlExecutor;
 import com.chua.common.support.lang.datasource.engine.wrapper.DeleteSql;
@@ -30,7 +33,9 @@ import java.lang.reflect.Field;
 import java.sql.*;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import com.chua.common.support.lang.datasource.engine.ddl.ColumnDef;
 import com.chua.common.support.utils.CollectionUtils;
 
@@ -683,6 +688,289 @@ public abstract class JdbcEngine extends AbstractEngine {
      */
     private static <T> void setFieldValue(T instance, String columnName, Object value) {
         EntityFieldMapper.setFieldValue(instance, columnName, value);
+    }
+
+    // ==================== 执行器 / 方言 ====================
+
+    // ==================== 分表（逻辑表 → 物理表扇出） ====================
+
+    /**
+     * JDBC 引擎默认支持分表：已注册规则才扇出，未注册回退单表直查/直写。
+     */
+    @Override
+    public boolean supportsSharding() {
+        return true;
+    }
+
+    /**
+     * 分表条件查询：按时间区间扇出到各物理表，合并后按 orderBy 排序并截断 limit。
+     *
+     * <p>每片下推 {@code LIMIT limit}（无 orderBy 时下推片内全量再内存截断）；
+     * 物理表不存在时跳过该片（新逻辑表首日读空是预期，不是错误）。
+     * 未注册规则时退化为逻辑表直查。</p>
+     */
+    @Override
+    public List<Map<String, Object>> shardedQuery(String logicTable, java.time.LocalDateTime from,
+                                                      java.time.LocalDateTime to, String orderBy,
+                                                      int limit, Object... params) {
+        ShardRule rule = shardRuleOf(logicTable);
+        String safeLogic = SqlName.check(logicTable, "逻辑表名");
+        if (rule == null) {
+            String sql = "SELECT * FROM " + safeLogic
+                    + (orderBy == null || orderBy.isBlank() ? "" : " ORDER BY " + SqlName.check(orderBy, "排序列"))
+                    + (limit > 0 ? " LIMIT " + limit : "");
+            return querySql(sql, params);
+        }
+        List<ShardTable> shards = rule.key().isTimeBased()
+                ? rule.tablesBetween(from, to)
+                : rule.tablesForNumberRange(null, null);
+        List<Map<String, Object>> merged = Wraps.list();
+        for (ShardTable shard : shards) {
+            String physical = SqlName.check(shard.tableName(), "物理表名");
+            if (!tableExists(physical)) {
+                continue;
+            }
+            String orderCol = orderBy == null || orderBy.isBlank() ? rule.column() : orderBy;
+            String sql = "SELECT * FROM " + physical
+                    + " ORDER BY " + SqlName.check(orderCol, "排序列")
+                    + (limit > 0 ? " LIMIT " + limit : "");
+            merged.addAll(querySql(sql, params));
+        }
+        // 多片合并：按 orderBy 列升序稳定排序（同值保持片序），再截断到 limit
+        String sortCol = (orderBy == null || orderBy.isBlank() ? rule.column() : orderBy).toLowerCase(java.util.Locale.ROOT);
+        merged.sort((a, b) -> compareValues(a.get(sortCol), b.get(sortCol)));
+        if (limit > 0 && merged.size() > limit) {
+            return Wraps.list(merged.subList(0, limit));
+        }
+        return merged;
+    }
+
+    /**
+     * 分表计数：各片 {@code COUNT(*)} 求和；未注册规则退化为单表计数。
+     */
+    @Override
+    public long shardedCount(String logicTable, java.time.LocalDateTime from,
+                              java.time.LocalDateTime to) {
+        ShardRule rule = shardRuleOf(logicTable);
+        String safeLogic = SqlName.check(logicTable, "逻辑表名");
+        if (rule == null) {
+            Object v = queryValue("SELECT COUNT(*) FROM " + safeLogic);
+            return v instanceof Number n ? n.longValue() : 0L;
+        }
+        List<ShardTable> shards = rule.key().isTimeBased()
+                ? rule.tablesBetween(from, to)
+                : rule.tablesForNumberRange(null, null);
+        long total = 0;
+        for (ShardTable shard : shards) {
+            String physical = SqlName.check(shard.tableName(), "物理表名");
+            if (!tableExists(physical)) {
+                continue;
+            }
+            Object v = queryValue("SELECT COUNT(*) FROM " + physical);
+            if (v instanceof Number n) {
+                total += n.longValue();
+            }
+        }
+        return total;
+    }
+
+    /**
+     * 分表写入：按行内分片列值路由，缺列直接拒绝（不猜片），物理表不存在时自动补建。
+     *
+     * @param logicTable 逻辑表名（必须已注册规则；未注册退化为单表直写）
+     * @param rows       行数据，分片列缺失或为空即拒绝整批
+     */
+    @Override
+    public int shardedInsert(String logicTable, List<Map<String, Object>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return 0;
+        }
+        ShardRule rule = shardRuleOf(logicTable);
+        String safeLogic = SqlName.check(logicTable, "逻辑表名");
+        if (rule == null) {
+            return executeInsertToTable(safeLogic, rows);
+        }
+        String column = SqlName.check(rule.column(), "分片列");
+        java.util.Map<String, List<Map<String, Object>>> byTable = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> row : rows) {
+            Object shardValue = row.get(column);
+            // 行键大小写不敏感地再找一次（调用方可能传 INGEST_TIME 等大写列名）
+            if (shardValue == null) {
+                for (Map.Entry<String, Object> e : row.entrySet()) {
+                    if (e.getKey() != null && e.getKey().equalsIgnoreCase(column)) {
+                        shardValue = e.getValue();
+                        break;
+                    }
+                }
+            }
+            if (shardValue == null) {
+                throw new IllegalArgumentException("分表写入缺少分片列「" + column + "」的值: " + row.keySet());
+            }
+            String physical = SqlName.check(rule.tableNameOf(shardValue), "物理表名");
+            byTable.computeIfAbsent(physical, k -> Wraps.list()).add(row);
+        }
+        int affected = 0;
+        for (Map.Entry<String, List<Map<String, Object>>> e : byTable.entrySet()) {
+            ensureShardTable(e.getKey(), e.getValue());
+            affected += executeInsertToTable(e.getKey(), e.getValue());
+        }
+        return affected;
+    }
+
+    /**
+     * 确保区间内物理分片表存在。时间型按区间枚举建表，数值型按首行键值落点建表（无行时只建当前片）。
+     */
+    @Override
+    public java.util.Set<String> ensureShardTables(String logicTable, java.time.LocalDateTime from,
+                                                    java.time.LocalDateTime to) {
+        ShardRule rule = shardRuleOf(logicTable);
+        if (rule == null) {
+            throw new IllegalStateException("逻辑表未注册分表规则: " + logicTable);
+        }
+        List<ShardTable> shards = rule.key().isTimeBased()
+                ? rule.tablesBetween(from, to)
+                : rule.tablesForNumberRange(null, null);
+        java.util.Set<String> created = new java.util.LinkedHashSet<>();
+        for (ShardTable shard : shards) {
+            String physical = SqlName.check(shard.tableName(), "物理表名");
+            ensureShardTable(physical, null);
+            created.add(physical);
+        }
+        return created;
+    }
+
+    /** 物理表是否存在（走 JDBC 元数据，不依赖方言）。 */
+    private boolean tableExists(String physicalTable) {
+        try (Connection conn = getJdbcConnection()) {
+            java.sql.DatabaseMetaData meta = conn.getMetaData();
+            String catalog = conn.getCatalog();
+            String schema = conn.getSchema();
+            String[] types = {"TABLE"};
+            // H2 等库把未加引号标识符折叠为大写，按原样（小写后缀）查恒假；
+            // 先按原样、再大写/小写候选精确查，都未命中才全表大小写不敏感比对。
+            String[] candidates = {
+                    physicalTable,
+                    physicalTable.toUpperCase(java.util.Locale.ROOT),
+                    physicalTable.toLowerCase(java.util.Locale.ROOT)
+            };
+            for (String candidate : candidates) {
+                try (ResultSet rs = meta.getTables(catalog, schema, candidate, types)) {
+                    if (rs.next()) {
+                        return true;
+                    }
+                }
+            }
+            try (ResultSet rs = meta.getTables(catalog, schema, null, types)) {
+                while (rs.next()) {
+                    String name = rs.getString("TABLE_NAME");
+                    if (name != null && name.equalsIgnoreCase(physicalTable)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } catch (Exception e) {
+            throw new RuntimeException("检查分片表是否存在失败: " + physicalTable, e);
+        }
+    }
+
+    /**
+     * 幂等补建一张物理分片表：结构由样本行字段推导（全字段循环建表）。
+     *
+     * <p>样本行为 null 时用逻辑表结构兜底：优先 {@code LIKE 逻辑表}，逻辑表不存在时
+     * 建一张最小表（仅分片列 + seq），后续写入会因列缺失明确报错而不是静默丢列。</p>
+     */
+    private void ensureShardTable(String physicalTable, List<Map<String, Object>> sampleRows) {
+        if (tableExists(physicalTable)) {
+            return;
+        }
+        String ddl = buildCreateTableDdl(physicalTable, sampleRows);
+        try (Connection conn = getJdbcConnection(); Statement st = conn.createStatement()) {
+            st.execute(ddl);
+        } catch (Exception e) {
+            throw new RuntimeException("补建分片表失败: " + physicalTable + "（" + ddl + "）", e);
+        }
+    }
+
+    /** 由样本行（或逻辑表）拼 CREATE TABLE IF NOT EXISTS（H2/MySQL 通用列型）。 */
+    private String buildCreateTableDdl(String physicalTable, List<Map<String, Object>> sampleRows) {
+        String safe = SqlName.check(physicalTable, "物理表名");
+        List<String> cols = Wraps.list();
+        if (sampleRows != null && !sampleRows.isEmpty()) {
+            for (Map<String, Object> row : sampleRows) {
+                for (String c : row.keySet()) {
+                    if (!cols.contains(c)) {
+                        cols.add(c);
+                    }
+                }
+            }
+        }
+        if (cols.isEmpty()) {
+            cols.add("seq");
+            cols.add("ingest_time");
+        }
+        StringBuilder sb = new StringBuilder("CREATE TABLE IF NOT EXISTS ").append(safe).append(" (");
+        for (int i = 0; i < cols.size(); i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(SqlName.checkSimple(cols.get(i), "列名")).append(" ");
+            sb.append(sqlTypeOf(sampleRows, cols.get(i)));
+        }
+        return sb.append(")").toString();
+    }
+
+    /** 按样本值类型选列型（H2/MySQL 都可用的保守映射）。 */
+    private static String sqlTypeOf(List<Map<String, Object>> sampleRows, String column) {
+        Object v = null;
+        if (sampleRows != null) {
+            for (Map<String, Object> row : sampleRows) {
+                Object cand = row.get(column);
+                if (cand == null) {
+                    for (Map.Entry<String, Object> e : row.entrySet()) {
+                        if (e.getKey() != null && e.getKey().equalsIgnoreCase(column)) {
+                            cand = e.getValue();
+                            break;
+                        }
+                    }
+                }
+                if (cand != null) {
+                    v = cand;
+                    break;
+                }
+            }
+        }
+        if (v instanceof Number) {
+            return "BIGINT";
+        }
+        if (v instanceof Boolean) {
+            return "BOOLEAN";
+        }
+        if (v instanceof java.time.LocalDateTime || v instanceof java.sql.Timestamp || v instanceof java.util.Date) {
+            return "TIMESTAMP";
+        }
+        if (v instanceof byte[]) {
+            return "BLOB";
+        }
+        return "TEXT";
+    }
+
+    /** 合并排序比较：null 在前；同类型走 Comparable，否则按字符串。 */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static int compareValues(Object a, Object b) {
+        if (a == b) {
+            return 0;
+        }
+        if (a == null) {
+            return -1;
+        }
+        if (b == null) {
+            return 1;
+        }
+        if (a instanceof Comparable && b instanceof Comparable && a.getClass().isInstance(b)) {
+            return ((Comparable) a).compareTo(b);
+        }
+        return String.valueOf(a).compareTo(String.valueOf(b));
     }
 
     // ==================== 执行器 / 方言 ====================

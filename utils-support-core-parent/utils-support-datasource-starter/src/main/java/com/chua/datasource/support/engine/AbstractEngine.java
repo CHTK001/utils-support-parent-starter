@@ -70,6 +70,13 @@ public abstract class AbstractEngine implements Engine {
     protected final TableStoreMap tableStoreMap = new TableStoreMap();
 
     /**
+     * 分表规则注册表：逻辑表名 → 规则。仅 {@code JdbcEngine} 消费（读写扇出与自动建表），
+     * 基类只维护登记与查询，本身不执行分片 IO，保证非 JDBC 引擎的历史行为不变。
+     */
+    protected final java.util.Map<String, com.chua.common.support.lang.datasource.engine.ShardRule> shardRules =
+            new ConcurrentHashMap<>();
+
+    /**
      * 内存数据存储映射表，键为表名，值为数据列表。
      */
     protected final Map<String, List<?>> dataStores = tableStoreMap;
@@ -1177,7 +1184,7 @@ public abstract class AbstractEngine implements Engine {
      * @param entity 实体实例
      * @return 列值映射（不可为 null，按声明顺序排列）
      */
-    private Map<String, Object> entityRow(Object entity) {
+    protected Map<String, Object> entityRow(Object entity) {
         Map<String, Object> row = Wraps.linkedMap();
         for (java.lang.reflect.Field field : ReflectUtils.getPersistentFields(entity.getClass())) {
             row.put(SqlName.checkSimple(field.getName(), "列名"), MethodCache.getValue(entity, field.getName()));
@@ -1199,7 +1206,17 @@ public abstract class AbstractEngine implements Engine {
      * @return 受影响行数
      */
     private int executeInsert(Class<?> entityClass, List<Map<String, Object>> rows) {
-        String table = SqlName.check(resolveTableName(entityClass), "表名");
+        return executeInsertToTable(resolveTableName(entityClass), rows);
+    }
+
+    /**
+     * 渲染并执行到指定物理表的多行 INSERT（分表写入复用本方法，只换目标表名）。
+     *
+     * @param table  已通过白名单校验的物理表名
+     * @param rows   行数据（列名 → 列值），至少一行
+     * @return 受影响行数
+     */
+    protected int executeInsertToTable(String table, List<Map<String, Object>> rows) {
         List<String> columns = Wraps.list(rows.getFirst().keySet());
         for (Map<String, Object> row : rows) {
             for (String column : row.keySet()) {
@@ -1233,6 +1250,31 @@ public abstract class AbstractEngine implements Engine {
         }
         return executeSql("INSERT INTO " + table + " (" + String.join(", ", columns)
                 + ") VALUES " + values, params.toArray(new Object[0]));
+    }
+
+    /* ==================== 分表（逻辑表 → 物理表扇出） ==================== */
+
+    /**
+     * 注册分表规则。基类只登记不执行 IO；{@code JdbcEngine} 覆写读写扇出。
+     */
+    @Override
+    public void registerShardRule(com.chua.common.support.lang.datasource.engine.ShardRule rule) {
+        if (rule == null) {
+            throw new IllegalArgumentException("分表规则不能为空");
+        }
+        shardRules.put(rule.logicTable(), rule);
+    }
+
+    @Override
+    public void unregisterShardRule(String logicTable) {
+        if (logicTable != null) {
+            shardRules.remove(logicTable);
+        }
+    }
+
+    @Override
+    public com.chua.common.support.lang.datasource.engine.ShardRule shardRuleOf(String logicTable) {
+        return logicTable == null ? null : shardRules.get(logicTable);
     }
 
     /* ==================== 能力入口（与 meta() 同模式） ==================== */

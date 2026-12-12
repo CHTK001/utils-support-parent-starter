@@ -61,6 +61,13 @@ public class DataEnvelope {
     private String traceId;
 
     /**
+     * 历史全局序号（deltaLake 落盘时分配，未落盘为 0）。
+     * <p>回放时按此 seq 重投递并推进订阅位点；实时投递时由历史留痕回填，
+     * 无历史装配时恒为 0（位点退化为 timestamp 口径）。</p>
+     */
+    private long seq;
+
+    /**
      * 数据所属主题列表，用于路由与分发过滤
      */
     private Set<String> topics;

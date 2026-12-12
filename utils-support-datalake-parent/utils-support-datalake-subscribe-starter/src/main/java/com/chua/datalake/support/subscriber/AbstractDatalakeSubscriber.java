@@ -95,6 +95,25 @@ public abstract class AbstractDatalakeSubscriber implements Subscriber {
     }
 
     /**
+     * 按指定位点推进（历史回放专用）。
+     *
+     * <p>{@link #advance()} 是计数 +1，不适用于全局 seq 位点（seq 可能跳号，
+     * 按条数推进会与历史区间错位）。回放成功一条后调用本方法把位点置为该事件
+     * 的 seq；位点只前进不后退，回退请求幂等忽略。</p>
+     *
+     * @param offset 目标位点（事件 seq）
+     * @return 推进后的位点
+     */
+    public long advanceTo(long offset) {
+        long current = currentOffset();
+        if (offset <= current) {
+            return current;
+        }
+        reset(offset);
+        return offset;
+    }
+
+    /**
      * 重置 偏移量。
      *
      * @param newValue 期望的 偏移量 值

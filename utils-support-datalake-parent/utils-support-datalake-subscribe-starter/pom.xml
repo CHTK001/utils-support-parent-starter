@@ -21,5 +21,11 @@
             <artifactId>utils-support-datalake-sink-starter</artifactId>
             <scope>provided</scope>
         </dependency>
+        <!-- 门户单元测试：只验证订阅器 onPush 的位点推进口径 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

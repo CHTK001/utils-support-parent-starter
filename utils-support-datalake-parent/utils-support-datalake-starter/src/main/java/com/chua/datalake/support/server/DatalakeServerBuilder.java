@@ -62,6 +62,11 @@ public class DatalakeServerBuilder {
     private DataSyncServer dataSyncServer;
 
     /**
+     * 编排决策客户端（宿主装配的 ai 决策渠道）；未注入时决策段 fail-closed。
+     */
+    private com.chua.common.support.ai.chat.DecisionsClient decisionsClient;
+
+    /**
      * dispatcher提供者 实例
      */
     private DispatcherProvider dispatcher;
@@ -75,6 +80,12 @@ public class DatalakeServerBuilder {
      * 偏移量 门面
      */
     private OffsetFlow offsetFlow;
+
+    /**
+     * 索引（订阅位点）文件根目录；未设置时走 {@code datalake.offset.base-path} 系统属性
+     * 或临时目录下的 {@code datalake/offset}。部署机应显式指向持久目录，避免重启丢位点。
+     */
+    private java.nio.file.Path offsetBasePath;
 
     /**
      * 宿主注入的 API 服务端；未注入时构建结果为空，数据湖服务本身不监听任何端口
@@ -167,6 +178,28 @@ public class DatalakeServerBuilder {
      * @param dataSyncServer 数据同步服务端 实例
      * @return 当前构建器
      */
+    /**
+     * 注入编排决策客户端（宿主已装配的 ai 决策渠道）。
+     *
+     * @param decisionsClient 决策客户端，可为 null（未装配时决策段 fail-closed）
+     * @return 当前构建器
+     */
+    public DatalakeServerBuilder decisionsClient(com.chua.common.support.ai.chat.DecisionsClient decisionsClient) {
+        this.decisionsClient = decisionsClient;
+        return this;
+    }
+
+    /**
+     * 指定索引（订阅位点）文件根目录。
+     *
+     * @param offsetBasePath 位点根目录，可为 null（回落系统属性/默认临时目录）
+     * @return 当前构建器
+     */
+    public DatalakeServerBuilder offsetBasePath(java.nio.file.Path offsetBasePath) {
+        this.offsetBasePath = offsetBasePath;
+        return this;
+    }
+
     public DatalakeServerBuilder dataSyncServer(DataSyncServer dataSyncServer) {
         this.dataSyncServer = dataSyncServer;
         return this;
@@ -246,7 +279,12 @@ public class DatalakeServerBuilder {
         }
         dispatcher.start();
         if (offsetFlow == null) {
-            offsetFlow = OffsetFlow.create().start();
+            if (offsetBasePath != null) {
+                offsetFlow = OffsetFlow.of(com.chua.common.support.concurrent.offset.OffsetConfig.createDefault()
+                        .setBasePath(offsetBasePath)).start();
+            } else {
+                offsetFlow = OffsetFlow.create().start();
+            }
         }
 
         // SPI Sink 必须先于引擎与执行器装配：构建期内即可能被执行的管线要看到全量 Sink，
@@ -262,7 +300,9 @@ public class DatalakeServerBuilder {
         var pipelineEngine = new DefaultPipelineEngine(
                 pipelineManager,
                 sinkRegistry,
-                dispatcher);
+                dispatcher,
+                null,
+                decisionsClient);
 
         SinkManager sinkManager = new SinkManager(sinkRegistry);
         SubscriberManager subscriberManager = new SubscriberManager();

@@ -1,0 +1,198 @@
+package com.chua.datalake.support.collector;
+
+import com.chua.common.support.lang.datasource.engine.Engine;
+import com.chua.datalake.support.model.DataEnvelope;
+import com.chua.datalake.support.spi.collection.ActiveCollector;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.Test;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 默认主动采集器门户测试（TCP/UDP/HTTP/Engine）。
+ *
+ * <p>每种采集器都打真实回环端点：TCP 本地 ServerSocket 按行回 JSON、
+ * UDP 本地 DatagramSocket 回一报文、HTTP JDK HttpServer 回 JSON 数组、
+ * Engine 用内存引擎真实查表。断言落在业务行内容与计数，不 mock 产品逻辑。</p>
+ *
+ * @author CH
+ * @since 4.0.0.51
+ */
+class DefaultCollectorsPortalTest {
+
+    /**
+     * TCP：逐行读响应，JSON 行展开、文本行包 value。
+     */
+    @Test
+    void tcpCollectorDeliversRows() throws Exception {
+        try (ServerSocket server = new ServerSocket(0)) {
+            Thread echo = new Thread(() -> serveTcp(server), "test-tcp-echo");
+            echo.setDaemon(true);
+            echo.start();
+            List<DataEnvelope> delivered = new CopyOnWriteArrayList<>();
+            TcpActiveCollector collector = new TcpActiveCollector();
+            collector.configure(Map.of(
+                    "host", "127.0.0.1", "port", server.getLocalPort(),
+                    "source", "tcp-src", "interval", 300));
+            collector.registerMapping("tcp-src", "p-tcp");
+            collector.setHandler((pipelineId, envelope) -> delivered.add(envelope));
+            collector.start(0);
+            try {
+                await(delivered, 2, 10_000);
+            } finally {
+                collector.stop();
+            }
+            assertTrue(delivered.size() >= 2, "TCP 应至少投递两行，实际=" + delivered.size());
+            assertEquals(1, ((Number) delivered.stream()
+                    .filter(e -> e.getParsed().containsKey("name")).findFirst().orElseThrow().getParsed().get("id")).intValue());
+            assertTrue(delivered.stream().anyMatch(e -> "alpha".equals(e.getParsed().get("name"))),
+                    "JSON 行应展开为字段，实际: " + delivered.stream().map(e -> e.getParsed()).toList());
+        }
+    }
+
+    /**
+     * UDP：一问一答，响应 JSON 对象展开成行。
+     */
+    @Test
+    void udpCollectorDeliversRow() throws Exception {
+        List<DataEnvelope> delivered = new CopyOnWriteArrayList<>();
+        try (java.net.DatagramSocket server = new java.net.DatagramSocket(0)) {
+            Thread echo = new Thread(() -> serveUdp(server), "test-udp-echo");
+            echo.setDaemon(true);
+            echo.start();
+            UdpActiveCollector collector = new UdpActiveCollector();
+            collector.configure(Map.of(
+                    "host", "127.0.0.1", "port", server.getLocalPort(),
+                    "source", "udp-src", "interval", 300, "timeout", 3000));
+            collector.registerMapping("udp-src", "p-udp");
+            collector.setHandler((pipelineId, envelope) -> delivered.add(envelope));
+            collector.start(0);
+            try {
+                await(delivered, 1, 10_000);
+            } finally {
+                collector.stop();
+            }
+        }
+        assertEquals(42, ((Number) delivered.get(0).getParsed().get("value")).intValue());
+    }
+
+    /**
+     * HTTP：GET JSON 数组逐元素成行。
+     */
+    @Test
+    void httpCollectorDeliversArrayRows() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/items", exchange -> {
+            byte[] body = "[{\"id\":1},{\"id\":2}]".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        List<DataEnvelope> delivered = new CopyOnWriteArrayList<>();
+        HttpActiveCollector collector = new HttpActiveCollector();
+        try {
+            collector.configure(Map.of(
+                    "url", "http://127.0.0.1:" + server.getAddress().getPort() + "/items",
+                    "source", "http-src", "interval", 300));
+            collector.registerMapping("http-src", "p-http");
+            collector.setHandler((pipelineId, envelope) -> delivered.add(envelope));
+            collector.start(0);
+            try {
+                await(delivered, 2, 10_000);
+            } finally {
+                collector.stop();
+            }
+        } finally {
+            server.stop(0);
+        }
+        assertTrue(delivered.size() >= 2, "数组两元素应各成一行，实际=" + delivered.size());
+        assertTrue(delivered.stream().anyMatch(e -> ((Number) e.getParsed().get("id")).intValue() == 2));
+    }
+
+    /**
+     * Engine：内存引擎真实表查询，行内容与表一致。
+     */
+    @Test
+    void engineCollectorDeliversQueryRows() throws Exception {
+        Engine engine = Engine.create("memory");
+        org.junit.jupiter.api.Assumptions.assumeTrue(engine != null, "内存引擎未装配时跳过（宿主装 memory 引擎后可跑）");
+        engine.executeSql("create table if not exists probe_orders (id int, name varchar)");
+        engine.executeSql("insert into probe_orders values (7, 'gamma')");
+        List<DataEnvelope> delivered = new CopyOnWriteArrayList<>();
+        EngineActiveCollector collector = new EngineActiveCollector().withEngine(engine);
+        collector.configure(Map.of(
+                "sql", "select id, name from probe_orders",
+                "source", "engine-src", "interval", 300));
+        collector.registerMapping("engine-src", "p-engine");
+        collector.setHandler((pipelineId, envelope) -> delivered.add(envelope));
+        collector.start(0);
+        try {
+            await(delivered, 1, 10_000);
+        } finally {
+            collector.stop();
+            engine.close();
+        }
+        assertEquals("gamma", delivered.get(0).getParsed().get("name"));
+    }
+
+    /**
+     * SPI 目录应列出五种默认/脚本主动采集器，供管理面下拉渲染。
+     */
+    @Test
+    void activeCollectorCatalogContainsDefaults() {
+        var names = com.chua.common.support.spi.ServiceProvider.of(ActiveCollector.class).getExtensions();
+        for (String expected : List.of("SCRIPT", "TCP", "UDP", "HTTP-ACTIVE", "ENGINE")) {
+            assertTrue(names.contains(expected), "SPI 目录应包含 " + expected + "，实际: " + names);
+        }
+    }
+
+    private static void serveTcp(ServerSocket server) {
+        try (Socket socket = server.accept()) {
+            // 采集器缺省不发请求：服务端直接回两行后关连接，模拟「连上即推数」的设备口径
+            OutputStream out = socket.getOutputStream();
+            out.write("{\"id\":1,\"name\":\"alpha\"}\nplain-line\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        } catch (Exception ignored) {
+            // 测试端点：失败只让采集侧失败计数，不打断测试
+        }
+    }
+
+    private static void serveUdp(java.net.DatagramSocket server) {
+        byte[] buffer = new byte[4096];
+        java.net.DatagramPacket packet = new java.net.DatagramPacket(buffer, buffer.length);
+        try {
+            server.receive(packet);
+            byte[] reply = "{\"value\":42}".getBytes(StandardCharsets.UTF_8);
+            server.send(new java.net.DatagramPacket(reply, reply.length, packet.getAddress(), packet.getPort()));
+        } catch (Exception ignored) {
+            // 测试端点单次响应
+        }
+    }
+
+    private static void await(List<DataEnvelope> delivered, int expected, long timeoutMillis) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+        while (System.currentTimeMillis() < deadline) {
+            if (delivered.size() >= expected) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("等待投递超时: expected=" + expected + ", actual=" + delivered.size());
+    }
+}

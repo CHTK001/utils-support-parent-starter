@@ -1,2 +1,6 @@
 script=com.chua.datalake.support.collector.ScriptActiveCollector
 glue=com.chua.datalake.support.collector.ScriptActiveCollector
+tcp=com.chua.datalake.support.collector.TcpActiveCollector
+udp=com.chua.datalake.support.collector.UdpActiveCollector
+http-active=com.chua.datalake.support.collector.HttpActiveCollector
+engine=com.chua.datalake.support.collector.EngineActiveCollector

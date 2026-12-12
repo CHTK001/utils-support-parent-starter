@@ -148,6 +148,70 @@ class DefaultPipelineEnginePortalTest {
     }
 
     /**
+     * 编排决策段未装配客户端时必须 fail-closed：结论未知的数据不得落库。
+     */
+    @Test
+    void decisionWithoutClientFailsClosed() {
+        DefaultPipelineManager manager = new DefaultPipelineManager();
+        CapturingSink sink = new CapturingSink();
+        DefaultPipelineEngine engine = engine(manager, sink);
+
+        manager.savePipeline("pd1", """
+                {"stages":{"default":{
+                  "decision":[{"name":"ok","type":"noul","instructions":"是否放行？"}],
+                  "sink":[{"type":"capture"}]
+                }}}
+                """);
+
+        DataEnvelope envelope = new DataEnvelope(Map.of("status", "PAID"));
+        engine.execute("pd1", envelope);
+
+        assertEquals(0, sink.written.size(), "未装配决策客户端时决策段必须丢弃，不得放行");
+        assertEquals(PipelineState.DECIDED, envelope.getState());
+        assertTrue(envelope.getTrace().stream().anyMatch(line -> line.contains("未装配决策客户端")),
+                "必须说明丢弃原因，实际: " + envelope.getTrace());
+    }
+
+    /**
+     * 编排决策段已装配时：结论写入输出字段并继续落库；命中 dropWhen 时丢弃。
+     */
+    @Test
+    void decisionWritesOutputFieldAndDropWhenMatches() {
+        DefaultPipelineManager manager = new DefaultPipelineManager();
+        CapturingSink sink = new CapturingSink();
+        DefaultPipelineEngine engine = new DefaultPipelineEngine(manager,
+                Map.of(sink.type(), sink), null, null, new FakeDecisionsClient());
+
+        manager.savePipeline("pd2", """
+                {"stages":{"default":{
+                  "decision":[{"name":"route","type":"choice","instructions":"分类？",
+                    "criteria":{"billing":"账单","other":"其他"},"outputField":"route"}],
+                  "sink":[{"type":"capture"}]
+                }}}
+                """);
+        DataEnvelope ok = new DataEnvelope(Map.of("text", "被收了两次款"));
+        engine.execute("pd2", ok);
+        assertEquals(1, sink.written.size(), "决策通过后必须继续落库");
+        assertEquals("billing", sink.written.get(0).getParsed().get("route"),
+                "决策结论必须写入配置的输出字段");
+        assertEquals(PipelineState.SINK_OK, ok.getState());
+
+        manager.savePipeline("pd3", """
+                {"stages":{"default":{
+                  "decision":[{"name":"route","type":"choice","instructions":"分类？",
+                    "criteria":{"billing":"账单","other":"其他"},"dropWhen":"billing"}],
+                  "sink":[{"type":"capture"}]
+                }}}
+                """);
+        DataEnvelope dropped = new DataEnvelope(Map.of("text", "被收了两次款"));
+        engine.execute("pd3", dropped);
+        assertEquals(1, sink.written.size(), "命中 dropWhen 的数据不得再次落库");
+        assertEquals(PipelineState.DECIDED, dropped.getState());
+        assertTrue(dropped.getTrace().stream().anyMatch(line -> line.contains("命中丢弃条件")),
+                "必须说明丢弃原因，实际: " + dropped.getTrace());
+    }
+
+    /**
      * SPI 索引必须真的能发现内置处理段，否则 DSL 里写名字也无从解析。
      */
     @Test
@@ -182,6 +246,29 @@ class DefaultPipelineEnginePortalTest {
         Map<String, com.chua.datalake.support.spi.sink.DataSink> sinks = new HashMap<>();
         sinks.put(sink.type(), sink);
         return new DefaultPipelineEngine(manager, sinks, null);
+    }
+
+    /**
+     * 确定性决策客户端：只替换外部 AI 服务（不可控依赖），
+     * 决策段本身的判定与落库仍走产品入口。
+     */
+    private static class FakeDecisionsClient implements com.chua.common.support.ai.chat.DecisionsClient {
+
+        @Override
+        public com.chua.common.support.ai.chat.DecisionsResult decide(String input,
+                                                                      java.util.List<com.chua.common.support.ai.chat.DecisionQuestion> questions) {
+            java.util.Map<String, com.chua.common.support.ai.chat.DecisionAnswer> answers = new java.util.LinkedHashMap<>();
+            for (com.chua.common.support.ai.chat.DecisionQuestion question : questions) {
+                if (question.type().isChoice()) {
+                    answers.put(question.name(), com.chua.common.support.ai.chat.DecisionAnswer.choice(
+                            question.name(), "billing", 0.9, Map.of("billing", 0.9, "other", 0.1)));
+                } else {
+                    answers.put(question.name(), com.chua.common.support.ai.chat.DecisionAnswer.noul(
+                            question.name(), true, 0.9));
+                }
+            }
+            return new com.chua.common.support.ai.chat.DecisionsResult("fake", null, answers, null);
+        }
     }
 
     /**

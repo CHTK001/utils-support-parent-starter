@@ -18,9 +18,15 @@ public class OffsetConfig {
     private boolean persistent = true;
 
     /**
+     * 索引（位点）根目录系统属性：{@code datalake.offset.base-path}。
+     * 未设置时回落临时目录下的 {@code datalake/offset}，与历史行为一致。
+     */
+    public static final String BASE_PATH_PROPERTY = "datalake.offset.base-path";
+
+    /**
      * 文件存储根目录
      */
-    private Path basePath = Path.of(System.getProperty("java.io.tmpdir", "/tmp"), "datalake", "offset");
+    private Path basePath = defaultBasePath();
 
     /**
      * 字节缓存刷新间隔（毫秒）
@@ -133,5 +139,18 @@ public class OffsetConfig {
      */
     public static OffsetConfig createDefault() {
         return new OffsetConfig();
+    }
+
+    /**
+     * 解析索引根目录：系统属性 {@value #BASE_PATH_PROPERTY} 优先，其次临时目录。
+     *
+     * @return 索引根目录
+     */
+    public static Path defaultBasePath() {
+        String configured = System.getProperty(BASE_PATH_PROPERTY);
+        if (configured != null && !configured.isBlank()) {
+            return Path.of(configured.trim());
+        }
+        return Path.of(System.getProperty("java.io.tmpdir", "/tmp"), "datalake", "offset");
     }
 }

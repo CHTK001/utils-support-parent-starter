@@ -228,6 +228,33 @@ public final class ReflectUtils {
         return (Class<T>) (Class<?>) aClass;
     }
 
+    /**
+     * 仅加载类但不触发静态初始化。
+     *
+     * <p>供可选依赖存在性探测、SPI 扫描等只需确认类可解析、不得执行静态块的场景使用；
+     * 不等价于 {@link #forName(String, ClassLoader)}（后者会初始化）。加载失败返回 null。</p>
+     *
+     * @param className   全限定类名，为 null 或空时返回 null
+     * @param classLoader 类加载器；为 null 时与 {@link Class#forName(String, boolean, ClassLoader)}
+     *                    的三参语义一致，走 bootstrap 加载器
+     * @return Class 对象，加载失败返回 null
+     */
+    public static Class<?> forNameWithoutInit(String className, ClassLoader classLoader) {
+        if (StringUtils.isEmpty(className)) {
+            return null;
+        }
+        String loaderKey = classLoader == null ? "bootstrap" : String.valueOf(System.identityHashCode(classLoader));
+        String key = className + "@" + loaderKey + "#noinit";
+        return CLASS_NAME_CACHE.computeIfAbsent(key, it -> {
+            try {
+                return Class.forName(className, false, classLoader); // ReflectUtils 为反射基础设施本体（仅加载不初始化封装）
+            } catch (Throwable e) {
+                log.debug("[ReflectUtils] 类加载失败（仅加载）: {}", className);
+                return null;
+            }
+        });
+    }
+
     // ==================== 构造器 / 可访问性 ====================
 
     /**

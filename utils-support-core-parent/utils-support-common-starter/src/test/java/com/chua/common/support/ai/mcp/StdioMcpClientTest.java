@@ -191,7 +191,9 @@ class StdioMcpClientTest {
     void concurrentCallsDoNotCrossWire() throws Exception {
         client = newClient();
         int callers = 8;
-        ExecutorService pool = Executors.newFixedThreadPool(callers);
+        ExecutorService pool = new java.util.concurrent.ThreadPoolExecutor(
+                callers, callers, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>());
         try {
             List<Future<String>> futures = new ArrayList<>();
             for (int index = 0; index < callers; index++) {

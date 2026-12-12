@@ -1,23 +1,36 @@
 package com.chua.datasource.support.engine;
 
+import com.chua.common.support.lang.algorithm.crypto.Codec;
 import com.chua.common.support.lang.json.Json;
 import lombok.extern.slf4j.Slf4j;
 
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
+import java.io.RandomAccessFile;
 import java.io.Writer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -25,7 +38,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 
 /**
- * 文件引擎的分片存储底座：把「一张表」拆成按序的段文件（part-*.jsonl），
+ * 文件引擎的分片存储底座：把「一张表」拆成按序的段文件，
  * 内存只保留未落盘的热行，冷数据在磁盘上按需分段读取。
  *
  * <h2>为什么需要它</h2>
@@ -36,13 +49,26 @@ import java.util.function.BiConsumer;
  * <h2>目录布局</h2>
  * <pre>
  * &lt;源文件&gt;.d/
- *   meta.properties      columns=... / rowsPerSegment=...
- *   part-000001.jsonl
- *   part-000002.jsonl
+ *   meta.properties      columns=... / rowsPerSegment=... / encrypted=...
+ *   明文段（未设密钥）: &lt;序号 9 位&gt;.jsonl     例: part-000001.jsonl
+ *   加密段（配了密钥）: &lt;密文名&gt;.seg            例: Ay2x...Q.seg（序号加密后 Base64URL）
  * </pre>
- * 段内是 <b>JSON Lines</b>（一行一个对象）：CSV 往返会把数字/布尔/空值统一变成字符串，
- * 刷盘后 {@code age > 60} 之类比较与排序会静默失效，因此段文件必须保留原始类型。
- * 首启从源文件导入一次；之后一切读写都走段目录，源文件仅作为「首次导入的初始数据」。
+ * 明文段内是 <b>JSON Lines</b>（一行一个对象）：CSV 往返会把数字/布尔/空值统一变成字符串，
+ * 刷盘后 {@code age > 60} 之类比较与排序会静默失效，因此段内容必须保留原始类型
+ * （密文解密后仍是同一份 JSON Lines）。
+ *
+ * <h2>加密口径（配了 {@code segmentKey} 时）</h2>
+ * <p>只加密文件名不安全：内容仍是明文 JSONL，谁都能直接读，文件名至多是混淆。
+ * 因此密钥非空时同口径做两件事：</p>
+ * <ul>
+ *   <li><b>内容</b>：逐行 AES-256-GCM 加密（与 {@code AesGcmCodec} 同算法：SHA-256 派生密钥、
+ *       12B 随机 IV、16B 认证标签），行首 {@code enc1~} 前缀区分新旧格式；</li>
+ *   <li><b>文件名</b>：段序号经同一密钥加密后 Base64URL 编码（无明文序号），
+ *       后缀 {@code .seg}；内存用 {@code Map<Long, File>}（序号 → 文件）解密建表，
+ *       扫描按序号升序遍历 —— 顺序在内存里，不依赖文件名字典序。</li>
+ * </ul>
+ * <p>旧明文目录（{@code part-*.jsonl}）在配了密钥时最后一遍全量重写时顺带转密；
+ * 未配密钥时保持明文行为不变。混写（新密文段 + 旧明文段）逐段按前缀判定，顺序两段统一按序号排。</p>
  *
  * <h2>持久化时机</h2>
  * <ul>
@@ -75,6 +101,32 @@ final class FileSegmentStore implements AutoCloseable {
      * 段文件后缀
      */
     private static final String PART_SUFFIX = ".jsonl";
+
+    /**
+     * 加密段文件后缀（密钥非空时使用；内容与文件名均已加密，不暴露序号）
+     */
+    private static final String ENC_SUFFIX = ".seg";
+
+    /**
+     * 加密行前缀：新密文行以 {@code enc1~} 开头，旧明文行无此缀。
+     * 与前端 codec 的 {@code enc1~} 同记法（仓内既有约定），逐行判定不靠扩展名猜。
+     */
+    private static final String ENC_LINE_PREFIX = "enc1~";
+
+    /**
+     * GCM 认证标签长度（字节）
+     */
+    private static final int GCM_TAG_BYTES = 16;
+
+    /**
+     * GCM IV 长度（字节）
+     */
+    private static final int GCM_IV_BYTES = 12;
+
+    /**
+     * 随机数发生器（每行/每个文件名一个新 IV，绝不重用）
+     */
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     /**
      * 每段默认行数
@@ -112,7 +164,21 @@ final class FileSegmentStore implements AutoCloseable {
     private final List<String> columns;
 
     /**
-     * 有序段文件列表（只读视图给调用方，内部加锁维护）
+     * 段内容加密密钥材料（{@code null} 表示明文，与历史行为一致；非空表示新写段全加密）。
+     * 密钥本身只驻留在内存，落盘内容与文件名都是密文，密钥取错时解密直接抛错，
+     * 不返回半截明文。
+     */
+    private final String segmentKey;
+
+    /**
+     * 内存序号表：段序号 → 段文件。加密模式下文件名是序号的密文，磁盘上看不到顺序，
+     * 必须靠这张表解密建表后按序号升序遍历 —— 这就是「内部内存 map 解密」。
+     * 明文模式下同样维护（序号从明文文件名反解），两条路径共用一套扫描口径。
+     */
+    private final Map<Long, File> partsBySeq = new TreeMap<>();
+
+    /**
+     * 有序段文件列表（{@link #partsBySeq} 按序号升序的视图；内部加锁维护）
      */
     private final List<File> parts = new ArrayList<>();
 
@@ -157,14 +223,44 @@ final class FileSegmentStore implements AutoCloseable {
     private volatile boolean closed;
 
     /**
+     * 单写者锁文件通道与锁：{@code .lock} 文件整目录独占。
+     * 双进程同开同一分片目录时后者直接抛错，避免序号/段内容互相踩踏
+     * （进程内单锁防不住跨进程）。锁在 {@link #close()} 与进程退出时释放。
+     */
+    private RandomAccessFile lockFileChannel;
+    private FileLock dirLock;
+
+    /**
+     * 自增主键列名（为空表示不启用）；水位计数器在打开时从存量最大值续号。
+     */
+    private final String autoIncrementColumn;
+
+    /**
+     * 自增水位（下一个可用值）；每次分配后随 flush 落 {@code meta.properties}，
+     * 重启续号取 {@code max(落盘水位, 存量最大值 + 1)}，不跳号、不重号。
+     */
+    private final AtomicLong autoSeq = new AtomicLong(1L);
+
+    /**
+     * 行进/出段的转换连接器（为空表示直通）；同步桥见 {@code FileEngine#transferRow}。
+     */
+    private final com.chua.common.support.network.server.transfer.TransferConnector rowConnector;
+
+    /**
      * 私有构造：由 {@link #open} 统一初始化。
      */
     private FileSegmentStore(File dir, List<String> columns, int rowsPerSegment,
-                             long flushIntervalMs, boolean syncImmediately) {
+                             long flushIntervalMs, boolean syncImmediately, String segmentKey,
+                             String autoIncrementColumn,
+                             com.chua.common.support.network.server.transfer.TransferConnector rowConnector) {
         this.dir = dir;
         this.columns = columns;
         this.rowsPerSegment = rowsPerSegment > 0 ? rowsPerSegment : DEFAULT_ROWS_PER_SEGMENT;
         this.syncImmediately = syncImmediately;
+        this.segmentKey = segmentKey == null || segmentKey.isBlank() ? null : segmentKey;
+        this.autoIncrementColumn = autoIncrementColumn == null || autoIncrementColumn.isBlank()
+                ? null : autoIncrementColumn.trim();
+        this.rowConnector = rowConnector;
         this.flusher = flushIntervalMs > 0
                 ? new java.util.concurrent.ScheduledThreadPoolExecutor(1, r -> {
                     Thread t = new Thread(r, "file-segment-flush-" + dir.getName());
@@ -194,6 +290,55 @@ final class FileSegmentStore implements AutoCloseable {
                                  List<Map<String, Object>> initialRows,
                                  int rowsPerSegment, long flushIntervalMs,
                                  boolean syncImmediately) throws IOException {
+        return open(source, initialColumns, initialRows, rowsPerSegment,
+                flushIntervalMs, syncImmediately, null);
+    }
+
+    /**
+     * 打开（或首次建立）分片目录，可指定段加密密钥。
+     *
+     * <p>密钥非空时：新段内容逐行加密、文件名不透明化。已存在的明文段保持直读，
+     * 需要转密时由全量重写（{@code replaceAll}）顺带完成，不在打开时改动旧文件
+     * （避免一次开库就把用户数据改格式）。</p>
+     *
+     * @param source          源文件（首次导入用）
+     * @param initialColumns  源文件识别出的列顺序
+     * @param initialRows     源文件已解析的行（首次导入用；为空表示目录已存在或空表）
+     * @param rowsPerSegment  每段行数（≤0 用默认）
+     * @param flushIntervalMs 刷盘间隔（≤0 表示不定时刷，仅显式 flush/close 落盘）
+     * @param syncImmediately 是否每次追加即落盘
+     * @param segmentKey      段加密密钥；为空表示明文（与历史行为一致）
+     * @return 分片存储实例
+     * @throws IOException 目录或段文件读写失败
+     */
+    static FileSegmentStore open(File source, List<String> initialColumns,
+                                 List<Map<String, Object>> initialRows,
+                                 int rowsPerSegment, long flushIntervalMs,
+                                 boolean syncImmediately, String segmentKey) throws IOException {
+        return open(source, initialColumns, initialRows, rowsPerSegment,
+                flushIntervalMs, syncImmediately, segmentKey, null, null);
+    }
+
+    /**
+     * 打开（或首次建立）分片目录，可指定段加密密钥、自增列与行转换连接器。
+     *
+     * <p>单写者锁在打开时就拿（{@code dir/.lock} 整目录独占）：拿不到直接抛
+     * {@link IOException}，不会先挂载再在使用时踩踏。自增列非空时在打开末尾
+     * 从存量最大值与落盘水位取大值续号。</p>
+     *
+     * @param segmentKey         段加密密钥；为空表示明文
+     * @param autoIncrementColumn 自增主键列名；为空表示不启用
+     * @param rowConnector       行进/出段的转换连接器（同步桥）；为空表示直通
+     * @return 分片存储实例
+     * @throws IOException 目录读写失败或目录已被另一进程占用
+     */
+    static FileSegmentStore open(File source, List<String> initialColumns,
+                                 List<Map<String, Object>> initialRows,
+                                 int rowsPerSegment, long flushIntervalMs,
+                                 boolean syncImmediately, String segmentKey,
+                                 String autoIncrementColumn,
+                                 com.chua.common.support.network.server.transfer.TransferConnector rowConnector)
+            throws IOException {
         File dir = segmentsDir(source);
         if (!dir.exists() && !dir.mkdirs()) {
             throw new IOException("无法创建分片目录: " + dir.getAbsolutePath());
@@ -205,18 +350,295 @@ final class FileSegmentStore implements AutoCloseable {
             columns.addAll(readColumns(dir));
         }
         FileSegmentStore store = new FileSegmentStore(dir, columns, rowsPerSegment,
-                flushIntervalMs, syncImmediately);
-        boolean firstTime = store.partsOf(dir).isEmpty();
-        if (firstTime && initialRows != null && !initialRows.isEmpty()) {
-            // 首次导入：整表已在内存（调用方读源文件时产生），一次写成若干段后即释放
-            store.importRows(initialRows);
-        } else {
-            store.reloadParts();
+                flushIntervalMs, syncImmediately, segmentKey, autoIncrementColumn, rowConnector);
+        store.acquireDirLock();
+        try {
+            boolean firstTime = partsOf(dir, segmentKey).isEmpty();
+            if (firstTime && initialRows != null && !initialRows.isEmpty()) {
+                // 首次导入：整表已在内存（调用方读源文件时产生），一次写成若干段后即释放
+                store.importRows(initialRows);
+            } else {
+                store.reloadParts();
+            }
+            store.recountRows();
+            store.syncCurrentPart();
+            if (autoIncrementColumn != null && !autoIncrementColumn.isBlank()) {
+                store.initAutoSeq();
+            }
+            store.writeMeta();
+            return store;
+        } catch (IOException | RuntimeException e) {
+            store.releaseDirLock();
+            throw e;
         }
-        store.recountRows();
-        store.syncCurrentPart();
-        store.writeMeta();
-        return store;
+    }
+
+    /**
+     * 拿整目录单写者锁（{@code tryLock} 非阻塞）：已被占用直接抛错，不排队、不静默双写。
+     */
+    private void acquireDirLock() throws IOException {
+        File lockFile = new File(dir, ".lock");
+        lockFileChannel = new RandomAccessFile(lockFile, "rw");
+        try {
+            dirLock = lockFileChannel.getChannel().tryLock();
+        } catch (OverlappingFileLockException e) {
+            dirLock = null;
+        }
+        if (dirLock == null) {
+            try {
+                lockFileChannel.close();
+            } catch (IOException ignored) {
+                // 关闭失败只影响残留句柄，不改变「已被占用」的结论
+            }
+            lockFileChannel = null;
+            throw new IOException("分片目录已被另一进程占用（单写者）: " + dir.getAbsolutePath());
+        }
+    }
+
+    /**
+     * 释放单写者锁（幂等）。
+     */
+    private void releaseDirLock() {
+        if (dirLock != null) {
+            try {
+                dirLock.release();
+            } catch (IOException ignored) {
+                // 释放失败随通道关闭一并回收
+            }
+            dirLock = null;
+        }
+        if (lockFileChannel != null) {
+            try {
+                lockFileChannel.close();
+            } catch (IOException ignored) {
+                // 句柄关闭失败不改变已释放的行数结论
+            }
+            lockFileChannel = null;
+        }
+    }
+
+    /**
+     * 自增水位续号：取 {@code max(meta 落盘水位, 存量自增列最大值 + 1)}。
+     * 存量扫描只读段文件（逐段解密），不进热行；初始行已在热缓冲的让 {@code importRows} 之后再续。
+     */
+    private void initAutoSeq() {
+        long stored = readAutoSeqWatermark(dir);
+        long maxExisting = 0L;
+        synchronized (lock) {
+            for (Map<String, Object> row : hot) {
+                maxExisting = Math.max(maxExisting, numericValue(row.get(autoIncrementColumn)));
+            }
+        }
+        List<File> snapshot;
+        synchronized (lock) {
+            snapshot = new ArrayList<>(parts);
+        }
+        for (File part : snapshot) {
+            try {
+                for (Map<String, Object> row : readPart(part)) {
+                    maxExisting = Math.max(maxExisting, numericValue(row.get(autoIncrementColumn)));
+                }
+            } catch (IOException e) {
+                throw new IllegalStateException("自增续号扫描分片段失败: " + part.getAbsolutePath(), e);
+            }
+        }
+        autoSeq.set(Math.max(stored, maxExisting + 1L));
+        if (autoSeq.get() < 1L) {
+            autoSeq.set(1L);
+        }
+    }
+
+    /**
+     * 读落盘水位（下一个可用值）；无记录或损坏按 1。
+     */
+    private static long readAutoSeqWatermark(File dir) {
+        File meta = new File(dir, META_FILE);
+        if (!meta.isFile()) {
+            return 1L;
+        }
+        java.util.Properties properties = new java.util.Properties();
+        try (java.io.Reader reader = new java.io.InputStreamReader(
+                Files.newInputStream(meta.toPath()), StandardCharsets.UTF_8)) {
+            properties.load(reader);
+        } catch (IOException e) {
+            return 1L;
+        }
+        try {
+            long value = Long.parseLong(properties.getProperty("autoSeqNext", "1").trim());
+            return Math.max(1L, value);
+        } catch (RuntimeException e) {
+            return 1L;
+        }
+    }
+
+    /**
+     * 值转 long（自增列兼容数字与数字字符串）；非数值按 0。
+     */
+    private static long numericValue(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value instanceof String text) {
+            try {
+                return Long.parseLong(text.trim());
+            } catch (NumberFormatException e) {
+                return 0L;
+            }
+        }
+        return 0L;
+    }
+
+    /**
+     * 分配下一个自增主键值（调用方须保证 {@code autoIncrementColumn} 已启用）。
+     *
+     * @return 下一个 id
+     */
+    long nextId() {
+        return autoSeq.getAndIncrement();
+    }
+
+    /**
+     * 是否启用了自增主键。
+     */
+    boolean hasAutoIncrement() {
+        return autoIncrementColumn != null;
+    }
+
+    /**
+     * 是否处于加密模式（配了密钥）。
+     *
+     * @return true 表示新写段将加密
+     */
+    boolean encrypted() {
+        return segmentKey != null;
+    }
+
+    /**
+     * 由密钥材料派生 AES 密钥（与 {@code AesGcmCodec} 同口径：SHA-256）。
+     * 每次调用新建 {@link Cipher}，不在实例间共享（Cipher 非线程安全）。
+     */
+    private SecretKeySpec derivedKey() {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(segmentKey.getBytes(StandardCharsets.UTF_8));
+            return new SecretKeySpec(hash, "AES");
+        } catch (Exception e) {
+            throw new IllegalStateException("段密钥派生失败", e);
+        }
+    }
+
+    /**
+     * 加密一行明文 JSONL（返回带 {@link #ENC_LINE_PREFIX} 的密文行）。
+     */
+    private String encryptLine(String plainJson) {
+        if (segmentKey == null) {
+            return plainJson;
+        }
+        try {
+            byte[] iv = new byte[GCM_IV_BYTES];
+            RANDOM.nextBytes(iv);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, derivedKey(), new GCMParameterSpec(GCM_TAG_BYTES * 8, iv));
+            byte[] sealed = cipher.doFinal(plainJson.getBytes(StandardCharsets.UTF_8));
+            byte[] combined = new byte[iv.length + sealed.length];
+            System.arraycopy(iv, 0, combined, 0, iv.length);
+            System.arraycopy(sealed, 0, combined, iv.length, sealed.length);
+            return ENC_LINE_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(combined);
+        } catch (Exception e) {
+            throw new IllegalStateException("分片行加密失败", e);
+        }
+    }
+
+    /**
+     * 解密一行（带前缀才解密；无前缀按旧明文直读）。密钥取错时抛错，不返回半截。
+     */
+    private String decryptLine(String line) {
+        if (line == null || !line.startsWith(ENC_LINE_PREFIX)) {
+            return line;
+        }
+        if (segmentKey == null) {
+            throw new IllegalStateException("分片段为密文行，但未配置段密钥");
+        }
+        try {
+            byte[] combined = Base64.getUrlDecoder().decode(line.substring(ENC_LINE_PREFIX.length()));
+            if (combined.length <= GCM_IV_BYTES) {
+                throw new IllegalArgumentException("密文行长度不足");
+            }
+            byte[] iv = java.util.Arrays.copyOfRange(combined, 0, GCM_IV_BYTES);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, derivedKey(), new GCMParameterSpec(GCM_TAG_BYTES * 8, iv));
+            byte[] plain = cipher.doFinal(combined, GCM_IV_BYTES, combined.length - GCM_IV_BYTES);
+            return new String(plain, StandardCharsets.UTF_8);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("分片行解密失败（密钥不匹配或数据被篡改）", e);
+        }
+    }
+
+    /**
+     * 段序号 → 不透明文件名（加密模式）；明文模式直接拼 {@code part-%09d.jsonl}。
+     *
+     * <p>加密文件名每次随机 IV → 同一序号每次得到不同文件名，这是刻意的：
+     * 文件名不出现在契约里，内存序号表才是唯一顺序来源（见 {@link #partsBySeq}）。
+     * 崩溃恢复靠 {@link #reloadParts()} 逐个试解密文件名重建序号表，不依赖字典序。</p>
+     */
+    private String partNameForSeq(long seqValue) {
+        if (segmentKey == null) {
+            return PART_PREFIX + String.format("%09d", seqValue) + PART_SUFFIX;
+        }
+        try {
+            byte[] iv = new byte[GCM_IV_BYTES];
+            RANDOM.nextBytes(iv);
+            byte[] plain = Long.toString(seqValue).getBytes(StandardCharsets.UTF_8);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, derivedKey(), new GCMParameterSpec(GCM_TAG_BYTES * 8, iv));
+            byte[] sealed = cipher.doFinal(plain);
+            byte[] combined = new byte[iv.length + sealed.length];
+            System.arraycopy(iv, 0, combined, 0, iv.length);
+            System.arraycopy(sealed, 0, combined, iv.length, sealed.length);
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(combined) + ENC_SUFFIX;
+        } catch (Exception e) {
+            throw new IllegalStateException("段文件名加密失败", e);
+        }
+    }
+
+    /**
+     * 不透明文件名 → 段序号（加密模式）；无法解密返回 {@code null}（不是本目录的段）。
+     */
+    private Long seqOfEncryptedName(String name) {
+        if (segmentKey == null || name == null || !name.endsWith(ENC_SUFFIX)) {
+            return null;
+        }
+        String body = name.substring(0, name.length() - ENC_SUFFIX.length());
+        try {
+            byte[] combined = Base64.getUrlDecoder().decode(body);
+            if (combined.length <= GCM_IV_BYTES) {
+                return null;
+            }
+            byte[] iv = java.util.Arrays.copyOfRange(combined, 0, GCM_IV_BYTES);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, derivedKey(), new GCMParameterSpec(GCM_TAG_BYTES * 8, iv));
+            byte[] plain = cipher.doFinal(combined, GCM_IV_BYTES, combined.length - GCM_IV_BYTES);
+            return Long.parseLong(new String(plain, StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 明文文件名 → 段序号；非法名返回 {@code null}。
+     */
+    private static Long seqOfPlainName(String name) {
+        if (name == null || !name.startsWith(PART_PREFIX) || !name.endsWith(PART_SUFFIX)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(name.substring(PART_PREFIX.length(),
+                    name.length() - PART_SUFFIX.length()));
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /**
@@ -395,12 +817,22 @@ final class FileSegmentStore implements AutoCloseable {
      * @throws IOException 创建失败
      */
     private File newPartFile() throws IOException {
-        File part = new File(dir, PART_PREFIX + String.format("%09d", seq.incrementAndGet()) + PART_SUFFIX);
+        long seqValue = seq.incrementAndGet();
+        File part = new File(dir, partNameForSeq(seqValue));
         if (!part.createNewFile() && !part.isFile()) {
             throw new IOException("无法创建段文件: " + part.getAbsolutePath());
         }
-        parts.add(part);
+        partsBySeq.put(seqValue, part);
+        rebuildPartsViewLocked();
         return part;
+    }
+
+    /**
+     * 按序号表重建有序视图（调用方须持锁或在构造期单线程调用）。
+     */
+    private void rebuildPartsViewLocked() {
+        parts.clear();
+        parts.addAll(partsBySeq.values());
     }
 
     /**
@@ -411,13 +843,29 @@ final class FileSegmentStore implements AutoCloseable {
      * @throws IOException 写入失败
      */
     private void appendToPart(File part, List<Map<String, Object>> rows) throws IOException {
-        try (Writer writer = new BufferedWriter(new OutputStreamWriter(
-                Files.newOutputStream(part.toPath(), StandardOpenOption.APPEND,
-                        StandardOpenOption.CREATE), StandardCharsets.UTF_8), 1 << 16)) {
+        try (java.io.OutputStream raw = Files.newOutputStream(part.toPath(), StandardOpenOption.APPEND,
+                StandardOpenOption.CREATE);
+             Writer writer = new BufferedWriter(new OutputStreamWriter(raw, StandardCharsets.UTF_8), 1 << 16)) {
             for (Map<String, Object> row : rows) {
-                writer.write(Json.toJson(row));
+                writer.write(encryptLine(Json.toJson(row)));
                 writer.write('\n');
             }
+            writer.flush();
+            // fsync：没有 force 时断电会丢已「落盘」的行（OS 缓冲未回写）。
+            // 只对追加段同步最新 fd —— 整段重写走 writePart 的原子改名 + 同步。
+            if (raw instanceof java.io.FileOutputStream fos) {
+                fos.getChannel().force(true);
+            }
+        }
+    }
+
+    /**
+     * 对已关闭写的文件做一次元数据同步（整段重写改名后同步目录项语义）。
+     * 通过重新打开只读通道 {@code force} 实现，不持有额外句柄。
+     */
+    private static void syncFile(File file) throws IOException {
+        try (FileChannel channel = FileChannel.open(file.toPath(), java.nio.file.StandardOpenOption.READ)) {
+            channel.force(true);
         }
     }
 
@@ -434,6 +882,10 @@ final class FileSegmentStore implements AutoCloseable {
             } catch (RuntimeException e) {
                 log.error("[FileSegment] 刷盘失败: {}", dir.getAbsolutePath(), e);
             }
+        }
+        // 水位随 flush 落盘：崩溃后重启取 max(水位, 存量+1) 续号，不重号。
+        if (autoIncrementColumn != null) {
+            writeMeta();
         }
     }
 
@@ -662,7 +1114,8 @@ final class FileSegmentStore implements AutoCloseable {
                 synchronized (lock) {
                     if (keep.isEmpty()) {
                         Files.deleteIfExists(part.toPath());
-                        parts.remove(part);
+                        partsBySeq.values().removeIf(f -> f.equals(part));
+                        rebuildPartsViewLocked();
                         if (part.equals(currentPart)) {
                             currentPart = null;
                             currentPartRows = 0;
@@ -700,6 +1153,7 @@ final class FileSegmentStore implements AutoCloseable {
                     log.warn("[FileSegment] 删除段失败: {}", part.getAbsolutePath());
                 }
             }
+            partsBySeq.clear();
             parts.clear();
             currentPart = null;
             currentPartRows = 0;
@@ -727,6 +1181,7 @@ final class FileSegmentStore implements AutoCloseable {
                     log.warn("[FileSegment] 删除段失败: {}", part.getAbsolutePath());
                 }
             }
+            partsBySeq.clear();
             parts.clear();
             currentPart = null;
             currentPartRows = 0;
@@ -754,7 +1209,9 @@ final class FileSegmentStore implements AutoCloseable {
             return;
         }
         flush();
+        writeMeta();
         closed = true;
+        releaseDirLock();
         if (flusher != null) {
             flusher.shutdown();
             try {
@@ -779,7 +1236,7 @@ final class FileSegmentStore implements AutoCloseable {
         try (Writer writer = new BufferedWriter(new OutputStreamWriter(
                 Files.newOutputStream(tmp.toPath()), StandardCharsets.UTF_8), 1 << 16)) {
             for (Map<String, Object> row : rows) {
-                writer.write(Json.toJson(row));
+                writer.write(encryptLine(Json.toJson(row)));
                 writer.write('\n');
             }
         }
@@ -791,6 +1248,8 @@ final class FileSegmentStore implements AutoCloseable {
         } finally {
             Files.deleteIfExists(tmp.toPath());
         }
+        // 改名后同步文件数据与元数据：只改名不刷盘时断电可能改回旧内容。
+        syncFile(target);
     }
 
     /**
@@ -802,21 +1261,29 @@ final class FileSegmentStore implements AutoCloseable {
         if (!part.isFile() || part.length() == 0L) {
             return rows;
         }
-        try (java.io.BufferedReader reader = Files.newBufferedReader(part.toPath(), StandardCharsets.UTF_8)) {
+        try (BufferedReader reader = Files.newBufferedReader(part.toPath(), StandardCharsets.UTF_8)) {
             String line;
             while ((line = reader.readLine()) != null) {
                 if (line.isBlank()) {
                     continue;
                 }
+                String plain;
                 try {
-                    Map<String, Object> row = Json.fromJson(line, Map.class);
+                    plain = decryptLine(line);
+                } catch (RuntimeException e) {
+                    // 密钥取错/密文被篡改属于数据完整性错误，必须上抛，
+                    // 不能按「损坏行」静默跳过（那会把密钥配错伪装成丢数据）。
+                    throw new IllegalStateException("分片段解密失败: " + part.getAbsolutePath(), e);
+                }
+                try {
+                    Map<String, Object> row = Json.fromJson(plain, Map.class);
                     if (row != null) {
                         rows.add(new LinkedHashMap<>(row));
                     }
                 } catch (RuntimeException e) {
                     // 崩溃可能留下半行；跳过它继续读，别让整张表不可读
                     log.warn("[FileSegment] 跳过损坏行（{}…）: {}",
-                            line.length() > 80 ? line.substring(0, 80) : line, part.getAbsolutePath());
+                            plain.length() > 80 ? plain.substring(0, 80) : plain, part.getAbsolutePath());
                 }
             }
         }
@@ -824,37 +1291,93 @@ final class FileSegmentStore implements AutoCloseable {
     }
 
     /**
-     * 列出目录下的段文件（按名升序，名字里带 9 位序号保证顺序）。
+     * 列出目录下的段文件并解密出序号（按序号升序）。
+     *
+     * <p>明文段序号在文件名里；密文段文件名是随机密文，字典序毫无意义，
+     * 必须逐个试解密文件名拿到序号再排序。用它是静态方法（{@code open()} 在建表前
+     * 需要先知道有没有既存段），因此密钥以参数传入，不依赖实例字段。</p>
+     *
+     * @param dir        段目录
+     * @param segmentKey 段密钥；为空时只认明文段
+     * @return 序号 → 文件（升序）
      */
-    private static List<File> partsOf(File dir) {
-        File[] files = dir.listFiles((d, name) -> name.startsWith(PART_PREFIX) && name.endsWith(PART_SUFFIX));
-        List<File> out = new ArrayList<>();
-        if (files != null) {
-            Collections.addAll(out, files);
-            out.sort((a, b) -> a.getName().compareTo(b.getName()));
+    private static Map<Long, File> partsOf(File dir, String segmentKey) {
+        Map<Long, File> bySeq = new TreeMap<>();
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return bySeq;
         }
-        return out;
+        for (File f : files) {
+            if (!f.isFile()) {
+                continue;
+            }
+            String name = f.getName();
+            Long seqValue = null;
+            if (name.startsWith(PART_PREFIX) && name.endsWith(PART_SUFFIX)) {
+                seqValue = seqOfPlainName(name);
+            } else if (segmentKey != null && name.endsWith(ENC_SUFFIX)) {
+                seqValue = seqOfEncryptedNameForKey(name, segmentKey);
+            }
+            if (seqValue != null) {
+                bySeq.put(seqValue, f);
+            }
+        }
+        return bySeq;
     }
 
     /**
-     * 重新扫描段目录。
+     * 不透明文件名 → 序号（静态密钥版，供建表前枚举用；语义同 {@link #seqOfEncryptedName}）。
+     */
+    private static Long seqOfEncryptedNameForKey(String name, String key) {
+        if (name == null || key == null || !name.endsWith(ENC_SUFFIX)) {
+            return null;
+        }
+        String body = name.substring(0, name.length() - ENC_SUFFIX.length());
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(key.getBytes(StandardCharsets.UTF_8));
+            SecretKeySpec derived = new SecretKeySpec(hash, "AES");
+            byte[] combined = Base64.getUrlDecoder().decode(body);
+            if (combined.length <= GCM_IV_BYTES) {
+                return null;
+            }
+            byte[] iv = java.util.Arrays.copyOfRange(combined, 0, GCM_IV_BYTES);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, derived, new GCMParameterSpec(GCM_TAG_BYTES * 8, iv));
+            byte[] plain = cipher.doFinal(combined, GCM_IV_BYTES, combined.length - GCM_IV_BYTES);
+            return Long.parseLong(new String(plain, StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 重新扫描段目录并按解密序号建表。
+     *
+     * <p>密文模式下顺序只活在内存 {@link #partsBySeq} 里：文件名是随机 IV 密文，
+     * 重启后靠逐个试解密文件名重建序号表（密钥取错则整表为空并在首次读段时抛错，
+     * 不静默返回空表冒充「已删光」）。</p>
      */
     private void reloadParts() {
         synchronized (lock) {
-            parts.clear();
-            parts.addAll(partsOf(dir));
-            // 段序号从已有文件名继续，避免重名覆盖
-            long max = 0;
-            for (File part : parts) {
-                String name = part.getName();
-                try {
-                    long value = Long.parseLong(name.substring(PART_PREFIX.length(),
-                            name.length() - PART_SUFFIX.length()));
-                    max = Math.max(max, value);
-                } catch (RuntimeException ignored) {
-                    // 非标准命名的段不参与序号推断
+            partsBySeq.clear();
+            partsBySeq.putAll(partsOf(dir, segmentKey));
+            // 目录里存在 .seg 却一个序号都解不出 = 密钥不对（或文件名被篡改）。
+            // 静默按空表打开会把「密钥配错」伪装成「已删光」，是数据结论错误，必须抛。
+            if (segmentKey != null && partsBySeq.isEmpty()) {
+                File[] files = dir.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        if (f.isFile() && f.getName().endsWith(ENC_SUFFIX)) {
+                            throw new IllegalStateException(
+                                    "分片目录包含加密段但无法用当前密钥解密文件名（密钥不匹配或文件被篡改）: "
+                                            + dir.getAbsolutePath());
+                        }
+                    }
                 }
             }
+            rebuildPartsViewLocked();
+            long max = partsBySeq.isEmpty() ? 0L : Collections.max(partsBySeq.keySet());
             seq.set(max);
         }
     }
@@ -906,6 +1429,11 @@ final class FileSegmentStore implements AutoCloseable {
         java.util.Properties properties = new java.util.Properties();
         properties.setProperty("columns", String.join(",", columns));
         properties.setProperty("rowsPerSegment", String.valueOf(rowsPerSegment));
+        // 只记「当时是否加密」，密钥本身绝不落盘；旧目录无此键按 false 解读（直读明文段）。
+        properties.setProperty("encrypted", String.valueOf(segmentKey != null));
+        if (autoIncrementColumn != null) {
+            properties.setProperty("autoSeqNext", String.valueOf(autoSeq.get()));
+        }
         try (Writer writer = new OutputStreamWriter(Files.newOutputStream(meta.toPath()),
                 StandardCharsets.UTF_8)) {
             properties.store(writer, "file engine segment meta");

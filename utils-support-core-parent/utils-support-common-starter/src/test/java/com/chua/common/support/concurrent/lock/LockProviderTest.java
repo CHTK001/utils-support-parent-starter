@@ -89,7 +89,7 @@ class LockProviderTest {
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
-        });
+        }, "lock-provider-test-holder");
         holder.start();
         try {
             assertTrue(held.await(5, TimeUnit.SECONDS), "持有线程必须先拿到锁");

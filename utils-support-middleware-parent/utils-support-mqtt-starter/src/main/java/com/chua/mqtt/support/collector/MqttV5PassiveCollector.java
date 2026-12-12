@@ -41,7 +41,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 @Slf4j
 @Spi("mqtt-v5")
-public class MqttV5PassiveCollector implements PassiveCollector {
+public class MqttV5PassiveCollector implements PassiveCollector,
+        com.chua.datalake.support.spi.collection.ConfigurableCollector {
 
     /**
      * JSON 解析器。
@@ -51,7 +52,7 @@ public class MqttV5PassiveCollector implements PassiveCollector {
     /**
      * 连接配置。
      */
-    private final MqttCollectorConfig config;
+    private volatile MqttCollectorConfig config;
 
     /**
      * Paho 客户端。
@@ -100,6 +101,80 @@ public class MqttV5PassiveCollector implements PassiveCollector {
      */
     public MqttV5PassiveCollector(MqttCollectorConfig config) {
         this.config = config;
+    }
+
+    /**
+     * 无参构造（SPI 反射实例化用），连接参数经 {@link #configure(Map)} 注入。
+     */
+    public MqttV5PassiveCollector() {
+        this.config = null;
+    }
+
+    /**
+     * 按配置表设置连接参数（对应服务定义的采集器 config）。
+     *
+     * <p>支持 brokerUrl（或 broker）/ clientId / topic（或 topics，取首项）/ qos /
+     * username（或 user）/ password。topic 缺省回落已注册映射的第一个源。</p>
+     *
+     * @param values 配置表，可为 null
+     */
+    @Override
+    public void configure(Map<String, Object> values) {
+        if (values == null || values.isEmpty()) {
+            return;
+        }
+        String broker = text(values, "brokerUrl");
+        if (broker == null) {
+            broker = text(values, "broker");
+        }
+        String clientId = text(values, "clientId");
+        String topic = text(values, "topic");
+        if (topic == null) {
+            Object topics = values.get("topics");
+            if (topics instanceof java.util.Collection<?> collection && !collection.isEmpty()) {
+                topic = String.valueOf(collection.iterator().next());
+            } else if (topics != null && !String.valueOf(topics).isBlank()) {
+                topic = String.valueOf(topics);
+            }
+        }
+        Integer qos = integer(values, "qos");
+        String username = text(values, "username");
+        if (username == null) {
+            username = text(values, "user");
+        }
+        String password = text(values, "password");
+        MqttCollectorConfig current = config;
+        this.config = new MqttCollectorConfig(
+                broker != null ? broker : (current == null ? null : current.brokerUrl()),
+                clientId != null ? clientId : (current == null ? null : current.clientId()),
+                topic != null ? topic : (current == null ? null : current.topic()),
+                qos != null ? qos : (current == null ? 1 : current.qos()),
+                username != null ? username : (current == null ? null : current.username()),
+                password != null ? password : (current == null ? null : current.password()));
+    }
+
+    private static String text(Map<String, Object> values, String key) {
+        Object value = values == null ? null : values.get(key);
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
+    }
+
+    private static Integer integer(Map<String, Object> values, String key) {
+        Object value = values == null ? null : values.get(key);
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     @Override

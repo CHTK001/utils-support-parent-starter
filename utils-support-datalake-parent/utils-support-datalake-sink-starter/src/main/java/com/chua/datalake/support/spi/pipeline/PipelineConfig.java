@@ -91,6 +91,13 @@ public class PipelineConfig {
         private List<Map<String, Object>> standardizer = Collections.emptyList();
 
         /**
+         * 决策段列表（编排决策节点）：在标准化之后、Sink 之前执行。
+         * 每项至少包含 {@code name}（问题名）与 {@code instructions}（题面），
+         * 题型由 {@code type}（noul/choice/score）决定；其余键为该题型参数。
+         */
+        private List<Map<String, Object>> decision = Collections.emptyList();
+
+        /**
          * 下沉 sink 列表
          */
         private List<Map<String, Object>> sink = Collections.emptyList();

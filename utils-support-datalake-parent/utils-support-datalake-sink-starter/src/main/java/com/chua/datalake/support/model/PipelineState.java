@@ -34,6 +34,11 @@ public enum PipelineState {
     STANDARDIZED,
 
     /**
+     * 已决策（编排决策段已判定；未配置决策模型时同样停在这里并丢弃）
+     */
+    DECIDED,
+
+    /**
      * 落盘成功
     */
     SINK_OK,

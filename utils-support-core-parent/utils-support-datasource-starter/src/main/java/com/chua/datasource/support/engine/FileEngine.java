@@ -8,6 +8,11 @@ import com.chua.common.support.lang.datasource.engine.Engine;
 import com.chua.common.support.lang.datasource.engine.EngineDataSource;
 import com.chua.common.support.lang.datasource.engine.wrapper.DeleteSql;
 import com.chua.common.support.lang.datasource.engine.wrapper.UpdateSql;
+import com.chua.common.support.lang.json.Json;
+import com.chua.common.support.network.server.transfer.TransferConnector;
+import com.chua.common.support.network.server.transfer.TransferContext;
+import com.chua.common.support.network.server.transfer.TransferFrame;
+import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.utils.ClassUtils;
@@ -177,6 +182,33 @@ public class FileEngine extends AbstractEngine {
      */
     private boolean syncOnWrite;
 
+    /**
+     * 分片段落盘密钥（为空表示明文，与历史行为一致）。
+     *
+     * <p>配了密钥时新写段逐行 AES-256-GCM 加密、文件名不透明化（序号加密，
+     * 内存 {@code Map<序号, File>} 解密建表）；旧明文段直读，整表重写后转密。
+     * 密钥错误时读取直接抛错，不返回空表。</p>
+     */
+    private String segmentKey;
+
+    /**
+     * 可选自增主键列名（为空表示不启用；仅分段模式生效，内存模式不发号）。
+     * 启用后插入时该列为空则回填下一个水位并写回实体，重启从存量最大值续号。
+     */
+    private String autoIncrementColumn;
+
+    /**
+     * 行进/出段的转换连接器（为空表示直通）。同步桥：行组 {@code MESSAGE} 帧，
+     * 经 {@code transferOnce(...).block()} 换一帧，载荷再反序列化为行。
+     * 连接器未注册/不可用时告警直通（与 {@code TransferChatClient.wrap} 同口径）。
+     */
+    private volatile TransferConnector rowConnector;
+
+    /**
+     * 行转换上下文（源/目标与方向信息，供连接器决策）。
+     */
+    private volatile TransferContext rowTransferContext;
+
     // ==================== 分段存储配置 ====================
 
     /**
@@ -235,6 +267,124 @@ public class FileEngine extends AbstractEngine {
     public FileEngine syncOnWrite(boolean sync) {
         this.syncOnWrite = sync;
         return this;
+    }
+
+    /**
+     * 设置分片段落盘密钥（对后续 {@code load} 的表生效）。
+     *
+     * <p>为空表示明文。配了密钥必须在读取密文段的同一进程用同一密钥打开，
+     * 否则分片读取会抛「密钥不匹配或数据被篡改」——不会静默返回空表。
+     * 密钥只驻留内存，不落盘、不进日志。</p>
+     *
+     * @param key 密钥原文（内部 SHA-256 派生 AES-256 密钥），可为 null/空（明文）
+     * @return 当前引擎实例
+     */
+    public FileEngine segmentKey(String key) {
+        this.segmentKey = key == null || key.isBlank() ? null : key;
+        return this;
+    }
+
+    /**
+     * 启用/关闭可选自增主键（仅分段模式生效，对后续 {@code load} 的表生效）。
+     *
+     * <p>启用后：插入时该列为空则分配下一个水位并回填实体（数字列写数值，
+     * 字符串列写数字文本）；非空则保留原值且水位至少推进到该值 +1。
+     * 重启从存量最大值与落盘水位取大续号，不重号。内存模式无持久水位，不发号。</p>
+     *
+     * @param column 自增列名（与表头一致）；为空表示关闭
+     * @return 当前引擎实例
+     */
+    public FileEngine autoIncrement(String column) {
+        this.autoIncrementColumn = column == null || column.isBlank() ? null : column.trim();
+        return this;
+    }
+
+    /**
+     * 按 SPI 名设置行转换连接器（对后续 {@code load} 的表生效）。
+     *
+     * <p>连接器未注册或不可用时告警并直通（与 {@code TransferChatClient.wrap}
+     * 同口径：桥接配置失败不让引擎整体不可用）。行转换走同步桥
+     * {@code transferOnce(...).block()}，连接器必须能在一帧内返回结果帧。</p>
+     *
+     * @param connectorName 连接器 SPI 名（如 {@code file-row} / {@code http}）
+     * @return 当前引擎实例
+     */
+    public FileEngine rowConnector(String connectorName) {
+        if (connectorName == null || connectorName.isBlank()) {
+            this.rowConnector = null;
+            this.rowTransferContext = null;
+            return this;
+        }
+        TransferConnector connector = ServiceProvider.of(TransferConnector.class)
+                .getExtension(connectorName.trim());
+        if (connector == null) {
+            log.warn("[FileEngine] 行转换连接器 {} 未注册，行直通", connectorName);
+            this.rowConnector = null;
+            this.rowTransferContext = null;
+            return this;
+        }
+        return rowConnector(connector);
+    }
+
+    /**
+     * 按实例设置行转换连接器（对后续 {@code load} 的表生效）。
+     *
+     * @param connector 连接器实例；为 null 表示直通
+     * @return 当前引擎实例
+     */
+    public FileEngine rowConnector(TransferConnector connector) {
+        this.rowConnector = connector;
+        this.rowTransferContext = connector == null ? null
+                : new TransferContext(connector.capability().inputType(),
+                        connector.capability().outputType(),
+                        Map.of("direction", "file-row"));
+        return this;
+    }
+
+    /**
+     * 当前行转换连接器（未配置返回 null，表示直通）。
+     */
+    public TransferConnector rowConnector() {
+        return rowConnector;
+    }
+
+    /**
+     * 同步桥：把一行经行转换连接器换一帧后还原为行（无连接器直通）。
+     *
+     * <p>连接器异常一律上抛（不静默吞）：转换失败留半截行比直通更危险，
+     * 调用方能感知并决定重试。返回 null 载荷按原行保留。</p>
+     *
+     * @param row      原始行（Map）
+     * @param direction 方向标记（{@code write} 落盘前 / {@code read} 读出后）
+     * @return 转换后的行
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> transferRow(Map<String, Object> row, String direction) {
+        if (rowConnector == null || row == null) {
+            return row;
+        }
+        TransferContext ctx = rowTransferContext == null
+                ? new TransferContext("file", "file", Map.of("direction", String.valueOf(direction)))
+                : new TransferContext(rowTransferContext.source(), rowTransferContext.target(),
+                        Map.of("direction", String.valueOf(direction)));
+        TransferFrame in = new TransferFrame(TransferFrame.Type.MESSAGE,
+                Json.toJson(row).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                Map.of("direction", String.valueOf(direction)));
+        TransferFrame out;
+        try {
+            out = rowConnector.transferOnce(ctx, in).block();
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("行转换失败（direction=" + direction + "）: " + e.getMessage(), e);
+        }
+        if (out == null || out.payload() == null) {
+            return row;
+        }
+        Object payload = out.payload();
+        String text = payload instanceof byte[] bytes
+                ? new String(bytes, java.nio.charset.StandardCharsets.UTF_8)
+                : String.valueOf(payload);
+        Map<String, Object> converted = Json.fromJson(text, LinkedHashMap.class);
+        return converted == null ? row : converted;
     }
 
     // ==================== 加载 ====================
@@ -345,7 +495,8 @@ public class FileEngine extends AbstractEngine {
         meta.name = name;
         try {
             FileSegmentStore store = FileSegmentStore.open(meta.file, meta.columns, rows,
-                    rowsPerSegment, flushIntervalMs, syncOnWrite);
+                    rowsPerSegment, flushIntervalMs, syncOnWrite, segmentKey,
+                    autoIncrementColumn, rowConnector);
             meta.store = store;
             if (meta.columns == null || meta.columns.isEmpty()) {
                 meta.columns = new ArrayList<>(store.columns());
@@ -964,7 +1115,9 @@ public class FileEngine extends AbstractEngine {
             // 一次批量追加：实时持久化下也只是一次落盘，不是每行一次文件开闭
             List<Map<String, Object>> rows = Wraps.list(entities.size());
             for (T entity : entities) {
-                rows.add(toRow(entity));
+                Map<String, Object> row = new LinkedHashMap<>(toRow(entity));
+                applyAutoIncrement(entity, row, meta.store);
+                rows.add(transferRow(row, "write"));
             }
             meta.store.appendAll(rows);
             return entities.size();
@@ -975,6 +1128,67 @@ public class FileEngine extends AbstractEngine {
         }
         afterMemoryInsert(entityClass, entities.size());
         return entities.size();
+    }
+
+    /**
+     * 自增回填：该列为空（null/空白）时分配水位并写回行与实体；
+     * 非空则保留原值（数字字符串按数值推进水位下界）。
+     *
+     * <p>实体回写走 bean 属性反射（列名即属性名，兼容 {@code id} 这类常见命名）：
+     * 找不到同名 setter 时只回填行 Map，实体侧保持原值 —— 不因列名对不上而失败。</p>
+     *
+     * @param entity 实体（回写目标，可为 null）
+     * @param row    行 Map（原地回填）
+     * @param store  分片存储（水位来源）
+     */
+    private void applyAutoIncrement(Object entity, Map<String, Object> row, FileSegmentStore store) {
+        String column = autoIncrementColumn;
+        if (column == null || store == null || !store.hasAutoIncrement()) {
+            return;
+        }
+        Object current = row.get(column);
+        boolean blank = current == null || (current instanceof String s && s.isBlank());
+        if (blank) {
+            long next = store.nextId();
+            row.put(column, next);
+            writeBackEntity(entity, column, next);
+        }
+    }
+
+    /**
+     * 把自增值写回实体同名属性（数字列写 long，字符串列写数字文本）。
+     */
+    private void writeBackEntity(Object entity, String column, long value) {
+        if (entity == null || column == null || column.isBlank()) {
+            return;
+        }
+        String setterName = "set" + column.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + column.substring(1);
+        try {
+            java.lang.reflect.Method setter = null;
+            for (java.lang.reflect.Method method : entity.getClass().getMethods()) {
+                if (setterName.equals(method.getName()) && method.getParameterCount() == 1) {
+                    setter = method;
+                    break;
+                }
+            }
+            if (setter == null) {
+                return;
+            }
+            Class<?> type = setter.getParameterTypes()[0];
+            Object arg;
+            if (Number.class.isAssignableFrom(type) || type == long.class || type == int.class) {
+                arg = type == int.class ? Integer.valueOf((int) value) : Long.valueOf(value);
+            } else if (type == String.class) {
+                arg = Long.toString(value);
+            } else {
+                return;
+            }
+            ReflectUtils.setAccessibleAccessible(setter);
+            setter.invoke(entity, arg);
+        } catch (RuntimeException | java.lang.reflect.InvocationTargetException
+                 | IllegalAccessException ignored) {
+            // 回写失败只影响实体侧可见值，行已落盘不受影响
+        }
     }
 
     /**

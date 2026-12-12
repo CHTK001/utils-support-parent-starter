@@ -1137,6 +1137,10 @@ public class VertxHttpServer extends AbstractServer {
          * {@code paramsCache} 同口径缓存。</p>
          */
         private Map<String, String> paramsCache;
+        /**
+         * 表单字段缓存（null 表示未解析，与 {@link #paramsCache} 同口径：不可变副本）。
+         */
+        private Map<String, String> formDataCache;
 
         /**
          * Vertx Server Request
@@ -1370,12 +1374,19 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public Map<String, String> getFormData() {
+            // 与 getParams() 同口径：缓存不可变副本；原实现每次新建 LinkedHashMap 并全量拷贝。
+            Map<String, String> cached = formDataCache;
+            if (cached != null) {
+                return cached;
+            }
             Map<String, String> form = Wraps.linkedMap();
             var req = ctx.request();
             if (req.formAttributes() != null) {
                 req.formAttributes().forEach(e -> form.put(e.getKey(), e.getValue()));
             }
-            return form;
+            Map<String, String> resolved = Map.copyOf(form);
+            formDataCache = resolved;
+            return resolved;
         }
 
         /**

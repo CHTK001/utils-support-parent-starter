@@ -1,0 +1,1 @@
+jdbc=com.chua.datalake.support.history.JdbcDeltaHistoryStore

@@ -120,7 +120,13 @@ public class WebhookSubscriber extends AbstractDatalakeSubscriber {
             if (status < 200 || status >= 300) {
                 throw new IllegalStateException("webhook 返回 HTTP " + status + "，位点不推进");
             }
-            advance();
+            // 已留痕载荷的 offset 是全局 seq，必须按值置位而不是按条数 +1；
+            // 未留痕旧载荷没有 seq 时保持原计数语义，避免历史无 seq 数据位点不动。
+            if (payload.getEnvelope() != null && payload.getEnvelope().getSeq() > 0) {
+                advanceTo(payload.getOffset());
+            } else {
+                advance();
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("webhook 推送被中断", e);

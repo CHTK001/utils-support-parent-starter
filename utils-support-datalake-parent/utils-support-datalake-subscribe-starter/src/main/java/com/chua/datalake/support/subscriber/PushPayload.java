@@ -11,7 +11,8 @@ import java.util.Map;
 /**
  * 推送载荷。
  *
- * <p>由 {@link DataEnvelope} 派生：{@code offset} 取信封的时间戳（全序单调递增），
+ * <p>由 {@link DataEnvelope} 派生：{@code offset} 优先取历史全局序号 {@code seq}
+ * （已留痕时可按位点精确回放），未留痕时退化为信封时间戳（原口径）；
  * {@code data} 是管线当前阶段的业务数据，{@code envelope} 保留原始信封，
  * 便于订阅方读取 {@code traceId}/{@code pipelineId}/{@code state} 等元数据而不必再从 Map 里捞。</p>
  *
@@ -52,9 +53,12 @@ public class PushPayload {
      * @return 推送载荷
      */
     public static PushPayload of(String subscriberId, DataEnvelope envelope) {
+        // 已留痕事件带全局 seq，位点用 seq 可被历史回放精确对齐；
+        // 未留痕退化为 timestamp，保持未装配历史时的历史行为。
+        long offset = envelope.getSeq() > 0 ? envelope.getSeq() : envelope.getTimestamp();
         return PushPayload.builder()
                 .subscriberId(subscriberId)
-                .offset(envelope.getTimestamp())
+                .offset(offset)
                 .data(envelope.getParsed())
                 .envelope(envelope)
                 .build();
