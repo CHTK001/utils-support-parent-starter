@@ -304,6 +304,8 @@ public class VertxWebSocketServer extends AbstractServer {
     @Override
     public VertxWebSocketServer registerBean(Object handler) {
         super.registerBean(handler);
+        openCallbacks = null;
+        closeCallbacks = null;
         if (handler == null) {
             return this;
         }
@@ -409,25 +411,80 @@ public class VertxWebSocketServer extends AbstractServer {
      * @author CH
      * @since 4.0.0
      */
-    private void invokeAnnotatedMethods(Class<? extends Annotation> annotationType) {
-        if (getObjectContext() == null) {
-            return;
-        }
-        Collection<String> beanNames = getObjectContext().getBeanDefinitionNames();
-        for (String beanName : beanNames) {
-            Object bean = getObjectContext().getBean(beanName, Object.class);
-            if (bean == null) {
-                continue;
-            }
-            for (Method method : bean.getClass().getDeclaredMethods()) {
-                if (method.isAnnotationPresent(annotationType)) {
-                    try {
-                        ReflectUtils.invoke(bean, method.getName(), method.getReturnType());
-                    } catch (Exception e) {
-                        log.error("Invoke {} error: {}.{}", annotationType.getSimpleName(),
-                                bean.getClass().getSimpleName(), method.getName(), e);
+    /**
+     * @OnOpen/@OnClose 回调快照：首次连接或注册后失效后重建；
+     * 避免每连接都遍历全部 Bean 定义 + 类的方法。
+     */
+    private record LifecycleCallback(Object bean, String methodName, Class<?> returnType) {
+    }
+
+    private volatile List<LifecycleCallback> openCallbacks;
+    private volatile List<LifecycleCallback> closeCallbacks;
+
+    private void rebuildLifecycleCallbacks(Class<? extends Annotation> annotationType,
+                                           java.util.function.Consumer<List<LifecycleCallback>> sink) {
+        java.util.List<LifecycleCallback> found = new java.util.ArrayList<>();
+        if (getObjectContext() != null) {
+            for (String beanName : getObjectContext().getBeanDefinitionNames()) {
+                Object bean = getObjectContext().getBean(beanName, Object.class);
+                if (bean == null) {
+                    continue;
+                }
+                for (Method method : bean.getClass().getDeclaredMethods()) {
+                    if (method.isAnnotationPresent(annotationType)) {
+                        found.add(new LifecycleCallback(bean, method.getName(), method.getReturnType()));
                     }
                 }
+            }
+        }
+        sink.accept(java.util.List.copyOf(found));
+    }
+
+    private void invokeAnnotatedMethods(Class<? extends Annotation> annotationType) {
+        List<LifecycleCallback> callbacks;
+        if (annotationType == OnOpen.class) {
+            callbacks = openCallbacks;
+            if (callbacks == null) {
+                rebuildLifecycleCallbacks(annotationType, list -> openCallbacks = list);
+                callbacks = openCallbacks;
+            }
+        } else if (annotationType == OnClose.class) {
+            callbacks = closeCallbacks;
+            if (callbacks == null) {
+                rebuildLifecycleCallbacks(annotationType, list -> closeCallbacks = list);
+                callbacks = closeCallbacks;
+            }
+        } else {
+            // 其它注解类型保持原全量扫描语义
+            rebuildLifecycleCallbacks(annotationType, list -> { });
+            callbacks = java.util.List.of();
+            if (getObjectContext() == null) {
+                return;
+            }
+            for (String beanName : getObjectContext().getBeanDefinitionNames()) {
+                Object bean = getObjectContext().getBean(beanName, Object.class);
+                if (bean == null) {
+                    continue;
+                }
+                for (Method method : bean.getClass().getDeclaredMethods()) {
+                    if (method.isAnnotationPresent(annotationType)) {
+                        try {
+                            ReflectUtils.invoke(bean, method.getName(), method.getReturnType());
+                        } catch (Exception e) {
+                            log.error("Invoke {} error: {}.{}", annotationType.getSimpleName(),
+                                    bean.getClass().getSimpleName(), method.getName(), e);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        for (LifecycleCallback callback : callbacks) {
+            try {
+                ReflectUtils.invoke(callback.bean(), callback.methodName(), callback.returnType());
+            } catch (Exception e) {
+                log.error("Invoke {} error: {}.{}", annotationType.getSimpleName(),
+                        callback.bean().getClass().getSimpleName(), callback.methodName(), e);
             }
         }
     }
