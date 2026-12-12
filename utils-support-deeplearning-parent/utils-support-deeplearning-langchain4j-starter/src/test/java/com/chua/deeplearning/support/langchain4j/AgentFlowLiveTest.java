@@ -312,11 +312,71 @@ class AgentFlowLiveTest {
      */
     private static Agent newWorker() {
         LangChain4jAgent agent = (LangChain4jAgent) Agent.create("langchain4j");
-        agent.chatModel(new TestChatModel(baseUrl, model, key));
+        agent.chatModel(new RetryingChatModel(new TestChatModel(baseUrl, model, key)));
         agent.definition(AgentDefinition.builder()
                 .id("worker").name("worker").description("worker")
                 .instruction("原样转述收到的任务").build());
         return agent;
+    }
+
+    /**
+     * 429 限流重试：只重试限流，其它失败原样抛出。
+     */
+    private static final class RetryingChatModel implements dev.langchain4j.model.chat.ChatModel {
+        private final dev.langchain4j.model.chat.ChatModel delegate;
+
+        private RetryingChatModel(dev.langchain4j.model.chat.ChatModel delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public dev.langchain4j.model.chat.response.ChatResponse doChat(
+                dev.langchain4j.model.chat.request.ChatRequest request) {
+            return retryQuota(() -> delegate.doChat(request));
+        }
+    }
+
+    /**
+     * 对限流（429）做有界重试；其它异常立即抛出。
+     *
+     * @param call 调用
+     * @param <T>  返回值
+     * @return 调用结果
+     */
+    private static <T> T retryQuota(java.util.function.Supplier<T> call) {
+        RuntimeException last = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                return call.get();
+            } catch (RuntimeException error) {
+                last = error;
+                if (!rateLimited(error)) {
+                    throw error;
+                }
+                try {
+                    Thread.sleep(3000L * (attempt + 1));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw error;
+                }
+            }
+        }
+        throw last;
+    }
+
+    /**
+     * 判断异常链里是否有 429。
+     *
+     * @param error 异常
+     * @return 命中限流时为 true
+     */
+    private static boolean rateLimited(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current.getMessage() != null && current.getMessage().contains("429")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -414,7 +474,7 @@ class AgentFlowLiveTest {
         @Override
         public String chatSync(String prompt) {
             prompts.add(prompt == null ? "" : prompt);
-            return delegate.chatSync(prompt);
+            return retryQuota(() -> delegate.chatSync(prompt));
         }
 
         @Override
