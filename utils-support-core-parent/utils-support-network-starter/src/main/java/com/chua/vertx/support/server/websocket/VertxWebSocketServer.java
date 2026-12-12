@@ -127,11 +127,7 @@ public class VertxWebSocketServer extends AbstractServer {
                     // 回写统一出口：`end(...)` 走 setBody、`setResult(...)` 走 result，
                     // 两条路径都必须在这里写出——此前只有 setResult 自写，`resp.end(body)`
                     // 永远不回帧（JDK 版是在 handler 后统一检查 getResult，两版口径不一致）
-                    String out = resultText(response.getResult());
-                    if (out != null && !ws.isClosed()) {
-                        ws.writeTextMessage(out);
-                        response.reset();
-                    }
+                    writeResult(ws, response);
                 }
             });
 
@@ -166,11 +162,7 @@ public class VertxWebSocketServer extends AbstractServer {
                     // 回写统一出口：`end(...)` 走 setBody、`setResult(...)` 走 result，
                     // 两条路径都必须在这里写出——此前只有 setResult 自写，`resp.end(body)`
                     // 永远不回帧（JDK 版是在 handler 后统一检查 getResult，两版口径不一致）
-                    String out = resultText(response.getResult());
-                    if (out != null && !ws.isClosed()) {
-                        ws.writeTextMessage(out);
-                        response.reset();
-                    }
+                    writeResult(ws, response);
                 }
             });
 
@@ -247,7 +239,14 @@ public class VertxWebSocketServer extends AbstractServer {
         if (servers.isEmpty()) {
             throw new IllegalStateException("Vert.x WebSocket 服务端没有成功监听");
         }
-        log.info("Vert.x WebSocketServer 已启动: {}:{} (instances={})", setting.getHost(), listenPort, servers.size());
+        // port=0 时回写系统分配的实际端口（与 HTTP Sync 家族同口径），否则 getPort() 恒 0 连不上
+        if (listenPort == 0) {
+            int actualPort = servers.get(0).actualPort();
+            if (actualPort > 0) {
+                setting.setPort(actualPort);
+            }
+        }
+        log.info("Vert.x WebSocketServer 已启动: {}:{} (instances={})", setting.getHost(), setting.getPort(), servers.size());
     }
 
     /**
@@ -435,7 +434,20 @@ public class VertxWebSocketServer extends AbstractServer {
         /**
          * attributes
         */
-        private final Map<String, Object> attributes = new ConcurrentHashMap<>();
+        private byte[] bodyBytes;
+
+        private byte[] bodyBytes() {
+            byte[] cached = bodyBytes;
+            if (cached == null) {
+                cached = body != null ? body.getBytes(java.nio.charset.StandardCharsets.UTF_8) : new byte[0];
+                bodyBytes = cached;
+            }
+            return cached;
+        }
+        /**
+         * attributes（惰性创建：绝大多数请求不设属性，避免每消息新建 ConcurrentHashMap）
+         */
+        private Map<String, Object> attributes;
 
         /**
          * Vertx Server Request
@@ -517,7 +529,7 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public long getContentLength() {
-            return body != null ? body.getBytes().length : -1;
+            return body != null ? bodyBytes().length : -1;
         }
 
         /**
@@ -525,7 +537,7 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public byte[] getBody() {
-            return body != null ? body.getBytes() : new byte[0];
+            return body != null ? bodyBytes() : new byte[0];
         }
 
         /**
@@ -541,7 +553,7 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public java.io.InputStream getInputStream() {
-            return new java.io.ByteArrayInputStream(body != null ? body.getBytes() : new byte[0]);
+            return new java.io.ByteArrayInputStream(body != null ? bodyBytes() : new byte[0]);
         }
 
         /**
@@ -565,7 +577,12 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public Map<String, Object> getAttributes() {
-            return attributes;
+            Map<String, Object> map = attributes;
+            if (map == null) {
+                map = new ConcurrentHashMap<>();
+                attributes = map;
+            }
+            return map;
         }
 
         /**
@@ -573,7 +590,8 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public Object getAttribute(String name) {
-            return attributes.get(name);
+            Map<String, Object> map = attributes;
+            return map == null ? null : map.get(name);
         }
 
         /**
@@ -586,7 +604,12 @@ public class VertxWebSocketServer extends AbstractServer {
          */
         @Override
         public void setAttribute(String name, Object value) {
-            attributes.put(name, value);
+            Map<String, Object> map = attributes;
+            if (map == null) {
+                map = new ConcurrentHashMap<>();
+                attributes = map;
+            }
+            map.put(name, value);
         }
     }
 
@@ -605,6 +628,32 @@ public class VertxWebSocketServer extends AbstractServer {
         }
         String s = result.toString();
         return s.isEmpty() ? null : s;
+    }
+
+    /**
+     * 按结果类型回写：{@code byte[]} 走二进制帧（不再转字符串后发文本帧，文本探针口径不变），
+     * 其余结果转文本。
+     *
+     * @param ws       当前连接
+     * @param response 当前响应
+     */
+    private static void writeResult(ServerWebSocket ws, VertxServerResponse response) {
+        Object result = response.getResult();
+        if (result == null || ws.isClosed()) {
+            return;
+        }
+        if (result instanceof byte[] bytes) {
+            if (bytes.length > 0) {
+                ws.writeBinaryMessage(io.vertx.core.buffer.Buffer.buffer(bytes));
+                response.reset();
+            }
+            return;
+        }
+        String out = resultText(result);
+        if (out != null) {
+            ws.writeTextMessage(out);
+            response.reset();
+        }
     }
 
     private static class VertxServerResponse implements ServerResponse {
