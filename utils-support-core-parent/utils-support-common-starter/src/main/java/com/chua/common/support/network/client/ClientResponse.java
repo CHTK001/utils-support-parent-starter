@@ -101,6 +101,22 @@ public class ClientResponse {
     private HttpVersion version;
 
     /**
+     * 流式响应体（仅当以流式方式执行请求时非空）。
+     *
+     * <p>流式执行时响应体不预先物化为 {@link #body}，而是以输入流形式交出；
+     * 调用方读取完或放弃后必须关闭本流（关闭即释放底层连接）。
+     * 普通整段执行时本字段为 {@code null}，{@link #getBody()} 行为不变。
+     */
+    private java.io.InputStream bodyStream;
+
+    /**
+     * 流式响应体所有者（仅当以流式方式执行请求时非空）。
+     *
+     * <p>用于在响应体流关闭时释放底层连接/响应资源；普通整段执行时为 {@code null}。
+     */
+    private AutoCloseable bodyOwner;
+
+    /**
      * 获取 HTTP 状态码。
      *
      * @return HTTP 状态码，如 200、404、500
@@ -154,6 +170,63 @@ public class ClientResponse {
      */
     public void setBody(byte[] body) {
         this.body = body;
+    }
+
+    /**
+     * 获取流式响应体（仅当以流式方式执行请求时非空）。
+     *
+     * <p>调用方读取完或放弃后必须关闭该流，关闭即释放底层连接。
+     *
+     * @return 流式响应体；普通整段执行时 {@code null}
+     */
+    public java.io.InputStream getBodyStream() {
+        return bodyStream;
+    }
+
+    /**
+     * 设置流式响应体与其所有者（仅执行器内部使用）。
+     *
+     * <p>关流时先关响应体本身，再关所有者释放底层连接。
+     *
+     * @param stream 流式响应体
+     * @param owner  底层连接/响应所有者
+     */
+    public void setBodyStream(java.io.InputStream stream, AutoCloseable owner) {
+        this.bodyStream = stream;
+        this.bodyOwner = owner;
+    }
+
+    /**
+     * 关闭流式响应体并释放底层连接（无流式响应时无操作）。
+     *
+     * @throws java.io.IOException 关闭响应体失败
+     */
+    public void closeBodyStream() throws java.io.IOException {
+        if (bodyStream != null) {
+            try {
+                bodyStream.close();
+            } finally {
+                bodyStream = null;
+            }
+        }
+        if (bodyOwner != null) {
+            try {
+                bodyOwner.close();
+            } catch (Exception e) {
+                throw new java.io.IOException(e);
+            } finally {
+                bodyOwner = null;
+            }
+        }
+    }
+
+    /**
+     * 判断本次响应是否为流式响应（响应头已到、响应体以流交出）。
+     *
+     * @return 流式执行返回 {@code true}，整段执行返回 {@code false}
+     */
+    public boolean isStreaming() {
+        return bodyStream != null;
     }
 
     /**

@@ -163,6 +163,50 @@ public abstract class AbstractHttpClient implements HttpClient {
     }
 
     /**
+     * 以流式方式执行 HTTP 请求（模板方法）。
+     *
+     * <p>与 {@link #execute(ClientRequest)} 同口径组装拦截器链，最内层调用
+     * {@link #doExecuteStreaming(ClientRequest)}；子类未覆写流式入口时回落到
+     * {@link #doExecute(ClientRequest)} 的整段结果再包装为流，语义正确但不省内存。</p>
+     *
+     * @param request 请求对象
+     * @return 含流式响应体的响应对象
+     */
+    @Override
+    public ClientResponse executeStreaming(ClientRequest request) {
+        return new InterceptorChain(interceptors, request.getInterceptor(), networkInterceptors,
+                request, this::doExecuteStreamingWithHooks)
+                .proceed(request);
+    }
+
+    private ClientResponse doExecuteStreamingWithHooks(ClientRequest request) {
+        beforeExecute(request);
+        try {
+            return HttpRetrySupport.executeWithRetry(request,
+                    HttpRetrySupport.resolveMaxRetries(request, setting), this::doExecuteStreaming);
+        } finally {
+            afterExecute(request);
+        }
+    }
+
+    /**
+     * 执行实际的流式 HTTP 请求，由子类按需覆写以原生流式读取响应体。
+     *
+     * <p>默认实现调用 {@link #doExecute(ClientRequest)} 整段执行后把响应体
+     * 包装为字节流交出。</p>
+     *
+     * @param request 封装好的请求对象
+     * @return 含流式响应体的响应对象
+     */
+    protected ClientResponse doExecuteStreaming(ClientRequest request) {
+        ClientResponse buffered = doExecute(request);
+        byte[] bytes = buffered.getBody();
+        buffered.setBody(null);
+        buffered.setBodyStream(new java.io.ByteArrayInputStream(bytes == null ? new byte[0] : bytes), null);
+        return buffered;
+    }
+
+    /**
      * 在执行真实网络调用前后触发模板方法钩子。
      *
      * <p>由拦截器链的最内层调用：先 {@link #beforeExecute(ClientRequest)}、再

@@ -129,6 +129,20 @@ public class CollapseHttpClient implements HttpClient {
     }
 
     /**
+     * 以流式方式执行：折叠只合并整段响应，流式响应无法广播共享。
+     *
+     * <p>因此本方法不走折叠，直接委托底层客户端的流式入口，保证流的所有权唯一。</p>
+     *
+     * @param request 请求对象
+     * @return 含流式响应体的响应对象
+     * @throws RuntimeException 如果请求执行过程中发生异常
+     */
+    @Override
+    public ClientResponse executeStreaming(ClientRequest request) {
+        return delegate.executeStreaming(request);
+    }
+
+    /**
      * 规范化 URL 折叠 key：查询参数按键排序后重组，使参数顺序不同的等价 URL 可合并。
      *
      * <p>如 {@code http://a/x?b=1&a=2} 与 {@code http://a/x?a=2&b=1} 归并为同一折叠 key；

@@ -120,6 +120,11 @@ public final class ReactiveHttpClient implements HttpClient {
     }
 
     @Override
+    public ClientResponse executeStreaming(ClientRequest request) {
+        return delegate.executeStreaming(request);
+    }
+
+    @Override
     public ClientResponse get(String url) {
         return delegate.get(url);
     }

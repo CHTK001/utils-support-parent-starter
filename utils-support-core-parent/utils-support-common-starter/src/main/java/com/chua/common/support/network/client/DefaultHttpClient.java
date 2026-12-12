@@ -162,6 +162,45 @@ public class DefaultHttpClient implements HttpClient {
     }
 
     /**
+     * 以流式方式执行 HTTP 请求，组装拦截器链并委托给底层执行器。
+     *
+     * <p>口径与 {@link #execute(ClientRequest)} 一致（query 参数拼接、拦截器链），
+     * 区别只在最内层调用执行器的流式入口；重试只在响应体尚未交给调用方时发生
+     * （重试耗尽返回最后一跳响应，其流由调用方负责关闭）。</p>
+     *
+     * @param request 封装好的请求对象
+     * @return 含状态码、响应头与流式响应体的响应对象
+     * @throws RuntimeException 如果执行器抛出异常
+     */
+    @Override
+    public ClientResponse executeStreaming(ClientRequest request) {
+        appendParamsToUrl(request);
+        if (interceptors.isEmpty() && networkInterceptors.isEmpty() && request.getInterceptor() == null) {
+            return doExecuteStreaming(request);
+        }
+        return new InterceptorChain(interceptors, request.getInterceptor(), networkInterceptors,
+                request, this::doExecuteStreaming)
+                .proceed(request);
+    }
+
+    /**
+     * 最内层流式网络调用：委托给底层执行器的流式入口，并按配置执行重试。
+     *
+     * @param request 请求对象（已被拦截器处理）
+     * @return 响应对象（响应体为流）
+     */
+    private ClientResponse doExecuteStreaming(ClientRequest request) {
+        return HttpRetrySupport.executeWithRetry(request,
+                HttpRetrySupport.resolveMaxRetries(request, null), req -> {
+                    try {
+                        return executor.executeStreaming(req);
+                    } catch (Exception e) {
+                        throw new RuntimeException("HTTP streaming request failed: " + req.getUrl(), e);
+                    }
+                });
+    }
+
+    /**
      * 将 {@link ClientRequest#getParams()} 拼接为 URL 的 query 参数。
      *
      * <p>{@code HttpClientBuilder.query()} 只把参数存入 {@link ClientRequest}，并不修改 URL；

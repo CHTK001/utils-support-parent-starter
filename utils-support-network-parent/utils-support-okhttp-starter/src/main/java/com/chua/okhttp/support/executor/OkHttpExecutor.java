@@ -88,6 +88,29 @@ public class OkHttpExecutor implements HttpClientExecutor {
     }
 
     /**
+     * 以流式方式执行：收到响应头即返回，响应体以流交出。
+     *
+     * <p>响应体流关闭时关闭 OkHttp 响应释放连接；发送失败直接抛出。</p>
+     *
+     * @param request 请求参数
+     * @return 含流式响应体的响应对象
+     * @throws IOException 连接/读取失败
+     */
+    @Override
+    public ClientResponse executeStreaming(ClientRequest request) throws IOException {
+        okhttp3.Request okReq = toRequest(request);
+        OkHttpClient reqClient = resolveClient(request);
+        Response okResp = reqClient.newCall(okReq).execute();
+        ClientResponse resp = new ClientResponse();
+        resp.setStatusCode(okResp.code());
+        okResp.headers().toMultimap().forEach((k, v) -> resp.getHeaders().add(k, String.join(", ", v)));
+        ResponseBody body = okResp.body();
+        java.io.InputStream stream = body == null ? java.io.InputStream.nullInputStream() : body.byteStream();
+        resp.setBodyStream(stream, okResp);
+        return resp;
+    }
+
+    /**
      * 在设置 HTTP 方法前完成请求体构建，并保留调用方声明的媒体类型。
      *
      * @param request 请求参数

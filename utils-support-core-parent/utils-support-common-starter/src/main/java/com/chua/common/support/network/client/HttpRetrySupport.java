@@ -109,6 +109,12 @@ final class HttpRetrySupport {
                 if (attempt == attempts || !shouldRetryResponse(request, response)) {
                     return response;
                 }
+                // 可重试响应：关闭其流式响应体再进入下一跳，避免连接被旧流占住
+                try {
+                    response.closeBodyStream();
+                } catch (Exception ignore) {
+                    // 关流失败不改变重试决策，下一跳仍照常发起
+                }
                 lastResponse = response;
                 lastError = null;
                 LOGGER.log(System.Logger.Level.DEBUG, "HTTP retryable response {0} {1} -> {2}, retry {3}/{4}",

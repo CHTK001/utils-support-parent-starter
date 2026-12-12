@@ -179,18 +179,70 @@ public class JdkHttpClientExecutor implements HttpClientExecutor {
      */
     @Override
     public ClientResponse execute(com.chua.common.support.network.client.ClientRequest request) throws Exception {
+        HttpResponse<byte[]> response;
+        try (ClientLease lease = resolveHttpClient(request)) {
+            response = lease.client().send(toHttpRequest(request), BYTE_ARRAY_HANDLER);
+        }
+        return toClientResponse(request, response, response.body());
+    }
+
+    /**
+     * 以流式方式执行 HTTP 请求：收到响应头即返回，响应体以流交出。
+     *
+     * <p>响应体流关闭时同时归还客户端租约（临时客户端随之关闭、缓存客户端
+     * 保留在池中待复用）；响应头已到但发送失败时同样归还租约，不泄漏连接。</p>
+     *
+     * @param request 封装好的请求对象
+     * @return 含状态码、响应头与流式响应体的响应对象
+     * @throws Exception 网络异常、超时、URI 格式错误等
+     */
+    @Override
+    public ClientResponse executeStreaming(com.chua.common.support.network.client.ClientRequest request)
+            throws Exception {
+        ClientLease lease = resolveHttpClient(request);
+        HttpResponse<java.io.InputStream> response;
+        try {
+            response = lease.client().send(toHttpRequest(request), HttpResponse.BodyHandlers.ofInputStream());
+        } catch (Exception | Error e) {
+            lease.close();
+            throw e;
+        }
+        java.io.InputStream raw = response.body();
+        java.io.InputStream guarded = raw == null ? java.io.InputStream.nullInputStream()
+                : new java.io.FilterInputStream(raw) {
+                    private boolean closed;
+
+                    @Override
+                    public void close() throws java.io.IOException {
+                        if (closed) {
+                            return;
+                        }
+                        closed = true;
+                        try {
+                            super.close();
+                        } finally {
+                            lease.close();
+                        }
+                    }
+                };
+        return toClientResponse(request, response, null, guarded, lease);
+    }
+
+    /**
+     * 将 {@link ClientRequest} 转换为 JDK {@link HttpRequest}（整段与流式共用）。
+     *
+     * @param request 封装好的请求对象
+     * @return JDK 请求对象
+     */
+    private HttpRequest toHttpRequest(com.chua.common.support.network.client.ClientRequest request) {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create(request.getUrl()))
                 .timeout(Duration.ofMillis(request.getReadTimeout()));
-
-        // 设置请求头
         if (request.getHeaders() != null) {
             for (Map.Entry<String, String> entry : request.getHeaders().toMap().entrySet()) {
                 builder.header(entry.getKey(), entry.getValue());
             }
         }
-
-        // 根据 HTTP 方法设置请求体和内容发布器
         switch (request.getMethod()) {
             case GET:
                 builder.GET();
@@ -218,28 +270,51 @@ public class JdkHttpClientExecutor implements HttpClientExecutor {
                 builder.method(request.getMethod().name(), bodyPublisher(request));
                 break;
         }
+        return builder.build();
+    }
 
-        HttpResponse<byte[]> response;
-        try (ClientLease lease = resolveHttpClient(request)) {
-            response = lease.client().send(builder.build(), BYTE_ARRAY_HANDLER);
-        }
+    /**
+     * 将 JDK 响应封装为整段 {@link ClientResponse}。
+     *
+     * @param request  原始请求（重定向处理器判定用）
+     * @param response JDK 响应
+     * @param body     已物化的响应体字节
+     * @return 整段响应对象
+     */
+    private ClientResponse toClientResponse(com.chua.common.support.network.client.ClientRequest request,
+                                            HttpResponse<?> response, byte[] body) {
+        return toClientResponse(request, response, body, null, null);
+    }
 
-        // 封装响应
+    /**
+     * 将 JDK 响应封装为 {@link ClientResponse}（整段或流式共用）。
+     *
+     * @param request  原始请求（重定向处理器判定用）
+     * @param response JDK 响应
+     * @param body     整段响应体字节（流式时为 {@code null}）
+     * @param stream   流式响应体（整段时为 {@code null}）
+     * @param lease    流式响应体所有者（整段时为 {@code null}）
+     * @return 响应对象
+     */
+    private ClientResponse toClientResponse(com.chua.common.support.network.client.ClientRequest request,
+                                            HttpResponse<?> response, byte[] body,
+                                            java.io.InputStream stream, AutoCloseable lease) {
         ClientResponse cr = new ClientResponse();
         cr.setStatusCode(response.statusCode());
-        cr.setBody(response.body());
+        if (stream != null) {
+            cr.setBodyStream(stream, lease);
+        } else {
+            cr.setBody(body);
+        }
         HttpHeader header = HttpHeader.create();
         response.headers().map().forEach((k, v) -> header.add(k, String.join(", ", v)));
         cr.setHeaders(header);
-
-        // 当不自动跟随重定向且有自定义重定向处理器时，触发处理器
         if (!request.isFollowRedirects()) {
             Consumer<ClientResponse> handler = request.getRedirectHandler();
             if (handler != null && isRedirect(response.statusCode())) {
                 handler.accept(cr);
             }
         }
-
         return cr;
     }
 

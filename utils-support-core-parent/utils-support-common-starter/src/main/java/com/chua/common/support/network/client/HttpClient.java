@@ -61,6 +61,31 @@ public interface HttpClient extends AutoCloseable {
     ClientResponse execute(ClientRequest request);
 
     /**
+     * 以流式方式执行 HTTP 请求：收到响应头即返回，响应体以流交出、不整段读入内存。
+     *
+     * <p>适用于 SSE / NDJSON 等长连接响应与大响应体中继：调用方读完或放弃后
+     * 必须关闭 {@link ClientResponse#getBodyStream()}（或调用
+     * {@link ClientResponse#closeBodyStream()}），关闭即释放底层连接。
+     * 请求体仍由 {@link ClientRequest} 承载（String / {@code byte[]}），
+     * 本方法不改变请求语义；拦截器与重试口径与 {@link #execute(ClientRequest)} 一致，
+     * 但可重试状态码的重试只在响应体流尚未交给调用方时发生。</p>
+     *
+     * <p><b>默认实现：</b>整段执行后把响应体字节包装为 {@link java.io.ByteArrayInputStream}
+     * 交出——语义正确但不省内存；能原生流式读取的实现应覆写本方法。</p>
+     *
+     * @param request 封装好的请求对象，包含 URL、方法、请求头、请求体、超时等全部参数
+     * @return 含状态码、响应头与流式响应体的响应对象（响应头已到、响应体未读完）
+     * @throws RuntimeException 如果请求执行过程中发生异常
+     */
+    default ClientResponse executeStreaming(ClientRequest request) {
+        ClientResponse buffered = execute(request);
+        byte[] bytes = buffered.getBody();
+        buffered.setBody(null);
+        buffered.setBodyStream(new java.io.ByteArrayInputStream(bytes == null ? new byte[0] : bytes), null);
+        return buffered;
+    }
+
+    /**
      * 创建请求规格，用于链式配置请求参数。
      *
      * <p>与 {@link #get(String)}、{@link #post(String, Object)} 等直接执行的方法不同，

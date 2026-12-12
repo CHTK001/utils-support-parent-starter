@@ -61,6 +61,30 @@ public interface HttpClientExecutor {
     ClientResponse execute(ClientRequest request) throws Exception;
 
     /**
+     * 以流式方式执行 HTTP 请求：收到响应头即返回，响应体以流交出、不整段读入内存。
+     *
+     * <p>适用于 SSE / NDJSON 等长连接响应与大响应体中继：调用方读完或放弃后
+     * 必须关闭 {@link ClientResponse#getBodyStream()}（或调用
+     * {@link ClientResponse#closeBodyStream()}），关闭即释放底层连接。
+     * 请求体仍由 {@link ClientRequest} 承载（String / {@code byte[]}），
+     * 本方法不改变请求语义；重定向处理器与整段执行同口径。</p>
+     *
+     * <p><b>默认实现：</b>整段执行后把响应体字节包装为 {@link java.io.ByteArrayInputStream}
+     * 交出——语义正确但不省内存；能原生流式读取的执行器应覆写本方法。</p>
+     *
+     * @param request 封装好的请求对象
+     * @return 含状态码、响应头与流式响应体的响应对象（响应头已到、响应体未读完）
+     * @throws Exception 网络异常、超时、URI 格式错误等
+     */
+    default ClientResponse executeStreaming(ClientRequest request) throws Exception {
+        ClientResponse buffered = execute(request);
+        byte[] bytes = buffered.getBody();
+        buffered.setBody(null);
+        buffered.setBodyStream(new java.io.ByteArrayInputStream(bytes == null ? new byte[0] : bytes), null);
+        return buffered;
+    }
+
+    /**
      * 获取 HTTP 客户端执行器的 SPI 名称。
      *
      * <p>该名称用于在 {@link com.chua.common.support.network.client.HttpClientFactory} 中

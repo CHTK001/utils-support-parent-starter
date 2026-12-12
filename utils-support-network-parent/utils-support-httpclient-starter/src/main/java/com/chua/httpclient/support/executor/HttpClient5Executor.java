@@ -145,6 +145,33 @@ public class HttpClient5Executor implements HttpClientExecutor {
     }
 
     /**
+     * 以流式方式执行：收到响应头即返回，响应体以流交出。
+     *
+     * <p>响应体流关闭时关闭上游响应释放连接；发送失败直接抛出。</p>
+     *
+     * @param request 请求参数
+     * @return 含流式响应体的响应对象
+     * @throws Exception 连接/读取失败
+     */
+    @Override
+    public ClientResponse executeStreaming(ClientRequest request) throws Exception {
+        if (client == null) {
+            this.client = HttpClients.createDefault();
+        }
+        HttpUriRequestBase req = toRequest(request);
+        CloseableHttpResponse resp = client.execute(req);
+        ClientResponse cr = new ClientResponse();
+        cr.setStatusCode(resp.getCode());
+        for (org.apache.hc.core5.http.Header h : resp.getHeaders()) {
+            cr.getHeaders().add(h.getName(), h.getValue());
+        }
+        java.io.InputStream stream = resp.getEntity() == null
+                ? java.io.InputStream.nullInputStream() : resp.getEntity().getContent();
+        cr.setBodyStream(stream, resp);
+        return cr;
+    }
+
+    /**
      * 转为客户端响应
      * @param resp resp
      * @return 转为客户端响应的结果

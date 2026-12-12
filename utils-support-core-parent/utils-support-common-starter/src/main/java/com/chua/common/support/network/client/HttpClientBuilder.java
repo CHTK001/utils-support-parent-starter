@@ -905,6 +905,37 @@ public class HttpClientBuilder {
     }
 
     /**
+     * 以流式方式执行 HTTP 请求并获取响应头与流式响应体。
+     *
+     * <p>与 {@link #execute()} 完全同口径（URL 拼接、请求体解析、请求级拦截器），
+     * 区别只在响应体交付方式：收到响应头即返回，响应体以流交出、不整段读入内存。
+     * 调用方读完或放弃后必须关闭响应体流（关闭即释放底层连接）。</p>
+     *
+     * @return 含状态码、响应头与流式响应体的响应对象
+     * @throws RuntimeException 如果请求执行过程中发生异常
+     */
+    public ClientResponse executeStreaming() {
+        String url = baseUrl;
+        if (StringUtils.isNotEmpty(path)) {
+            url = baseUrl.endsWith("/") ? baseUrl + path.substring(1) : baseUrl + path;
+        }
+        ClientRequest request = new ClientRequest();
+        request.setUrl(url);
+        request.setMethod(method);
+        request.setHeaders(headers);
+        request.setBody(resolveBody());
+        request.setParams(params);
+        request.setFollowRedirects(followRedirects);
+        request.setRedirectHandler(redirectHandler);
+        request.setConnectTimeout(connectTimeout);
+        request.setReadTimeout(readTimeout);
+        request.setKeepAliveTimeout(keepAliveTimeout);
+        request.setProxy(proxyHost, proxyPort);
+        request.setInterceptor(resolveRequestInterceptor());
+        return HttpClientFactory.getClient().executeStreaming(request);
+    }
+
+    /**
      * 解析最终请求体。
      *
      * <p><b>解析规则（按优先级）：</b></p>
