@@ -118,8 +118,10 @@ public class DatabaseDocumentParser implements DocumentParser {
                     if (tableName == null) {
                         continue;
                     }
+                    // H2 业务表 TABLE_TYPE 为 "BASE TABLE"（非 "TABLE"），一并放行，
+                    // 否则 H2 下整库业务表会被全过滤只剩 INFORMATION_SCHEMA 系统表。
                     if (!"TABLE".equals(tableType) && !"VIEW".equals(tableType) &&
-                            !"SYSTEM TABLE".equals(tableType)) {
+                            !"SYSTEM TABLE".equals(tableType) && !"BASE TABLE".equals(tableType)) {
                         continue;
                     }
 
