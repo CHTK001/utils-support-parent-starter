@@ -240,10 +240,10 @@ class OtlpExportersTest {
         assertTrue(exporter.export(List.of(sampleSpan(), sampleSpan())).isSuccess());
         assertEquals(3L, exporter.exportedCount(), "整批成功应按 Span 条数累计");
 
-        // 空集合不计数、不发请求
+        // 空集合不计数、不发请求（此前 typo 导出已发 1 次，故总数为 3）
         assertTrue(exporter.export(List.of()).isSuccess());
         assertEquals(3L, exporter.exportedCount());
-        assertEquals(2, stub.requests());
+        assertEquals(3, stub.requests());
 
         stub.respond("/v1/traces", 500, "{\"error\":\"boom\"}");
         assertFalse(exporter.export(List.of(sampleSpan())).isSuccess(), "500 仍必须返回失败");
@@ -258,6 +258,16 @@ class OtlpExportersTest {
                 OtlpSetting.of(stub.base(), "", "", "gzip", 5_000L, "http"));
 
         assertEquals("http", exporter.connectorName());
+
+        // 与 Span 侧同口径：配置名拼错回落 http 时，connectorName 回实际的 http 而非拼错名；
+        // 命中的 SPI 名（skywalking-10）回配置名。
+        OtlpLogExporter typo = new OtlpLogExporter(OtlpSetting.of(
+                stub.base(), "", "", "", 5_000L, "skywalking-1o"));
+        assertEquals("http", typo.connectorName(), "拼错的日志连接器名应回显实际回落的 http");
+        OtlpLogExporter legacy = new OtlpLogExporter(OtlpSetting.of(
+                stub.base(), "", "", "", 5_000L, "skywalking-10"));
+        assertEquals("skywalking-10", legacy.connectorName(), "命中 SPI 时应回显配置名");
+
         assertTrue(exporter.export(List.of(sampleLog())), "日志导出应成功");
         assertEquals(1L, exporter.exportedCount(), "成功一条计一条");
         assertEquals(0L, exporter.droppedCount());

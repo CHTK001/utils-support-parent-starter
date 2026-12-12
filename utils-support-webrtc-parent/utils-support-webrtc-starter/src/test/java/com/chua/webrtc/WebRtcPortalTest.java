@@ -44,6 +44,45 @@ class WebRtcPortalTest {
     }
 
     @Test
+    void concurrentSignalingConnectionsAllRegister() throws Exception {
+        int port = freePort();
+        ServerSetting setting = ServerSetting.defaults();
+        setting.setHost("127.0.0.1");
+        setting.setPort(port);
+        setting.setProtocol("WS");
+        WebRtcServer server = new WebRtcServer(setting);
+        server.setSignalingToken("real-secret-1234567890");
+        server.start();
+        try {
+            awaitRunning(server);
+            List<ProbeClient> clients = new ArrayList<>();
+            int total = 8;
+            for (int i = 0; i < total; i++) {
+                String peer = "peer-c" + i;
+                String token = server.issueSessionToken("sess-conc", peer);
+                clients.add(connect("ws://127.0.0.1:" + port + "/webrtc?sessionId=sess-conc&peerId="
+                        + peer + "&token=" + token));
+            }
+            for (ProbeClient client : clients) {
+                assertTrue(client.awaitOpen(5, TimeUnit.SECONDS));
+            }
+            awaitPeers(server, "sess-conc", 0, 1);
+            // 每条连接发一帧 offer（非法 SDP 只验路由与 Peer 登记，不验媒体协商）
+            for (int i = 0; i < clients.size(); i++) {
+                clients.get(i).send("{\"sessionId\":\"sess-conc\",\"peerId\":\"peer-c" + i
+                        + "\",\"type\":\"offer\",\"payload\":\"v=0 offer-" + i + "\"}");
+            }
+            awaitPeers(server, "sess-conc", total, 8);
+            assertEquals(total, server.peers("sess-conc").size());
+            for (ProbeClient client : clients) {
+                client.closeQuietly();
+            }
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
     void iceServersRoundTripThroughSetter() {
         WebRtcServer server = new WebRtcServer(ServerSetting.defaults());
         assertTrue(server.iceServers().isEmpty());

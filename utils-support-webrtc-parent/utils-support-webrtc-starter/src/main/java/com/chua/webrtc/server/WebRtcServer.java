@@ -124,6 +124,11 @@ public class WebRtcServer extends AbstractServer implements WebRtcService {
     private volatile Thread signalingAcceptThread;
 
     /**
+     * 信令连接处理池（虚拟线程，守护线程；每连接一个任务，任务结束线程自然回收）。
+     */
+    private volatile java.util.concurrent.ExecutorService signalingPool;
+
+    /**
      * PeerConnectionFactory（webrtc-java 单例工厂）
      */
     private volatile PeerConnectionFactory peerConnectionFactory;
@@ -579,6 +584,7 @@ public class WebRtcServer extends AbstractServer implements WebRtcService {
             signalingServerSocket = new ServerSocket();
             signalingServerSocket.setReuseAddress(true);
             signalingServerSocket.bind(new java.net.InetSocketAddress(setting.getHost(), setting.getPort()));
+            signalingPool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
             signalingAcceptThread = new Thread(this::acceptLoop, "webrtc-signal-acceptor");
             signalingAcceptThread.setDaemon(true);
             signalingAcceptThread.start();
@@ -621,6 +627,10 @@ public class WebRtcServer extends AbstractServer implements WebRtcService {
         } catch (InterruptedException ignored) {
             // ignore
         }
+        if (signalingPool != null) {
+            signalingPool.close();
+            signalingPool = null;
+        }
         if (peerConnectionFactory != null) {
             peerConnectionFactory.dispose();
             peerConnectionFactory = null;
@@ -634,10 +644,8 @@ public class WebRtcServer extends AbstractServer implements WebRtcService {
         while (!signalingServerSocket.isClosed()) {
             try {
                 Socket socket = signalingServerSocket.accept();
-                // 每个连接独占工作线程，保持文档约定
-                Thread thread = new Thread(() -> WebRtcSignalingHandler.handleConnection(socket, WebRtcServer.this));
-                thread.setDaemon(true);
-                thread.start();
+                // 每连接一个处理任务（虚拟线程池，任务结束自然回收）
+                signalingPool.execute(() -> WebRtcSignalingHandler.handleConnection(socket, WebRtcServer.this));
             } catch (Exception e) {
                 // 忽略
             }
