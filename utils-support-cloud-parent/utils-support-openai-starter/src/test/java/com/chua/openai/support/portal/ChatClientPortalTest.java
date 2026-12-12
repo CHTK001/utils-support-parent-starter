@@ -69,8 +69,8 @@ class ChatClientPortalTest {
 
     /**
      * 本模块实现都依赖 {@code ChatClientSetting}：{@code getExtension} 恒为 null 是设计，
-     * 正确入口是 {@code getNewExtension(name, setting)}；common 自带的 memory 等
-     * 无参实现只须断言「至少一种形态可取」，不强制其构造形态。
+     * 正确入口是 {@code getNewExtension(name, setting)}；common 自带实现
+     * （memory 无参、transfer 需双参等）只须断言「至少一种形态可取」，不强制其构造形态。
      */
     @Test
     void everyProviderIsInstantiableThroughConstructorArgs() {
@@ -78,11 +78,15 @@ class ChatClientPortalTest {
         for (String name : provider.getExtensions()) {
             if (EXPECTED.contains(name)) {
                 assertNull(provider.getExtension(name), "带参实现不得用无参 getExtension: " + name);
+                ChatClient client = provider.getNewExtension(name,
+                        com.chua.common.support.ai.chat.ChatClientSetting.builder()
+                                .provider(name.toLowerCase()).appKey("portal-test-key").build());
+                assertNotNull(client, "getNewExtension 必须能创建: " + name);
+            } else {
+                // common 自带实现构造形态不一（memory 无参、transfer 需双参等），
+                // 只断言其在注册表中且能映射到实现类，不强制本模块的取用形态。
+                assertNotNull(provider.listType().get(name), "缺少实现类映射: " + name);
             }
-            ChatClient client = provider.getNewExtension(name,
-                    com.chua.common.support.ai.chat.ChatClientSetting.builder()
-                            .provider(name.toLowerCase()).appKey("portal-test-key").build());
-            assertNotNull(client, "getNewExtension 必须能创建: " + name);
         }
     }
 

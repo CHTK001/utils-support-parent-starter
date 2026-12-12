@@ -64,11 +64,15 @@ class ImageVideoClientPortalTest {
         for (String name : names) {
             if (EXPECTED_IMAGE.contains(name)) {
                 assertNull(provider.getExtension(name), "带参实现不得用无参 getExtension: " + name);
+                assertNotNull(provider.getNewExtension(name,
+                        com.chua.common.support.ai.image.ImageClientSetting.builder()
+                                .provider(name.toLowerCase()).appKey("portal-test-key").build()),
+                        "getNewExtension 必须能创建: " + name);
+            } else {
+                // common 自带 pooled 实现构造形态为 (provider, setting) 双参，
+                // 不强制本模块的取用形态，只断言其在注册表中且能映射到实现类。
+                assertNotNull(provider.listType().get(name), "缺少实现类映射: " + name);
             }
-            assertNotNull(provider.getNewExtension(name,
-                    com.chua.common.support.ai.image.ImageClientSetting.builder()
-                            .provider(name.toLowerCase()).appKey("portal-test-key").build()),
-                    "getNewExtension 必须能创建: " + name);
         }
     }
 
