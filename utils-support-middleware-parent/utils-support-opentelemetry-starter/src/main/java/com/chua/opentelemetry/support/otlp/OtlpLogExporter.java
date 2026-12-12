@@ -55,6 +55,13 @@ public final class OtlpLogExporter {
     private final TransferConnector connector;
 
     /**
+     * 实际使用的连接器名（与 {@code OtlpSpanExporter} 同口径）：
+     * 配置名命中时为配置名，未命中/加载失败回落时为 {@code http}，
+     * 不能在 {@link #connectorName()} 里直接回配置名。
+     */
+    private final String resolvedConnectorName;
+
+    /**
      * 关闭标记
      */
     private final AtomicBoolean closed = new AtomicBoolean(false);
@@ -87,7 +94,9 @@ public final class OtlpLogExporter {
         this.setting = setting;
         String logsEndpoint = setting.logsEndpoint();
         this.baseUrl = logsEndpoint.substring(0, logsEndpoint.length() - LOGS_PATH.length());
-        this.connector = resolve(setting.connector());
+        ConnectorResolution resolution = resolve(setting.connector());
+        this.connector = resolution.connector();
+        this.resolvedConnectorName = resolution.name();
     }
 
     /**
@@ -194,7 +203,7 @@ public final class OtlpLogExporter {
      * @return 连接器名
      */
     public String connectorName() {
-        return setting.connector();
+        return resolvedConnectorName;
     }
 
     /**
@@ -214,24 +223,30 @@ public final class OtlpLogExporter {
     }
 
     /**
+     * 解析结果（连接器实例 + 实际使用的名字，与 {@code OtlpSpanExporter} 同口径）。
+     */
+    private record ConnectorResolution(TransferConnector connector, String name) {
+    }
+
+    /**
      * 解析连接器；未注册时回落原始 HTTP 转发。
      *
      * @param name SPI 名
-     * @return 连接器
+     * @return 解析结果（实例 + 实际使用的名字）
      */
-    private static TransferConnector resolve(String name) {
+    private static ConnectorResolution resolve(String name) {
         if (StringUtils.isNotBlank(name) && !"http".equalsIgnoreCase(name)) {
             try {
                 TransferConnector found = ServiceProvider.of(TransferConnector.class).getExtension(name);
                 if (found != null) {
-                    return found;
+                    return new ConnectorResolution(found, name);
                 }
                 log.warn("[OTLP] 未找到日志转换连接器 {}，回落 http", name);
             } catch (Throwable e) {
                 log.warn("[OTLP] 加载日志连接器 {} 失败，回落 http: {}", name, e.toString());
             }
         }
-        return new HttpTransferConnector();
+        return new ConnectorResolution(new HttpTransferConnector(), "http");
     }
 
     /**

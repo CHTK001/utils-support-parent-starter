@@ -68,6 +68,13 @@ public final class OtlpSpanExporter implements SpanExporter {
     private final TransferConnector connector;
 
     /**
+     * 实际使用的连接器名：配置名命中时为配置名，未命中/加载失败回落时为 {@code http}。
+     * <p>不能在 {@link #connectorName()} 里直接回 config 名——拼错一个字母时
+     * 连接器已回落 http、状态回显却仍报拼错的名字，排障会被误导。</p>
+     */
+    private final String resolvedConnectorName;
+
+    /**
      * 关闭标记
      */
     private final AtomicBoolean closed = new AtomicBoolean(false);
@@ -100,7 +107,9 @@ public final class OtlpSpanExporter implements SpanExporter {
         this.setting = setting;
         String tracesEndpoint = setting.tracesEndpoint();
         this.baseUrl = tracesEndpoint.substring(0, tracesEndpoint.length() - TRACES_PATH.length());
-        this.connector = resolve(setting.connector());
+        ConnectorResolution resolution = resolve(setting.connector());
+        this.connector = resolution.connector();
+        this.resolvedConnectorName = resolution.name();
     }
 
     /**
@@ -218,7 +227,7 @@ public final class OtlpSpanExporter implements SpanExporter {
      * @return 连接器名
      */
     public String connectorName() {
-        return setting.connector();
+        return resolvedConnectorName;
     }
 
     @Override
@@ -249,24 +258,32 @@ public final class OtlpSpanExporter implements SpanExporter {
     }
 
     /**
+     * 解析结果（连接器实例 + 实际使用的名字）。
+     * <p>拼错的名字回落 {@code http} 时 {@code name} 必须是 {@code http} 本身，
+     * 不能回配置名——否则 {@link #connectorName()} 会报一个并不存在的连接器。</p>
+     */
+    private record ConnectorResolution(TransferConnector connector, String name) {
+    }
+
+    /**
      * 解析连接器；名字未注册时回落原始 HTTP 转发
      *
      * @param name SPI 名
-     * @return 连接器
+     * @return 解析结果（实例 + 实际使用的名字）
      */
-    private static TransferConnector resolve(String name) {
+    private static ConnectorResolution resolve(String name) {
         if (StringUtils.isNotBlank(name) && !"http".equalsIgnoreCase(name)) {
             try {
                 TransferConnector found = ServiceProvider.of(TransferConnector.class).getExtension(name);
                 if (found != null) {
-                    return found;
+                    return new ConnectorResolution(found, name);
                 }
                 log.warn("[OTLP] 未找到转换连接器 {}，回落 http 原样转发", name);
             } catch (Throwable e) {
                 log.warn("[OTLP] 加载转换连接器 {} 失败，回落 http: {}", name, e.toString());
             }
         }
-        return new HttpTransferConnector();
+        return new ConnectorResolution(new HttpTransferConnector(), "http");
     }
 
     /**

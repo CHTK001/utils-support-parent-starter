@@ -218,6 +218,20 @@ class OtlpExportersTest {
                 OtlpSetting.PROTOCOL_JSON, Map.of(), "", "", "", 5_000L));
 
         assertEquals("http", exporter.connectorName(), "默认连接器名应可回显");
+
+        // 配置名拼错时已回落 HttpTransferConnector，connectorName 必须回实际的 http，
+        // 不能把拼错的名字报回去误导排障（resolve 的 ConnectorResolution 双轨口径）。
+        OtlpSpanExporter typo = (OtlpSpanExporter) OtlpExporters.exporter(OtlpSetting.of(
+                stub.base(), "", "", "", 5_000L, "skywalking-11.o"));
+        assertEquals("http", typo.connectorName(), "拼错的连接器名应回显实际回落的 http，而非配置名");
+        assertTrue(typo.export(List.of(sampleSpan())).isSuccess(), "回落 http 后仍应正常导出");
+        assertEquals("/v1/traces", stub.lastPath(), "回落 http 时路径不变");
+
+        // 命中真实 SPI 名时回配置名
+        OtlpSpanExporter legacy = (OtlpSpanExporter) OtlpExporters.exporter(OtlpSetting.of(
+                stub.base(), "", "", "", 5_000L, "skywalking-11.0"));
+        assertEquals("skywalking-11.0", legacy.connectorName(), "命中 SPI 时应回显配置名");
+
         assertTrue(exporter.export(List.of(sampleSpan())).isSuccess());
         assertEquals(1L, exporter.exportedCount(), "成功一条计一条");
         assertEquals(0L, exporter.droppedCount());

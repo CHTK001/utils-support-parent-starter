@@ -84,7 +84,7 @@ public class WebRtcSignalingHandler implements ServerHandler {
             }
             byte[] frame;
             while (running.get()) {
-                frame = readFrame(in, out);
+                frame = readMessage(in, out);
                 if (frame == null) {
                     break;
                 }
@@ -203,8 +203,14 @@ public class WebRtcSignalingHandler implements ServerHandler {
             WebRtcSignalingResponse response = server.receiveSignaling(sessionId, request);
             writeFrame(socket, response.toJson());
             running.set(true);
-        } catch (Exception e) {
-            // 忽略
+        } catch (Throwable e) {
+            // receiveSignaling 内部已吞原生 Error；此处再兜一层，
+            // 保证单条坏帧（如非法 JSON、Peer 上限）不掀翻整条信令连接，
+            // OutOfMemoryError 这类致命错误仍向上抛。
+            if (e instanceof OutOfMemoryError) {
+                throw (OutOfMemoryError) e;
+            }
+            running.set(true);
         }
     }
 
@@ -311,6 +317,7 @@ public class WebRtcSignalingHandler implements ServerHandler {
         if (head < 0) {
             return null;
         }
+        boolean fin = (head & 0x80) != 0;
         int opcode = head & 0x0f;
         int second = in.read();
         if (second < 0) {
@@ -360,9 +367,103 @@ public class WebRtcSignalingHandler implements ServerHandler {
             case 0x1:
             case 0x2:
                 return payload;
-            default:
-                // 连续帧等：按数据帧处理
+            case 0x0:
+                // 续片帧：回填到连接级重组缓冲，由 readMessage 在 FIN 时拼齐下发
                 return payload;
+            default:
+                // 未知 opcode：丢弃该帧，不当数据下发
+                return new byte[0];
+        }
+    }
+
+    /**
+     * 读取一条完整 WebSocket 消息（含分片重组）。
+     *
+     * <p>首片 FIN=0 时进入重组：持续读续片（opcode 0x0）直至 FIN，
+     * ping/pong 控制帧在 {@link #readFrame} 内已处理、不计入消息体；
+     * 总长超过 1 MiB 直接抛错断开。返回 null 表示连接关闭。</p>
+     *
+     * @param in  输入流
+     * @param out 输出流（用于回复 pong）
+     * @return 完整消息载荷；close 帧返回 null
+     * @throws Exception 读取失败
+     */
+    static byte[] readMessage(InputStream in, OutputStream out) throws Exception {
+        java.io.ByteArrayOutputStream assembled = null;
+        while (true) {
+            int head = in.read();
+            if (head < 0) {
+                return assembled == null ? null : assembled.toByteArray();
+            }
+            boolean fin = (head & 0x80) != 0;
+            int opcode = head & 0x0f;
+            int second = in.read();
+            if (second < 0) {
+                return null;
+            }
+            long len = second & 0x7f;
+            boolean masked = (second & 0x80) != 0;
+            if (len == 126) {
+                len = ((long) in.read() << 8) | in.read();
+            } else if (len == 127) {
+                len = ((long) in.read() << 56) | ((long) in.read() << 48) | ((long) in.read() << 40)
+                        | ((long) in.read() << 32) | ((long) in.read() << 24) | ((long) in.read() << 16)
+                        | ((long) in.read() << 8) | in.read();
+            }
+            if (len < 0) {
+                throw new IllegalArgumentException("Invalid WebSocket frame length: " + len);
+            }
+            byte[] mask = null;
+            if (masked) {
+                mask = new byte[4];
+                readFully(in, mask);
+            }
+            if (len > 1024 * 1024) {
+                throw new IllegalArgumentException("WebSocket frame too large: " + len);
+            }
+            byte[] payload = new byte[(int) len];
+            readFully(in, payload);
+            if (masked) {
+                for (int i = 0; i < payload.length; i++) {
+                    payload[i] ^= mask[i % 4];
+                }
+            }
+            if (opcode == 0x8) {
+                return null;
+            }
+            if (opcode == 0x9) {
+                writeControlFrame(out, 0xA, payload);
+                continue;
+            }
+            if (opcode == 0xA) {
+                continue;
+            }
+            if (opcode == 0x1 || opcode == 0x2) {
+                if (fin) {
+                    if (assembled == null) {
+                        return payload;
+                    }
+                    assembled.write(payload, 0, payload.length);
+                    return assembled.toByteArray();
+                }
+                assembled = new java.io.ByteArrayOutputStream();
+                assembled.write(payload, 0, payload.length);
+                continue;
+            }
+            if (opcode == 0x0) {
+                if (assembled == null) {
+                    continue;
+                }
+                assembled.write(payload, 0, payload.length);
+                if (assembled.size() > 1024 * 1024) {
+                    throw new IllegalArgumentException("WebSocket message too large: " + assembled.size());
+                }
+                if (fin) {
+                    return assembled.toByteArray();
+                }
+                continue;
+            }
+            // 未知 opcode 丢弃
         }
     }
 

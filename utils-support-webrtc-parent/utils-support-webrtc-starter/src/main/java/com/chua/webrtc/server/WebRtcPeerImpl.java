@@ -334,29 +334,42 @@ public class WebRtcPeerImpl implements WebRtcPeer {
         if (peerConnection == null) {
             return;
         }
-        peerConnection.createAnswer(new RTCAnswerOptions(), new CreateSessionDescriptionObserver() {
-            @Override
-            public void onSuccess(RTCSessionDescription description) {
-                // setLocalDescription
-                peerConnection.setLocalDescription(description, new SetSessionDescriptionObserver() {
-                    @Override
-                    public void onSuccess() {
-                        // 发送 Answer 回到浏览器
-                        sendJson(WebRtcSignalingRequest.Type.ANSWER, description.sdp);
-                    }
+        try {
+            peerConnection.createAnswer(new RTCAnswerOptions(), new CreateSessionDescriptionObserver() {
+                @Override
+                public void onSuccess(RTCSessionDescription description) {
+                    try {
+                        // setLocalDescription
+                        peerConnection.setLocalDescription(description, new SetSessionDescriptionObserver() {
+                            @Override
+                            public void onSuccess() {
+                                // 发送 Answer 回到浏览器
+                                sendJson(WebRtcSignalingRequest.Type.ANSWER, description.sdp);
+                            }
 
-                    @Override
-                    public void onFailure(String message) {
-                        // 忽略
+                            @Override
+                            public void onFailure(String message) {
+                                // 忽略
+                            }
+                        });
+                    } catch (Throwable e) {
+                        if (e instanceof OutOfMemoryError) {
+                            throw e;
+                        }
                     }
-                });
-            }
+                }
 
-            @Override
-            public void onFailure(String message) {
-                // 忽略
+                @Override
+                public void onFailure(String message) {
+                    // 忽略
+                }
+            });
+        } catch (Throwable e) {
+            // createAnswer 同样走原生层：非法前置状态可能抛 Error，必须与 SDP/ICE 入口同口径兜住
+            if (e instanceof OutOfMemoryError) {
+                throw e;
             }
-        });
+        }
     }
 
     /**
