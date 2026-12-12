@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.LongAdder;
  *       让这条日志能挂到正在执行的那条链路上——没有它，日志页与链路页永远是两份数据；</li>
  *   <li><b>进本地缓冲</b>：{@link OtlpLogStore} 供 {@code OtnlEngine.logs()} 就地查询，
  *       没装 OTLP 后端时也能在链路详情里看到日志；</li>
- *   <li><b>异步外发</b>：配置了 {@code opentelemetry.otlp.endpoint} 时投递到 {@code /v1/logs}，
+ *   <li><b>异步外发</b>：配置了 {@code plugin.logger.opentelemetry.endpoint} 时投递到 {@code /v1/logs}，
  *       有界队列满了直接丢弃并计数，绝不阻塞业务线程。</li>
  * </ol>
  *

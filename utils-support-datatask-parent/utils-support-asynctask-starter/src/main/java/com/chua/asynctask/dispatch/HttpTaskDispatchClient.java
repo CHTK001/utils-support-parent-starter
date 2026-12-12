@@ -126,6 +126,9 @@ public final class HttpTaskDispatchClient implements TaskDispatchClient {
         body.put("priority", request.priority().name());
         body.put("strategy", request.strategy().name());
         body.put("traceId", request.traceId());
+        if (request.idempotencyKey() != null) {
+            body.put("idempotencyKey", request.idempotencyKey());
+        }
         HttpRequest httpRequest = newRequest(baseUrl(node) + SUBMIT_PATH)
                 .header("Content-Type", "application/json; charset=UTF-8")
                 .POST(HttpRequest.BodyPublishers.ofString(Json.toJson(body), StandardCharsets.UTF_8))

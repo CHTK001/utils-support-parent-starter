@@ -43,7 +43,7 @@ import com.chua.common.support.utils.CollectionUtils;
  * <ul>
  *   <li>支持：服务、实例、端点、链路（均由 Span 反推）；</li>
  *   <li>不支持：指标时序、拓扑、告警、日志 —— 这些需要 Collector/后端，SDK 侧没有；</li>
- *   <li>未装配客户端（{@code plugin.otlp.enabled=false} 或模块未引入）时，
+ *   <li>未装配客户端（{@code plugin.logger.opentelemetry.enabled=false} 或模块未引入）时，
  *       {@link #status()} 明确报告不可用，前端据此降级。</li>
  * </ul>
  *
@@ -74,7 +74,7 @@ public class OpenTelemetryOtnlEngine implements OtnlEngine {
         OpenTelemetryClient client = OpenTelemetryClientHolder.get();
         if (client == null) {
             return OtnlStatus.unavailable(name(),
-                    "未装配 OpenTelemetry 客户端（plugin.otlp.enabled=false 或模块未引入）");
+                    "未装配 OpenTelemetry 客户端（plugin.logger.opentelemetry.enabled=false 或模块未引入）");
         }
         if (client.isClosed()) {
             return OtnlStatus.unavailable(name(), "OpenTelemetry 客户端已关闭");
@@ -84,7 +84,12 @@ public class OpenTelemetryOtnlEngine implements OtnlEngine {
         }
         // 已配置 processor/exporter 外发：进程内不保留 Span，本地查询必为空，
         // 必须明确告诉调用方去接收端查，而不是报「链路未采样」。
+        // 端点优先取完整 setting（spanProcessor 场景下裸 endpoint 常为空）。
         String endpoint = client.getEndpoint();
+        var setting = client.getOtlpSetting();
+        if (StringUtils.isBlank(endpoint) && setting != null) {
+            endpoint = setting.endpoint();
+        }
         String address = StringUtils.isNotBlank(endpoint) ? endpoint.trim() : "exported";
         return new OtnlStatus(name(), version(), true, true, address, "remote", capabilities(),
                 "Span 已通过 OTLP 外发，本地查询不可用，请到接收端按 traceId 查询",

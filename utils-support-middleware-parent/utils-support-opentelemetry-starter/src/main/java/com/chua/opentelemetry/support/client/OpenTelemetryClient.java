@@ -290,10 +290,29 @@ public class OpenTelemetryClient implements AutoCloseable {
     }
 
     /**
+     * 创建并挂入当前线程上下文的 Span（scoped）。
+     * <p>返回的 {@link io.opentelemetry.context.Scope} 必须 {@code try-with-resources} 关闭
+     * （只关作用域、不结束 Span）；Span 本身仍需手动 {@code end()}。</p>
+     * <p>未传入父上下文时以当前线程上下文为父（{@code Context.current()}）；
+     * 入口埋点应传入从 {@code traceparent} 提取的远端上下文。</p>
+     *
+     * @param name      Span 名称
+     * @param kind      跨度类型
+     * @param parentCtx 父上下文，可为 null（取当前线程上下文）
+     * @return 已挂当前线程的 Span 作用域；关闭作用域后 Span 仍需调用方 {@code end()}
+     */
+    public io.opentelemetry.context.Scope scopeSpan(String name, SpanKind kind,
+                                                   io.opentelemetry.context.Context parentCtx) {
+        return startScopedSpan(name, kind, parentCtx).makeCurrent();
+    }
+
+    /**
      * 创建并挂入上下文的 Span（scoped）：返回值需 {@code try-with-resources} 关闭作用域，
      * 或在结束时参照 {@link io.opentelemetry.api.trace.Span} 手动结束。
      * <p>未传入父上下文时以当前线程上下文为父（{@code Context.current()}）；
      * 入口埋点应传入从 {@code traceparent} 提取的远端上下文。</p>
+     * <p>本方法只建 Span、不挂作用域；需要作用域语法请用 {@link #scopeSpan}，
+     * 避免「建了 Span 忘了 makeCurrent」导致日志抓不到链路。</p>
      *
      * @param name       Span 名称
      * @param kind       跨度类型

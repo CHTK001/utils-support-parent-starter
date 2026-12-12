@@ -186,6 +186,89 @@ class OtlpExportersTest {
         assertEquals("gzip", derived.compression(), "withEndpoint 必须保留压缩");
     }
 
+    @Test
+    void endpointNormalizationStripsSlashesAndSignalSuffixes() throws Exception {
+        String base = "http://127.0.0.1:4318";
+
+        assertEquals(base + "/v1/traces", OtlpSetting.of(base + "///").tracesEndpoint(),
+                "基础地址尾斜杠必须剥净，不得拼出 //v1/traces");
+        assertEquals(base + "/v1/traces", OtlpSetting.of(base + "/v1/traces/").tracesEndpoint());
+        assertEquals(base + "/v1/logs", OtlpSetting.of(base + "/v1/traces/").logsEndpoint(),
+                "已写 traces 后缀时 logs 端点应换后缀而不是双写");
+        assertEquals(base + "/v1/traces", OtlpSetting.of(base + "/v1/logs").tracesEndpoint(),
+                "已写 logs 后缀时 traces 端点应换后缀而不是双写");
+        assertEquals(base + "/v1/traces", OtlpSetting.of(base + "/v1/traces/v1/logs").tracesEndpoint(),
+                "叠写的双信号后缀必须全部剥掉");
+        assertEquals(base + "/v1/logs", OtlpSetting.of(base + "/v1/traces/v1/logs").logsEndpoint());
+        assertEquals(base + "/v1/logs", OtlpSetting.of(base + "/v1/logs/v1/traces//").logsEndpoint());
+        assertEquals(base + "/v1/traces", OtlpSetting.of(base + "/v1/logs/v1/traces//").tracesEndpoint());
+
+        // 网络口径：带多余斜杠的端点实际请求路径仍是单斜杠 /v1/traces
+        stub = new LocalHttpStub().respond("/v1/traces", 200, "{}");
+        SpanExporter exporter = OtlpExporters.exporter(OtlpSetting.of(stub.base() + "///"));
+        assertTrue(exporter.export(List.of(sampleSpan())).isSuccess(), "归一化后的端点应能正常导出");
+        assertEquals("/v1/traces", stub.lastPath(), "实际请求路径必须是 /v1/traces");
+        assertEquals(1, stub.requests());
+    }
+
+    @Test
+    void spanExporterCountsSuccessesAndFailures() throws Exception {
+        stub = new LocalHttpStub().respond("/v1/traces", 200, "{}");
+        OtlpSpanExporter exporter = (OtlpSpanExporter) OtlpExporters.exporter(new OtlpSetting(stub.base(),
+                OtlpSetting.PROTOCOL_JSON, Map.of(), "", "", "", 5_000L));
+
+        assertEquals("http", exporter.connectorName(), "默认连接器名应可回显");
+        assertTrue(exporter.export(List.of(sampleSpan())).isSuccess());
+        assertEquals(1L, exporter.exportedCount(), "成功一条计一条");
+        assertEquals(0L, exporter.droppedCount());
+        assertEquals(0L, exporter.gzipFallbackCount());
+
+        assertTrue(exporter.export(List.of(sampleSpan(), sampleSpan())).isSuccess());
+        assertEquals(3L, exporter.exportedCount(), "整批成功应按 Span 条数累计");
+
+        // 空集合不计数、不发请求
+        assertTrue(exporter.export(List.of()).isSuccess());
+        assertEquals(3L, exporter.exportedCount());
+        assertEquals(2, stub.requests());
+
+        stub.respond("/v1/traces", 500, "{\"error\":\"boom\"}");
+        assertFalse(exporter.export(List.of(sampleSpan())).isSuccess(), "500 仍必须返回失败");
+        assertEquals(3L, exporter.exportedCount(), "失败不得计入成功");
+        assertEquals(1L, exporter.droppedCount(), "整批失败应按 Span 条数计入丢弃");
+    }
+
+    @Test
+    void logExporterCountsAndGzips() throws Exception {
+        stub = new LocalHttpStub().respond("/v1/logs", 200, "{}");
+        OtlpLogExporter exporter = new OtlpLogExporter(
+                OtlpSetting.of(stub.base(), "", "", "gzip", 5_000L, "http"));
+
+        assertEquals("http", exporter.connectorName());
+        assertTrue(exporter.export(List.of(sampleLog())), "日志导出应成功");
+        assertEquals(1L, exporter.exportedCount(), "成功一条计一条");
+        assertEquals(0L, exporter.droppedCount());
+        assertEquals("gzip", stub.header("Content-Encoding"), "gzip 设置必须生效");
+        byte[] body = stub.lastBodyBytes();
+        assertTrue(body.length > 2 && body[0] == 0x1f && (body[1] & 0xff) == 0x8b,
+                "报文应是真实 gzip 流（1f 8b 魔数）而非明文");
+        assertEquals("/v1/logs", stub.lastPath());
+
+        stub.respond("/v1/logs", 500, "{\"error\":\"boom\"}");
+        assertFalse(exporter.export(List.of(sampleLog())), "500 必须返回失败");
+        assertEquals(1L, exporter.exportedCount(), "失败不得计入成功");
+        assertEquals(1L, exporter.droppedCount(), "失败整批计入丢弃");
+    }
+
+    /**
+     * 一条待导出的日志（真实 record，经真实序列化路径发出）
+     *
+     * @return 日志
+     */
+    private static OtlpLogData sampleLog() {
+        return new OtlpLogData(System.currentTimeMillis(), "INFO", "demo.Logger",
+                "count probe", "", "", "demo", "inst", null, List.of());
+    }
+
     /**
      * 生成真实 SDK Span（经 InMemorySpanExporter 取回 SpanData）
      *

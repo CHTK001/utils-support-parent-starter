@@ -84,6 +84,13 @@ public final class DispatchTaskHandler implements TaskHandler {
         } catch (RuntimeException error) {
             return TaskResult.failed("派发参数非法: " + error.getMessage());
         }
+        // asynctask 侧幂等键优先透传给工作端；派发请求自带幂等键时保留（显式优先）。
+        if (request.idempotencyKey() == null && context.spec().idempotencyKey() != null) {
+            request = new TaskDispatchRequest(request.taskType(), request.payload(), request.tags(),
+                    request.timeoutMs(), request.maxRetries(), request.priority(), request.strategy(),
+                    request.remote(), request.targetNodeId(), request.traceId(),
+                    context.spec().idempotencyKey(), request.waitTimeoutMs());
+        }
         String taskId;
         try {
             taskId = dispatchClient.submit(request);

@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * 进程内日志缓冲：与 OTLP 外发共用同一份记录，供 {@code OtnlEngine.logs()} 就地查询。
  *
- * <p><b>为什么还要留内存一份</b>：OTLP 后端不是必装件（{@code opentelemetry.otlp.endpoint}
+ * <p><b>为什么还要留内存一份</b>：OTLP 后端不是必装件（{@code plugin.logger.opentelemetry.endpoint}
  * 常常为空），但「在链路详情里看到这条链路上的日志」必须在没有后端时也成立。因此采集到的
  * 记录先进这个有界缓冲，再异步外发；缓冲满了丢最旧的，绝不阻塞业务线程、不把堆撑爆。</p>
  *

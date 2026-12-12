@@ -20,9 +20,8 @@ import lombok.extern.slf4j.Slf4j;
  *       （调用方回落内存导出器，装配期不抛错）。</li>
  * </ul>
  * <p>
- * 配置绑定在 Spring 层 {@code spring-support-apm-opentelemetry-starter} 的
- * {@code plugin.otlp.*}（{@code OtlpProperties}），由 {@code OpenTelemetryApmAutoConfiguration}
- * 注入到 {@code OpenTelemetryClient}；本模块不读配置。
+ * 配置绑定在 Spring 层 {@code spring-support-logger-opentelemetry-starter} 的
+ * {@code plugin.logger.opentelemetry.*}，注入到 {@code OpenTelemetryClient}；本模块不读配置。
  * </p>
  *
  * @author CH

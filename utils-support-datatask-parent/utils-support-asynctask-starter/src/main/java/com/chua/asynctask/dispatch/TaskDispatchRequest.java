@@ -13,17 +13,18 @@ import java.util.Map;
  * <p>只描述「派发什么、派到哪、等多久」，不持有执行器与传输：
  * 具体走本机还是远端由 {@link TaskDispatchClient} 决定。</p>
  *
- * @param taskType     目标工作端执行器类型（对应 {@code TaskExecutor.taskType()}）
- * @param payload      业务负载（任意文本，通常为 JSON）
- * @param tags         节点能力标签，按标签匹配工作端
- * @param timeoutMs    工作端执行超时（毫秒）
- * @param maxRetries   失败最大重试次数
- * @param priority     派发优先级
- * @param strategy     多节点选择策略
- * @param remote       是否允许路由到远端节点（{@code false} 时只有显式目标/标签才走远端）
- * @param targetNodeId 指定工作端节点标识，空表示按标签/策略选择
- * @param traceId      链路标识，空由客户端生成
- * @param waitTimeoutMs 等待结果的超时（毫秒），只影响客户端等待，不影响工作端执行
+ * @param taskType       目标工作端执行器类型（对应 {@code TaskExecutor.taskType()}）
+ * @param payload        业务负载（任意文本，通常为 JSON）
+ * @param tags           节点能力标签，按标签匹配工作端
+ * @param timeoutMs      工作端执行超时（毫秒）
+ * @param maxRetries     失败最大重试次数
+ * @param priority       派发优先级
+ * @param strategy       多节点选择策略
+ * @param remote         是否允许路由到远端节点（{@code false} 时只有显式目标/标签才走远端）
+ * @param targetNodeId   指定工作端节点标识，空表示按标签/策略选择
+ * @param traceId        链路标识，空由客户端生成
+ * @param idempotencyKey 幂等键：发布端重试复用同键，工作端先查同键已有任务再决定是否新建，避免重复建任务
+ * @param waitTimeoutMs  等待结果的超时（毫秒），只影响客户端等待，不影响工作端执行
  * @since 4.0.0.51
  * @author CH
  */
@@ -38,6 +39,7 @@ public record TaskDispatchRequest(
         boolean remote,
         String targetNodeId,
         String traceId,
+        String idempotencyKey,
         long waitTimeoutMs) {
 
     /**
@@ -56,7 +58,30 @@ public record TaskDispatchRequest(
         strategy = strategy == null ? DispatchStrategy.ROUND : strategy;
         targetNodeId = blankToNull(targetNodeId);
         traceId = blankToNull(traceId);
+        idempotencyKey = blankToNull(idempotencyKey);
         waitTimeoutMs = waitTimeoutMs > 0 ? waitTimeoutMs : timeoutMs;
+    }
+
+    /**
+     * 兼容构造器（无幂等键）。
+     *
+     * @param taskType      执行器类型
+     * @param payload       业务负载
+     * @param tags          节点标签
+     * @param timeoutMs     执行超时
+     * @param maxRetries    最大重试次数
+     * @param priority      优先级
+     * @param strategy      多节点选择策略
+     * @param remote        是否允许路由到远端
+     * @param targetNodeId  指定工作端节点标识
+     * @param traceId       链路标识
+     * @param waitTimeoutMs 等待超时
+     */
+    public TaskDispatchRequest(String taskType, String payload, Map<String, String> tags, long timeoutMs,
+                               int maxRetries, TaskPriority priority, DispatchStrategy strategy, boolean remote,
+                               String targetNodeId, String traceId, long waitTimeoutMs) {
+        this(taskType, payload, tags, timeoutMs, maxRetries, priority, strategy, remote, targetNodeId, traceId,
+                null, waitTimeoutMs);
     }
 
     /**
@@ -105,6 +130,7 @@ public record TaskDispatchRequest(
                 booleanOf(map.get("remote")),
                 firstNonBlank(stringOf(map.get("targetNodeId")), stringOf(map.get("nodeId"))),
                 stringOf(map.get("traceId")),
+                firstNonBlank(stringOf(map.get("idempotencyKey")), stringOf(map.get("idempotentKey"))),
                 longOf(map.get("waitTimeoutMs"), 0L));
     }
 
@@ -267,6 +293,11 @@ public record TaskDispatchRequest(
         private String traceId;
 
         /**
+         * 幂等键
+         */
+        private String idempotencyKey;
+
+        /**
          * 等待超时
          */
         private long waitTimeoutMs;
@@ -380,6 +411,17 @@ public record TaskDispatchRequest(
         }
 
         /**
+         * 设置幂等键（发布端重试复用同键，工作端据此去重）。
+         *
+         * @param value 键
+         * @return 构造器
+         */
+        public Builder idempotencyKey(String value) {
+            this.idempotencyKey = value;
+            return this;
+        }
+
+        /**
          * 设置等待超时。
          *
          * @param value 毫秒
@@ -397,7 +439,7 @@ public record TaskDispatchRequest(
          */
         public TaskDispatchRequest build() {
             return new TaskDispatchRequest(taskType, payload, tags, timeoutMs, maxRetries,
-                    priority, strategy, remote, targetNodeId, traceId, waitTimeoutMs);
+                    priority, strategy, remote, targetNodeId, traceId, idempotencyKey, waitTimeoutMs);
         }
     }
 }

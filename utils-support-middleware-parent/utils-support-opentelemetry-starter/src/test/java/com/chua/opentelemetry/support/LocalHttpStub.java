@@ -111,6 +111,10 @@ public final class LocalHttpStub implements AutoCloseable {
         return new String(lastBody.get(), StandardCharsets.UTF_8);
     }
 
+    public byte[] lastBodyBytes() {
+        return lastBody.get();
+    }
+
     @Override
     public void close() {
         server.stop(0);

@@ -43,6 +43,11 @@ public final class LocalTaskDispatchClient implements TaskDispatchClient {
      */
     private final ConcurrentMap<String, TaskDispatchResult> pushedResults = new ConcurrentHashMap<>();
 
+    /**
+     * 幂等键 → 已受理任务标识（发布端重试复用同键时直接返回，不重复建任务）。
+     */
+    private final ConcurrentMap<String, String> idempotentTaskIds = new ConcurrentHashMap<>();
+
     private final TaskStateListener completionListener = new TaskStateListener() {
         @Override
         public void onCompleted(TaskResult<?> result) {
@@ -90,6 +95,16 @@ public final class LocalTaskDispatchClient implements TaskDispatchClient {
      */
     @Override
     public String submit(TaskDispatchRequest request) {
+        String idempotencyKey = request.idempotencyKey();
+        // 先查后建：同幂等键已有任务直接返回原 taskId（仍在受理/运行/已完成都算已受理），
+        // 避免发布端超时重试重复建任务。键按「类型 + 幂等键」隔离，不同类型互不干扰。
+        String scopeKey = idempotencyKey == null ? null : request.taskType() + ":" + idempotencyKey;
+        if (scopeKey != null) {
+            String existing = idempotentTaskIds.get(scopeKey);
+            if (existing != null) {
+                return existing;
+            }
+        }
         String taskId = TaskIdGenerator.generateId(nodeId);
         Task<String> task = Task.<String>builder()
                 .taskId(taskId)
@@ -102,19 +117,34 @@ public final class LocalTaskDispatchClient implements TaskDispatchClient {
                 .priority(request.priority())
                 .sourceNodeId(nodeId)
                 .build();
-        taskManager.addTask(task, new com.chua.common.support.taskdistribution.task.TaskCallback() {
-            @Override
-            public void onResult(com.chua.common.support.taskdistribution.task.TaskResult<?> result) {
-                if (result == null || result.getTaskId() == null) {
-                    return;
-                }
-                pushedResults.put(result.getTaskId(),
-                        TaskDispatchResult.of(result.getTaskId(),
-                                result.isSuccess() ? TaskStatus.SUCCESS : TaskStatus.FAILED,
-                                result, result.getDurationMs()));
+        // 占位抢占：并发同键只有一个建任务，失败者读回胜者标识。
+        if (scopeKey != null) {
+            String winner = idempotentTaskIds.putIfAbsent(scopeKey, taskId);
+            if (winner != null) {
+                return winner;
             }
-        });
-        dispatcherProvider.receive(task);
+        }
+        try {
+            taskManager.addTask(task, new com.chua.common.support.taskdistribution.task.TaskCallback() {
+                @Override
+                public void onResult(com.chua.common.support.taskdistribution.task.TaskResult<?> result) {
+                    if (result == null || result.getTaskId() == null) {
+                        return;
+                    }
+                    pushedResults.put(result.getTaskId(),
+                            TaskDispatchResult.of(result.getTaskId(),
+                                    result.isSuccess() ? TaskStatus.SUCCESS : TaskStatus.FAILED,
+                                    result, result.getDurationMs()));
+                }
+            });
+            dispatcherProvider.receive(task);
+        } catch (RuntimeException error) {
+            // 建任务失败释放幂等占位，允许发布端按同键重试。
+            if (scopeKey != null) {
+                idempotentTaskIds.remove(scopeKey, taskId);
+            }
+            throw error;
+        }
         return taskId;
     }
 

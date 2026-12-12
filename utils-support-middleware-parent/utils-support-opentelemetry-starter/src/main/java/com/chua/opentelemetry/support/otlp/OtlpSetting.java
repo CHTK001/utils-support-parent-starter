@@ -10,7 +10,7 @@ import java.util.Objects;
  * OTLP 导出设置（不可变）。
  * <p>
  * 只描述「把 Span 送到哪里、怎么认证」，不持有 SDK 对象，便于
- * {@code plugin.otlp.*} 配置绑定后转成实例交给 {@link OtlpExporters}。
+ * {@code plugin.logger.opentelemetry.*} 配置绑定后转成实例交给 {@link OtlpExporters}。
  * </p>
  * <h3>端点口径</h3>
  * <ul>
@@ -139,36 +139,56 @@ public record OtlpSetting(String endpoint,
     }
 
     /**
-     * 规整后的 traces 端点
+     * 规整后的 traces 端点。
+     * <p>先剥尾部多余斜杠，再剥可能误写的另一信号后缀（{@code /v1/logs}），
+     * 最后按目标信号补全——避免出现 {@code //v1/traces} 或 {@code /v1/traces/v1/logs} 双写。</p>
      *
      * @return 以 {@code /v1/traces} 结尾的地址
      */
     public String tracesEndpoint() {
-        String url = endpoint;
-        while (url.endsWith("/")) {
-            url = url.substring(0, url.length() - 1);
-        }
-        return url.endsWith(TRACES_PATH) ? url : url + TRACES_PATH;
+        String url = stripBase(endpoint);
+        return url + TRACES_PATH;
     }
 
     /**
      * 规整后的 logs 端点。
      *
-     * <p>与 {@link #tracesEndpoint()} 同口径：写基础地址时补 {@code /v1/logs}，
-     * 已写全信号路径的原样使用。日志与链路共用同一个 OTLP 接收端，才能在同一后端里
-     * 按 traceId 把两者关联起来。</p>
+     * <p>与 {@link #tracesEndpoint()} 同口径：先剥尾斜杠与另一信号后缀，再补 {@code /v1/logs}。
+     * 日志与链路共用同一个 OTLP 接收端，才能在同一后端里按 traceId 把两者关联起来。</p>
      *
      * @return 以 {@code /v1/logs} 结尾的地址
      */
     public String logsEndpoint() {
-        String url = endpoint;
-        while (url.endsWith("/")) {
-            url = url.substring(0, url.length() - 1);
+        return stripBase(endpoint) + LOGS_PATH;
+    }
+
+    /**
+     * 剥掉尾部斜杠与已写的任一 OTLP 信号后缀，得到纯基址。
+     *
+     * @param url 原始端点，可空
+     * @return 基址（可空串）
+     */
+    private static String stripBase(String url) {
+        String base = url == null ? "" : url;
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
         }
-        if (url.endsWith(TRACES_PATH)) {
-            url = url.substring(0, url.length() - TRACES_PATH.length());
+        // 循环剥可能叠写的两个信号后缀，避免 /v1/traces/v1/logs 这类双写残留
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            if (base.endsWith(TRACES_PATH)) {
+                base = base.substring(0, base.length() - TRACES_PATH.length());
+                changed = true;
+            } else if (base.endsWith(LOGS_PATH)) {
+                base = base.substring(0, base.length() - LOGS_PATH.length());
+                changed = true;
+            }
+            while (base.endsWith("/")) {
+                base = base.substring(0, base.length() - 1);
+            }
         }
-        return url.endsWith(LOGS_PATH) ? url : url + LOGS_PATH;
+        return base;
     }
 
     /**

@@ -15,6 +15,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.zip.GZIPOutputStream;
 
 /**
@@ -59,6 +60,21 @@ public final class OtlpLogExporter {
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     /**
+     * 成功导出条数（按日志条计数）
+     */
+    private final LongAdder exported = new LongAdder();
+
+    /**
+     * 失败丢弃条数（按日志条计数；整批失败时整批计入）
+     */
+    private final LongAdder dropped = new LongAdder();
+
+    /**
+     * gzip 压缩失败回落明文次数
+     */
+    private final LongAdder gzipFallback = new LongAdder();
+
+    /**
      * 创建导出器。
      *
      * @param setting 设置
@@ -93,15 +109,28 @@ public final class OtlpLogExporter {
         if (closed.get() || logs == null || logs.isEmpty()) {
             return false;
         }
+        int count = logs.size();
         try {
-            byte[] body = compress(OtlpLogSerializer.serialize(logs));
+            byte[] raw = OtlpLogSerializer.serialize(logs);
+            byte[] body = raw;
+            boolean gzipped = false;
+            if (setting.gzip()) {
+                try {
+                    body = compress(raw);
+                    gzipped = true;
+                } catch (Throwable e) {
+                    log.warn("[OTLP] 日志 gzip 压缩失败回落明文 endpoint={}: {}", setting.logsEndpoint(), e.toString());
+                    gzipFallback.increment();
+                    body = raw;
+                }
+            }
             Map<String, Object> metadata = new LinkedHashMap<>();
             metadata.put("uri", LOGS_PATH);
             metadata.put("method", HttpMethod.POST.name());
             metadata.put("contentType", "application/json");
             Map<String, String> headers = new LinkedHashMap<>(setting.resolvedHeaders());
             headers.remove("Content-Type");
-            if (setting.gzip()) {
+            if (gzipped) {
                 headers.put("Content-Encoding", "gzip");
             }
             if (!headers.isEmpty()) {
@@ -113,18 +142,59 @@ public final class OtlpLogExporter {
                     .block(Duration.ofMillis(setting.timeoutMs()));
             if (response == null) {
                 log.warn("[OTLP] 日志导出无响应 endpoint={}", setting.logsEndpoint());
+                dropped.add(count);
                 return false;
             }
             Object status = response.metadata().get("status");
             boolean ok = status instanceof Number number && number.intValue() >= 200 && number.intValue() < 300;
-            if (!ok) {
+            if (ok) {
+                exported.add(count);
+            } else {
                 log.warn("[OTLP] 日志导出失败 status={} endpoint={}", status, setting.logsEndpoint());
+                dropped.add(count);
             }
             return ok;
         } catch (Throwable e) {
             log.warn("[OTLP] 日志导出异常 endpoint={}: {}", setting.logsEndpoint(), e.toString());
+            dropped.add(count);
             return false;
         }
+    }
+
+    /**
+     * 成功导出条数（按日志条计数）。
+     *
+     * @return 条数
+     */
+    public long exportedCount() {
+        return exported.sum();
+    }
+
+    /**
+     * 失败丢弃条数（按日志条计数）。
+     *
+     * @return 条数
+     */
+    public long droppedCount() {
+        return dropped.sum();
+    }
+
+    /**
+     * gzip 压缩失败回落明文次数。
+     *
+     * @return 次数
+     */
+    public long gzipFallbackCount() {
+        return gzipFallback.sum();
+    }
+
+    /**
+     * 实际使用的连接器名。
+     *
+     * @return 连接器名
+     */
+    public String connectorName() {
+        return setting.connector();
     }
 
     /**

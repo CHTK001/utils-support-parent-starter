@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.zip.GZIPOutputStream;
 
 /**
@@ -72,6 +73,21 @@ public final class OtlpSpanExporter implements SpanExporter {
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     /**
+     * 成功导出条数（按 Span 计数，与 {@code OtlpLogBridge.exportedCount()} 同口径：日志条数）
+     */
+    private final LongAdder exported = new LongAdder();
+
+    /**
+     * 失败丢弃条数（按 Span 计数；整批失败时整批计入）
+     */
+    private final LongAdder dropped = new LongAdder();
+
+    /**
+     * gzip 压缩失败回落明文次数
+     */
+    private final LongAdder gzipFallback = new LongAdder();
+
+    /**
      * 创建导出器
      *
      * @param setting 设置
@@ -114,8 +130,22 @@ public final class OtlpSpanExporter implements SpanExporter {
             return CompletableResultCode.ofSuccess();
         }
         CompletableResultCode result = new CompletableResultCode();
+        int count = spans.size();
         try {
-            byte[] body = compress(OtlpJsonSerializer.serialize(spans));
+            byte[] raw = OtlpJsonSerializer.serialize(spans);
+            byte[] body = raw;
+            boolean gzipped = false;
+            if (setting.gzip()) {
+                try {
+                    body = compress(raw);
+                    gzipped = true;
+                } catch (Throwable e) {
+                    // 压缩失败回落明文：整批丢弃更糟，回落一次并计数，后续仍走正常发送。
+                    log.warn("[OTLP] gzip 压缩失败回落明文 endpoint={}: {}", setting.tracesEndpoint(), e.toString());
+                    gzipFallback.increment();
+                    body = raw;
+                }
+            }
             Map<String, Object> metadata = new LinkedHashMap<>();
             metadata.put("uri", TRACES_PATH);
             metadata.put("method", HttpMethod.POST.name());
@@ -123,7 +153,7 @@ public final class OtlpSpanExporter implements SpanExporter {
             Map<String, String> headers = new LinkedHashMap<>(setting.resolvedHeaders());
             // 内容类型由连接器按 metadata 统一设置，避免重复头
             headers.remove("Content-Type");
-            if (setting.gzip()) {
+            if (gzipped) {
                 headers.put("Content-Encoding", "gzip");
             }
             if (!headers.isEmpty()) {
@@ -135,20 +165,60 @@ public final class OtlpSpanExporter implements SpanExporter {
                     .block(Duration.ofMillis(setting.timeoutMs()));
             if (response == null) {
                 log.warn("[OTLP] 导出无响应 endpoint={}", setting.tracesEndpoint());
+                dropped.add(count);
                 result.fail();
             } else if (isSuccess(response.metadata().get("status"))) {
+                exported.add(count);
                 result.succeed();
             } else {
                 log.warn("[OTLP] 导出失败 status={} endpoint={} body={}",
                         response.metadata().get("status"), setting.tracesEndpoint(),
                         truncate(response.payload()));
+                dropped.add(count);
                 result.fail();
             }
         } catch (Throwable e) {
             log.warn("[OTLP] 导出异常 endpoint={}: {}", setting.tracesEndpoint(), e.toString());
+            dropped.add(count);
             result.failExceptionally(e);
         }
         return result;
+    }
+
+    /**
+     * 成功导出条数（按 Span 计数）。
+     *
+     * @return 条数
+     */
+    public long exportedCount() {
+        return exported.sum();
+    }
+
+    /**
+     * 失败丢弃条数（按 Span 计数）。
+     *
+     * @return 条数
+     */
+    public long droppedCount() {
+        return dropped.sum();
+    }
+
+    /**
+     * gzip 压缩失败回落明文次数。
+     *
+     * @return 次数
+     */
+    public long gzipFallbackCount() {
+        return gzipFallback.sum();
+    }
+
+    /**
+     * 实际使用的连接器名（配置名或回落后的 http），便于状态回显与拼写排查。
+     *
+     * @return 连接器名
+     */
+    public String connectorName() {
+        return setting.connector();
     }
 
     @Override
