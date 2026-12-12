@@ -652,7 +652,9 @@ public interface ChatClient extends AutoCloseable, PooledObjectClient<ChatClient
      */
     default void chat(String prompt, Consumer<ChatResponse> consumer,
                       Runnable onComplete, Consumer<Throwable> onError, ChatCall call) {
-        if (call != null && call.isFinished()) return;
+        if (call != null && call.isFinished()) {
+            return;
+        }
         Thread worker = Thread.currentThread();
         var invoking = new java.util.concurrent.atomic.AtomicBoolean(true);
         if (call != null) call.onCancel(() -> { if (invoking.get()) worker.interrupt(); });
@@ -717,7 +719,9 @@ public interface ChatClient extends AutoCloseable, PooledObjectClient<ChatClient
         CompletableFuture<ChatSyncResponse> result = new CompletableFuture<>();
         Thread worker = Thread.ofVirtual().unstarted(() -> {
             try {
-                if (result.isCancelled()) return;
+                if (result.isCancelled()) {
+                    return;
+                }
                 result.complete(chatSyncWithResponse(prompt));
             } catch (Throwable failure) { result.completeExceptionally(failure); }
         });

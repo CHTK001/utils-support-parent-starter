@@ -516,15 +516,23 @@ public final class OpencodeProjectConfig {
             applyMcp(root, v2);
             applyPermissions(root);
             applySkillSelection(root, v2);
-            if (defaultModel != null) root.put("model", defaultModel);
-            if (defaultAgent != null) root.put("default_agent", defaultAgent);
-            if (compactionAuto != null) childObject(root, "compaction").put("auto", compactionAuto.booleanValue());
+            if (defaultModel != null) {
+                root.put("model", defaultModel);
+            }
+            if (defaultAgent != null) {
+                root.put("default_agent", defaultAgent);
+            }
+            if (compactionAuto != null) {
+                childObject(root, "compaction").put("auto", compactionAuto.booleanValue());
+            }
             applySkills(root, v2);
             if (StringUtils.isNotBlank(instructions)) {
                 // Native instructions support inline file substitution; the runtime
                 // consumes this value while the user's AGENTS.md stays untouched.
                 String primary = defaultAgent;
-                if (primary == null && !agents.isEmpty()) primary = agents.keySet().iterator().next();
+                if (primary == null && !agents.isEmpty()) {
+                    primary = agents.keySet().iterator().next();
+                }
                 if (primary != null) {
                     ObjectNode agent = childObject(childObject(root, v2 ? "agents" : "agent"), primary);
                     String promptKey = v2 ? "system" : "prompt";
@@ -543,20 +551,26 @@ public final class OpencodeProjectConfig {
     private void enforceManagedPermissions(ObjectNode root, boolean v2) {
         ObjectNode agentsNode = childObject(root, v2 ? "agents" : "agent");
         agentsNode.properties().forEach(item -> {
-            if (!(item.getValue() instanceof ObjectNode agent)) return;
+            if (!(item.getValue() instanceof ObjectNode agent)) {
+                return;
+            }
             ObjectNode agentPermissions = childObject(agent, "permission");
             permissions.forEach((action, effect) -> {
                 agentPermissions.put(action, effect);
                 if (agent.get("tools") instanceof ObjectNode tools && !PERMISSION_ALLOW.equals(effect)) {
                     tools.remove(action);
-                    if ("bash".equals(action)) tools.remove("shell");
+                    if ("bash".equals(action)) {
+                        tools.remove("shell");
+                    }
                 }
             });
             if (v2 && !permissions.isEmpty()) {
                 ArrayNode rules = mapper.createArrayNode();
                 if (agent.get("permissions") instanceof ArrayNode oldRules) {
                     for (JsonNode rule : oldRules) {
-                        if (!permissions.containsKey(rule.path("action").asText())) rules.add(rule);
+                        if (!permissions.containsKey(rule.path("action").asText())) {
+                            rules.add(rule);
+                        }
                     }
                 }
                 permissions.forEach((action, effect) -> rules.addObject()

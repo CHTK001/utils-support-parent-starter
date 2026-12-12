@@ -479,7 +479,9 @@ final class CliAgentProtocol {
             return fallback;
         }
         String sanitized = message;
-        for (String credential : credentials) sanitized = sanitized.replace(credential, PrivacyUtils.hidePassword(credential));
+        for (String credential : credentials) {
+            sanitized = sanitized.replace(credential, PrivacyUtils.hidePassword(credential));
+        }
         String oneLine = sanitized.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
                 .replace('\u2028', ' ').replace('\u2029', ' ').trim();
         int detailLimit = MAX_FAILURE_CHARS - prefix.length();

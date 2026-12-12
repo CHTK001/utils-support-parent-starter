@@ -38,8 +38,16 @@ public class JdkCompiler implements Compiler {
      */
     @Override
     public Class<?> doCompile(String name, String source) throws Throwable {
-        // 使用当前线程的上下文类加载器创建动态编译器实例
-        DynamicCompiler dynamicCompiler = new DynamicCompiler(Thread.currentThread().getContextClassLoader());
+        return doCompile(name, source, Thread.currentThread().getContextClassLoader());
+    }
+
+    @Override
+    public Class<?> doCompile(String name, String source, ClassLoader parentClassLoader) throws Throwable {
+        // 使用指定的父类加载器创建动态编译器实例（为 null 时取上下文类加载器）
+        ClassLoader parent = parentClassLoader != null
+                ? parentClassLoader
+                : Thread.currentThread().getContextClassLoader();
+        DynamicCompiler dynamicCompiler = new DynamicCompiler(parent);
         // 添加待编译的源文件
         dynamicCompiler.addSource(name, source);
         // 执行编译构建过程，返回编译生成的类映射表
@@ -50,6 +58,11 @@ public class JdkCompiler implements Compiler {
         }
         // 返回编译生成的第一个类（通常只有一个）
         return build.values().iterator().next();
+    }
+
+    @Override
+    public boolean supportsClassLoader() {
+        return true;
     }
 
     /**

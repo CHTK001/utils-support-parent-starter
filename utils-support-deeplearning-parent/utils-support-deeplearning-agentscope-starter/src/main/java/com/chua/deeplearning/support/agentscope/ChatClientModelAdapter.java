@@ -150,7 +150,9 @@ public class ChatClientModelAdapter implements Model {
                 var output = new java.util.concurrent.atomic.AtomicBoolean();
                 return streamWithTools(messages, tools, fallbackSystemPrompt, options, output)
                     .onErrorResume(e -> {
-                        if (output.get() || LocalCapacityException.isLocal(e)) return Flux.error(e);
+                        if (output.get() || LocalCapacityException.isLocal(e)) {
+                            return Flux.error(e);
+                        }
                         log.warn("[ChatClientModelAdapter] 原生工具流式失败，降级文本流式: {}", e.getMessage(), e);
                         return streamText(fallbackHistory, fallbackPrompt, tools, fallbackSystemPrompt);
                     });
@@ -184,7 +186,9 @@ public class ChatClientModelAdapter implements Model {
             var terminal = new java.util.concurrent.atomic.AtomicBoolean();
             sink.onCancel(call::cancel);
             try {
-                if (sink.isCancelled()) return;
+                if (sink.isCancelled()) {
+                    return;
+                }
                 String sessionId = "agentscope-" + modelName + "-" + UUID.randomUUID().toString().substring(0, 8);
                 chatClient.newChat();
                 chatClient.session(sessionId);
@@ -219,7 +223,9 @@ public class ChatClientModelAdapter implements Model {
                             }
                         }
                         case STOP -> {
-                            if (!terminal.compareAndSet(false, true)) return;
+                            if (!terminal.compareAndSet(false, true)) {
+                                return;
+                            }
                             call.close();
                             sink.next(ChatResponse.builder()
                                     .content(List.of())
@@ -229,7 +235,9 @@ public class ChatClientModelAdapter implements Model {
                             sink.complete();
                         }
                         case ERROR -> {
-                            if (!terminal.compareAndSet(false, true)) return;
+                            if (!terminal.compareAndSet(false, true)) {
+                                return;
+                            }
                             RuntimeException failure = new RuntimeException(
                                     resp.getErrorMessage() != null ? resp.getErrorMessage() : "stream error");
                             call.fail(failure);
@@ -239,16 +247,22 @@ public class ChatClientModelAdapter implements Model {
                         default -> throw new IllegalStateException("未预期的取值: " + resp.getState());
                     }
                 }, () -> {
-                    if (!terminal.compareAndSet(false, true)) return;
+                    if (!terminal.compareAndSet(false, true)) {
+                        return;
+                    }
                     call.close();
                     sink.complete();
                 }, failure -> {
                     call.fail(failure);
-                    if (terminal.compareAndSet(false, true) && !sink.isCancelled()) sink.error(failure);
+                    if (terminal.compareAndSet(false, true) && !sink.isCancelled()) {
+                        sink.error(failure);
+                    }
                 }, call);
             } catch (Exception e) {
                 call.fail(e);
-                if (terminal.compareAndSet(false, true) && !sink.isCancelled()) sink.error(e);
+                if (terminal.compareAndSet(false, true) && !sink.isCancelled()) {
+                    sink.error(e);
+                }
             }
         }, reactor.core.publisher.FluxSink.OverflowStrategy.BUFFER);
     }
@@ -273,18 +287,28 @@ public class ChatClientModelAdapter implements Model {
             Thread worker = Thread.currentThread();
             var running = new java.util.concurrent.atomic.AtomicBoolean(true);
             sink.onCancel(() -> {
-                if (running.get()) worker.interrupt();
+                if (running.get()) {
+                    worker.interrupt();
+                }
                 ChatCall call = current.get();
-                if (call != null) call.cancel();
+                if (call != null) {
+                    call.cancel();
+                }
             });
             ChatCall call = null;
             OpenAIClient sdk = null;
             try {
-                if (sink.isCancelled()) return;
+                if (sink.isCancelled()) {
+                    return;
+                }
                 call = chatClient.openCall();
                 current.set(call);
-                if (sink.isCancelled()) call.cancel();
-                if (call.isFinished()) return;
+                if (sink.isCancelled()) {
+                    call.cancel();
+                }
+                if (call.isFinished()) {
+                    return;
+                }
                 ChatCompletionCreateParams params = buildToolParams(messages, tools, systemPrompt, options, call.client());
                 sdk = getOpenAiClient(call.client());
                 OpenAIClient transport = sdk;
@@ -292,12 +316,16 @@ public class ChatClientModelAdapter implements Model {
                 try (com.openai.core.http.StreamResponse<ChatCompletionChunk> stream =
                              sdk.chat().completions().createStreaming(params)) {
                 call.onCancel(stream::close);
-                if (call.isFinished()) return;
+                if (call.isFinished()) {
+                    return;
+                }
                 Map<Integer, ToolCallAcc> accumulators = Wraps.linkedMap();
                 final ChatUsage[] usage = {null};
 
                 stream.stream().forEach(chunk -> {
-                    if (sink.isCancelled()) throw new java.util.concurrent.CancellationException();
+                    if (sink.isCancelled()) {
+                        throw new java.util.concurrent.CancellationException();
+                    }
                     chunk.usage().ifPresent(u -> usage[0] = toAgentscopeUsage(u));
                     for (var choice : chunk.choices()) {
                         var delta = choice.delta();
@@ -318,7 +346,9 @@ public class ChatClientModelAdapter implements Model {
                             }
                         });
                         delta.toolCalls().ifPresent(list -> {
-                            if (!list.isEmpty()) output.set(true);
+                            if (!list.isEmpty()) {
+                                output.set(true);
+                            }
                             for (var tc : list) {
                                 int idx = (int) tc.index();
                                 ToolCallAcc acc = accumulators.computeIfAbsent(idx, k -> new ToolCallAcc());
@@ -359,11 +389,17 @@ public class ChatClientModelAdapter implements Model {
                 call.close();
                 sink.complete();
             } catch (Exception e) {
-                if (call != null) call.fail(e);
-                if (!sink.isCancelled()) sink.error(e);
+                if (call != null) {
+                    call.fail(e);
+                }
+                if (!sink.isCancelled()) {
+                    sink.error(e);
+                }
             } finally {
                 running.set(false);
-                if (sdk != null) sdk.close();
+                if (sdk != null) {
+                    sdk.close();
+                }
             }
         }, reactor.core.publisher.FluxSink.OverflowStrategy.BUFFER);
     }
@@ -388,7 +424,9 @@ public class ChatClientModelAdapter implements Model {
             var terminal = new java.util.concurrent.atomic.AtomicBoolean();
             sink.onCancel(call::cancel);
             try {
-                if (sink.isCancelled()) return;
+                if (sink.isCancelled()) {
+                    return;
+                }
                 Prepared prepared = prepare(messages);
                 chatClient.newChat();
                 chatClient.session("agentscope-" + modelName + "-" + UUID.randomUUID().toString().substring(0, 8));
@@ -422,14 +460,18 @@ public class ChatClientModelAdapter implements Model {
                             }
                         }
                         case STOP -> {
-                            if (!terminal.compareAndSet(false, true)) return;
+                            if (!terminal.compareAndSet(false, true)) {
+                                return;
+                            }
                             call.close();
                             usage[0] = toAgentscopeUsage(resp.getUsage());
                             sink.next(toolResponse(accumulators, usage[0]));
                             sink.complete();
                         }
                         case ERROR -> {
-                            if (!terminal.compareAndSet(false, true)) return;
+                            if (!terminal.compareAndSet(false, true)) {
+                                return;
+                            }
                             RuntimeException failure = new RuntimeException(
                                     resp.getErrorMessage() != null ? resp.getErrorMessage() : "stream error");
                             call.fail(failure);
@@ -438,17 +480,23 @@ public class ChatClientModelAdapter implements Model {
                         default -> throw new IllegalStateException("未预期的取值: " + resp.getState());
                     }
                 }, () -> {
-                    if (!terminal.compareAndSet(false, true)) return;
+                    if (!terminal.compareAndSet(false, true)) {
+                        return;
+                    }
                     call.close();
                     sink.next(toolResponse(accumulators, usage[0]));
                     sink.complete();
                 }, failure -> {
                     call.fail(failure);
-                    if (terminal.compareAndSet(false, true) && !sink.isCancelled()) sink.error(failure);
+                    if (terminal.compareAndSet(false, true) && !sink.isCancelled()) {
+                        sink.error(failure);
+                    }
                 }, call);
             } catch (Exception e) {
                 call.fail(e);
-                if (terminal.compareAndSet(false, true) && !sink.isCancelled()) sink.error(e);
+                if (terminal.compareAndSet(false, true) && !sink.isCancelled()) {
+                    sink.error(e);
+                }
             }
         }, reactor.core.publisher.FluxSink.OverflowStrategy.BUFFER);
     }
@@ -529,7 +577,9 @@ public class ChatClientModelAdapter implements Model {
      * @param options 生成选项
      */
     private void applyOptions(GenerateOptions options) {
-        if (options == null) return;
+        if (options == null) {
+            return;
+        }
         Integer maxTokens = options.getMaxTokens() != null ? options.getMaxTokens() : options.getMaxCompletionTokens();
         if (maxTokens != null && maxTokens > 0) {
             chatClient.maxTokens(maxTokens);
@@ -556,11 +606,19 @@ public class ChatClientModelAdapter implements Model {
      */
     private static void mergeToolCalls(Map<Integer, ToolCallAcc> accumulators, List<ChatToolCallData> calls) {
         for (ChatToolCallData data : calls) {
-            if (data == null) continue;
+            if (data == null) {
+                continue;
+            }
             ToolCallAcc acc = accumulators.computeIfAbsent((int) data.getIndex(), key -> new ToolCallAcc());
-            if (StringUtils.isNotBlank(data.getId())) acc.id = data.getId();
-            if (StringUtils.isNotBlank(data.getName())) acc.name = data.getName();
-            if (StringUtils.isNotEmpty(data.getArguments())) acc.args += data.getArguments();
+            if (StringUtils.isNotBlank(data.getId())) {
+                acc.id = data.getId();
+            }
+            if (StringUtils.isNotBlank(data.getName())) {
+                acc.name = data.getName();
+            }
+            if (StringUtils.isNotEmpty(data.getArguments())) {
+                acc.args += data.getArguments();
+            }
         }
     }
 
@@ -596,7 +654,9 @@ public class ChatClientModelAdapter implements Model {
      * @return 映射
      */
     private static Map<String, Object> parseJsonStatic(String json) {
-        if (StringUtils.isBlank(json)) return Collections.emptyMap();
+        if (StringUtils.isBlank(json)) {
+            return Collections.emptyMap();
+        }
         try {
             return new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, Map.class);
         } catch (Exception ignored) {

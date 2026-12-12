@@ -28,6 +28,16 @@ public class AsmCompiler implements Compiler {
 
     @Override
     public Class<?> doCompile(String name, String source) throws Throwable {
+        return doCompile(name, source, Thread.currentThread().getContextClassLoader());
+    }
+
+    @Override
+    public boolean supportsClassLoader() {
+        return true;
+    }
+
+    @Override
+    public Class<?> doCompile(String name, String source, ClassLoader parentClassLoader) throws Throwable {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             throw new IllegalStateException("No system Java compiler available");
@@ -36,7 +46,9 @@ public class AsmCompiler implements Compiler {
         var collector = new DiagnosticCollector<JavaFileObject>();
         StandardJavaFileManager stdFileManager = compiler.getStandardFileManager(null, null, null);
 
-        InMemoryClassLoader classLoader = new InMemoryClassLoader(Thread.currentThread().getContextClassLoader());
+        InMemoryClassLoader classLoader = new InMemoryClassLoader(parentClassLoader != null
+                ? parentClassLoader
+                : Thread.currentThread().getContextClassLoader());
         InMemoryFileManager fileManager = new InMemoryFileManager(stdFileManager, classLoader);
 
         List<JavaFileObject> sources = Wraps.list();

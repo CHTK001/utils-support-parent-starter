@@ -28,15 +28,21 @@ public final class ChatCall implements AutoCloseable {
         boolean run;
         synchronized (cancellation) {
             run = cancelled;
-            if (!run && !finished.get()) cancellation.add(action);
+            if (!run && !finished.get()) {
+                cancellation.add(action);
+            }
         }
-        if (run) action.run();
+        if (run) {
+            action.run();
+        }
     }
     /** Cancel once; transport shutdown precedes release. */
     public void cancel() {
         List<Runnable> actions;
         synchronized (cancellation) {
-            if (!finished.compareAndSet(false, true)) return;
+            if (!finished.compareAndSet(false, true)) {
+                return;
+            }
             cancelled = true;
             actions = List.copyOf(cancellation);
             cancellation.clear();

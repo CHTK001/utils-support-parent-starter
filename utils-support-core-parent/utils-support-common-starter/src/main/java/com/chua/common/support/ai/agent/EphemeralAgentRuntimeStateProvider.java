@@ -48,7 +48,9 @@ public class EphemeralAgentRuntimeStateProvider implements AgentRuntimeStateProv
     @Override
     public synchronized State open(String namespace) throws IOException {
         AgentRuntimeStateProvider.requireNamespace(namespace);
-        if (closed) throw new IllegalStateException("Native runtime state is closed");
+        if (closed) {
+            throw new IllegalStateException("Native runtime state is closed");
+        }
         if (root == null) {
             temporaryParent = Path.of(System.getProperty("java.io.tmpdir")).toRealPath();
             root = Files.createTempDirectory(temporaryParent, "chua-agent-state-").toAbsolutePath().normalize();
@@ -77,9 +79,15 @@ public class EphemeralAgentRuntimeStateProvider implements AgentRuntimeStateProv
             public void saveSessionId(String sessionId) {
                 String canonical = AgentRuntimeStateProvider.requireSessionId(sessionId);
                 synchronized (EphemeralAgentRuntimeStateProvider.this) {
-                    if (closed) throw new IllegalStateException("Native runtime state is closed");
-                    if (canonical == null) sessions.remove(namespace);
-                    else sessions.put(namespace, canonical);
+                    if (closed) {
+                        throw new IllegalStateException("Native runtime state is closed");
+                    }
+                    if (canonical == null) {
+                        sessions.remove(namespace);
+                    }
+                    else {
+                        sessions.put(namespace, canonical);
+                    }
                 }
             }
         };
@@ -94,10 +102,14 @@ public class EphemeralAgentRuntimeStateProvider implements AgentRuntimeStateProv
      */
     @Override
     public synchronized void close() throws IOException {
-        if (closed) return;
+        if (closed) {
+            return;
+        }
         closed = true;
         sessions.clear();
-        if (root == null || !Files.exists(root, LinkOption.NOFOLLOW_LINKS)) return;
+        if (root == null || !Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
         if (temporaryParent == null || root.equals(temporaryParent) || !root.getParent().equals(temporaryParent)
                 || !root.getFileName().toString().startsWith("chua-agent-state-")
                 || Files.isSymbolicLink(root)) {

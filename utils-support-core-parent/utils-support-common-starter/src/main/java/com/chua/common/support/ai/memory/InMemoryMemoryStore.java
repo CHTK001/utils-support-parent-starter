@@ -40,7 +40,9 @@ public final class InMemoryMemoryStore implements MemoryStore {
         Objects.requireNonNull(entry, "记忆条目不能为 null");
         String id = entry.id() == null ? UUID.randomUUID().toString() : entry.id();
         String content = entry.content();
-        if (content != null && content.length() > maxContentLength) content = content.substring(0, maxContentLength);
+        if (content != null && content.length() > maxContentLength) {
+            content = content.substring(0, maxContentLength);
+        }
         entries.put(id, entry.toBuilder().id(id).content(content)
                 .createdAt(entry.createdAt() == 0 ? System.currentTimeMillis() : entry.createdAt()).build());
         while (entries.size() > maxEntries) {
@@ -53,7 +55,9 @@ public final class InMemoryMemoryStore implements MemoryStore {
     /** @param keyword 关键词，空值检索全部 @param limit 上限 @return 独立列表 */
     @Override
     public synchronized List<MemoryEntry> search(String keyword, int limit) {
-        if (limit < 0) throw new IllegalArgumentException("检索上限不能为负");
+        if (limit < 0) {
+            throw new IllegalArgumentException("检索上限不能为负");
+        }
         String needle = keyword == null ? "" : keyword.toLowerCase(Locale.ROOT);
         return entries.values().stream()
                 .filter(entry -> needle.isBlank() || (entry.content() != null
@@ -66,7 +70,9 @@ public final class InMemoryMemoryStore implements MemoryStore {
     /** @param type 类型 @param limit 上限 @return 最新条目优先的列表 */
     @Override
     public synchronized List<MemoryEntry> listByType(String type, int limit) {
-        if (limit < 0) throw new IllegalArgumentException("检索上限不能为负");
+        if (limit < 0) {
+            throw new IllegalArgumentException("检索上限不能为负");
+        }
         return entries.values().stream().filter(entry -> Objects.equals(type, entry.type()))
                 .sorted(NEWEST).limit(limit).toList();
     }

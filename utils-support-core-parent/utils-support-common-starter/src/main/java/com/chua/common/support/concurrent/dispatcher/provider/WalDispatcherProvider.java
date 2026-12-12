@@ -481,15 +481,40 @@ public class WalDispatcherProvider extends AbstractDispatcherProvider implements
         }
 
         /**
-         * 关闭 WAL 日志，释放文件通道。
+         * 关闭 WAL 日志，释放内存映射与文件通道。
+         * <p>
+         * Windows 下 {@code MappedByteBuffer} 只要还映射着，文件就删不掉（含 @TempDir 清理），
+         * 只关 {@code FileChannel} 不够，必须先主动 {@code invokeCleaner} 解除映射——
+         * 与 {@code SimpleWalLog.unmapMmap()} 同口径（{@code Unsafe.invokeCleaner} 无 ReflectUtils 替代）。
+         * </p>
          */
         void close() {
+            // 先解除 mmap，再关通道；顺序反了文件删不掉（Windows 文件锁定）
+            try {
+                if (mappedBuf != null && UNMAP != null) {
+                    UNMAP.invoke(null, mappedBuf);
+                }
+            } catch (Exception ignored) {
+                // 解映射失败只记日志，通道仍走 try 关闭；文件删除由调用方重试兜底。
+            }
             try {
                 if (channel != null) {
                     channel.close();
                 }
             } catch (Exception e) {
                 log.debug("[wal] 关闭 WAL 文件通道失败，已忽略: {}", e.getMessage());
+            }
+        }
+
+        /** {@code sun.misc.Unsafe.invokeCleaner(ByteBuffer)}，与 SimpleWalLog 同口径静态取法。 */
+        private static final java.lang.reflect.Method UNMAP = resolveUnmap();
+
+        private static java.lang.reflect.Method resolveUnmap() {
+            try {
+                Class<?> unsafeCls = Class.forName("sun.misc.Unsafe");
+                return unsafeCls.getMethod("invokeCleaner", java.nio.ByteBuffer.class);
+            } catch (Exception e) {
+                return null;
             }
         }
     }

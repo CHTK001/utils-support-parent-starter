@@ -42,7 +42,9 @@ public final class NativeCommandRunner {
                     return candidate;
                 }
                 Path nested = binDir.resolve("bin").resolve(string);
-                if (!Files.isRegularFile(nested, new LinkOption[0]) || !Files.isExecutable(nested)) continue;
+                if (!Files.isRegularFile(nested, new LinkOption[0]) || !Files.isExecutable(nested)) {
+                    continue;
+                }
                 return nested;
             }
         }
@@ -50,10 +52,14 @@ public final class NativeCommandRunner {
             return null;
         }
         for (String entry : path.split(File.pathSeparator)) {
-            if (entry == null || entry.isBlank()) continue;
+            if (entry == null || entry.isBlank()) {
+                continue;
+            }
             for (String string : names) {
                 Path candidate = Path.of(entry, new String[0]).resolve(string);
-                if (!Files.isRegularFile(candidate, new LinkOption[0]) || !Files.isExecutable(candidate)) continue;
+                if (!Files.isRegularFile(candidate, new LinkOption[0]) || !Files.isExecutable(candidate)) {
+                    continue;
+                }
                 return candidate;
             }
         }
@@ -109,7 +115,9 @@ public final class NativeCommandRunner {
             char[] buffer = new char[4096];
             while ((read = reader.read(buffer)) >= 0) {
                 out.append(buffer, 0, read);
-                if (out.length() <= 131072) continue;
+                if (out.length() <= 131072) {
+                    continue;
+                }
                 out.delete(0, out.length() - 65536);
             }
         }

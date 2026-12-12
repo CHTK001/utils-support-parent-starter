@@ -191,6 +191,31 @@ public class MemorySqlParser {
 
     /**
      * 期望语句已到末尾：尾随未识别内容必须拒绝（静默忽略会悄悄漏语义）。
+     *
+     * @param ts 词法流
+     * @throws IllegalArgumentException 还有未消费令牌时抛出
+     */
+    private static void expectEnd(TokenStream ts) {
+        if (!ts.eof()) {
+            throw new IllegalArgumentException("无法解析的 SQL 尾部: " + ts.peek());
+        }
+    }
+
+    /**
+     * 读取非负整数（LIMIT / OFFSET 专用）：负数在标准 SQL 里非法，
+     * 若放行会被 evaluate 截断逻辑误算成全表。
+     *
+     * @param ts     词法流
+     * @param clause 条款名（用于报错）
+     * @return 非负整数
+     */
+    private static int consumeNonNegativeInt(TokenStream ts, String clause) {
+        int value = consumeInt(ts);
+        if (value < 0) {
+            throw new IllegalArgumentException(clause + " 不能为负数: " + value);
+        }
+        return value;
+    }
 
     /* ==================== 表达式树：优先级递归下降 ==================== */
 
@@ -234,8 +259,32 @@ public class MemorySqlParser {
             consume(ts, ")");
             return inner;
         }
-        boolean negated = matchKeyword(ts, "NOT");
+        if (matchKeyword(ts, "NOT")) {
+            // 两种 NOT 形态按其后令牌区分：
+            // NOT (expr)：标准 SQL 的括号取反，括号已消费则直接取反内层；
+            // NOT <列名> ...：列级否定（NOT BETWEEN / NOT IN / NOT LIKE / NOT 比较），
+            // 词法流不支持回退，故先窥探下一令牌是 '(' 才走括号分支。
+            if ("(".equals(ts.peek())) {
+                ts.next();
+                Node inner = parseOr(ts);
+                consume(ts, ")");
+                return new NotNode(inner);
+            }
+            ColumnNode notCol = new ColumnNode(consumeIdentifier(ts));
+            return new NotNode(parseColumnPredicate(ts, notCol));
+        }
         ColumnNode col = new ColumnNode(consumeIdentifier(ts));
+        return parseColumnPredicate(ts, col);
+    }
+
+    /**
+     * 解析单个列谓词：IS [NOT] NULL / [NOT] BETWEEN / [NOT] IN / [NOT] LIKE / 比较运算。
+     *
+     * @param ts  词法流
+     * @param col 列节点
+     * @return 谓词节点
+     */
+    private Node parseColumnPredicate(TokenStream ts, ColumnNode col) {
         Node result;
         if (matchKeyword(ts, "IS")) {
             boolean notNull = matchKeyword(ts, "NOT");
@@ -246,6 +295,8 @@ public class MemorySqlParser {
             expectKeyword(ts, "AND");
             Object hi = consumeValueOrParam(ts);
             result = new BetweenNode(col, lo, hi);
+        } else if (matchKeyword(ts, "NOT")) {
+            result = parseNotPredicate(ts, col);
         } else if (matchKeyword(ts, "IN")) {
             consume(ts, "(");
             List<Object> values = Wraps.list();
@@ -261,7 +312,42 @@ public class MemorySqlParser {
             Object rhs = consumeValueOrParam(ts);
             result = new BinaryNode(op, col, new LiteralNode(rhs));
         }
-        return negated ? new NotNode(result) : result;
+        return result;
+    }
+
+    /**
+     * 解析 {@code 列 NOT IN / NOT LIKE / NOT BETWEEN}（标准 SQL 的否定谓词形态）。
+     *
+     * <p>此时前面已消费列名与第一个 NOT；取反在求值层实现（{@link NotNode}），
+     * NULL 行的取反语义与正向谓词一致：正向为 unknown（不命中）时，标准 SQL 中
+     * {@code NOT (unknown)} 仍为 unknown，因此 NULL 行不会被否定谓词命中。</p>
+     *
+     * @param ts  词法流
+     * @param col 列节点
+     * @return 取反后的谓词
+     */
+    private Node parseNotPredicate(TokenStream ts, ColumnNode col) {
+        if (matchKeyword(ts, "IN")) {
+            consume(ts, "(");
+            List<Object> values = Wraps.list();
+            if (!match(ts, ")")) {
+                do {
+                    values.add(consumeValueOrParam(ts));
+                } while (match(ts, ","));
+                consume(ts, ")");
+            }
+            return new NotNode(new InNode(col, values));
+        }
+        if (matchKeyword(ts, "LIKE")) {
+            return new NotNode(new LikeNode(col, consumeValueOrParam(ts)));
+        }
+        if (matchKeyword(ts, "BETWEEN")) {
+            Object lo = consumeValueOrParam(ts);
+            expectKeyword(ts, "AND");
+            Object hi = consumeValueOrParam(ts);
+            return new NotNode(new BetweenNode(col, lo, hi));
+        }
+        throw new IllegalArgumentException("不支持的 NOT 谓词，后接: " + (ts.eof() ? "<EOF>" : ts.peek()));
     }
 
     /* ==================== DML ==================== */

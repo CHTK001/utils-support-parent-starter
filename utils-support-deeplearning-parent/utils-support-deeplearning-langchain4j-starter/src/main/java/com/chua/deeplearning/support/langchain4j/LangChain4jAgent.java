@@ -2882,7 +2882,9 @@ public class LangChain4jAgent implements Agent {
             }
             config = MemoryConfig.builder().build();
         }
-        if (!config.isEnabled()) return null;
+        if (!config.isEnabled()) {
+            return null;
+        }
         String workspace = config.getWorkspace();
         String stateRoot = StringUtils.isNotBlank(workspacePath) ? workspacePath
                 : runtimeStateProvider != null && runtimeState() != null

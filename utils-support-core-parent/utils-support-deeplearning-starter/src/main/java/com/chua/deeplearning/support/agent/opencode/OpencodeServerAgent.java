@@ -1008,7 +1008,9 @@ public class OpencodeServerAgent implements Agent {
         if (runtimeStateLease != null || activeTurn != null) {
             throw new IllegalStateException("Cannot replace OpenCode state after native initialization");
         }
-        if (closed) throw new IllegalStateException("Agent is closed");
+        if (closed) {
+            throw new IllegalStateException("Agent is closed");
+        }
         runtimeStateProvider = provider == null ? ownedRuntimeState : provider;
         return this;
     }
@@ -1841,7 +1843,9 @@ public class OpencodeServerAgent implements Agent {
 
     @Override
     public void close() {
-        if (closed) return;
+        if (closed) {
+            return;
+        }
         closed = true;
         Turn turn = activeTurn;
         if (turn != null) {
@@ -2266,7 +2270,9 @@ public class OpencodeServerAgent implements Agent {
         boolean selectedExists = false;
         String selected = effectiveAgentName();
         for (JsonNode agent : agents) {
-            if (selected == null || selected.equals(agent.path("id").asText())) selectedExists = true;
+            if (selected == null || selected.equals(agent.path("id").asText())) {
+                selectedExists = true;
+            }
             JsonNode permissions = agent.path("permissions");
             int guard = -1;
             for (int index = 0; index < permissions.size(); index++) {
@@ -2275,7 +2281,9 @@ public class OpencodeServerAgent implements Agent {
                         && "*".equals(rule.path("resource").asText())
                         && expected.equals(rule.path("effect").asText())) guard = index;
             }
-            if (guard < 0) throw new IllegalStateException("项目工具权限与托管配置冲突，请检查 Agent 配置");
+            if (guard < 0) {
+                throw new IllegalStateException("项目工具权限与托管配置冲突，请检查 Agent 配置");
+            }
             for (int index = guard + 1; index < permissions.size(); index++) {
                 JsonNode rule = permissions.get(index);
                 String action = rule.path("action").asText();
@@ -2287,7 +2295,9 @@ public class OpencodeServerAgent implements Agent {
                 }
             }
         }
-        if (!selectedExists) throw new IllegalStateException("运行环境未加载所选 Agent，请检查 Agent 配置");
+        if (!selectedExists) {
+            throw new IllegalStateException("运行环境未加载所选 Agent，请检查 Agent 配置");
+        }
     }
 
     /** Native plugin discovery can complete after health becomes ready; wait without sending a prompt. */
@@ -2297,7 +2307,9 @@ public class OpencodeServerAgent implements Agent {
         do {
             JsonNode response = client.getJson("/api/agent");
             agents = response.isArray() ? response : response.path("data");
-            if (agents.isArray() && !agents.isEmpty()) return agents;
+            if (agents.isArray() && !agents.isEmpty()) {
+                return agents;
+            }
             try {
                 Thread.sleep(100L);
             } catch (InterruptedException interrupted) {
@@ -2628,13 +2640,17 @@ public class OpencodeServerAgent implements Agent {
             throw new IllegalStateException("OpenCode requires an existing explicit Agent workspace");
         }
         Path path = Paths.get(value).toAbsolutePath().normalize();
-        if (!Files.isDirectory(path)) throw new IllegalStateException("OpenCode workspace does not exist");
+        if (!Files.isDirectory(path)) {
+            throw new IllegalStateException("OpenCode workspace does not exist");
+        }
         return path;
     }
 
     /** Selects only a namespace; the host decides where native files are retained. */
     private synchronized void attachRuntimeState(Path workspacePath, String configuration) {
-        if (closed) throw new IllegalStateException("Agent is closed");
+        if (closed) {
+            throw new IllegalStateException("Agent is closed");
+        }
         String configurationKey = DigestUtils.sha256(com.chua.common.support.lang.json.Json.toJson(
                 List.of(configuration, new java.util.TreeMap<>(providerCredentials))));
         if (runtimeResource != null && !configurationKey.equals(runtimeConfigurationKey)) {
@@ -2647,7 +2663,9 @@ public class OpencodeServerAgent implements Agent {
                         StringUtils.isBlank(sessionId) ? ephemeralSession : sessionId));
                 runtimeStateLease = runtimeStateProvider.open(DigestUtils.sha256(identity));
                 Path directory = runtimeStateLease.directory().toAbsolutePath().normalize();
-                if (!Files.isDirectory(directory)) throw new IllegalStateException("OpenCode state directory must exist");
+                if (!Files.isDirectory(directory)) {
+                    throw new IllegalStateException("OpenCode state directory must exist");
+                }
                 Path resourceDirectory = PathContainment.requireUnaliased(directory, directory.resolve(configurationKey));
                 runtimeResource = runtimeStateLease.acquireResource(configurationKey, NativeRuntime.class,
                         () -> new NativeRuntime(resourceDirectory, workspacePath, configuration, providerCredentials));
@@ -2676,7 +2694,9 @@ public class OpencodeServerAgent implements Agent {
             log.debug("[opencode] native resource retention unavailable during shutdown", failure);
         } finally {
             try {
-                if (runtimeResource != null) runtimeResource.close();
+                if (runtimeResource != null) {
+                    runtimeResource.close();
+                }
             } catch (IOException | RuntimeException failure) {
                 log.debug("[opencode] native resource release failed", failure);
             }
@@ -2688,7 +2708,9 @@ public class OpencodeServerAgent implements Agent {
         pendingQuestionIds = new ConcurrentHashMap<>();
         pendingFormFields = new ConcurrentHashMap<>();
         try {
-            if (runtimeStateLease != null) runtimeStateLease.close();
+            if (runtimeStateLease != null) {
+                runtimeStateLease.close();
+            }
         } catch (IOException | RuntimeException failure) { log.debug("[opencode] state lease close failed", failure); }
         runtimeStateLease = null;
         try { ownedRuntimeState.close(); }
@@ -2714,7 +2736,9 @@ public class OpencodeServerAgent implements Agent {
     /** Forgets native waits after a terminal result or cancellation, never after a pause. */
     private void clearPendingRequests() {
         NativeRuntime runtime = nativeRuntime;
-        if (runtime != null) runtime.clearPendingRequests();
+        if (runtime != null) {
+            runtime.clearPendingRequests();
+        }
     }
 
     /** Host-retainable native process and opaque waiting metadata, never a platform session store. */
@@ -2737,7 +2761,9 @@ public class OpencodeServerAgent implements Agent {
             try {
                 lockChannel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                 lock = lockChannel.tryLock();
-                if (lock == null) throw new IOException("This OpenCode session already has an active runtime");
+                if (lock == null) {
+                    throw new IOException("This OpenCode session already has an active runtime");
+                }
                 server.configure(directory, workspace, configuration);
                 credentials.forEach(server::providerCredential);
             } catch (IOException | RuntimeException failure) {
@@ -2764,10 +2790,14 @@ public class OpencodeServerAgent implements Agent {
             server.shutdown();
             clearPendingRequests();
             try {
-                if (lock != null) lock.release();
+                if (lock != null) {
+                    lock.release();
+                }
             } finally {
                 lock = null;
-                if (lockChannel != null) lockChannel.close();
+                if (lockChannel != null) {
+                    lockChannel.close();
+                }
                 lockChannel = null;
             }
         }
@@ -3212,7 +3242,9 @@ public class OpencodeServerAgent implements Agent {
                 : OpencodeProjectConfig.PERMISSION_DENY);
         // Built-ins also participate in delegation and must receive the same final guard.
         for (String builtIn : List.of("build", "plan", "general", "explore", "compaction", "title", "summary")) {
-            if (!specs.containsKey(builtIn)) config.agent(OpencodeProjectConfig.AgentSpec.modelOnly(builtIn, null));
+            if (!specs.containsKey(builtIn)) {
+                config.agent(OpencodeProjectConfig.AgentSpec.modelOnly(builtIn, null));
+            }
         }
         for (String discovered : discoveredAgents) {
             if (!discovered.isBlank() && !specs.containsKey(discovered)) {
@@ -3295,7 +3327,9 @@ public class OpencodeServerAgent implements Agent {
             return;
         }
         String apiKey = setting != null ? setting.getAppKey() : null;
-        if (StringUtils.isNotBlank(apiKey)) providerCredentials.put(providerId, apiKey.trim());
+        if (StringUtils.isNotBlank(apiKey)) {
+            providerCredentials.put(providerId, apiKey.trim());
+        }
         if (StringUtils.isBlank(baseUrl)) {
             return;
         }
@@ -3360,7 +3394,9 @@ public class OpencodeServerAgent implements Agent {
         }
         Map<String, String> permissions = new LinkedHashMap<>();
         permissions.put("*", OpencodeProjectConfig.PERMISSION_ALLOW);
-        if (def != null && def.isPlanning()) permissions.putAll(planPermissions());
+        if (def != null && def.isPlanning()) {
+            permissions.putAll(planPermissions());
+        }
         return new OpencodeProjectConfig.AgentSpec(name, OpencodeProjectConfig.MODE_PRIMARY,
                 description, prompt, steps > 0 ? steps : null, resolvedModelId(client), permissions,
                 toolsOverride());

@@ -108,7 +108,9 @@ public class FileMemoryStore implements MemoryStore {
     @Override
     public List<MemoryEntry> search(String keyword, int limit) {
         requireLimit(limit);
-        if (limit == 0) return List.of();
+        if (limit == 0) {
+            return List.of();
+        }
         if (StringUtils.isBlank(keyword)) {
             return listAll(limit);
         }
@@ -127,7 +129,9 @@ public class FileMemoryStore implements MemoryStore {
     @Override
     public List<MemoryEntry> listByType(String type, int limit) {
         requireLimit(limit);
-        if (limit == 0) return List.of();
+        if (limit == 0) {
+            return List.of();
+        }
         return listAll(Integer.MAX_VALUE).stream()
                 .filter(e -> Objects.equals(type, e.getType()))
                 .sorted(Comparator.comparing(MemoryEntry::createdAt, Comparator.reverseOrder()))
@@ -196,16 +200,22 @@ public class FileMemoryStore implements MemoryStore {
         try {
             String json = Files.readString(Paths.get(backupPath));
             List<?> list = Json.fromJson(json, List.class);
-            if (list == null) throw new IllegalArgumentException("记忆备份必须是条目列表");
+            if (list == null) {
+                throw new IllegalArgumentException("记忆备份必须是条目列表");
+            }
             List<MemoryEntry> entries = Wraps.list();
             for (Object value : list) {
-                if (!(value instanceof Map<?, ?>)) throw new IllegalArgumentException("记忆备份包含无效条目");
+                if (!(value instanceof Map<?, ?>)) {
+                    throw new IllegalArgumentException("记忆备份包含无效条目");
+                }
                 MemoryEntry entry = prepareEntry(Json.fromJson(Json.toJson(value), MemoryEntry.class));
                 entryPath(entry.id());
                 entries.add(entry);
             }
             // 全批身份与路径通过校验后才开始写入，避免恶意后续条目造成部分恢复。
-            for (MemoryEntry entry : entries) save(entry);
+            for (MemoryEntry entry : entries) {
+                save(entry);
+            }
         } catch (IOException e) {
             throw new RuntimeException("恢复记忆失败", e);
         }
@@ -219,7 +229,9 @@ public class FileMemoryStore implements MemoryStore {
     private List<MemoryEntry> listAll(int limit) {
         List<MemoryEntry> result = Wraps.list();
         requireLimit(limit);
-        if (limit == 0) return result;
+        if (limit == 0) {
+            return result;
+        }
         try (Stream<Path> files = Files.list(checkedDirectory())) {
             files.filter(this::isEntryFile)
                     .sorted(Comparator.comparing(this::lastModified, Comparator.reverseOrder()))
@@ -229,7 +241,9 @@ public class FileMemoryStore implements MemoryStore {
                             String json = new String(input.readAllBytes(), StandardCharsets.UTF_8);
                             MemoryEntry entry = Json.fromJson(json, MemoryEntry.class);
                             if (entry != null) {
-                                if (entry.id() != null) requireId(entry.id());
+                                if (entry.id() != null) {
+                                    requireId(entry.id());
+                                }
                                 result.add(entry);
                             }
                         } catch (Exception e) {
@@ -301,7 +315,9 @@ public class FileMemoryStore implements MemoryStore {
                 return;
             } catch (AccessDeniedException busy) {
                 // Windows 的短暂读取句柄可能阻止原子替换；保留完整旧文件并有界重试。
-                if (attempt >= 8) throw busy;
+                if (attempt >= 8) {
+                    throw busy;
+                }
                 try {
                     Thread.sleep(5L);
                 } catch (InterruptedException interrupted) {
@@ -338,7 +354,9 @@ public class FileMemoryStore implements MemoryStore {
 
     /** @param file 枚举到的路径 @return 只接受安全身份对应的普通 JSON 文件 */
     private boolean isEntryFile(Path file) {
-        if (!file.getFileName().toString().endsWith(".json")) return false;
+        if (!file.getFileName().toString().endsWith(".json")) {
+            return false;
+        }
         try {
             return Files.isRegularFile(entryPath(idFromPath(file)), LinkOption.NOFOLLOW_LINKS);
         } catch (IOException | IllegalArgumentException | SecurityException e) {
@@ -373,6 +391,8 @@ public class FileMemoryStore implements MemoryStore {
 
     /** @param limit 检索上限 @throws IllegalArgumentException 负数与其它存储适配器保持一致 */
     private static void requireLimit(int limit) {
-        if (limit < 0) throw new IllegalArgumentException("检索上限不能为负");
+        if (limit < 0) {
+            throw new IllegalArgumentException("检索上限不能为负");
+        }
     }
 }

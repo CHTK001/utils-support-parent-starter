@@ -204,8 +204,12 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
         environment.put("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
         if (channel.endpoint() != null && !channel.endpoint().isBlank()) {
             String base = channel.endpoint();
-            while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
-            if (base.endsWith("/v1")) base = base.substring(0, base.length() - 3);
+            while (base.endsWith("/")) {
+                base = base.substring(0, base.length() - 1);
+            }
+            if (base.endsWith("/v1")) {
+                base = base.substring(0, base.length() - 3);
+            }
             environment.put("ANTHROPIC_BASE_URL", base);
         }
         return environment;
@@ -214,7 +218,9 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
     /** @param channel selected channel @throws UnsupportedOperationException when native authentication cannot express the override */
     private void requireNativeAuthentication(Channel channel) {
         String header = authenticationHeader(channel);
-        if (header == null) return;
+        if (header == null) {
+            return;
+        }
         String value = channel.headers().get(header);
         if (!("x-api-key".equalsIgnoreCase(header) && value != null && !value.isBlank())
                 && !("Authorization".equalsIgnoreCase(header) && value != null
@@ -225,8 +231,12 @@ public final class ClaudeCodeAgent extends AbstractCliAgent {
 
     /** @param channel selected channel @return authentication override with explicit extra-header precedence */
     private String authenticationHeader(Channel channel) {
-        if (channel.authHeader() != null) return channel.authHeader();
-        if (channel.headers().containsKey("Authorization")) return "Authorization";
+        if (channel.authHeader() != null) {
+            return channel.authHeader();
+        }
+        if (channel.headers().containsKey("Authorization")) {
+            return "Authorization";
+        }
         return channel.headers().containsKey("X-Api-Key") ? "X-Api-Key" : null;
     }
 

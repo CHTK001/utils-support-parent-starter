@@ -112,7 +112,54 @@ final class MemorySqlAst {
 
         @Override
         boolean eval(Object row, ParamProvider p) {
+            // 标准三值逻辑：NOT(unknown)=unknown。
+            // 子谓词对 NULL 返回 false（unknown 的近似表达），不能简单取反成 true，
+            // 否则 age IS NULL 的行会被 NOT age > 18 误选进来。
+            if (involvesNull(child, row, p)) {
+                return false;
+            }
             return !child.eval(row, p);
+        }
+
+        private static boolean involvesNull(Node node, Object row, ParamProvider p) {
+            if (node instanceof BinaryNode b) {
+                return value(b.left, row, p) == null || value(b.right, row, p) == null;
+            }
+            if (node instanceof BetweenNode b) {
+                return RowAccessor.value(row, b.col.name()) == null
+                        || LiteralNode.unwrap(b.lo, new ResetParamProvider(p)) == null;
+            }
+            if (node instanceof InNode n) {
+                if (RowAccessor.value(row, n.col.name()) == null) {
+                    return true;
+                }
+                // IN 列表含 NULL 时未命中也是 unknown，但取反语义上仍应排除
+                for (Object candidate : n.values) {
+                    if (LiteralNode.unwrap(candidate, new ResetParamProvider(p)) == null) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (node instanceof LikeNode l) {
+                return RowAccessor.value(row, l.col.name()) == null
+                        || LiteralNode.unwrap(l.pattern, new ResetParamProvider(p)) == null;
+            }
+            return false;
+        }
+
+        /** 每次取参时重置游标，避免探测与正式求值抢参数。 */
+        private static final class ResetParamProvider implements ParamProvider {
+            private final ParamProvider delegate;
+
+            private ResetParamProvider(ParamProvider delegate) {
+                this.delegate = delegate;
+            }
+
+            @Override
+            public Object next() {
+                return delegate.next();
+            }
         }
     }
 
@@ -504,7 +551,54 @@ final class MemorySqlAst {
             for (Object r : filtered.subList(fromIdx, toIdx)) {
                 projected.add(project(r));
             }
+            if (distinct) {
+                return distinctRows(projected);
+            }
             return projected;
+        }
+
+        /**
+         * DISTINCT 去重（保持首次出现顺序，值按等于语义：数值走 {@link MemorySqlAst#compare}，
+         * 其余按 {@code equals}。标准 SQL 中 NULL 互为同值，只保留一份）。
+         *
+         * @param rows 投影结果
+         * @return 去重后的行
+         */
+        private static List<Map<String, Object>> distinctRows(List<Map<String, Object>> rows) {
+            List<Map<String, Object>> out = Wraps.list();
+            for (Map<String, Object> row : rows) {
+                boolean seen = false;
+                for (Map<String, Object> kept : out) {
+                    if (rowsEqual(kept, row)) {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (!seen) {
+                    out.add(row);
+                }
+            }
+            return out;
+        }
+
+        private static boolean rowsEqual(Map<String, Object> a, Map<String, Object> b) {
+            if (a.size() != b.size()) {
+                return false;
+            }
+            for (Map.Entry<String, Object> e : a.entrySet()) {
+                Object av = e.getValue();
+                Object bv = b.get(e.getKey());
+                if (av == null || bv == null) {
+                    if (av != bv) {
+                        return false;
+                    }
+                    continue;
+                }
+                if (compare(av, bv) != 0) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /**

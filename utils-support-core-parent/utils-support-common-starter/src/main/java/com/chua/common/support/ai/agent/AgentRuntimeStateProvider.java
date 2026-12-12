@@ -68,13 +68,17 @@ public interface AgentRuntimeStateProvider {
             return new Resource<>() {
                 @Override
                 public T value() {
-                    if (released.get()) throw new IllegalStateException("Runtime resource lease is closed");
+                    if (released.get()) {
+                        throw new IllegalStateException("Runtime resource lease is closed");
+                    }
                     return value;
                 }
 
                 @Override
                 public void close() throws IOException {
-                    if (!released.compareAndSet(false, true)) return;
+                    if (!released.compareAndSet(false, true)) {
+                        return;
+                    }
                     try {
                         value.close();
                     } catch (IOException failure) {
@@ -136,7 +140,9 @@ public interface AgentRuntimeStateProvider {
      * @return canonical UUID, or null
      */
     static String requireSessionId(String sessionId) {
-        if (sessionId == null) return null;
+        if (sessionId == null) {
+            return null;
+        }
         if (!sessionId.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")) {
             throw new IllegalArgumentException("Native CLI session mapping is invalid");
         }

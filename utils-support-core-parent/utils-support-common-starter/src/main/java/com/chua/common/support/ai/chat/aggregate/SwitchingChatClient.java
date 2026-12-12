@@ -256,7 +256,9 @@ public abstract class SwitchingChatClient implements ChatClient {
      * @return true 表示该成员应暂时避开
      */
     protected boolean isMemberUnavailable(Throwable error) {
-        if (LocalCapacityException.isLocal(error)) return false;
+        if (LocalCapacityException.isLocal(error)) {
+            return false;
+        }
         String msg = error == null || error.getMessage() == null ? "" : error.getMessage().toLowerCase();
         return !(msg.contains("400") || msg.contains("invalid_request") || msg.contains("invalid parameter"));
     }
@@ -320,7 +322,9 @@ public abstract class SwitchingChatClient implements ChatClient {
                 }
             } catch (RuntimeException e) {
                 last = e;
-                if (Thread.currentThread().isInterrupted() || e instanceof java.util.concurrent.CancellationException) throw e;
+                if (Thread.currentThread().isInterrupted() || e instanceof java.util.concurrent.CancellationException) {
+                    throw e;
+                }
                 if (MemberCapacityException.isMember(e)) {
                     // 本地容量：换成员，不把上游当失败、也不冷却
                     log.warn("[{}] 成员 {} 本地容量不足，换下一个", kind(), picked.label());
@@ -390,11 +394,15 @@ public abstract class SwitchingChatClient implements ChatClient {
             this.done = done;
             this.failed = failed;
             root = trackedCall(SwitchingChatClient.this, error -> { });
-            if (external != null) external.onCancel(root::cancel);
+            if (external != null) {
+                external.onCancel(root::cancel);
+            }
         }
 
         private void next(Throwable last) {
-            if (root.isFinished()) return;
+            if (root.isFinished()) {
+                return;
+            }
             if (!announced && attempts > 0) {
                 announced = true;
                 try {
@@ -447,7 +455,9 @@ public abstract class SwitchingChatClient implements ChatClient {
             root.onCancel(attempt::cancel);
             root.onCancel(() -> release(holdGate));
             Consumer<Throwable> error = failure -> {
-                if (!terminal.compareAndSet(false, true) || root.isFinished()) return;
+                if (!terminal.compareAndSet(false, true) || root.isFinished()) {
+                    return;
+                }
                 attempt.fail(failure);
                 if (MemberCapacityException.isMember(failure)) {
                     // 本地容量：换成员，不算上游失败也不冷却
@@ -466,7 +476,9 @@ public abstract class SwitchingChatClient implements ChatClient {
                 }
             };
             Runnable complete = () -> {
-                if (!terminal.compareAndSet(false, true) || root.isFinished()) return;
+                if (!terminal.compareAndSet(false, true) || root.isFinished()) {
+                    return;
+                }
                 attempt.close();
                 root.close();
                 release(holdGate);
@@ -476,11 +488,15 @@ public abstract class SwitchingChatClient implements ChatClient {
             };
             try {
                 picked.client().chat(prompt, response -> {
-                    if (response == null || terminal.get() || root.isFinished()) return;
+                    if (response == null || terminal.get() || root.isFinished()) {
+                        return;
+                    }
                     if (response.getState() == ChatResponse.State.ERROR) {
                         error.accept(new IllegalStateException(response.getErrorMessage()));
                     } else if (response.getState() == ChatResponse.State.STOP) {
-                        if (!terminal.compareAndSet(false, true)) return;
+                        if (!terminal.compareAndSet(false, true)) {
+                            return;
+                        }
                         attempt.close();
                         root.close();
                         release(holdGate);
@@ -513,7 +529,9 @@ public abstract class SwitchingChatClient implements ChatClient {
         Throwable last = null;
         for (int index = 0; index < attempts; index++) {
             SwitchingMember picked = select(pending, "", index);
-            if (picked == null) break;
+            if (picked == null) {
+                break;
+            }
             pending.remove(picked);
             long start = System.currentTimeMillis();
             try {
@@ -522,16 +540,24 @@ public abstract class SwitchingChatClient implements ChatClient {
                 ChatCall call = trackedCall(nested.client(), failure -> {
                     try { nested.fail(failure); }
                     finally {
-                        if (failure == null) onSuccess(picked, "", System.currentTimeMillis() - start);
-                        else if (isMemberUnavailable(failure)) onFailure(picked, "", failure);
+                        if (failure == null) {
+                            onSuccess(picked, "", System.currentTimeMillis() - start);
+                        }
+                        else if (isMemberUnavailable(failure)) {
+                            onFailure(picked, "", failure);
+                        }
                     }
                 });
                 call.onCancel(nested::cancel);
                 return call;
             } catch (RuntimeException failure) {
                 last = failure;
-                if (LocalCapacityException.isCancellation(failure)) throw failure;
-                if (isMemberUnavailable(failure)) onFailure(picked, "", failure);
+                if (LocalCapacityException.isCancellation(failure)) {
+                    throw failure;
+                }
+                if (isMemberUnavailable(failure)) {
+                    onFailure(picked, "", failure);
+                }
             }
         }
         throw new IllegalStateException("[" + kind() + "] 全部成员调用失败", last);
@@ -545,7 +571,9 @@ public abstract class SwitchingChatClient implements ChatClient {
         });
         holder[0] = call;
         activeCalls.add(call);
-        if (closed) call.cancel();
+        if (closed) {
+            call.cancel();
+        }
         return call;
     }
 

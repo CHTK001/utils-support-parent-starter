@@ -1157,9 +1157,9 @@ public class FileEngine extends AbstractEngine {
         Object[] args = params == null ? new Object[0] : params;
         String table = extractTable(sql);
         FileSegmentStore store = storeOfTable(table);
-        List<?> rows = store != null
+        List<Object> rows = new ArrayList<>(store != null
                 ? materialize(resolveMeta(table))
-                : dataStores.getOrDefault(table, Collections.emptyList());
+                : dataStores.getOrDefault(table, Collections.<Object>emptyList()));
         return interceptQuery(sql, args, () -> new MemorySqlParser().executeQuery(sql, rows, args));
     }
 
@@ -1229,7 +1229,7 @@ public class FileEngine extends AbstractEngine {
                 }
                 return affected;
             }
-            List<Object> rows = resolveMutableRows(plan.table());
+            List<Object> rows = new ArrayList<>(resolveMutableRows(plan.table()));
             int affected = MemorySqlAst.executeDml(plan, plist, () -> rows);
             if (affected > 0) {
                 TableMeta meta = resolveMeta(plan.table());

@@ -236,9 +236,9 @@ public class FileEngineSqlStandardTest {
             assertIds(label, engine.querySql("select id from t order by age desc"),
                     List.of("4", "3", "1", "2", "5"));
             assertIds(label, engine.querySql("select id from t order by activated, age"),
-                    List.of("3", "2", "5", "1", "4"));
+                    List.of("3", "5", "2", "1", "4"));
             assertIds(label, engine.querySql("select id from t order by activated desc, age"),
-                    List.of("1", "4", "2", "5", "3"));
+                    List.of("4", "1", "2", "5", "3"));
             assertEquals(List.of("Cara", "Alice", "Bob"),
                     engine.querySql("select name from t where age is not null and name is not null order by age desc limit 3")
                             .stream().map(r -> String.valueOf(r.get("name"))).toList(),

@@ -126,6 +126,20 @@ public class OpenTelemetryClient implements AutoCloseable {
     }
 
     /**
+     * Span 是否只进本进程内存（可本地查询）。
+     * <p>
+     * 构建时指定了 {@code spanProcessor}（OTLP 批量导出）或外部 {@code spanExporter}
+     * 即为传输模式：Span 已离进程，本地 {@link #spans()}/{@link #traces()} 恒为空，
+     * 调用方据此区分「本地无数据（未采样）」与「已外发、去接收端查」。
+     * </p>
+     *
+     * @return 仍在本地内存可查返回 true；已外发返回 false
+     */
+    public boolean locallyQueryable() {
+        return spanExporter != null && !closed.get();
+    }
+
+    /**
      * 获取 OpenTelemetry SDK 实例
      *
      * @return OpenTelemetry 实例

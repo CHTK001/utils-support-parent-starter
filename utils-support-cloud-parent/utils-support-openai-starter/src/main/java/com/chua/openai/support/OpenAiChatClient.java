@@ -1,6 +1,7 @@
 package com.chua.openai.support;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.ai.AiUsage;
 import com.chua.common.support.ai.chat.Attachment;
 import com.chua.common.support.ai.chat.AuthHeaders;
@@ -860,7 +861,10 @@ public class OpenAiChatClient implements ChatClient {
                         if (deltaOpt.isPresent()) {
                             ChatCompletionChunk.Choice.Delta delta = deltaOpt.get();
                             Optional<String> content = delta.content();
-                            String reasoning = extractReasoning(delta._additionalProperties());
+                            @SuppressWarnings("unchecked")
+                            Map<String, JsonValue> deltaExtra = (Map<String, JsonValue>) ReflectUtils.invoke(
+                                    delta, "_additionalProperties", Map.class);
+                            String reasoning = extractReasoning(deltaExtra);
                             if (content.isPresent() || reasoning != null) {
                                 if (firstTokenAt == 0) {
                                     firstTokenAt = System.currentTimeMillis();
@@ -888,7 +892,7 @@ public class OpenAiChatClient implements ChatClient {
                                 List<ChatToolCallData> toolCallData = Wraps.list();
                                 for (ChatCompletionChunk.Choice.Delta.ToolCall raw : rawToolCalls.get()) {
                                     ChatToolCallData.ChatToolCallDataBuilder dataBuilder =
-                                            ChatToolCallData.builder().index(raw.index());
+                                            ChatToolCallData.builder().index(raw.index().map(Long::intValue).orElse(0));
                                     raw.id().ifPresent(dataBuilder::id);
                                     raw.function().ifPresent(fn -> {
                                         fn.name().ifPresent(dataBuilder::name);
@@ -929,7 +933,10 @@ public class OpenAiChatClient implements ChatClient {
                     Optional<ChatCompletionMessage> messageOpt = choice.message();
                     if (messageOpt.isPresent()) {
                         ChatCompletionMessage message = messageOpt.get();
-                        String reasoning = extractReasoning(message._additionalProperties());
+                        @SuppressWarnings("unchecked")
+                        Map<String, JsonValue> messageExtra = (Map<String, JsonValue>) ReflectUtils.invoke(
+                                message, "_additionalProperties", Map.class);
+                        String reasoning = extractReasoning(messageExtra);
                         message.content().ifPresent(content -> consumer.accept(ChatResponse.builder()
                                 .state(ChatResponse.State.STREAMING)
                                 .content(content)
@@ -972,7 +979,10 @@ public class OpenAiChatClient implements ChatClient {
                             .totalTokens(usage.totalTokens().map(Long::intValue).orElse(null))
                             .cacheTokens(extractCacheTokens(usage));
                     // 上游自报花费 / 路由观测单价（中转网关常无价目表，见 AiUsageCostSupport）
-                    AiUsageCostSupport.apply(usageBuilder, usage, completion._additionalProperties(), model);
+                    @SuppressWarnings("unchecked")
+                    Map<String, JsonValue> completionExtra = (Map<String, JsonValue>) ReflectUtils.invoke(
+                            completion, "_additionalProperties", Map.class);
+                    AiUsageCostSupport.apply(usageBuilder, usage, completionExtra, model);
                 }
             }
 

@@ -1,9 +1,17 @@
 package com.chua.asm.support.script;
 
+import com.chua.common.support.lang.script.marker.BeanDefinition;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -11,7 +19,9 @@ import java.util.Set;
  * 最终编译成对象。
  *
  * <p>所有成员都由字符串或 {@link Class} 描述，{@link #source()} 产出的就是一段
- * 可直接编译的完整类源码。入口是 {@link DynamicScriptMarker#create(String)}：</p>
+ * 可直接编译的完整类源码；本类只实现门户 {@link BeanDefinition}，
+ * 调用方经 {@code ServiceProvider} 取 {@code ScriptMarker}（动态标记器）后
+ * {@code create(...)} 取本实现，不直接依赖实现类。入口示例：</p>
  *
  * <pre>{@code
  * Object bean = marker.create("demo.Account")
@@ -57,7 +67,7 @@ import java.util.Set;
  * @author CH
  * @since 4.0.0.53
  */
-public final class ScriptBeanBuilder {
+public final class ScriptBeanBuilder implements BeanDefinition {
 
     /**
      * 字段修饰符（用于从完整声明里剥出类型）
@@ -121,6 +131,21 @@ public final class ScriptBeanBuilder {
     private final List<String> imports = new ArrayList<>();
 
     /**
+     * 父类加载器，null 表示回落标记器默认
+     */
+    private ClassLoader parentClassLoader;
+
+    /**
+     * 接口映射：语义接口 → 动态实现类
+     */
+    private final Map<Class<?>, Class<?>> interfaceMappings = new LinkedHashMap<>();
+
+    /**
+     * 兜底值，null 表示关闭
+     */
+    private Object fallback;
+
+    /**
      * 创建构建器。
      *
      * @param marker    所属标记器
@@ -146,17 +171,45 @@ public final class ScriptBeanBuilder {
     }
 
     /**
-     * 声明一个字段（默认 {@code private}）。
+     * 声明字段：返回字段链式构建器（类型待定，需 {@code withType}，快捷见 {@code string()}）。
      *
-     * @param type 字段类型（可带泛型，如 {@code List<String>}）
      * @param name 字段名
-     * @return 当前构建器
+     * @return 字段构建器
      */
-    public ScriptBeanBuilder field(String type, String name) {
-        FieldModel model = new FieldModel(requireName(name));
-        model.type = requireType(type);
-        fields.add(model);
-        return this;
+    @Override
+    public FieldBuilder field(String name) {
+        return new FieldBuilder(this, addField(name));
+    }
+
+    /**
+     * {@code String} 类型快捷（类级入口，与 {@code .field("name").string()} 等价）。
+     *
+     * @param name 字段名
+     * @return 字段构建器
+     */
+    @Override
+    public FieldBuilder stringField(String name) {
+        return new FieldBuilder(this, addField(name)).withType("String");
+    }
+
+    @Override
+    public FieldBuilder intField(String name) {
+        return new FieldBuilder(this, addField(name)).withType("int");
+    }
+
+    @Override
+    public FieldBuilder longField(String name) {
+        return new FieldBuilder(this, addField(name)).withType("long");
+    }
+
+    @Override
+    public FieldBuilder doubleField(String name) {
+        return new FieldBuilder(this, addField(name)).withType("double");
+    }
+
+    @Override
+    public FieldBuilder booleanField(String name) {
+        return new FieldBuilder(this, addField(name)).withType("boolean");
     }
 
     /**
@@ -165,91 +218,10 @@ public final class ScriptBeanBuilder {
      * @param declaration 字段声明（结尾分号可省略）
      * @return 当前构建器
      */
-    public ScriptBeanBuilder field(String declaration) {
+    @Override
+    public BeanDefinition fieldDeclaration(String declaration) {
         fields.add(FieldModel.parse(declaration));
         return this;
-    }
-
-    /**
-     * 开启字段链式构建（类型待定，需 {@code withType}）。
-     *
-     * @param name 字段名
-     * @return 字段构建器
-     */
-    public FieldBuilder withField(String name) {
-        return new FieldBuilder(this, addField(name));
-    }
-
-    /**
-     * 声明 {@code String} 字段（链式）。
-     *
-     * @param name 字段名
-     * @return 字段构建器
-     */
-    public FieldBuilder stringField(String name) {
-        return new FieldBuilder(this, addField(name)).withType("String");
-    }
-
-    /**
-     * 声明 {@code int} 字段（链式）。
-     *
-     * @param name 字段名
-     * @return 字段构建器
-     */
-    public FieldBuilder intField(String name) {
-        return new FieldBuilder(this, addField(name)).withType("int");
-    }
-
-    /**
-     * 声明 {@code long} 字段（链式）。
-     *
-     * @param name 字段名
-     * @return 字段构建器
-     */
-    public FieldBuilder longField(String name) {
-        return new FieldBuilder(this, addField(name)).withType("long");
-    }
-
-    /**
-     * 声明 {@code double} 字段（链式）。
-     *
-     * @param name 字段名
-     * @return 字段构建器
-     */
-    public FieldBuilder doubleField(String name) {
-        return new FieldBuilder(this, addField(name)).withType("double");
-    }
-
-    /**
-     * 声明 {@code boolean} 字段（链式）。
-     *
-     * @param name 字段名
-     * @return 字段构建器
-     */
-    public FieldBuilder booleanField(String name) {
-        return new FieldBuilder(this, addField(name)).withType("boolean");
-    }
-
-    /**
-     * 声明任意类型字段（链式），类型来自 {@link Class}。
-     *
-     * @param type 字段类型
-     * @param name 字段名
-     * @return 字段构建器
-     */
-    public FieldBuilder objectField(Class<?> type, String name) {
-        return new FieldBuilder(this, addField(name)).withType(canonical(type));
-    }
-
-    /**
-     * 声明任意类型字段（链式），类型来自字符串。
-     *
-     * @param type 字段类型
-     * @param name 字段名
-     * @return 字段构建器
-     */
-    public FieldBuilder objectField(String type, String name) {
-        return new FieldBuilder(this, addField(name)).withType(type);
     }
 
     /**
@@ -299,7 +271,8 @@ public final class ScriptBeanBuilder {
      *
      * @return 当前构建器
      */
-    public ScriptBeanBuilder accessors() {
+    @Override
+    public BeanDefinition accessors() {
         for (FieldModel model : List.copyOf(fields)) {
             getterFields.add(model.name);
             setterFields.add(model.name);

@@ -87,6 +87,23 @@ public interface ScriptMarker {
     }
 
     /**
+     * 开启链式类构建（门户 {@link BeanDefinition}）。
+     *
+     * <p>调用方唯一入口：通过 SPI 取到标记器后 {@code create(className)} 起链，
+     * 字段 / 构造器 / 方法 / 访问器 / 实现与继承 / import 全部在链上，
+     * {@link BeanDefinition#build(Object...)} 编译成对象，
+     * {@link BeanDefinition#buildAs(Class)} 按语义接口回代理（跨类加载器时内部反射桥接）。</p>
+     *
+     * <p>不支持链式构建的实现默认抛 {@link UnsupportedOperationException}，不伪造空对象。</p>
+     *
+     * @param className 全限定类名，允许省略包名
+     * @return 链式构建器
+     */
+    default BeanDefinition create(String className) {
+        throw new UnsupportedOperationException("该脚本标记器不支持链式构建，请使用 dynamic 标记器");
+    }
+
+    /**
      * 根据监听器获取的脚本源码创建对象实例。
      *
      * <p>实现类应在此方法内完成脚本源码的编译、加载和实例化全流程。

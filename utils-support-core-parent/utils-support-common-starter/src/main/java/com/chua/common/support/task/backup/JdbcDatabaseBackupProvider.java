@@ -373,12 +373,16 @@ TableBackupProvider {
                     }
                 }
                 finally {
-                    if (rs == null) continue;
+                    if (rs == null) {
+                        continue;
+                    }
                     rs.close();
                 }
             }
             finally {
-                if (statement == null) continue;
+                if (statement == null) {
+                    continue;
+                }
                 statement.close();
             }
         }
@@ -433,12 +437,16 @@ TableBackupProvider {
                         writer.write(";\n");
                     }
                     finally {
-                        if (rs == null) continue;
+                        if (rs == null) {
+                            continue;
+                        }
                         rs.close();
                     }
                 }
                 finally {
-                    if (statement == null) continue;
+                    if (statement == null) {
+                        continue;
+                    }
                     statement.close();
                 }
             }
@@ -452,7 +460,9 @@ TableBackupProvider {
              ResultSet rs = statement.executeQuery("SCRIPT NODATA TABLE " + selected);){
             while (rs.next()) {
                 String sql = rs.getString(1).trim();
-                if (sql.startsWith("CREATE USER ") || sql.startsWith("SET ") || sql.startsWith("--")) continue;
+                if (sql.startsWith("CREATE USER ") || sql.startsWith("SET ") || sql.startsWith("--")) {
+                    continue;
+                }
                 writer.write(sql);
                 if (!sql.endsWith(";")) {
                     writer.write(59);
@@ -540,13 +550,17 @@ TableBackupProvider {
                         }
                         row.append(");\n");
                         writer.write(row.toString());
-                        if (++pending < config.getBatchSize()) continue;
+                        if (++pending < config.getBatchSize()) {
+                            continue;
+                        }
                         writer.flush();
                         pending = 0;
                     }
                     writer.flush();
                     l = rows;
-                    if (rs == null) break block17;
+                    if (rs == null) {
+                        break block17;
+                    }
                 }
                 catch (Throwable throwable) {
                     if (rs != null) {
@@ -602,9 +616,13 @@ TableBackupProvider {
         try (ResultSet rs = meta.getTables(conn.getCatalog(), config.getSchema(), "%", new String[]{"TABLE"});){
             while (rs.next()) {
                 String schemaName = rs.getString("TABLE_SCHEM");
-                if (schemaName != null && SYSTEM_SCHEMAS.contains(schemaName.toLowerCase())) continue;
+                if (schemaName != null && SYSTEM_SCHEMAS.contains(schemaName.toLowerCase())) {
+                    continue;
+                }
                 String name = rs.getString("TABLE_NAME");
-                if (!include.isEmpty() && !include.contains(name) || exclude.contains(name)) continue;
+                if (!include.isEmpty() && !include.contains(name) || exclude.contains(name)) {
+                    continue;
+                }
                 tables.add(name);
             }
         }
@@ -678,7 +696,9 @@ TableBackupProvider {
         try (Stream<Path> dirs = Files.list(config.getBackupDir());){
             for (Path batch : dirs.filter(path -> Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)).toList()) {
                 LocalDate date = this.parseDateDir(batch.getFileName().toString());
-                if (date == null || !date.isBefore(LocalDate.now())) continue;
+                if (date == null || !date.isBefore(LocalDate.now())) {
+                    continue;
+                }
                 Path zipFile = config.getBackupDir().resolve(ARCHIVE_DIR).resolve(String.valueOf(batch.getFileName()) + ".zip");
                 Path staging = null;
                 try {
@@ -709,7 +729,9 @@ TableBackupProvider {
                     Files.move(staging, zipFile, new CopyOption[0]);
                     staging = null;
                     JdbcDatabaseBackupProvider.deleteDirectory(batch);
-                    if (staging == null) continue;
+                    if (staging == null) {
+                        continue;
+                    }
                 }
                 catch (Exception e) {
                     log.warn("[backup] 批次归档失败，保留原目录 {}: {}", (Object)batch, (Object)e.getMessage());
@@ -774,7 +796,9 @@ TableBackupProvider {
                         for (Path zip : entries.filter(x$0 -> Files.isRegularFile(x$0, new LinkOption[0])).toList()) {
                             LocalDate date;
                             String name = zip.getFileName().toString();
-                            if (!name.endsWith(".zip") || (date = this.parseDateDir(name.substring(0, name.length() - 4))) == null || !date.isBefore(cutoff) || !this.isPureDatabaseArchive(zip)) continue;
+                            if (!name.endsWith(".zip") || (date = this.parseDateDir(name.substring(0, name.length() - 4))) == null || !date.isBefore(cutoff) || !this.isPureDatabaseArchive(zip)) {
+                                continue;
+                            }
                             Files.delete(zip);
                             ++removed;
                         }
@@ -799,13 +823,17 @@ TableBackupProvider {
         try (Stream<Path> dirs = Files.list(backupDir);){
             for (Path dir : dirs.filter(x$0 -> Files.isDirectory(x$0, new LinkOption[0])).toList()) {
                 LocalDate date = this.parseDateDir(dir.getFileName().toString());
-                if (date == null || !date.isBefore(cutoff)) continue;
+                if (date == null || !date.isBefore(cutoff)) {
+                    continue;
+                }
                 int files = this.cleanDatabaseFilesInDir(dir);
                 if (files > 0) {
                     ++removed;
                     log.info("[backup] 清理过期数据库备份: {} ({} 个文件)", (Object)dir, (Object)files);
                 }
-                if (!JdbcDatabaseBackupProvider.isEmptyDirectory(dir)) continue;
+                if (!JdbcDatabaseBackupProvider.isEmptyDirectory(dir)) {
+                    continue;
+                }
                 JdbcDatabaseBackupProvider.deleteDirectory(dir);
             }
         }
@@ -820,7 +848,9 @@ TableBackupProvider {
         try (Stream<Path> files = Files.list(dir);){
             for (Path file : files.filter(x$0 -> Files.isRegularFile(x$0, new LinkOption[0])).toList()) {
                 String name = file.getFileName().toString();
-                if (!JdbcDatabaseBackupProvider.isDatabaseArtifactName(name) && !"manifest.json".equalsIgnoreCase(name)) continue;
+                if (!JdbcDatabaseBackupProvider.isDatabaseArtifactName(name) && !"manifest.json".equalsIgnoreCase(name)) {
+                    continue;
+                }
                 JdbcDatabaseBackupProvider.quietDelete(file);
                 ++removed;
             }
@@ -841,7 +871,9 @@ TableBackupProvider {
         try (Stream<Path> dirs = Files.list(backupDir);){
             for (Path path : dirs.filter(x$0 -> Files.isDirectory(x$0, new LinkOption[0])).toList()) {
                 LocalDate date = this.parseDateDir(path.getFileName().toString());
-                if (date == null || this.listDatabaseScripts(path).isEmpty()) continue;
+                if (date == null || this.listDatabaseScripts(path).isEmpty()) {
+                    continue;
+                }
                 units.add(new BackupUnit(date, JdbcDatabaseBackupProvider.backupOrderKey(path), JdbcDatabaseBackupProvider.lastModifiedMillis(path), path, null));
             }
         }
@@ -854,7 +886,9 @@ TableBackupProvider {
                 for (Path zip : zips.filter(x$0 -> Files.isRegularFile(x$0, new LinkOption[0])).filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")).toList()) {
                     String baseName = zip.getFileName().toString().replaceAll("(?i)\\.zip$", "");
                     LocalDate date = this.parseDateDir(baseName);
-                    if (date == null || !this.containsDatabaseScripts(zip)) continue;
+                    if (date == null || !this.containsDatabaseScripts(zip)) {
+                        continue;
+                    }
                     units.add(new BackupUnit(date, JdbcDatabaseBackupProvider.backupOrderKey(zip), JdbcDatabaseBackupProvider.lastModifiedMillis(zip), null, zip));
                 }
             }
@@ -876,7 +910,9 @@ TableBackupProvider {
                     ++removed;
                     log.info("[backup] 按最大份数 {} 清理过期备份: {} ({} 个文件)", new Object[]{max, unit2.dir(), files});
                 }
-                if (!JdbcDatabaseBackupProvider.isEmptyDirectory(unit2.dir())) continue;
+                if (!JdbcDatabaseBackupProvider.isEmptyDirectory(unit2.dir())) {
+                    continue;
+                }
                 JdbcDatabaseBackupProvider.deleteDirectory(unit2.dir());
                 continue;
             }
@@ -912,7 +948,9 @@ TableBackupProvider {
             ZipEntry entry;
             String baseName;
             do {
-                if ((entry = zip.getNextEntry()) == null) return false;
+                if ((entry = zip.getNextEntry()) == null) {
+                    return false;
+                }
             } while (!JdbcDatabaseBackupProvider.isDatabaseArtifactName(baseName = entry.getName().substring(entry.getName().lastIndexOf(47) + 1)));
             boolean bl = true;
             return bl;
@@ -959,7 +997,9 @@ TableBackupProvider {
                 ZipEntry entry;
                 while ((entry = zip.getNextEntry()) != null) {
                     String baseName;
-                    if (entry.isDirectory() || "manifest.json".equalsIgnoreCase(baseName = entry.getName().substring(entry.getName().lastIndexOf(47) + 1))) continue;
+                    if (entry.isDirectory() || "manifest.json".equalsIgnoreCase(baseName = entry.getName().substring(entry.getName().lastIndexOf(47) + 1))) {
+                        continue;
+                    }
                     if (JdbcDatabaseBackupProvider.isDatabaseArtifactName(baseName)) {
                         hasScript = true;
                         continue;

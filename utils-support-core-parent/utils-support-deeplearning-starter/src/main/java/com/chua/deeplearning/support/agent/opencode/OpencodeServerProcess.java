@@ -363,7 +363,9 @@ public final class OpencodeServerProcess {
         synchronized (lock) {
             boolean changed = !selected.equals(stateDirectory) || !cwd.equals(executionWorkspace)
                     || !java.util.Objects.equals(content, configContent);
-            if (changed) destroyCurrent();
+            if (changed) {
+                destroyCurrent();
+            }
             stateDirectory = selected;
             executionWorkspace = cwd;
             configContent = content;
@@ -840,7 +842,9 @@ public final class OpencodeServerProcess {
                 if (!(parsed instanceof com.fasterxml.jackson.databind.node.ObjectNode config)) {
                     throw new IllegalArgumentException("OpenCode runtime configuration must be an object");
                 }
-                if (shell != null && !config.has(CONFIG_SHELL_KEY)) config.put(CONFIG_SHELL_KEY, shell);
+                if (shell != null && !config.has(CONFIG_SHELL_KEY)) {
+                    config.put(CONFIG_SHELL_KEY, shell);
+                }
                 // The native v2 session API reads files, including in 1.19.x.
                 // Literal platform credentials remain exclusively in the child environment.
                 Files.writeString(configFile, MAPPER.writeValueAsString(config), StandardCharsets.UTF_8);

@@ -807,7 +807,9 @@ public abstract class AbstractCliAgent implements Agent {
             closeDecisionToolServer();
             afterNativeTurn(workspace);
             active.compareAndSet(execution, null);
-            if (closed.get()) closeOwnedRuntimeState();
+            if (closed.get()) {
+                closeOwnedRuntimeState();
+            }
         }
     }
 
@@ -1078,8 +1080,12 @@ public abstract class AbstractCliAgent implements Agent {
     /** @param provider borrowed host state provider, or null for ephemeral state @return this Agent */
     @Override
     public Agent runtimeStateProvider(AgentRuntimeStateProvider provider) {
-        if (active.get() != null) throw new IllegalStateException("Cannot replace native runtime state during an active turn");
-        if (closed.get()) throw new IllegalStateException("Native CLI Agent is closed");
+        if (active.get() != null) {
+            throw new IllegalStateException("Cannot replace native runtime state during an active turn");
+        }
+        if (closed.get()) {
+            throw new IllegalStateException("Native CLI Agent is closed");
+        }
         runtimeState = provider == null ? ownedRuntimeState : provider;
         return this;
     }
@@ -2109,7 +2115,9 @@ public abstract class AbstractCliAgent implements Agent {
     public void close() {
         closed.set(true);
         interrupt();
-        if (active.get() == null) closeOwnedRuntimeState();
+        if (active.get() == null) {
+            closeOwnedRuntimeState();
+        }
     }
 
     /** Releases only the provider owned by this Agent, after its native process stops. */

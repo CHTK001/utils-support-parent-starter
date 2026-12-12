@@ -1028,7 +1028,9 @@ public class AgentScopeAgent implements Agent {
             }
             config = MemoryConfig.builder().build();
         }
-        if (!config.isEnabled()) return null;
+        if (!config.isEnabled()) {
+            return null;
+        }
         String workspace = config.getWorkspace();
         if (StringUtils.isNotBlank(workspacePath)
                 && (StringUtils.isBlank(workspace) || ".agent/memory".equals(workspace))) {
@@ -1181,7 +1183,9 @@ public class AgentScopeAgent implements Agent {
      * @return 保留全部压缩字段的配置副本
      */
     private AgentCompressionConfig compressionStorage(AgentCompressionConfig config) {
-        if (config.getMemoryStore() != null) return config;
+        if (config.getMemoryStore() != null) {
+            return config;
+        }
         MemoryConfig memory = memoryConfig != null ? memoryConfig
                 : definition != null ? definition.getMemoryConfig() : null;
         MemoryStore store = memory != null && memory.getCompressionStore() != null ? memory.getCompressionStore()
@@ -1237,8 +1241,12 @@ public class AgentScopeAgent implements Agent {
      */
     @Override
     public synchronized Agent runtimeStateProvider(AgentRuntimeStateProvider provider) {
-        if (closed) throw new IllegalStateException("AgentScope Agent is closed");
-        if (!activeHarnesses.isEmpty()) throw new IllegalStateException("Cannot replace AgentScope state during an active turn");
+        if (closed) {
+            throw new IllegalStateException("AgentScope Agent is closed");
+        }
+        if (!activeHarnesses.isEmpty()) {
+            throw new IllegalStateException("Cannot replace AgentScope state during an active turn");
+        }
         if (runtimeStateProvider != provider) {
             closeHarnessRuntimeStates();
             runtimeStateProvider = provider;
@@ -2441,9 +2449,13 @@ public class AgentScopeAgent implements Agent {
 
             return Flux.defer(() -> {
                         synchronized (this) {
-                            if (closed) return Flux.error(new IllegalStateException("AgentScope Agent is closed"));
+                            if (closed) {
+                                return Flux.error(new IllegalStateException("AgentScope Agent is closed"));
+                            }
                         }
-                        if (initialRun && plan.planStartActive) harnessAgent.enterPlanMode(ctx);
+                        if (initialRun && plan.planStartActive) {
+                            harnessAgent.enterPlanMode(ctx);
+                        }
                         return harnessAgent.streamEvents(plan.userMsg, ctx);
                     })
                     /*
@@ -3130,7 +3142,9 @@ public class AgentScopeAgent implements Agent {
     public void close() {
         List<HarnessAgent> active;
         synchronized (this) {
-            if (closed) return;
+            if (closed) {
+                return;
+            }
             closed = true;
             active = List.copyOf(activeHarnesses);
         }
@@ -3146,7 +3160,9 @@ public class AgentScopeAgent implements Agent {
         cleanupModelRegistrations();
         closeMemoryManager();
         synchronized (this) {
-            if (activeHarnesses.isEmpty()) closeRuntimeResources();
+            if (activeHarnesses.isEmpty()) {
+                closeRuntimeResources();
+            }
         }
         for (ChatClient client : chatClients.values()) {
             try {
@@ -3308,12 +3324,16 @@ public class AgentScopeAgent implements Agent {
      */
     private synchronized void releaseHarness(HarnessAgent harness) {
         activeHarnesses.remove(harness);
-        if (closed && activeHarnesses.isEmpty()) closeRuntimeResources();
+        if (closed && activeHarnesses.isEmpty()) {
+            closeRuntimeResources();
+        }
     }
 
     /** 只清理当前 Agent 自有的临时存储，不关闭宿主 provider 或删除宿主目录。 */
     private synchronized void closeRuntimeResources() {
-        if (runtimeResourcesClosed) return;
+        if (runtimeResourcesClosed) {
+            return;
+        }
         runtimeResourcesClosed = true;
         closeHarnessRuntimeStates();
         try {
@@ -3330,7 +3350,9 @@ public class AgentScopeAgent implements Agent {
      * @return SDK 会话存储与私有运行目录
      */
     private synchronized HarnessRuntimeState harnessRuntimeState(String agentId) {
-        if (closed) throw new IllegalStateException("AgentScope Agent is closed");
+        if (closed) {
+            throw new IllegalStateException("AgentScope Agent is closed");
+        }
         ChatClient primary = chatClients.get(null);
         var setting = primary != null ? primary.getSetting() : null;
         List<String> identity = new ArrayList<>();
@@ -3344,10 +3366,14 @@ public class AgentScopeAgent implements Agent {
         identity.add(primary != null ? StringUtils.defaultString(primary.getBaseUrl(), "") : "");
         identity.add(DigestUtils.sha256(primary != null ? StringUtils.defaultString(primary.getApiKey(), "") : ""));
         StringBuilder encodedIdentity = new StringBuilder();
-        for (String field : identity) encodedIdentity.append(field.length()).append(':').append(field);
+        for (String field : identity) {
+            encodedIdentity.append(field.length()).append(':').append(field);
+        }
         String namespace = DigestUtils.sha256(encodedIdentity.toString());
         HarnessRuntimeState current = harnessRuntimeStates.get(namespace);
-        if (current != null) return current;
+        if (current != null) {
+            return current;
+        }
         AgentRuntimeStateProvider.State lease = null;
         try {
             lease = (runtimeStateProvider != null ? runtimeStateProvider : ownedRuntimeState).open(namespace);
@@ -3365,7 +3391,9 @@ public class AgentScopeAgent implements Agent {
                     failure.addSuppressed(closeFailure);
                 }
             }
-            if (failure instanceof IOException ioFailure) throw new UncheckedIOException(ioFailure);
+            if (failure instanceof IOException ioFailure) {
+                throw new UncheckedIOException(ioFailure);
+            }
             throw (RuntimeException) failure;
         }
     }
@@ -3373,7 +3401,9 @@ public class AgentScopeAgent implements Agent {
     /** 只释放借用的范围租约；provider 的保留策略和关闭权仍归宿主。 */
     private synchronized void closeHarnessRuntimeStates() {
         for (HarnessRuntimeState state : harnessRuntimeStates.values()) {
-            if (state.stateStore() instanceof InMemoryAgentStateStore memoryState) memoryState.clearAll();
+            if (state.stateStore() instanceof InMemoryAgentStateStore memoryState) {
+                memoryState.clearAll();
+            }
             try {
                 state.lease().close();
             } catch (IOException failure) {

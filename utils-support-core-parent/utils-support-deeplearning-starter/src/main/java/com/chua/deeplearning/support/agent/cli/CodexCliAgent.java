@@ -211,14 +211,18 @@ public final class CodexCliAgent extends AbstractCliAgent {
         Path nativeHome = owned(stateDirectory, "codex-home");
         Files.createDirectories(nativeHome);
         Map<String, String> environment = new LinkedHashMap<>(proxyEnvironment(channel));
-        if (usesNativeApiKey(channel)) environment.put("CHUA_AGENT_API_KEY", channel.key());
+        if (usesNativeApiKey(channel)) {
+            environment.put("CHUA_AGENT_API_KEY", channel.key());
+        }
         AgentToolMcpServer bridge = decisionToolServer();
         if (bridge != null) {
             environment.put(AgentDecisionMcp.BEARER_ENV, bridge.token());
         }
         environment.put("CODEX_HOME", nativeHome.toString());
         int headerIndex = 0;
-        for (String value : channel.headers().values()) environment.put("CHUA_AGENT_HTTP_HEADER_" + headerIndex++, value);
+        for (String value : channel.headers().values()) {
+            environment.put("CHUA_AGENT_HTTP_HEADER_" + headerIndex++, value);
+        }
         return environment;
     }
 

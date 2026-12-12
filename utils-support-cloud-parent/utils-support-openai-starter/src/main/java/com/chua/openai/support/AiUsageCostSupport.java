@@ -1,6 +1,7 @@
 package com.chua.openai.support;
 
 import com.chua.common.support.ai.AiUsage;
+import com.chua.common.support.reflection.ReflectUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.openai.core.JsonValue;
 import com.openai.models.completions.CompletionUsage;
@@ -75,7 +76,9 @@ public final class AiUsageCostSupport {
         if (usage == null) {
             return null;
         }
-        Map<String, JsonValue> extra = usage._additionalProperties();
+        @SuppressWarnings("unchecked")
+        Map<String, JsonValue> extra = (Map<String, JsonValue>) ReflectUtils.invoke(
+                usage, "_additionalProperties", Map.class);
         if (extra == null || extra.isEmpty()) {
             return null;
         }

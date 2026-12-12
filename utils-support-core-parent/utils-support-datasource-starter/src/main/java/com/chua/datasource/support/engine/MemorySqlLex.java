@@ -290,6 +290,10 @@ final class MemorySqlLex {
          * <p>写入前先确认存在可写属性：无 setter 且无同名字段时返回 false，
          * 让调用方能统计真实影响行数，而不是把「什么都没写进去」当成成功。</p>
          *
+         * <p>Map 分支同样不凭空新增列：列名不在现有键集合时返回 false。
+         * 否则 {@code update t set nope = 1} 会给每行新增一个 {@code nope} 列并误报影响行数，
+         * 与标准 SQL「列不存在即报错」的语义不一致。</p>
+         *
          * @param row    行对象
          * @param column 列名
          * @param value  值
@@ -305,8 +309,7 @@ final class MemorySqlLex {
                         return true;
                     }
                 }
-                m.put(column, value);
-                return true;
+                return false;
             }
             String camel = toCamelCase(column);
             if (!hasWritableProperty(row.getClass(), camel) && !hasWritableProperty(row.getClass(), column)) {

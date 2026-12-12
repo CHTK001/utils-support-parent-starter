@@ -127,7 +127,9 @@ public class MemoryManager implements AutoCloseable {
      * @return MemoryStore 对象
      */
     private static MemoryStore createStore(MemoryConfig config) {
-        if (config.getStore() != null) return config.getStore();
+        if (config.getStore() != null) {
+            return config.getStore();
+        }
         String type = config.getStoreType();
         type = type == null || type.isBlank() ? "memory" : type.trim().toLowerCase(Locale.ROOT);
         return switch (type) {
@@ -137,7 +139,9 @@ public class MemoryManager implements AutoCloseable {
                     "engine 存储必须显式提供 Engine"), config);
             default -> {
                 MemoryStoreProvider provider = ServiceProvider.of(MemoryStoreProvider.class).getExtension(type);
-                if (provider == null) throw new IllegalArgumentException("未知记忆存储类型: " + type);
+                if (provider == null) {
+                    throw new IllegalArgumentException("未知记忆存储类型: " + type);
+                }
                 yield Objects.requireNonNull(provider.create(config), "记忆存储提供者返回 null");
             }
         };
@@ -259,7 +263,9 @@ public class MemoryManager implements AutoCloseable {
      */
     @Override
     public void close() {
-        if (ownsStore) store.close();
+        if (ownsStore) {
+            store.close();
+        }
     }
 
     /**

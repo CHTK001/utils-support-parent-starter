@@ -129,7 +129,9 @@ public class AgentContextCompressionService implements AgentContextCompressionCo
         }
         log.info("[Compression] First compression trigger, saving baseline snapshot, messageCount={}",
                  fullContext.size());
-        if (!saveBaseline(fullContext)) return;
+        if (!saveBaseline(fullContext)) {
+            return;
+        }
         ChatClient client = resolveCompressionClient();
         if (client != null) {
             String summary = summarizeBaseline(client, fullContext);

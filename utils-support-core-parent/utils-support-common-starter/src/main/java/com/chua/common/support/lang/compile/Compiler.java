@@ -152,6 +152,34 @@ public interface Compiler {
     Class<?> doCompile(String name, String source) throws Throwable;
 
     /**
+     * 按指定父类加载器编译（默认委托
+     * {@link #doCompile(String, String)}，父加载器由实现自行决定）。
+     *
+     * <p>需要按类加载器隔离（如动态类引用外部接口、不同宿主类路径不同）时，
+     * 实现应重写本方法，用给定的父加载器创建动态编译器。默认实现忽略入参，
+     * 保持旧实现完全兼容；动态标记器的 {@code withClassLoader} 会优先走本方法，
+     * 实现不支持时回落。</p>
+     *
+     * @param name        要编译的类的全限定名
+     * @param source      原始 Java 源码
+     * @param classLoader 父类加载器，允许为 null（取上下文类加载器）
+     * @return 编译后的 Class 对象
+     * @throws Throwable 编译过程中可能抛出的任何异常
+     */
+    default Class<?> doCompile(String name, String source, ClassLoader classLoader) throws Throwable {
+        return doCompile(name, source);
+    }
+
+    /**
+     * 是否支持按父类加载器编译。
+     *
+     * @return 支持返回 true
+     */
+    default boolean supportsClassLoader() {
+        return false;
+    }
+
+    /**
      * 从 Java 源代码字符串中提取类名。
      *
      * @param code 包含类定义的 Java 源代码字符串
