@@ -530,7 +530,8 @@ public class VertxHttpServer extends AbstractServer {
         /**
          * attributes
         */
-        private final Map<String, Object> attributes = new java.util.concurrent.ConcurrentHashMap<>();
+        private byte[] bodyBytes;
+        private Map<String, Object> attributes;
 
         /**
          * Vertx Ws Request
@@ -543,6 +544,15 @@ public class VertxHttpServer extends AbstractServer {
             this.body = body;
         }
 
+        private byte[] bodyBytes() {
+            byte[] cached = bodyBytes;
+            if (cached == null) {
+                cached = body != null ? body.getBytes(StandardCharsets.UTF_8) : new byte[0];
+                bodyBytes = cached;
+            }
+            return cached;
+        }
+
         @Override public String getUri() { return "/ws/" + topic; }
         @Override public String getPath() { return "/ws/" + topic; }
         @Override public HttpMethod getMethod() { return HttpMethod.POST; }
@@ -551,16 +561,32 @@ public class VertxHttpServer extends AbstractServer {
         @Override public Map<String, String> getParams() { return java.util.Collections.emptyMap(); }
         @Override public String getParam(String name) { return null; }
         @Override public String getContentType() { return "text/plain"; }
-        @Override public long getContentLength() { return body != null ? body.getBytes(StandardCharsets.UTF_8)
-                .length : -1; }
-        @Override public byte[] getBody() { return body != null ? body.getBytes(StandardCharsets.UTF_8) : new byte[0]; }
+        @Override public long getContentLength() { return body != null ? bodyBytes().length : -1; }
+        @Override public byte[] getBody() { return body != null ? bodyBytes() : new byte[0]; }
         @Override public String getBodyString() { return body; }
         @Override public InputStream getInputStream() { return new java.io.ByteArrayInputStream(getBody()); }
         @Override public String getRemoteAddress() { return "127.0.0.1"; }
         @Override public int getRemotePort() { return 0; }
-        @Override public Map<String, Object> getAttributes() { return attributes; }
-        @Override public Object getAttribute(String name) { return attributes.get(name); }
-        @Override public void setAttribute(String name, Object value) { attributes.put(name, value); }
+        @Override public Map<String, Object> getAttributes() {
+            Map<String, Object> map = attributes;
+            if (map == null) {
+                map = new java.util.concurrent.ConcurrentHashMap<>();
+                attributes = map;
+            }
+            return map;
+        }
+        @Override public Object getAttribute(String name) {
+            Map<String, Object> map = attributes;
+            return map == null ? null : map.get(name);
+        }
+        @Override public void setAttribute(String name, Object value) {
+            Map<String, Object> map = attributes;
+            if (map == null) {
+                map = new java.util.concurrent.ConcurrentHashMap<>();
+                attributes = map;
+            }
+            map.put(name, value);
+        }
     }
 
     /**
