@@ -95,7 +95,8 @@ final class NettyServerResponse extends AbstractServerResponse {
     private void write(ByteBuf content) {
         FullHttpResponse response = new DefaultFullHttpResponse(
                 HttpVersion.HTTP_1_1, HttpResponseStatus.valueOf(statusCode), content);
-        for (Map.Entry<String, String> entry : headers.toMap().entrySet()) {
+        // 直接遍历响应头内部映射，避免 toMap() 每请求新建一份 LinkedHashMap 副本。
+        for (Map.Entry<String, String> entry : headers.entries().entrySet()) {
             response.headers().set(entry.getKey(), entry.getValue());
         }
         response.headers().setInt(HttpHeaderNames.CONTENT_LENGTH, content.readableBytes());

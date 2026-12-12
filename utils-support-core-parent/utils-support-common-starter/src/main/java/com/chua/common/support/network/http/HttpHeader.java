@@ -133,6 +133,18 @@ public class HttpHeader {
     }
 
     /**
+     * 只读遍历入口（按插入顺序），供热路径直接写入目标头容器而不再 {@link #toMap()} 复制。
+     *
+     * <p>返回内部映射的只读视图；调用方不得修改返回值（试图写入会抛
+     * {@link UnsupportedOperationException}）。</p>
+     *
+     * @return 当前请求头的只读映射视图
+     */
+    public Map<String, String> entries() {
+        return java.util.Collections.unmodifiableMap(headers);
+    }
+
+    /**
      * 判断是否包含指定请求头。
      *
      * <p>请求头名称是大小写敏感的，必须与添加时的名称完全一致。

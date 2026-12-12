@@ -81,11 +81,30 @@ final class NettyServerRequest implements ServerRequest {
         if (name == null) {
             return HttpMethod.GET;
         }
-        try {
-            return HttpMethod.valueOf(name);
-        } catch (IllegalArgumentException e) {
-            return HttpMethod.OPTIONS;
-        }
+        // 热路径先走引用比较，标准方法不付 Enum.valueOf 的哈希查找（NIO 同口径已定版）。
+        return switch (name) {
+            case "GET" -> HttpMethod.GET;
+            case "POST" -> HttpMethod.POST;
+            case "PUT" -> HttpMethod.PUT;
+            case "DELETE" -> HttpMethod.DELETE;
+            case "PATCH" -> HttpMethod.PATCH;
+            case "HEAD" -> HttpMethod.HEAD;
+            case "OPTIONS" -> HttpMethod.OPTIONS;
+            case "PROPFIND" -> HttpMethod.PROPFIND;
+            case "PROPPATCH" -> HttpMethod.PROPPATCH;
+            case "MKCOL" -> HttpMethod.MKCOL;
+            case "COPY" -> HttpMethod.COPY;
+            case "MOVE" -> HttpMethod.MOVE;
+            case "LOCK" -> HttpMethod.LOCK;
+            case "UNLOCK" -> HttpMethod.UNLOCK;
+            default -> {
+                try {
+                    yield HttpMethod.valueOf(name);
+                } catch (IllegalArgumentException e) {
+                    yield HttpMethod.OPTIONS;
+                }
+            }
+        };
     }
 
     @Override
