@@ -4,6 +4,7 @@ import com.chua.common.support.lang.algorithm.cipher.CipherFlow;
 import com.chua.common.support.lang.algorithm.cipher.DesedeCipher;
 import com.chua.common.support.lang.algorithm.cipher.EciesCipher;
 import com.chua.common.support.lang.algorithm.cipher.NoekeonCipher;
+import com.chua.common.support.lang.algorithm.cipher.TwofishCipher;
 import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 
@@ -20,8 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * BC 密码三门户测试：{@link DesedeCipher}、{@link NoekeonCipher}、{@link EciesCipher}
- * 的 bc 实现真实往返。
+ * BC 密码三门户测试：{@link DesedeCipher}、{@link NoekeonCipher}、{@link EciesCipher}、
+ * {@link TwofishCipher} 的 bc 实现真实往返。
  *
  * <p>门户入口 = 各契约 {@code create("bc")}（SPI 按名取实现）与 {@link CipherFlow}
  * 的算法名解析。断言落在业务结论上：注册表、24/16 字节密钥往返与字符串模式、
@@ -40,9 +41,12 @@ class BcCipherPortalTest {
                 "NoekeonCipher 注册表必须含 BC");
         assertTrue(ServiceProvider.of(EciesCipher.class).getExtensions().contains("BC"),
                 "EciesCipher 注册表必须含 BC");
+        assertTrue(ServiceProvider.of(TwofishCipher.class).getExtensions().contains("BC"),
+                "TwofishCipher 注册表必须含 BC");
         assertEquals(BcDesedeCipher.class, DesedeCipher.create("bc").getClass());
         assertEquals(BcNoekeonCipher.class, NoekeonCipher.create("bc").getClass());
         assertEquals(BcEciesCipher.class, EciesCipher.create("bc").getClass());
+        assertEquals(BcTwofishCipher.class, TwofishCipher.create("bc").getClass());
     }
 
     @Test
@@ -97,10 +101,31 @@ class BcCipherPortalTest {
     }
 
     @Test
+    void twofishRoundTripsWith16_24_32ByteKeys() {
+        TwofishCipher cipher = TwofishCipher.create("bc");
+        for (int length : new int[]{16, 24, 32}) {
+            byte[] key = new byte[length];
+            Arrays.fill(key, (byte) 5);
+            byte[] ciphertext = cipher.encrypt(key, MESSAGE);
+            assertArrayEquals(MESSAGE, cipher.decrypt(key, ciphertext),
+                    length + " 字节密钥必须真实往返");
+        }
+        byte[] key16 = new byte[16];
+        Arrays.fill(key16, (byte) 5);
+        assertEquals("hello-cipher",
+                cipher.decryptToString(key16, cipher.encryptToString(key16, "hello-cipher")),
+                "字符串模式（Base64）必须往返");
+        byte[] shortKey = new byte[8];
+        assertThrows(RuntimeException.class, () -> cipher.encrypt(shortKey, MESSAGE),
+                "8 字节密钥不得通过 Twofish（仅支持 16/24/32 字节）");
+    }
+
+    @Test
     void cipherFlowResolvesAlgorithimsAndRejectsUnknown() {
         assertEquals(BcDesedeCipher.class, CipherFlow.of("desede").desede().getClass());
         assertEquals(BcNoekeonCipher.class, CipherFlow.of("noekeon").noekeon().getClass());
         assertEquals(BcEciesCipher.class, CipherFlow.of("ecies").ecies().getClass());
+        assertEquals(BcTwofishCipher.class, CipherFlow.of("twofish").twofish().getClass());
         assertEquals("desede", CipherFlow.of("desede").algorithm());
         assertEquals("bc", CipherFlow.of("desede").provider());
         assertThrows(IllegalArgumentException.class, () -> CipherFlow.of("no-such-algo").resolve(),
