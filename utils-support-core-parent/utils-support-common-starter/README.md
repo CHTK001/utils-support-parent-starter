@@ -2337,7 +2337,7 @@ rag.close();
 | `KnowledgeClient` | 知识库管理 |
 | `LocalFileUploadProvider` | 本地文件导入（SPI `local`） |
 
-### 9.3 Agent 编排（Agent / RouterAgent / AgentFlow）
+### 9.4 Agent 编排（Agent / RouterAgent / AgentFlow）
 
 `Agent` 的 SPI 名由部署决定：`opencode-server` / `agentscope` / `langchain4j` 为进程内实现，
 `claude-code` / `codex-cli` / `antigravity` 为原生 CLI（二进制缺失时 `available()=false`，
