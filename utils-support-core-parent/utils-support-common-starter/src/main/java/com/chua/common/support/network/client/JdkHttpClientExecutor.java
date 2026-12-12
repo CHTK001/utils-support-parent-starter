@@ -2,6 +2,7 @@ package com.chua.common.support.network.client;
 
 import com.chua.common.support.network.client.spi.HttpClientExecutor;
 import com.chua.common.support.network.http.HttpHeader;
+import com.chua.common.support.spi.annotations.Spi;
 
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
@@ -38,6 +39,7 @@ import reactor.core.publisher.Mono;
  * @see HttpClientExecutor
  * @see HttpClientFactory
  */
+@Spi("jdk")
 public class JdkHttpClientExecutor implements HttpClientExecutor {
 
     /** 默认连接超时，单位毫秒。 */
