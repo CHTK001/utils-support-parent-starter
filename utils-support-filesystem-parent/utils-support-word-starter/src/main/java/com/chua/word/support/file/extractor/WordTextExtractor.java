@@ -89,7 +89,9 @@ public class WordTextExtractor implements TextExtractor {
             if (results.isEmpty()) {
                 results.add(new TextExtractResult("", "", 0, file.getName()));
             }
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
+            // POI 对损坏/非 OOXML 文件抛 NotOfficeXmlFileException（RuntimeException），
+            // 与 IOException 同属「这份文件读不了」，一并降级为空结果、不中断管线。
             log.warn("提取 Word 文本失败: {}", file.getAbsolutePath(), e);
         }
 
