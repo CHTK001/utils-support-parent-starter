@@ -75,6 +75,10 @@ class WebRtcPortalTest {
             }
             awaitPeers(server, "sess-conc", total, 8);
             assertEquals(total, server.peers("sess-conc").size());
+            // 第 5 个不同 peerId 应被上限拒绝，且不顶掉已有 Peer
+            server.receiveSignaling("sess-conc",
+                    new com.chua.webrtc.model.DefaultWebRtcSignalingRequest("offer", "v=0 over", "peer-c-over"));
+            assertEquals(total, server.peers("sess-conc").size());
             for (ProbeClient client : clients) {
                 client.closeQuietly();
             }

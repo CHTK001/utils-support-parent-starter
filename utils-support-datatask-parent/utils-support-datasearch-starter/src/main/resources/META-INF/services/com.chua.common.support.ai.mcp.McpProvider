@@ -19,3 +19,4 @@ com.chua.common.support.datasearch.skill.impl.SkillsmpMcpProvider
 com.chua.common.support.datasearch.skill.impl.SkillShMcpProvider
 com.chua.common.support.datasearch.skill.impl.GithubMcpProvider
 com.chua.common.support.datasearch.software.spi.impl.PackageManagerMcpProvider
+com.chua.common.support.datasearch.agent.FastshMcpProvider

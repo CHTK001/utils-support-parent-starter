@@ -289,8 +289,10 @@ public class ComProxyServer extends AbstractServer {
      */
     private void handle(Conn conn) {
         String role = null;
+        log.info("[com-proxy] 新连接进入 remote={}", conn.socket.getRemoteSocketAddress());
         try {
             role = handshake(conn);
+            log.info("[com-proxy] 握手结果 role={} remote={}", role, conn.socket.getRemoteSocketAddress());
             if (role == null) {
                 return;
             }
@@ -330,9 +332,32 @@ public class ComProxyServer extends AbstractServer {
         InputStream in = conn.socket.getInputStream();
         OutputStream out = conn.socket.getOutputStream();
 
-        // 逐行读请求头（首行含路径与查询），累积上限防滥用
-        byte[] buf = new byte[8192];
-        int read = in.read(buf);
+        // 循环读到完整请求头（\r\n\r\n）：Obscura 等客户端可能分片发送，只读一次会丢头直接关连接；
+        // 同时以 Sec-WebSocket-Key 完整行到达为提前退出条件，避免无结尾时一直阻塞
+        byte[] buf = new byte[16384];
+        int read = 0;
+        long deadline = System.currentTimeMillis() + 5000;
+        while (read < buf.length) {
+            int n = in.read(buf, read, buf.length - read);
+            if (n <= 0) {
+                break;
+            }
+            read += n;
+            String probe = new String(buf, 0, read, StandardCharsets.UTF_8);
+            String lower = probe.toLowerCase();
+            if (probe.indexOf("\r\n\r\n") >= 0 || lower.contains("sec-websocket-key:")) {
+                // 再等一小拍读满剩余头（Key 行之后还有 Upgrade 等头）
+                if (probe.indexOf("\r\n\r\n") < 0) {
+                    try { Thread.sleep(50); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                    int extra = in.available() > 0 ? in.read(buf, read, buf.length - read) : 0;
+                    if (extra > 0) read += extra;
+                }
+                break;
+            }
+            if (System.currentTimeMillis() > deadline) {
+                break;
+            }
+        }
         if (read <= 0) {
             conn.closed.set(true);
             return null;
@@ -388,6 +413,8 @@ public class ComProxyServer extends AbstractServer {
             long nodeId = parseLongOr(query.get("nodeId"), comConfig.getNodeId());
             if (!ComProxyFrames.validTicket(comConfig.getTicketSecret(), nodeId, ticket,
                     System.currentTimeMillis())) {
+                log.warn("[com-proxy] Client 票据校验失败 path={} nodeId={} hasTicket={}",
+                        path, nodeId, ticket != null && !ticket.isBlank());
                 out.write("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n"
                         .getBytes(StandardCharsets.US_ASCII));
                 out.flush();

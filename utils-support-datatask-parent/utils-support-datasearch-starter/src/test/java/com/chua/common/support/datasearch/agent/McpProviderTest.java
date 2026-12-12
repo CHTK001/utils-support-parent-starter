@@ -28,7 +28,7 @@ class McpProviderTest {
     /**
      * 索引中的实现数量。
      */
-    private static final int EXPECTED_COUNT = 21;
+    private static final int EXPECTED_COUNT = 22;
 
     /**
      * SPI 注册：索引实现全部注册且可解析。
@@ -37,7 +37,7 @@ class McpProviderTest {
     void spiRegistration() {
         Set<String> names = ServiceProvider.of(McpProvider.class).getExtensions();
 
-        assertEquals(EXPECTED_COUNT, names.size(), "应注册 21 个 MCP 提供者");
+        assertEquals(EXPECTED_COUNT, names.size(), "应注册 22 个 MCP 提供者");
         for (String name : names) {
             assertNotNull(ServiceProvider.of(McpProvider.class).getExtension(name),
                     "扩展名应可解析: " + name);
