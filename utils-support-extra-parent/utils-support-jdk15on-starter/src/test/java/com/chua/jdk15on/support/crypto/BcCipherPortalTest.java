@@ -6,7 +6,9 @@ import com.chua.common.support.lang.algorithm.cipher.EciesCipher;
 import com.chua.common.support.lang.algorithm.cipher.HpkeCipher;
 import com.chua.common.support.lang.algorithm.cipher.HpkeFlow;
 import com.chua.common.support.lang.algorithm.cipher.NoekeonCipher;
+import com.chua.common.support.lang.algorithm.cipher.RsaCipher;
 import com.chua.common.support.lang.algorithm.cipher.Sm2Cipher;
+import com.chua.common.support.lang.algorithm.cipher.Sm4Cipher;
 import com.chua.common.support.lang.algorithm.cipher.TwofishCipher;
 import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
@@ -25,7 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * BC 密码门户测试：{@link DesedeCipher}、{@link NoekeonCipher}、{@link EciesCipher}、
- * {@link TwofishCipher}、{@link HpkeCipher}、{@link Sm2Cipher} 的 bc 实现真实往返。
+ * {@link TwofishCipher}、{@link HpkeCipher}、{@link Sm2Cipher}、{@link Sm4Cipher}、
+ * {@link RsaCipher} 的 bc 实现真实往返。
  *
  * <p>门户入口 = 各契约 {@code create("bc")}（SPI 按名取实现）与 {@link CipherFlow}
  * 的算法名解析。断言落在业务结论上：注册表、24/16 字节密钥往返与字符串模式、
@@ -50,12 +53,18 @@ class BcCipherPortalTest {
                 "HpkeCipher 注册表必须含 BC");
         assertTrue(ServiceProvider.of(Sm2Cipher.class).getExtensions().contains("BC"),
                 "Sm2Cipher 注册表必须含 BC");
+        assertTrue(ServiceProvider.of(Sm4Cipher.class).getExtensions().contains("BC"),
+                "Sm4Cipher 注册表必须含 BC");
+        assertTrue(ServiceProvider.of(RsaCipher.class).getExtensions().contains("BC"),
+                "RsaCipher 注册表必须含 BC");
         assertEquals(BcDesedeCipher.class, DesedeCipher.create("bc").getClass());
         assertEquals(BcNoekeonCipher.class, NoekeonCipher.create("bc").getClass());
         assertEquals(BcEciesCipher.class, EciesCipher.create("bc").getClass());
         assertEquals(BcTwofishCipher.class, TwofishCipher.create("bc").getClass());
         assertEquals(BcHpkeCipher.class, HpkeCipher.create("bc").getClass());
         assertEquals(BcSm2Cipher.class, Sm2Cipher.create("bc").getClass());
+        assertEquals(BcSm4Cipher.class, Sm4Cipher.create("bc").getClass());
+        assertEquals(BcRsaCipher.class, RsaCipher.create("bc").getClass());
     }
 
     @Test
@@ -171,6 +180,37 @@ class BcCipherPortalTest {
     }
 
     @Test
+    void sm4RoundTripsWith16ByteKey() {
+        Sm4Cipher cipher = Sm4Cipher.create("bc");
+        byte[] key = "0123456789abcdef".getBytes(StandardCharsets.UTF_8);
+        byte[] ciphertext = cipher.encrypt(key, MESSAGE);
+        assertArrayEquals(MESSAGE, cipher.decrypt(key, ciphertext), "16 字节密钥必须真实往返");
+        assertEquals("hello-cipher",
+                cipher.decryptToString(key, cipher.encryptToString(key, "hello-cipher")),
+                "字符串模式（Base64）必须往返");
+        assertThrows(RuntimeException.class, () -> cipher.encrypt(new byte[8], MESSAGE),
+                "8 字节密钥不得通过 SM4（需 16 字节）");
+    }
+
+    @Test
+    void rsaEncryptSignRoundTrip() {
+        RsaCipher cipher = RsaCipher.create("bc");
+        KeyPair keyPair = cipher.generateKeyPair();
+        assertNotNull(keyPair.getPublic());
+        assertNotNull(keyPair.getPrivate());
+        byte[] ciphertext = cipher.encrypt(keyPair.getPublic().getEncoded(), MESSAGE);
+        assertEquals(256, ciphertext.length, "2048 位 RSA 密文长度必须为 256 字节");
+        assertArrayEquals(MESSAGE, cipher.decrypt(keyPair.getPrivate().getEncoded(), ciphertext),
+                "RSA 加密必须真实往返");
+        byte[] signature = cipher.sign(keyPair.getPrivate().getEncoded(), MESSAGE);
+        assertTrue(cipher.verify(keyPair.getPublic().getEncoded(), MESSAGE, signature),
+                "合法签名必须验签通过");
+        assertEquals(false, cipher.verify(keyPair.getPublic().getEncoded(),
+                "tampered".getBytes(StandardCharsets.UTF_8), signature),
+                "篡改数据验签必须失败");
+    }
+
+    @Test
     void cipherFlowResolvesAlgorithimsAndRejectsUnknown() {
         assertEquals(BcDesedeCipher.class, CipherFlow.of("desede").desede().getClass());
         assertEquals(BcNoekeonCipher.class, CipherFlow.of("noekeon").noekeon().getClass());
@@ -178,6 +218,8 @@ class BcCipherPortalTest {
         assertEquals(BcTwofishCipher.class, CipherFlow.of("twofish").twofish().getClass());
         assertEquals(BcHpkeCipher.class, CipherFlow.of("hpke").hpke().getClass());
         assertEquals(BcSm2Cipher.class, CipherFlow.of("sm2").sm2().getClass());
+        assertEquals(BcSm4Cipher.class, CipherFlow.of("sm4").sm4().getClass());
+        assertEquals(BcRsaCipher.class, CipherFlow.of("rsa").rsa().getClass());
         assertEquals("desede", CipherFlow.of("desede").algorithm());
         assertEquals("bc", CipherFlow.of("desede").provider());
         assertThrows(IllegalArgumentException.class, () -> CipherFlow.of("no-such-algo").resolve(),
