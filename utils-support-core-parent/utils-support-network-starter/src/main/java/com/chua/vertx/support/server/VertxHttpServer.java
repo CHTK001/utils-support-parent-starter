@@ -721,6 +721,7 @@ public class VertxHttpServer extends AbstractServer {
          * 头部 - 可能被工人线程池访问,保留并发哈希映射
         */
         private java.util.concurrent.ConcurrentHashMap<String, String> headers;
+        private HttpHeader headersSnapshot;
         /**
          * 内容类型
         */
@@ -782,6 +783,7 @@ public class VertxHttpServer extends AbstractServer {
                     headers = h;
                 }
                 h.put(name, value);
+                headersSnapshot = null;
             }
             return this;
         }
@@ -800,12 +802,17 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public HttpHeader getHeaders() {
+            HttpHeader snapshot = headersSnapshot;
+            if (snapshot != null) {
+                return snapshot.copy();
+            }
             HttpHeader h = HttpHeader.create();
             java.util.concurrent.ConcurrentHashMap<String, String> current = headers;
             if (current != null) {
                 current.forEach(h::add);
             }
-            return h;
+            headersSnapshot = h;
+            return h.copy();
         }
 
         /**
