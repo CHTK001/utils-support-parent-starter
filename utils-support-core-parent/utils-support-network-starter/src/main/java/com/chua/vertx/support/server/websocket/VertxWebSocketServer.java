@@ -358,28 +358,39 @@ public class VertxWebSocketServer extends AbstractServer {
      * @return 创建消息处理器的结果
      */
     private ServerHandler createMessageHandler(Object bean, Method method) {
+        // 参数种类与调用签名在注册期预解析：热路径不再每消息 getParameterTypes()（克隆数组）+ 逐参类型比较。
+        Class<?>[] paramTypes = method.getParameterTypes();
+        String methodName = method.getName();
+        Class<?> returnType = method.getReturnType();
+        int[] kinds = new int[paramTypes.length];
+        for (int i = 0; i < paramTypes.length; i++) {
+            Class<?> type = paramTypes[i];
+            if (type == com.chua.common.support.network.server.request.ServerRequest.class) {
+                kinds[i] = 0;
+            } else if (type == com.chua.common.support.network.server.response.ServerResponse.class) {
+                kinds[i] = 1;
+            } else if (type == String.class) {
+                kinds[i] = 2;
+            } else if (type == byte[].class) {
+                kinds[i] = 3;
+            } else {
+                throw new IllegalArgumentException("Unsupported param: " + type.getName());
+            }
+        }
         // 可访问性由下方 ReflectUtils.invoke（MethodHandle 私有查找）统一处理，不再原生 setAccessible
         return (request, response) -> {
             try {
-                Class<?>[] paramTypes = method.getParameterTypes();
                 Object[] args = new Object[paramTypes.length];
                 String body = request.getBodyString();
-                for (int i = 0; i < paramTypes.length; i++) {
-                    Class<?> type = paramTypes[i];
-                    if (type == com.chua.common.support.network.server.request.ServerRequest.class) {
-                        args[i] = request;
-                    } else if (type == com.chua.common.support.network.server.response.ServerResponse.class) {
-                        args[i] = response;
-                    } else if (type == String.class) {
-                        args[i] = body;
-                    } else if (type == byte[].class) {
-                        args[i] = body != null ? body.getBytes(setting.getCharset()) : null;
-                    } else {
-                        throw new IllegalArgumentException("Unsupported param: " + type.getName());
-                    }
+                for (int i = 0; i < kinds.length; i++) {
+                    args[i] = switch (kinds[i]) {
+                        case 0 -> request;
+                        case 1 -> response;
+                        case 2 -> body;
+                        default -> body != null ? body.getBytes(setting.getCharset()) : null;
+                    };
                 }
-                Object result = ReflectUtils.invoke(bean, method.getName(), method.getReturnType(),
-                        method.getParameterTypes(), args);
+                Object result = ReflectUtils.invoke(bean, methodName, returnType, paramTypes, args);
                 if (result != null) {
                     response.setResult(result);
                 }
