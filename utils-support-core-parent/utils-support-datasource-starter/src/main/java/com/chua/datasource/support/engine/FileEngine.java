@@ -95,6 +95,10 @@ public class FileEngine extends AbstractEngine {
         String fileType; // 文件类型
         boolean autoPersist; // autopersist
         /**
+         * 是否为 TSV（制表符分隔）：归一化后同为 csv，但分隔符不同，不能丢。
+         */
+        boolean tabDelimited;
+        /**
          * 加载时使用的数据源名称。
          * <p>实体表名（如 {@code Row → row}）常与加载名（如 {@code users}）不一致，
          * 写入/写回必须回到「这个」列表，否则会写到另一张影子表、把源文件截断。</p>
@@ -284,6 +288,7 @@ public class FileEngine extends AbstractEngine {
     public <T> FileEngine load(String name, File file, String type) {
         String resolved = resolveSupportedType(file, type);
         TableMeta meta = new TableMeta(file, resolved, defaultAutoPersist);
+        meta.tabDelimited = isTsv(file, type);
 
         // 磁盘上已有分片段目录：直接沿用，不再把整个文件解析进内存
         if (FileSegmentStore.hasSegments(file)) {
@@ -291,8 +296,11 @@ public class FileEngine extends AbstractEngine {
             return finishLoad(name, meta);
         }
 
-        FileSystem fs = FileSystem.create(resolved);
+        FileSystem fs = requireFileSystem("csv".equals(resolved) && meta.tabDelimited ? "csv" : resolved);
         ReadBuilder reader = fs.read(file);
+        if (meta.tabDelimited && reader instanceof com.chua.common.support.file.impl.CsvFileSystem.CsvReadBuilder csvReader) {
+            reader = csvReader.withDelimiter('\t');
+        }
         Object result = reader.read();
         if (!(result instanceof List)) {
             throw new UnsupportedOperationException("文件格式不支持表格读取: " + file.getName());
@@ -421,11 +429,40 @@ public class FileEngine extends AbstractEngine {
                             + raw + " (" + file.getName() + ")");
         }
         return switch (raw) {
-            case "tsv" -> "csv";
             case "xls", "xlsx" -> "excel";
             case "json5" -> "json";
             default -> raw;
         };
+    }
+
+    /**
+     * 是否为 TSV（制表符分隔）。
+     *
+     * @param file 文件
+     * @param type 显式类型
+     * @return true 表示按制表符切分
+     */
+    private static boolean isTsv(File file, String type) {
+        String raw = StringUtils.isBlank(type)
+                ? FileUtils.getExtension(file)
+                : type.trim().toLowerCase(Locale.ROOT);
+        return raw != null && "tsv".equalsIgnoreCase(raw.trim());
+    }
+
+    /**
+     * 取表格文件系统：SPI 未装配时给出可读错误，而不是返回 null 后崩在调用处。
+     *
+     * @param type SPI 类型名
+     * @return 文件系统
+     * @throws UnsupportedOperationException 该格式没有可用实现（需引入对应 starter）
+     */
+    private static FileSystem requireFileSystem(String type) {
+        FileSystem fs = FileSystem.create(type);
+        if (fs == null) {
+            throw new UnsupportedOperationException(
+                    "未找到表格文件实现: " + type + "（需引入对应的 filesystem starter 后才能读写）");
+        }
+        return fs;
     }
 
     // ==================== 持久化配置 ====================
@@ -1315,8 +1352,11 @@ public class FileEngine extends AbstractEngine {
      * @param maps 映射
      */
     private <T> void writeFile(TableMeta meta, List<Map<String, Object>> maps) {
-        FileSystem fs = FileSystem.create(meta.fileType);
+        FileSystem fs = requireFileSystem(meta.fileType);
         WriteBuilder writer = fs.write(meta.file);
+        if (meta.tabDelimited && writer instanceof com.chua.common.support.file.impl.CsvFileSystem.CsvWriteBuilder csvWriter) {
+            writer = csvWriter.withDelimiter('\t');
+        }
         // 固定表头：空表也要写出列名，否则文件被清空、下次 load 丢失列结构
         if (meta.columns != null && !meta.columns.isEmpty()) {
             writer.withHeaders(meta.columns);

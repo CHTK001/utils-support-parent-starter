@@ -273,7 +273,7 @@ public class DefaultDownloadService implements DownloadService {
             String cause = e.getCause() == null ? e.getMessage() : e.getCause().getMessage();
             log.warn("[DownloadService] 并发分片失败，回退单线程: {}", cause);
             try {
-                deleteParts(targetFile, config);
+                deletePartsQuietly(targetFile, config);
                 downloadSingle(targetFile, config, resumeOffset);
             } catch (IOException ioe) {
                 throw new DownloadException("并发下载失败（" + cause + "），单线程回退也失败: " + ioe.getMessage(), ioe);
@@ -435,6 +435,40 @@ public class DefaultDownloadService implements DownloadService {
             }
         }
         Files.deleteIfExists(partMetaFile(targetFile, config));
+    }
+
+    /**
+     * 删除分片（忽略单个失败）：分片线程的 {@code FileOutputStream} 可能还没关完，
+     * 某个分片删不掉时不应把回退单线程下载一并杀掉。
+     *
+     * @param targetFile 目标文件
+     * @param config     下载配置
+     */
+    private static void deletePartsQuietly(Path targetFile, DownloadConfig config) {
+        String prefix = config.getPartPrefix() + targetFile.getFileName() + ".part";
+        Path dir = targetFile.toAbsolutePath().getParent();
+        if (dir != null) {
+            try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
+                for (Path path : stream) {
+                    boolean hit = path.getFileName().toString().startsWith(prefix) || path.equals(partMetaFile(targetFile, config));
+                    if (!hit) {
+                        continue;
+                    }
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException e) {
+                        log.debug("[DownloadService] 删除分片失败（忽略，继续回退）: {} ({})", path, e.getMessage());
+                    }
+                }
+            } catch (IOException e) {
+                log.debug("[DownloadService] 清理分片残留失败（忽略，继续回退）: {}", e.getMessage());
+            }
+        }
+        try {
+            Files.deleteIfExists(partMetaFile(targetFile, config));
+        } catch (IOException e) {
+            log.debug("[DownloadService] 删除分片元数据失败（忽略，继续回退）: {}", e.getMessage());
+        }
     }
 
     // ======================== 工具方法 ========================

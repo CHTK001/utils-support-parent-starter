@@ -11,6 +11,9 @@ import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.utils.ClassUtils;
 import com.chua.common.support.utils.StringUtils;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+
 /**
  * 动态脚本标记器：把一段完整 Java 类源码（字段 / 方法 / 方法体）编译成对象。
  *
@@ -131,7 +134,119 @@ public class DynamicScriptMarker extends AbstractScriptMarker {
         if (type == null) {
             return null;
         }
-        return ClassUtils.forObject(type, args == null ? new Object[0] : args);
+        return instantiate(type, args == null ? new Object[0] : args);
+    }
+
+    /**
+     * 按源码里的构造器直接实例化。
+     *
+     * <p>不用 {@code ClassUtils.forObject}：它对 {@link java.util.List} /
+     * {@link java.util.Collection} 子类（如继承 {@code ArrayList} 的动态类）直接返回
+     * {@code Wraps.list(16)}，构造器与字段全部被吞掉。这里按构造器参数类型
+     * 直接反射构造，找不到才回落到 {@code forObject}。</p>
+     *
+     * @param type 编译类
+     * @param args 构造器参数
+     * @return 对象实例
+     */
+    private static Object instantiate(Class<?> type, Object[] args) {
+        Class<?>[] paramTypes = new Class<?>[args.length];
+        for (int i = 0; i < args.length; i++) {
+            paramTypes[i] = args[i] == null ? Object.class : args[i].getClass();
+        }
+        Constructor<?> constructor = null;
+        try {
+            constructor = type.getDeclaredConstructor(paramTypes);
+        } catch (NoSuchMethodException ignored) {
+            // 按兼容类型（基本类型装箱等）找候选构造器
+            for (Constructor<?> candidate : type.getDeclaredConstructors()) {
+                if (isCompatible(candidate.getParameterTypes(), args)) {
+                    constructor = candidate;
+                    break;
+                }
+            }
+        }
+        if (constructor == null) {
+            return ClassUtils.forObject(type, args);
+        }
+        try {
+            constructor.setAccessible(true);
+            return constructor.newInstance(args);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException("动态类构造失败: " + type.getName(), cause);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            throw new IllegalStateException("动态类构造失败: " + type.getName(), e);
+        }
+    }
+
+    /**
+     * 构造器参数是否兼容（基本类型 ↔ 包装类、null、继承关系）。
+     *
+     * @param types 构造器参数类型
+     * @param args  实际参数
+     * @return 兼容返回 true
+     */
+    private static boolean isCompatible(Class<?>[] types, Object[] args) {
+        if (types.length != args.length) {
+            return false;
+        }
+        for (int i = 0; i < types.length; i++) {
+            Object value = args[i];
+            if (value == null) {
+                if (types[i].isPrimitive()) {
+                    return false;
+                }
+                continue;
+            }
+            if (!wrap(types[i]).isAssignableFrom(value.getClass())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 基本类型转包装类。
+     *
+     * @param type 类型
+     * @return 包装类（非基本类型原样返回）
+     */
+    private static Class<?> wrap(Class<?> type) {
+        if (!type.isPrimitive()) {
+            return type;
+        }
+        if (type == boolean.class) {
+            return Boolean.class;
+        }
+        if (type == byte.class) {
+            return Byte.class;
+        }
+        if (type == short.class) {
+            return Short.class;
+        }
+        if (type == int.class) {
+            return Integer.class;
+        }
+        if (type == long.class) {
+            return Long.class;
+        }
+        if (type == float.class) {
+            return Float.class;
+        }
+        if (type == double.class) {
+            return Double.class;
+        }
+        if (type == char.class) {
+            return Character.class;
+        }
+        return Void.class;
     }
 
     /**

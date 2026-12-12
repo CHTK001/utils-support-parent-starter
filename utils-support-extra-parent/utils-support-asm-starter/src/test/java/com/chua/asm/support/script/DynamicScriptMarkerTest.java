@@ -138,7 +138,7 @@ class DynamicScriptMarkerTest {
                 .withImplement(java.util.function.Supplier.class)
                 .stringField("name").withDefaultValue("\"anonymous\"").withAccessors().end()
                 .intField("visits").withGetter().end()
-                .booleanField("active").withValue(true).end()
+                .booleanField("active").withValue(true).isPublic().withGetter().end()
                 .withField("tags").withType(List.class).withDefaultValue("new ArrayList<>()").end()
                 .constructor().withParam(String.class, "name").withBody("this.name = name;").end()
                 .method("describe").withReturn(String.class).withParam(String.class, "prefix")
@@ -153,7 +153,7 @@ class DynamicScriptMarkerTest {
         assertTrue(source.contains("implements java.util.function.Supplier"), source);
         assertTrue(source.contains("public boolean active = true;"), "字面量默认值必须渲染: " + source);
         assertTrue(source.contains("private int visits;"), source);
-        assertTrue(source.contains("private List tags = new ArrayList<>();"), source);
+        assertTrue(source.contains("private java.util.List tags = new ArrayList<>();"), source);
         assertTrue(source.contains("    @Override\n"), "覆盖方法必须带 @Override: " + source);
 
         Object bean = definition.build("zhuge");
@@ -168,7 +168,8 @@ class DynamicScriptMarkerTest {
 
         // 继承来的能力：ArrayList 真的在父类链上
         assertEquals(true, bean instanceof java.util.ArrayList);
-        List<?> list = (List<?>) bean;
+        @SuppressWarnings("unchecked")
+        List<Object> list = (List<Object>) bean;
         list.add("tag");
         assertEquals(1, list.size());
         assertEquals("tag", list.get(0));
