@@ -23,6 +23,9 @@ import java.nio.file.Path;
  *     // 通过 SPI 获取 Groovy 脚本标记器
  *     ScriptMarker marker = ServiceProvider.of(ScriptMarker.class).getExtension("groovy");
  *
+ *     // 直接按字符串源码创建对象（不需要脚本文件）
+ *     Object bean = marker.createObject("public class Bean { public int add(int a, int b) { return a + b; } }");
+ *
  *     // 从监听器获取脚本源码并创建对象
  *     Listener listener = ...;
  *     Object instance = marker.createObject(listener, classLoader, args);
@@ -55,6 +58,32 @@ public interface ScriptMarker {
      */
     default ClassLoader getScriptClassLoader() {
         return null;
+    }
+
+    /**
+     * 直接按字符串源码创建对象实例（不需要脚本文件）。
+     *
+     * <p>动态标记器的典型用法：源码由调用方拼装（字段 / 方法 / 方法体），
+     * 编译后立即实例化。默认实现把源码包装成一次性监听器后交给
+     * {@link #createObject(Listener, ClassLoader, Object...)}，因此任何标记器都能
+     * 直接吃字符串；{@link Listener} 只是热重载 / 文件监听的扩展路径。</p>
+     *
+     * @param source 完整脚本 / 类源码
+     * @param args   构造器参数
+     * @return 创建的对象实例，源码为空或编译失败时返回 {@code null}
+     */
+    default Object createObject(String source, Object... args) {
+        return createObject(new Listener() {
+            @Override
+            public boolean isChange() {
+                return true;
+            }
+
+            @Override
+            public String getSource() {
+                return source;
+            }
+        }, null, args);
     }
 
     /**

@@ -1,0 +1,2 @@
+dynamic=com.chua.asm.support.script.DynamicScriptMarker
+asm=com.chua.asm.support.script.DynamicScriptMarker

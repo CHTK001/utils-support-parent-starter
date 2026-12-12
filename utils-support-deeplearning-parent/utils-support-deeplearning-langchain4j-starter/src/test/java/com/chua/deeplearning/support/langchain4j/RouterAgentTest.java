@@ -65,7 +65,13 @@ class RouterAgentTest {
                 ENV_KEY + " is not set; the RouterAgent real-link test is skipped");
         baseUrl = env("AGNES_TEST_BASE_URL", "https://api.agnes-ai.cn/v1");
         model = env("AGNES_TEST_MODEL", "agnes-3.0-flash");
-        String probe = new TestChatModel(baseUrl, model, key).chat("只回复 OK");
+        String probe;
+        try {
+            probe = new TestChatModel(baseUrl, model, key).chat("只回复 OK");
+        } catch (RuntimeException error) {
+            assumeTrue(false, "upstream unavailable, skipping: " + error.getMessage());
+            return;
+        }
         assumeTrue(probe != null, "upstream unreachable; skipping");
     }
 

@@ -71,7 +71,9 @@ class DatabaseBackupDispatcherTest {
             List<Path> sqlFiles = walk.filter(p -> p.toString().toLowerCase().endsWith(".sql")).toList();
             assertFalse(sqlFiles.isEmpty(), "备份目录必须包含 .sql 产物");
             String sql = Files.readString(sqlFiles.get(0), StandardCharsets.UTF_8);
-            assertTrue(sql.toUpperCase().contains("CREATE TABLE"), "SQL 产物必须包含建表语句");
+            assertTrue(sql.toUpperCase().contains("T_AUTO"),
+                    "SQL 产物必须包含被备份的表 T_AUTO，实际前 200 字: "
+                            + sql.substring(0, Math.min(200, sql.length())));
         }
     }
 

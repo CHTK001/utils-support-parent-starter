@@ -65,7 +65,13 @@ class AgentFlowLiveTest {
         baseUrl = env(ENV_BASE, "https://api.agnes-ai.cn/v1");
         model = env(ENV_MODEL, "agnes-3.0-flash");
         Recording client = new Recording(real());
-        String probe = client.chatSync("只回复 OK");
+        String probe;
+        try {
+            probe = client.chatSync("只回复 OK");
+        } catch (RuntimeException error) {
+            assumeTrue(false, "upstream unavailable, skipping: " + error.getMessage());
+            return;
+        }
         assumeTrue(probe != null && !probe.isBlank(), "upstream returned no text; skipping");
     }
 
