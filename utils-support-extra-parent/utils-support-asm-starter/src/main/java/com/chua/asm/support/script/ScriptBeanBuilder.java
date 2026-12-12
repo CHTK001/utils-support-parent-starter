@@ -583,7 +583,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
      */
     private static java.lang.reflect.Constructor<?> findConstructor(Class<?> type) throws Exception {
         java.lang.reflect.Constructor<?> constructor = type.getDeclaredConstructor();
-        constructor.setAccessible(true);
+        com.chua.common.support.reflection.ReflectUtils.setAccessibleAccessible(constructor);
         return constructor;
     }
 
@@ -603,7 +603,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
             if (!isCompatible(candidate.getParameterTypes(), args)) {
                 continue;
             }
-            candidate.setAccessible(true);
+            com.chua.common.support.reflection.ReflectUtils.setAccessibleAccessible(candidate);
             return candidate.newInstance(args);
         }
         throw new NoSuchMethodException("未找到匹配构造器: " + type.getName()
@@ -700,7 +700,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
                 if (impl == null) {
                     return fallbackValue(semanticInterface);
                 }
-                impl.setAccessible(true);
+                com.chua.common.support.reflection.ReflectUtils.setAccessibleAccessible(impl);
                 return impl.invoke(target, callArgs);
             } catch (InvocationTargetException failure) {
                 Throwable cause = failure.getCause() == null ? failure : failure.getCause();
@@ -745,7 +745,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
     private static Method findMethod(Class<?> type, Method method) {
         try {
             Method impl = type.getMethod(method.getName(), method.getParameterTypes());
-            impl.setAccessible(true);
+            com.chua.common.support.reflection.ReflectUtils.setAccessibleAccessible(impl);
             return impl;
         } catch (NoSuchMethodException ignored) {
             // 继续按名称 + 参数数兼容查找
@@ -756,7 +756,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
                 continue;
             }
             if (isCompatible(impl.getParameterTypes(), method.getParameterTypes())) {
-                impl.setAccessible(true);
+                com.chua.common.support.reflection.ReflectUtils.setAccessibleAccessible(impl);
                 return impl;
             }
         }

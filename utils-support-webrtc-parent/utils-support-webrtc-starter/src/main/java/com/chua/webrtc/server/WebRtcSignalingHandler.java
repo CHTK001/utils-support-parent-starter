@@ -57,6 +57,7 @@ public class WebRtcSignalingHandler implements ServerHandler {
     public static void handleConnection(Socket socket, WebRtcServer server) {
         AtomicBoolean running = new AtomicBoolean(true);
         String sessionId = null;
+        String peerId = null;
         try {
             InputStream in = socket.getInputStream();
             OutputStream out = socket.getOutputStream();
@@ -66,14 +67,21 @@ public class WebRtcSignalingHandler implements ServerHandler {
                 return;
             }
             // 信令通道不经过 Spring 鉴权过滤器，必须在这里校验令牌；否则同网任何人可看屏/控键鼠
-            if (!isAuthorized(handshake, server.getSignalingToken())) {
+            String handshakeSessionId = queryParam(handshake, "sessionId");
+            String handshakePeerId = queryParam(handshake, "peerId");
+            if (!isAuthorized(handshake, handshakeSessionId, handshakePeerId, server)) {
                 writeForbidden(out);
                 socket.close();
                 return;
             }
             writeHandshakeResponse(out, secWebSocketKey(handshake));
 
-            // 通过 URL 查询参数或首个帧获取 sessionId
+            // 优先用握手 query 的 sessionId/peerId；旧浏览器再从首帧补齐
+            sessionId = handshakeSessionId;
+            peerId = handshakePeerId;
+            if (sessionId != null && !sessionId.isBlank()) {
+                server.register(sessionId, peerId, socket);
+            }
             byte[] frame;
             while (running.get()) {
                 frame = readFrame(in, out);
@@ -84,20 +92,27 @@ public class WebRtcSignalingHandler implements ServerHandler {
                 if (message.isEmpty()) {
                     continue;
                 }
-                // 首个帧：peerId/sessionId（由浏览器在连接后主动上报）
-                if (sessionId == null) {
-                    sessionId = extractPeerId(message);
-                    if (sessionId != null) {
-                        server.register(sessionId, socket);
+                // 首帧补齐：旧浏览器未在握手里带 sessionId/peerId 时从 peerId 字段取会话
+                if (sessionId == null || sessionId.isBlank()) {
+                    sessionId = extractSessionId(message);
+                    peerId = extractPeerId(message);
+                    if (sessionId != null && !sessionId.isBlank()) {
+                        // 旧浏览器只带全局令牌时已在握手放行；此处只做路由登记
+                        server.register(sessionId, peerId, socket);
+                    }
+                } else if (peerId == null || peerId.isBlank()) {
+                    peerId = extractPeerId(message);
+                    if (peerId != null && !peerId.isBlank()) {
+                        server.register(sessionId, peerId, socket);
                     }
                 }
-                onMessage(socket, server, sessionId != null ? sessionId : "session-0", message, running);
+                onMessage(socket, server, sessionId != null && !sessionId.isBlank() ? sessionId : "session-0", message, running);
             }
         } catch (Exception e) {
             // 忽略
         } finally {
-            if (sessionId != null) {
-                server.unregister(sessionId, socket);
+            if (sessionId != null && !sessionId.isBlank()) {
+                server.unregister(sessionId, peerId, socket);
             }
             try {
                 socket.close();
@@ -108,18 +123,31 @@ public class WebRtcSignalingHandler implements ServerHandler {
     }
 
     /**
-     * 校验信令令牌。服务端未配置令牌时放行（仅限本机/受信网络的旧用法）。
+     * 校验信令令牌：优先会话级短时令牌，其次全局令牌（旧用法兼容）。
      *
-     * @param handshake 握手请求
-     * @param expected  服务端令牌
+     * <p>服务端未配置全局令牌时一律拒绝（与 spring 层 fail-closed 同口径）；
+     * 带 {@code sessionId} 时先按会话令牌校验，通过后不再接受全局令牌冒用其他会话。</p>
+     *
+     * @param handshake         握手请求
+     * @param handshakeSessionId 握手 query 里的 sessionId，可为空
+     * @param handshakePeerId   握手 query 里的 peerId，可为空
+     * @param server            WebRtcServer
      * @return true 表示通过
      */
-    private static boolean isAuthorized(String handshake, String expected) {
+    static boolean isAuthorized(String handshake, String handshakeSessionId, String handshakePeerId, WebRtcServer server) {
+        String expected = server.getSignalingToken();
         if (StringUtils.isEmpty(expected)) {
-            return true;
+            return false;
         }
         String actual = queryParam(handshake, "token");
-        return actual != null && MessageDigest.isEqual(
+        if (actual == null || actual.isBlank()) {
+            return false;
+        }
+        if (handshakeSessionId != null && !handshakeSessionId.isBlank()) {
+            // 带 sessionId 时只认会话级短时令牌：全局令牌不再直接放行任意会话
+            return server.verifySessionToken(handshakeSessionId, handshakePeerId, actual);
+        }
+        return MessageDigest.isEqual(
                 expected.getBytes(StandardCharsets.UTF_8),
                 actual.getBytes(StandardCharsets.UTF_8));
     }
@@ -419,6 +447,28 @@ public class WebRtcSignalingHandler implements ServerHandler {
                 return null;
             }
             return String.valueOf(json.get("peerId"));
+        }).orElseGet(e -> null);
+    }
+
+    /**
+     * 从首帧提取 sessionId（新协议）；旧浏览器只带 peerId 时返回该 peerId 作为会话兜底。
+     *
+     * @param message 首帧 JSON
+     * @return 会话 ID，未提取到时为 null
+     */
+    private static String extractSessionId(String message) {
+        return Precondition.tryGet(() -> {
+            JsonObject json = Json.fromJson(message, JsonObject.class);
+            if (json == null) {
+                return null;
+            }
+            if (json.containsKey("sessionId")) {
+                return String.valueOf(json.get("sessionId"));
+            }
+            if (json.containsKey("peerId")) {
+                return String.valueOf(json.get("peerId"));
+            }
+            return null;
         }).orElseGet(e -> null);
     }
 }

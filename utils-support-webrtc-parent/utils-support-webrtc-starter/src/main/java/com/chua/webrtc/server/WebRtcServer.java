@@ -84,9 +84,24 @@ public class WebRtcServer extends AbstractServer implements WebRtcService {
     private final Map<String, WebRtcSession> sessions = new ConcurrentHashMap<>(16);
 
     /**
-     * 会话 Socket 连接（用于向浏览器回发消息）
+     * 会话 Socket 连接（用于向浏览器回发消息），键为 {@code sessionId|peerId}
      */
     private final Map<String, Socket> sockets = new ConcurrentHashMap<>(16);
+
+    /**
+     * 同一会话允许的 Peer 上限，避免误连无限建 Peer 吃资源。
+     */
+    private static final int MAX_PEERS_PER_SESSION = 4;
+
+    /**
+     * 会话级短时令牌默认有效期（秒）。
+     */
+    private static final long SESSION_TOKEN_TTL_SECONDS = 300L;
+
+    /**
+     * ICE 服务器配置（供浏览器与服务端两侧协商使用）。
+     */
+    private volatile List<IceServer> iceServers = List.of();
 
     /**
      * 屏幕采集服务
@@ -191,34 +206,210 @@ public class WebRtcServer extends AbstractServer implements WebRtcService {
 
     @Override
     public WebRtcSignalingResponse receiveSignaling(String sessionId, WebRtcSignalingRequest request) {
+        String peerId = request.peerId();
         if (WebRtcSignalingRequest.Type.OFFER.equals(request.type())) {
-            createSessionAndPeer(sessionId, request.payload());
-            return WebRtcSignalingResponse.of(WebRtcSignalingResponse.Type.OK, "{}");
+            createSessionAndPeer(sessionId, peerId, request.payload());
+            return WebRtcSignalingResponse.of(WebRtcSignalingResponse.Type.OK, "{}", normalizePeerId(peerId));
         }
         if (WebRtcSignalingRequest.Type.ANSWER.equals(request.type())) {
-            session(sessionId).ifPresent(s -> s.peers().forEach(p -> p.sendAnswer(request.payload())));
-            return WebRtcSignalingResponse.of(WebRtcSignalingResponse.Type.OK, "{}");
+            routeToPeer(sessionId, peerId, p -> p.sendAnswer(request.payload()));
+            return WebRtcSignalingResponse.of(WebRtcSignalingResponse.Type.OK, "{}", normalizePeerId(peerId));
         }
         if (WebRtcSignalingRequest.Type.CANDIDATE.equals(request.type())) {
-            session(sessionId).ifPresent(s -> s.peers().forEach(p -> p.sendCandidate(request.payload())));
-            return WebRtcSignalingResponse.of(WebRtcSignalingResponse.Type.OK, "{}");
+            routeToPeer(sessionId, peerId, p -> p.sendCandidate(request.payload()));
+            return WebRtcSignalingResponse.of(WebRtcSignalingResponse.Type.OK, "{}", normalizePeerId(peerId));
         }
-        return WebRtcSignalingResponse.of(WebRtcSignalingResponse.Type.OK, "{}");
+        return WebRtcSignalingResponse.of(WebRtcSignalingResponse.Type.OK, "{}", normalizePeerId(peerId));
     }
 
     /**
-     * 创建 Session 与 Peer，并开始 SDP 协商
+     * 按 peerId 路由信令；未指定 peerId 时按会话内已登记 Peer 兜底（旧浏览器兼容）。
+     *
+     * @param sessionId 会话 ID
+     * @param peerId    目标 Peer 标识，可为空
+     * @param action    路由动作
      */
-    private void createSessionAndPeer(String sessionId, String offer) {
-        WebRtcSession session = sessions.computeIfAbsent(sessionId, id -> new WebRtcSessionImpl(id, this));
-        // 同一会话只保留一个 peer：新 offer 视为重连，先断开旧连接，避免固定 peer-0 覆盖造成泄漏
-        for (WebRtcPeer old : session.peers()) {
-            old.disconnect();
-            session.removePeer(old);
+    private void routeToPeer(String sessionId, String peerId, java.util.function.Consumer<WebRtcPeer> action) {
+        WebRtcSession session = sessions.get(sessionId);
+        if (session == null) {
+            return;
         }
-        var peer = new WebRtcPeerImpl("peer-0", sessionId, this, peerConnectionFactory);
+        String target = normalizePeerId(peerId);
+        if (target != null) {
+            WebRtcPeer peer = session.peer(target);
+            if (peer != null) {
+                action.accept(peer);
+            }
+            return;
+        }
+        session.peers().forEach(action);
+    }
+
+    /**
+     * 归一 Peer 标识：空值归一为 null，由调用方决定兜底语义。
+     *
+     * @param peerId 原始 Peer 标识
+     * @return 归一后的 Peer 标识
+     */
+    static String normalizePeerId(String peerId) {
+        if (peerId == null || peerId.isBlank()) {
+            return null;
+        }
+        return peerId.trim();
+    }
+
+    /**
+     * 创建 Session 与 Peer，并开始 SDP 协商。
+     *
+     * <p>同 peerId 重连时替换旧 Peer；不同 peerId 并存（上限
+     * {@link #MAX_PEERS_PER_SESSION}），桌面轨道由采集服务统一复用一份。</p>
+     */
+    private void createSessionAndPeer(String sessionId, String peerId, String offer) {
+        WebRtcSession session = sessions.computeIfAbsent(sessionId, id -> new WebRtcSessionImpl(id, this));
+        String targetPeerId = normalizePeerId(peerId);
+        if (targetPeerId == null) {
+            // 旧浏览器首帧未带 peerId 时用会话内序号生成，避免与新标识冲突
+            targetPeerId = "peer-" + session.peers().size();
+        }
+        WebRtcPeer existing = session.peer(targetPeerId);
+        if (existing != null) {
+            existing.disconnect();
+            session.removePeer(existing);
+        }
+        if (session.peers().size() >= MAX_PEERS_PER_SESSION) {
+            throw new IllegalStateException("远控会话 Peer 数量已达上限: " + MAX_PEERS_PER_SESSION);
+        }
+        var peer = new WebRtcPeerImpl(targetPeerId, sessionId, this, peerConnectionFactory, iceServers);
         session.addPeer(peer);
         peer.sendOffer(offer);
+    }
+
+    /**
+     * 为已创建会话签发短时信令令牌。
+     *
+     * <p>令牌绑定 {@code sessionId + peerId} 并带过期时间，校验见
+     * {@link #verifySessionToken(String, String, String)}；全局配置令牌仅作签发密钥，
+     * 不直接下发给浏览器。</p>
+     *
+     * @param sessionId 会话 ID
+     * @param peerId    Peer 标识，可为空（按会话兜底）
+     * @return 短时令牌
+     */
+    public String issueSessionToken(String sessionId, String peerId) {
+        String secret = signalingToken;
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("control.webrtc.token 未配置，无法签发会话令牌");
+        }
+        String normalizedPeer = normalizePeerId(peerId);
+        long expiresAt = System.currentTimeMillis() / 1000L + SESSION_TOKEN_TTL_SECONDS;
+        String payload = sessionId + "|" + (normalizedPeer == null ? "" : normalizedPeer) + "|" + expiresAt;
+        String signature = hmacSha256Hex(secret, payload);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(StandardCharsets.UTF_8))
+                + "." + signature;
+    }
+
+    /**
+     * 校验会话级短时令牌。
+     *
+     * @param sessionId 会话 ID
+     * @param peerId    Peer 标识，可为空
+     * @param token     待校验令牌
+     * @return true 表示令牌有效且未过期
+     */
+    public boolean verifySessionToken(String sessionId, String peerId, String token) {
+        if (token == null || token.isBlank()) {
+            return false;
+        }
+        String secret = signalingToken;
+        if (secret == null || secret.isBlank()) {
+            return false;
+        }
+        int dot = token.indexOf('.');
+        if (dot <= 0 || dot == token.length() - 1) {
+            return false;
+        }
+        String encodedPayload = token.substring(0, dot);
+        String actualSignature = token.substring(dot + 1);
+        String payload;
+        try {
+            payload = new String(Base64.getUrlDecoder().decode(encodedPayload), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        String expectedSignature = hmacSha256Hex(secret, payload);
+        if (!MessageDigest.isEqual(
+                expectedSignature.getBytes(StandardCharsets.UTF_8),
+                actualSignature.getBytes(StandardCharsets.UTF_8))) {
+            return false;
+        }
+        String[] parts = payload.split("\\|", -1);
+        if (parts.length != 3) {
+            return false;
+        }
+        if (!sessionId.equals(parts[0])) {
+            return false;
+        }
+        String tokenPeer = parts[1].isBlank() ? null : parts[1];
+        String requestPeer = normalizePeerId(peerId);
+        if (tokenPeer != null && requestPeer != null && !tokenPeer.equals(requestPeer)) {
+            return false;
+        }
+        try {
+            long expiresAt = Long.parseLong(parts[2]);
+            return System.currentTimeMillis() / 1000L <= expiresAt;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 计算 HMAC-SHA256 十六进制签名。
+     *
+     * @param secret  签名密钥（全局信令令牌）
+     * @param payload 待签名载荷
+     * @return 十六进制签名
+     */
+    private static String hmacSha256Hex(String secret, String payload) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] digest = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("信令令牌签名失败", e);
+        }
+    }
+
+    /**
+     * 设置 ICE 服务器配置（浏览器侧与服务端 RTCConfiguration 共用同一份）。
+     *
+     * @param servers ICE 服务器列表
+     */
+    public void setIceServers(List<IceServer> servers) {
+        this.iceServers = servers == null ? List.of() : List.copyOf(servers);
+    }
+
+    /**
+     * 获取当前 ICE 服务器配置。
+     *
+     * @return ICE 服务器列表（不可变副本）
+     */
+    public List<IceServer> iceServers() {
+        return iceServers;
+    }
+
+    /**
+     * 单台 ICE 服务器配置。
+     *
+     * @param urls       服务器地址列表（stun:/turn:/turns:）
+     * @param username   TURN 用户名
+     * @param credential TURN 凭据
+     */
+    public record IceServer(List<String> urls, String username, String credential) {
     }
 
     @Override
@@ -237,7 +428,30 @@ public class WebRtcServer extends AbstractServer implements WebRtcService {
      * @param socket 对应的 Socket 连接
      */
     public void register(String sessionId, Socket socket) {
-        sockets.put(sessionId, socket);
+        sockets.put(socketKey(sessionId, null), socket);
+    }
+
+    /**
+     * 注册指定 Peer 的信令连接（多 Peer 时按 sessionId+peerId 路由）。
+     *
+     * @param sessionId 会话 ID
+     * @param peerId    Peer 标识
+     * @param socket    对应的 Socket 连接
+     */
+    public void register(String sessionId, String peerId, Socket socket) {
+        sockets.put(socketKey(sessionId, peerId), socket);
+    }
+
+    /**
+     * 生成 Socket 路由键。
+     *
+     * @param sessionId 会话 ID
+     * @param peerId    Peer 标识，可为空
+     * @return 路由键
+     */
+    static String socketKey(String sessionId, String peerId) {
+        String normalized = normalizePeerId(peerId);
+        return normalized == null ? sessionId : sessionId + "|" + normalized;
     }
 
     /**
@@ -251,11 +465,25 @@ public class WebRtcServer extends AbstractServer implements WebRtcService {
      * @param socket    对应的 Socket 连接
      */
     public void unregister(String sessionId, Socket socket) {
+        unregister(sessionId, null, socket);
+    }
+
+    /**
+     * 注销指定 Peer 的信令连接；同一会话仍有其他信令连接时保留会话。
+     *
+     * @param sessionId 会话 ID
+     * @param peerId    Peer 标识，可为空
+     * @param socket    对应的 Socket 连接
+     */
+    public void unregister(String sessionId, String peerId, Socket socket) {
         if (sessionId == null) {
             return;
         }
-        sockets.remove(sessionId, socket);
-        if (sockets.containsKey(sessionId)) {
+        sockets.remove(socketKey(sessionId, peerId), socket);
+        String prefix = sessionId + "|";
+        boolean stillConnected = sockets.keySet().stream()
+                .anyMatch(k -> k.equals(sessionId) || k.startsWith(prefix));
+        if (stillConnected) {
             return;
         }
         WebRtcSession session = sessions.remove(sessionId);
@@ -272,13 +500,27 @@ public class WebRtcServer extends AbstractServer implements WebRtcService {
     }
 
     /**
-     * 向指定会话的浏览器端发送信令
+     * 向指定会话的浏览器端发送信令（未指定 Peer 时回退到会话级 Socket）。
      *
      * @param sessionId 会话ID
      * @param json JSON 信令
      */
     public void sendJson(String sessionId, String json) {
-        Socket socket = sockets.get(sessionId);
+        sendJson(sessionId, null, json);
+    }
+
+    /**
+     * 向指定 Peer 的浏览器端发送信令；Peer 级 Socket 缺失时回退会话级 Socket。
+     *
+     * @param sessionId 会话 ID
+     * @param peerId    Peer 标识，可为空
+     * @param json      JSON 信令
+     */
+    public void sendJson(String sessionId, String peerId, String json) {
+        Socket socket = sockets.get(socketKey(sessionId, peerId));
+        if (socket == null && normalizePeerId(peerId) != null) {
+            socket = sockets.get(sessionId);
+        }
         if (socket != null) {
             try {
                 if (socket.isConnected() && !socket.isClosed()) {

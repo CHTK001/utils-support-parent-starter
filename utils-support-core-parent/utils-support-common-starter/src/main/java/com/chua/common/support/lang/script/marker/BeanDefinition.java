@@ -17,7 +17,7 @@ import java.util.function.Function;
  * <pre>{@code
  * BeanDefinition definition = marker.create("demo.Account")
  *         .importType("java.util.*")
- *         .withImplement(java.io.Serializable.class)
+ *         .implementsType(java.io.Serializable.class)
  *         .field("name").string().withDefaultValue("\"anonymous\"").withGetter().withAccessors().done()
  *         .field("visits").intType().withGetter().setter().done()
  *         .booleanField("active").withValue(true).isPublic().done()

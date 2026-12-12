@@ -24,6 +24,7 @@ import dev.onvoid.webrtc.PeerConnectionFactory;
 import dev.onvoid.webrtc.PeerConnectionObserver;
 import dev.onvoid.webrtc.RTCAnswerOptions;
 import dev.onvoid.webrtc.RTCConfiguration;
+import dev.onvoid.webrtc.RTCIceServer;
 import dev.onvoid.webrtc.RTCDataChannel;
 import dev.onvoid.webrtc.RTCDataChannelBuffer;
 import dev.onvoid.webrtc.RTCDataChannelInit;
@@ -91,12 +92,30 @@ public class WebRtcPeerImpl implements WebRtcPeer {
     /** 控制数据通道 */
     private volatile RTCDataChannel dataChannel;
 
+    /** ICE 服务器配置（与浏览器侧共用同一份） */
+    private final List<WebRtcServer.IceServer> iceServers;
+
     public WebRtcPeerImpl(String id, String sessionId, WebRtcService service, PeerConnectionFactory factory) {
+        this(id, sessionId, service, factory, List.of());
+    }
+
+    /**
+     * 带 ICE 配置的构造器。
+     *
+     * @param id          连接 ID
+     * @param sessionId   会话 ID
+     * @param service     关联服务
+     * @param factory     PeerConnectionFactory
+     * @param iceServers  ICE 服务器列表
+     */
+    public WebRtcPeerImpl(String id, String sessionId, WebRtcService service,
+                          PeerConnectionFactory factory, List<WebRtcServer.IceServer> iceServers) {
         this.id = id;
         this.sessionId = sessionId;
         this.service = service;
         this.factory = factory;
         this.controlService = service.extensions().controlService();
+        this.iceServers = iceServers == null ? List.of() : List.copyOf(iceServers);
     }
 
     @Override
@@ -209,7 +228,15 @@ public class WebRtcPeerImpl implements WebRtcPeer {
             return;
         }
         try {
-            peerConnection = factory.createPeerConnection(new RTCConfiguration(), new PeerConnectionObserver() {
+            RTCConfiguration configuration = new RTCConfiguration();
+            for (WebRtcServer.IceServer server : iceServers) {
+                RTCIceServer iceServer = new RTCIceServer();
+                iceServer.urls = server.urls();
+                iceServer.username = server.username();
+                iceServer.credential = server.credential();
+                configuration.iceServers.add(iceServer);
+            }
+            peerConnection = factory.createPeerConnection(configuration, new PeerConnectionObserver() {
                 @Override
                 public void onIceCandidate(RTCIceCandidate candidate) {
                     // 把 ICE 候选通过信令发回对端
@@ -245,9 +272,12 @@ public class WebRtcPeerImpl implements WebRtcPeer {
     private void addVideoTrack() {
         try {
             ScreenCaptureService capture = service.extensions().screenCaptureService();
-            capture.start(remoteTrack());
-            // PeerConnection 使用采集源创建轨道
-            VideoTrack track = capture.videoTrack();
+            // 多 Peer 共享同一桌面源：已有轨道直接复用，不重复 start/stop 采集源
+            VideoTrack track = capture.reusableTrack();
+            if (track == null) {
+                capture.start(remoteTrack());
+                track = capture.videoTrack();
+            }
             if (peerConnection != null && track != null) {
                 peerConnection.addTrack(track, List.of("videoTrack"));
                 videoTrack = track;
@@ -334,7 +364,7 @@ public class WebRtcPeerImpl implements WebRtcPeer {
         try {
             WebRtcServer server = (WebRtcServer) service;
             if (server != null) {
-                server.sendJson(sessionId, WebRtcSignalingResponse.of(type, payload).toJson());
+                server.sendJson(sessionId, id, WebRtcSignalingResponse.of(type, payload, id).toJson());
             }
         } catch (Exception e) {
             // 忽略
