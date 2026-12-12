@@ -17,7 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>只经门户入口验证：SPI 注册表（仅 openai-starter 的 6 个兼容别名）、
  * 带参取用形态、未知 provider 显式不可用、能力声明非空无空白 id、
- * 远端不可达必抛异常。</p>
+ * 远端不可达必抛异常，以及经本地 HttpServer 桩的真实 HTTP 链路
+ * （二进制音频往返字节保真 + 请求体断言）。</p>
  *
  * <p><b>未实测</b>：真实远端合成（需要有效凭据与外网）；本地 ONNX/sherpa 实现
  * （不在本模块 classpath 上）。</p>
@@ -98,6 +99,30 @@ class TextToAudioClientPortalTest {
         assertNotNull(openai);
         assertEquals(3, openai.listModels().size(), "OpenAI TTS 必须声明 3 个模型: " + openai.listModels());
         assertTrue(openai.listModels().contains("tts-1"), "OpenAI TTS 必须声明 tts-1");
+    }
+
+    /**
+     * 真实 HTTP 链路：本地桩以二进制音频响应，合成结果必须字节保真，
+     * 请求路径/请求体/认证头与默认模型/发音人一并断言。
+     */
+    @Test
+    void synthesizeOverStubServerPreservesAudioBytes() throws Exception {
+        byte[] audio = new byte[]{(byte) 0x49, (byte) 0x44, (byte) 0x33, 0x01, 0x02, 0x03, 0x04, 0x05};
+        try (OpenAiPortalStubServer stub = new OpenAiPortalStubServer()
+                .onBinary("/v1/audio/speech", audio)) {
+            String baseUrl = stub.start();
+            TextToAudioClient client = TextToAudioClient.create(
+                    com.chua.common.support.ai.audio.TextToAudioClientSetting.builder()
+                            .provider("openai").appKey("portal-test-key").baseUrl(baseUrl).build());
+            assertNotNull(client);
+            byte[] result = client.synthesize("门户测试合成");
+            assertEquals("/v1/audio/speech", stub.firstPath());
+            assertEquals("Bearer portal-test-key", stub.firstAuth());
+            assertTrue(stub.allBodies().contains("门户测试合成"), "请求体必须含原文: " + stub.allBodies());
+            assertTrue(stub.allBodies().contains("\"model\":\"tts-1\""),
+                    "请求体必须含默认模型: " + stub.allBodies());
+            assertTrue(java.util.Arrays.equals(audio, result), "音频字节必须原样往返");
+        }
     }
 
     /**

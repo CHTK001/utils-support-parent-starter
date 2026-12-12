@@ -46,6 +46,13 @@ public final class OtlpLogBridge {
     private static volatile OtlpLogBridge instance;
 
     /**
+     * 引用计数：进程内多个 {@code OpenTelemetryClient} 共用同一桥时，
+     * 任一客户端单独关闭不应把另一个还在用的桥拆掉；计数归零才真正关闭。
+     * 仅受 {@code synchronized} 方法内的静态读写保护，不单独用原子类以免和装配状态撕裂。
+     */
+    private static int refCount;
+
+    /**
      * 本地缓冲
      */
     private final OtlpLogStore store;
@@ -115,19 +122,32 @@ public final class OtlpLogBridge {
     }
 
     /**
-     * 安装（幂等：重复安装会替换旧实例并关闭它）。
+     * 安装（引用计数复用）：进程内多客户端共用同一个桥。
+     *
+     * <p>同 {@code serviceName + instanceName} 再次安装时直接复用现有实例并 +1，
+     * 不替换、不关旧桥——旧实现的「替换并关旧」会让先建客户端的日志出口断掉，
+     * 而新客户端关时又会把后建者的桥一并拆掉。配置不同（服务/实例名不同）时
+     * 仍按最后一次安装为准并关旧桥，与旧语义一致。</p>
      *
      * @param setting      设置，可为 null（只保留本地缓冲）
      * @param serviceName  服务名
      * @param instanceName 实例名
-     * @return 安装后的实例
+     * @return 安装后（或复用）的实例
      */
     public static synchronized OtlpLogBridge install(OtlpSetting setting, String serviceName, String instanceName) {
-        OtlpLogBridge old = instance;
+        OtlpLogBridge reuse = instance;
+        if (reuse != null && !reuse.closed.get()
+                && java.util.Objects.equals(reuse.serviceName, serviceName)
+                && java.util.Objects.equals(reuse.instanceName, instanceName)) {
+            refCount++;
+            return reuse;
+        }
         OtlpLogExporter exporter = setting == null || !setting.usable() ? null : new OtlpLogExporter(setting);
         OtlpLogBridge created = new OtlpLogBridge(new OtlpLogStore(OtlpLogStore.DEFAULT_CAPACITY),
                 exporter, serviceName, instanceName, 4096);
+        OtlpLogBridge old = instance;
         instance = created;
+        refCount = 1;
         if (old != null) {
             old.close();
         }
@@ -135,9 +155,30 @@ public final class OtlpLogBridge {
     }
 
     /**
-     * 卸载。
+     * 释放一次引用（{@link OpenTelemetryClient} 关闭时调用）。
+     * <p>引用归零才真正卸载并关闭；仍有其他客户端在用时保持桥存活。
+     * 无安装时为 no-op。</p>
+     */
+    public static synchronized void release() {
+        if (instance == null) {
+            return;
+        }
+        if (refCount > 1) {
+            refCount--;
+            return;
+        }
+        refCount = 0;
+        OtlpLogBridge old = instance;
+        instance = null;
+        old.close();
+    }
+
+    /**
+     * 强制卸载（无条件）：清引用并关闭当前桥。
+     * <p>供测试与进程级强制收尾；业务关闭走 {@link #release()}。</p>
      */
     public static synchronized void uninstall() {
+        refCount = 0;
         OtlpLogBridge old = instance;
         instance = null;
         if (old != null) {

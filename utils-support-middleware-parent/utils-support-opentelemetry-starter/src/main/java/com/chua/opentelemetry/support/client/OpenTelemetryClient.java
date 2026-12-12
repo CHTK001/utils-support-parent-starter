@@ -74,6 +74,12 @@ public class OpenTelemetryClient implements AutoCloseable {
     private final String endpoint;
 
     /**
+     * 完整 OTLP 设置（端点/认证/压缩/连接器）；未通过 {@code setting(...)} 传入时为 null，
+     * 此时日志桥只拿到裸端点。供 {@link #getEndpoint()} 回显与日志桥共用同一份设置。
+     */
+    private final com.chua.opentelemetry.support.otlp.OtlpSetting otlpSetting;
+
+    /**
      * OpenTelemetry SDK 实例
      */
     private final io.opentelemetry.api.OpenTelemetry openTelemetry;
@@ -123,6 +129,15 @@ public class OpenTelemetryClient implements AutoCloseable {
      */
     public String getEndpoint() {
         return endpoint;
+    }
+
+    /**
+     * 完整 OTLP 设置（端点/认证/连接器齐全）；未通过 {@code setting(...)} 传入时为 null。
+     *
+     * @return 设置或 null
+     */
+    public com.chua.opentelemetry.support.otlp.OtlpSetting getOtlpSetting() {
+        return otlpSetting;
     }
 
     /**
@@ -300,9 +315,10 @@ public class OpenTelemetryClient implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
-        // 先停日志收敛（冲刷残余队列并停线程），避免关闭后仍向已关闭的 tracerProvider 关联
-        Precondition.tryRun(com.chua.opentelemetry.support.otlp.OtlpLogBridge::uninstall)
-                .orElse(e -> log.warn("[OpenTelemetry] 卸载日志收敛失败: {}", e.getMessage()));
+        // 日志收敛是进程内单例、多客户端共享（见 OtlpLogBridge.install 的引用计数）：
+        // 本客户端关闭只释放一次引用，归零才真正停桥，避免先关的客户端把后建者正在用的桥拆掉。
+        Precondition.tryRun(com.chua.opentelemetry.support.otlp.OtlpLogBridge::release)
+                .orElse(e -> log.warn("[OpenTelemetry] 释放日志收敛引用失败: {}", e.getMessage()));
         Precondition.tryRun(() -> tracerProvider.shutdown().join(5, TimeUnit.SECONDS))
                 .orElse(e -> log.warn("OpenTelemetryClient 关闭 tracerProvider 失败: {}", e.getMessage()));
         if (spanExporter != null) {
@@ -576,6 +592,7 @@ public class OpenTelemetryClient implements AutoCloseable {
 
         private String serviceName = DEFAULT_SERVICE_NAME;
         private String endpoint;
+        private com.chua.opentelemetry.support.otlp.OtlpSetting setting;
         private Attributes attributes;
         private AttributesBuilder attributeBuilder;
         private Resource resource = Resource.getDefault();
@@ -603,6 +620,25 @@ public class OpenTelemetryClient implements AutoCloseable {
          */
         public OpenTelemetryClientBuilder endpoint(String endpoint) {
             this.endpoint = endpoint;
+            return this;
+        }
+
+        /**
+         * 设置完整 OTLP 设置（端点/认证/压缩/连接器齐全）。
+         * <p>与 {@link #endpoint(String)} 的区别：本方法把整份设置透传给日志桥，
+         * 保证 Span 与日志共用同一端点、同一认证、同一连接器；
+         * 只调 {@code endpoint(...)} 时日志桥只能拿到裸端点（无凭据、默认连接器）。</p>
+         * <p>同时记录端点字符串供 {@code status()} 回显，故应与 {@code spanProcessor}/{@code spanExporter}
+         * 配合使用（处理器由 {@code OtlpExporters.create(setting)} 组装）。</p>
+         *
+         * @param setting 完整设置，可为 null（等价未设置）
+         * @return this
+         */
+        public OpenTelemetryClientBuilder setting(com.chua.opentelemetry.support.otlp.OtlpSetting setting) {
+            this.setting = setting;
+            if (setting != null && StringUtils.isNotBlank(setting.endpoint())) {
+                this.endpoint = setting.endpoint();
+            }
             return this;
         }
 
@@ -698,7 +734,11 @@ public class OpenTelemetryClient implements AutoCloseable {
 
     private OpenTelemetryClient(OpenTelemetryClientBuilder builder) {
         this.serviceName = builder.serviceName;
-        this.endpoint = builder.endpoint;
+        this.otlpSetting = builder.setting;
+        // endpoint 优先取完整设置的端点（spanProcessor 场景下 builder.endpoint 常为空，
+        // 只存 builder.endpoint 会让 status()/日志桥都拿不到真实外发地址）。
+        this.endpoint = builder.setting != null && StringUtils.isNotBlank(builder.setting.endpoint())
+                ? builder.setting.endpoint() : builder.endpoint;
         SdkTracerProviderBuilder providerBuilder = SdkTracerProvider.builder()
                 .setResource(builder.resource)
                 .setSampler(builder.sampler)
@@ -736,10 +776,15 @@ public class OpenTelemetryClient implements AutoCloseable {
      */
     private void installLogBridge() {
         try {
-            com.chua.opentelemetry.support.otlp.OtlpSetting setting =
-                    this.endpoint == null || this.endpoint.isBlank()
-                            ? null
-                            : com.chua.opentelemetry.support.otlp.OtlpSetting.of(this.endpoint);
+            // 优先用完整 setting（认证/连接器/压缩都在里面）；只有裸 endpoint 时才退回 of(endpoint)。
+            // 旧实现只看 this.endpoint：spanProcessor 场景下 endpoint 为空 → 日志桥拿到 null、
+            // 只进本地缓冲永不外发，而 Span 却在正常外发——两边分叉。
+            com.chua.opentelemetry.support.otlp.OtlpSetting setting = this.otlpSetting;
+            if (setting == null || !setting.usable()) {
+                setting = this.endpoint == null || this.endpoint.isBlank()
+                        ? null
+                        : com.chua.opentelemetry.support.otlp.OtlpSetting.of(this.endpoint);
+            }
             com.chua.opentelemetry.support.otlp.OtlpLogBridge.install(setting, this.serviceName, hostName());
         } catch (Throwable e) {
             // 观测设施装配失败不能影响业务启动

@@ -165,8 +165,12 @@ public class WebRtcPeerImpl implements WebRtcPeer {
                     json.getType("sdpMLineIndex", 0, Integer.class),
                     json.getType("sdp", "", String.class));
             peerConnection.addIceCandidate(iceCandidate);
-        } catch (Exception e) {
-            // 忽略非法候选
+        } catch (Throwable e) {
+            // 非法候选会让原生层抛 Error（同 setRemoteDescription），一并吞掉；
+            // OutOfMemoryError 这类致命错误仍向上抛。
+            if (e instanceof OutOfMemoryError) {
+                throw e;
+            }
         }
     }
 
@@ -298,20 +302,29 @@ public class WebRtcPeerImpl implements WebRtcPeer {
         if (peerConnection == null) {
             return;
         }
-        RTCSessionDescription description = new RTCSessionDescription(sdpType, sdp);
-        peerConnection.setRemoteDescription(description, new SetSessionDescriptionObserver() {
-            @Override
-            public void onSuccess() {
-                if (onSuccess != null) {
-                    onSuccess.run();
+        try {
+            RTCSessionDescription description = new RTCSessionDescription(sdpType, sdp);
+            peerConnection.setRemoteDescription(description, new SetSessionDescriptionObserver() {
+                @Override
+                public void onSuccess() {
+                    if (onSuccess != null) {
+                        onSuccess.run();
+                    }
                 }
-            }
 
-            @Override
-            public void onFailure(String message) {
-                // 忽略
+                @Override
+                public void onFailure(String message) {
+                    // 忽略
+                }
+            });
+        } catch (Throwable e) {
+            // 非法 SDP 会让 webrtc-java 原生层抛 Error（java.lang.Error，非 LinkageError），
+            // 必须吞掉：否则一条坏 offer/answer 会把信令线程整条掀翻、连带同会话其它 Peer。
+            // 只在此处吞 Throwable，且不含 OutOfMemoryError 这类致命错误。
+            if (e instanceof OutOfMemoryError) {
+                throw e;
             }
-        });
+        }
     }
 
     /**

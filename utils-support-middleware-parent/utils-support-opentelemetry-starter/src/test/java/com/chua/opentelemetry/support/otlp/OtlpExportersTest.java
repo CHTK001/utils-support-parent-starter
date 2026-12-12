@@ -145,6 +145,47 @@ class OtlpExportersTest {
                 stub.base(), "grpc", Map.of(), "", "", "", 5_000L)));
     }
 
+    @Test
+    void createReturnsNullForUnsupportedProtocolInsteadOfThrowing() throws Exception {
+        stub = new LocalHttpStub();
+
+        // 装配口径：协议不支持时软降级回内存（返回 null），不炸宿主启动；
+        // 显式 exporter() 仍抛错（见上一条），两条路径口径分明。
+        assertNull(OtlpExporters.create(new OtlpSetting(
+                stub.base(), "http/protobuf", Map.of(), "", "", "", 5_000L)));
+        assertNull(OtlpExporters.create(new OtlpSetting(
+                stub.base(), "grpc", Map.of(), "", "", "", 5_000L)));
+        assertNull(OtlpExporters.create(new OtlpSetting(
+                "", OtlpSetting.PROTOCOL_JSON, Map.of(), "", "", "", 5_000L)));
+        assertNull(OtlpExporters.create(null));
+        assertEquals(0, stub.requests(), "降级路径不应发任何网络请求");
+    }
+
+    @Test
+    void fullSettingRetainsCredentialsAndConnector() throws Exception {
+        stub = new LocalHttpStub().respond("/v1/traces", 200, "{}");
+        OtlpSetting setting = OtlpSetting.of(stub.base(), "user-full", "pass-full", "gzip", 5_000L, "http");
+
+        assertTrue(setting.usable());
+        assertEquals("user-full", setting.publicKey());
+        assertEquals("gzip", setting.compression());
+        assertEquals("http", setting.connector());
+        assertTrue(setting.gzip());
+
+        SpanExporter exporter = OtlpExporters.exporter(setting);
+        assertTrue(exporter.export(List.of(sampleSpan())).isSuccess(), "完整设置应能正常导出");
+
+        String expected = "Basic " + Base64.getEncoder()
+                .encodeToString("user-full:pass-full".getBytes(StandardCharsets.UTF_8));
+        assertEquals(expected, stub.header("Authorization"), "完整设置的 Basic 认证必须带上");
+        assertEquals("gzip", stub.header("Content-Encoding"), "完整设置的 gzip 必须生效");
+
+        OtlpSetting derived = setting.withEndpoint(stub.base() + "/v1/traces/");
+        assertEquals("user-full", derived.publicKey(), "withEndpoint 必须保留认证");
+        assertEquals("http", derived.connector(), "withEndpoint 必须保留连接器");
+        assertEquals("gzip", derived.compression(), "withEndpoint 必须保留压缩");
+    }
+
     /**
      * 生成真实 SDK Span（经 InMemorySpanExporter 取回 SpanData）
      *

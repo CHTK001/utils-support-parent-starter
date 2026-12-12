@@ -18,7 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>只经门户入口验证：SPI 注册表（仅 openai-starter 的 6 个兼容别名）、
  * 带参取用形态、未知 provider 显式不可用、能力声明非空无空白 id、
- * 文件不存在显式失败、远端不可达必抛异常。</p>
+ * 文件不存在显式失败、远端不可达必抛异常，以及经本地 HttpServer 桩的真实
+ * HTTP 链路（multipart 转写：路径/model/认证头与 text 收敛）。</p>
  *
  * <p><b>未实测</b>：真实远端转写（需要有效凭据与外网）；本地 ONNX/sherpa/CLI 实现
  * （不在本模块 classpath 上）。</p>
@@ -109,6 +110,29 @@ class VirtualClientPortalTest {
         assertNotNull(client);
         client.audio(new byte[64]);
         assertThrows(RuntimeException.class, client::transcribe);
+    }
+
+    /**
+     * 真实 HTTP 链路：本地桩以 multipart 响应 text，客户端必须收敛为业务结论
+     * （路径/model/认证头一并断言；音频字节走 {@code audio(byte[])} 入口）。
+     */
+    @Test
+    void transcribeOverStubServerConvergesTranscript() throws Exception {
+        try (OpenAiPortalStubServer stub = new OpenAiPortalStubServer()
+                .on("/v1/audio/transcriptions", "{\"text\":\"门户测试转写\"}")) {
+            String baseUrl = stub.start();
+            VirtualClient client = VirtualClient.create(
+                    com.chua.common.support.ai.audio.AudioClientSetting.builder()
+                            .provider("openai").appKey("portal-test-key").baseUrl(baseUrl).build());
+            assertNotNull(client);
+            String text = client.audio(new byte[]{(byte) 0x52, (byte) 0x49, (byte) 0x46, (byte) 0x46})
+                    .transcribe();
+            assertEquals("/v1/audio/transcriptions", stub.firstPath());
+            assertEquals("Bearer portal-test-key", stub.firstAuth());
+            assertTrue(stub.allBodies().contains("whisper-1"),
+                    "请求体必须含默认模型: " + stub.allBodies());
+            assertEquals("门户测试转写", text, "转写文本必须收敛");
+        }
     }
 
     /**

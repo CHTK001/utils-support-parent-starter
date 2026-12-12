@@ -2,9 +2,14 @@ package com.chua.asynctask.dispatch;
 
 import com.chua.common.support.taskdistribution.dispatcher.DispatcherProvider;
 import com.chua.common.support.taskdistribution.manager.TaskManager;
+import com.chua.common.support.taskdistribution.manager.TaskStateListener;
 import com.chua.common.support.taskdistribution.task.Task;
 import com.chua.common.support.taskdistribution.task.TaskIdGenerator;
+import com.chua.common.support.taskdistribution.task.TaskResult;
 import com.chua.common.support.taskdistribution.task.TaskStatus;
+
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * 本机派发客户端：任务提交到当前进程的任务分发框架执行。
@@ -34,6 +39,24 @@ public final class LocalTaskDispatchClient implements TaskDispatchClient {
     private final String nodeId;
 
     /**
+     * 收到推送结果快照（回调端点与本机直查共用）。
+     */
+    private final ConcurrentMap<String, TaskDispatchResult> pushedResults = new ConcurrentHashMap<>();
+
+    private final TaskStateListener completionListener = new TaskStateListener() {
+        @Override
+        public void onCompleted(TaskResult<?> result) {
+            if (result == null || result.getTaskId() == null) {
+                return;
+            }
+            pushedResults.put(result.getTaskId(),
+                    TaskDispatchResult.of(result.getTaskId(),
+                            result.isSuccess() ? TaskStatus.SUCCESS : TaskStatus.FAILED,
+                            result, result.getDurationMs()));
+        }
+    };
+
+    /**
      * 构造。
      *
      * @param taskManager        任务管理器
@@ -44,6 +67,10 @@ public final class LocalTaskDispatchClient implements TaskDispatchClient {
         this.taskManager = taskManager;
         this.dispatcherProvider = dispatcherProvider;
         this.nodeId = nodeId == null || nodeId.isBlank() ? "local" : nodeId;
+        // 推送快照必须订阅真实完成事件（之前 null 回调导致 status() 只能发轮询）
+        if (taskManager != null) {
+            taskManager.addStateListener(completionListener);
+        }
     }
 
     /**
@@ -75,7 +102,18 @@ public final class LocalTaskDispatchClient implements TaskDispatchClient {
                 .priority(request.priority())
                 .sourceNodeId(nodeId)
                 .build();
-        taskManager.addTask(task, null);
+        taskManager.addTask(task, new com.chua.common.support.taskdistribution.task.TaskCallback() {
+            @Override
+            public void onResult(com.chua.common.support.taskdistribution.task.TaskResult<?> result) {
+                if (result == null || result.getTaskId() == null) {
+                    return;
+                }
+                pushedResults.put(result.getTaskId(),
+                        TaskDispatchResult.of(result.getTaskId(),
+                                result.isSuccess() ? TaskStatus.SUCCESS : TaskStatus.FAILED,
+                                result, result.getDurationMs()));
+            }
+        });
         dispatcherProvider.receive(task);
         return taskId;
     }
@@ -91,11 +129,31 @@ public final class LocalTaskDispatchClient implements TaskDispatchClient {
         if (taskId == null || taskId.isBlank()) {
             return TaskDispatchResult.unknown(taskId);
         }
+        TaskDispatchResult pushed = pushedResults.get(taskId);
+        if (pushed != null) {
+            return pushed;
+        }
         TaskStatus status = taskManager.getStatus(taskId);
         if (status == null) {
             return TaskDispatchResult.unknown(taskId);
         }
-        return TaskDispatchResult.of(taskId, status, taskManager.getResult(taskId), 0L);
+        TaskDispatchResult current = TaskDispatchResult.of(taskId, status, taskManager.getResult(taskId), 0L);
+        if (current.terminal()) {
+            pushedResults.put(taskId, current);
+        }
+        return current;
+    }
+
+    /**
+     * 远端工作端回传结果时调用（HTTP 回调端点）。
+     *
+     * @param result 工作端结果
+     */
+    public void receiveResult(TaskDispatchResult result) {
+        if (result == null || result.taskId() == null) {
+            return;
+        }
+        pushedResults.put(result.taskId(), result);
     }
 
     /**

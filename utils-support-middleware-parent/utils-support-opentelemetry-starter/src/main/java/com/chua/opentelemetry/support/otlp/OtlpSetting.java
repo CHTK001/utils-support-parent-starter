@@ -100,6 +100,36 @@ public record OtlpSetting(String endpoint,
     }
 
     /**
+     * 完整 OTLP 设置（凭据/压缩/超时/连接器齐全）。
+     * <p>日志桥与链路必须共用同一份设置：端点之外，连接器与认证若不一致，
+     * 会出现 Span 成功外发、日志 401 或投错后端的静默分叉。</p>
+     *
+     * @param endpoint    基础地址或完整信号地址
+     * @param publicKey   Basic 用户名，可空
+     * @param secretKey   Basic 口令，可空
+     * @param compression 压缩方式，可空
+     * @param timeoutMs   超时毫秒，{@code <=0} 用默认
+     * @param connector   传输连接器 SPI 名，可空（默认 {@code http}）
+     * @return 设置
+     */
+    public static OtlpSetting of(String endpoint, String publicKey, String secretKey,
+                                 String compression, long timeoutMs, String connector) {
+        return new OtlpSetting(endpoint, PROTOCOL_JSON, Map.of(), publicKey, secretKey,
+                compression, timeoutMs, connector);
+    }
+
+    /**
+     * 派生只带新端点的副本（保留协议/认证/压缩/连接器）。
+     *
+     * @param newEndpoint 新端点
+     * @return 新设置
+     */
+    public OtlpSetting withEndpoint(String newEndpoint) {
+        return new OtlpSetting(newEndpoint, protocol, headers, publicKey, secretKey,
+                compression, timeoutMs, connector);
+    }
+
+    /**
      * 是否配置了可用端点
      *
      * @return 可导出返回 true
