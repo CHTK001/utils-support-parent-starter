@@ -6,9 +6,16 @@ import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Deque;
+import java.util.List;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 串口代理（ComProxy）帧工具：出站 WebSocket 拼帧与最小 JSON 读写。
@@ -274,6 +281,174 @@ public final class ComProxyFrames {
             end++;
         }
         return json.substring(pos, end);
+    }
+
+    /**
+     * 签发 Client 短时票据：{@code exp.base64url(hmac(secret, nodeId|exp))}。
+     *
+     * <p>票据只证明“管理端刚签发过”，不回传节点密钥；服务端常数时间比对签名并判过期，
+     * Agent 令牌与本票据互不替代。有效期 {@link ComProxyConfig#CLIENT_TICKET_TTL_MS}。</p>
+     *
+     * @param secret 节点密钥（com-proxy 为 token，com 为节点派生密钥）
+     * @param nodeId 节点标识
+     * @param nowMs  当前毫秒
+     * @return 票据串
+     */
+    public static String issueTicket(String secret, long nodeId, long nowMs) {
+        long exp = nowMs + ComProxyConfig.CLIENT_TICKET_TTL_MS;
+        String payload = nodeId + "|" + exp;
+        String sig = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(hmac(secret, payload));
+        return exp + "." + sig;
+    }
+
+    /**
+     * 校验 Client 票据：签名一致且未过期（常数时间比对）。
+     *
+     * @param secret 节点密钥
+     * @param nodeId 期望节点标识
+     * @param ticket 客户端票据
+     * @param nowMs  当前毫秒
+     * @return 有效返回 true
+     */
+    public static boolean validTicket(String secret, long nodeId, String ticket, long nowMs) {
+        if (secret == null || secret.isBlank() || ticket == null || ticket.isBlank()) {
+            return false;
+        }
+        int dot = ticket.indexOf('.');
+        if (dot <= 0 || dot == ticket.length() - 1) {
+            return false;
+        }
+        long exp;
+        try {
+            exp = Long.parseLong(ticket.substring(0, dot));
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        if (exp < nowMs) {
+            return false;
+        }
+        byte[] expected = hmac(secret, nodeId + "|" + exp);
+        byte[] actual;
+        try {
+            actual = Base64.getUrlDecoder().decode(ticket.substring(dot + 1));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        return MessageDigest.isEqual(expected, actual);
+    }
+
+    /**
+     * HMAC-SHA256 签名。
+     *
+     * @param secret 密钥
+     * @param payload 待签内容
+     * @return 签名字节
+     */
+    private static byte[] hmac(String secret, String payload) {
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(
+                    secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IllegalStateException("票据签名失败: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 串口历史环形缓冲：按字节总量封顶（缺省 1 MiB），Client 接入时回放。
+     *
+     * <p>只存 RX 二进制（串口 -> Client 方向），TX 不回放；{@code count} 为已丢弃帧数，
+     * 回放帧序严格按序号递增，前端据此显示“有 N 帧未保留”。</p>
+     */
+    public static final class HistoryRing {
+
+        /**
+         * 缺省字节上限。
+         */
+        public static final int DEFAULT_MAX_BYTES = 1024 * 1024;
+
+        /**
+         * 单条记录。
+         */
+        public record Entry(long seq, byte[] bytes) {
+        }
+
+        /**
+         * 字节上限
+         */
+        private final int maxBytes;
+
+        /**
+         * 环形队列
+         */
+        private final Deque<Entry> entries = new ArrayDeque<>();
+
+        /**
+         * 已缓冲字节数
+         */
+        private int buffered;
+
+        /**
+         * 已丢弃帧数
+         */
+        private final AtomicLong dropped = new AtomicLong(0);
+
+        /**
+         * 序号发生器
+         */
+        private final AtomicLong seq = new AtomicLong(0);
+
+        /**
+         * 构造环形缓冲。
+         *
+         * @param maxBytes 字节上限（&lt;=0 回落缺省）
+         */
+        public HistoryRing(int maxBytes) {
+            this.maxBytes = maxBytes > 0 ? maxBytes : DEFAULT_MAX_BYTES;
+        }
+
+        /**
+         * 追加一帧 RX 字节。
+         *
+         * @param bytes 字节
+         */
+        public synchronized void append(byte[] bytes) {
+            if (bytes == null || bytes.length == 0) {
+                return;
+            }
+            byte[] copy = bytes.clone();
+            while (buffered + copy.length > maxBytes && !entries.isEmpty()) {
+                Entry old = entries.pollFirst();
+                buffered -= old.bytes().length;
+                dropped.incrementAndGet();
+            }
+            if (copy.length > maxBytes) {
+                // 单帧超上限：只留尾部可容纳部分
+                copy = java.util.Arrays.copyOfRange(copy, copy.length - maxBytes, copy.length);
+            }
+            entries.addLast(new Entry(seq.incrementAndGet(), copy));
+            buffered += copy.length;
+        }
+
+        /**
+         * 回放快照（按序号升序的副本列表）。
+         *
+         * @return 条目列表
+         */
+        public synchronized List<Entry> snapshot() {
+            return new ArrayList<>(entries);
+        }
+
+        /**
+         * 已丢弃帧数。
+         *
+         * @return 丢弃数
+         */
+        public long dropped() {
+            return dropped.get();
+        }
     }
 
     /**

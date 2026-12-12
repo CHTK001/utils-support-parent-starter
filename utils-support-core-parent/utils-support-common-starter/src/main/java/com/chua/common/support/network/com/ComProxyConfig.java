@@ -44,6 +44,11 @@ public final class ComProxyConfig {
     public static final long APPROVAL_TIMEOUT_MS = 60_000L;
 
     /**
+     * Client 票据有效期（毫秒）：管理端签发后 120s 内有效，用后不复用校验靠签名+过期。
+     */
+    public static final long CLIENT_TICKET_TTL_MS = 120_000L;
+
+    /**
      * Agent 接入路径前缀。
      */
     public static final String AGENT_PATH = "/agent";
@@ -72,6 +77,11 @@ public final class ComProxyConfig {
      * Agent 心跳超时（毫秒），&lt;=0 回落默认。
      */
     private long agentTimeoutMs = DEFAULT_AGENT_TIMEOUT_MS;
+
+    /**
+     * 节点标识（服务管理落库 id，票据签名用；独立构造时 0）。
+     */
+    private long nodeId = 0;
 
     /**
      * 创建配置构建器。
