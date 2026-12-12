@@ -267,7 +267,7 @@ HttpDatalakeQueryEngine（实现 Engine）
 
 > 即：datapool 与 datalake 没有依赖关系；CDC 同步复用底层 `PolledDirectory`，不是数据湖宿主依赖。
 
-扩展点（详见[扩展插件的实现和集成](#扩展插件的实现和集成)）：`DataSink`（数据下沉）、`RealTimeChannel`（实时投递通道）、`ActiveCollector`（主动采集）、`PassiveCollector`（被动采集，CDC/MQ）、`Subscriber`（业务订阅器）。类级细节、失败语义与各适配器字段见 [`架构图.md`](架构图.md)。
+扩展点（详见[扩展插件的实现和集成](#扩展插件的实现和集成)）：`DataSink`（数据下沉）、`RealTimeChannel`（实时投递通道）、`ActiveCollector`（主动采集）、`PassiveCollector`（被动采集，CDC/MQ）、`Subscriber`（业务订阅器）。类级细节、失败语义与各适配器字段见 [`架构图.md`](docs/架构图.md)。
 
 > 口径说明：当前版本引擎执行「受理 → Sink 投递」主链路；管线 DSL 中的
 > `filter` / `parser` / `cleaner` / `standardizer` 为预留扩展位，暂不参与执行。

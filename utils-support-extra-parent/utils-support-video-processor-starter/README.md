@@ -45,7 +45,7 @@
 
 - 主代码仅 **2 个类**：`VideoProcessor`（公开门面）、`VideoProcessorBridge`（包私有桥接）。
 - 资源仅 **2 个文件**：`META-INF/native-image/` 下的 GraalVM native-image 配置。
-- 模块目录内另有《单元测试覆盖矩阵.md》记录测试覆盖口径（完整转码属 `[MANUAL]` 项，需动态库就绪后执行）。
+- 模块目录内另有《单元测试覆盖矩阵.md》（`docs/单元测试覆盖矩阵.md`）记录测试覆盖口径（完整转码属 `[MANUAL]` 项，需动态库就绪后执行）。
 
 ---
 

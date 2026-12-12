@@ -482,7 +482,7 @@ mvn -o -q compile -DskipTests
 
 不依赖 Spring、不依赖任何数据库/消息中间件。
 
-测试：模块附《单元测试覆盖矩阵.md》，记录 `SshClientTest` 的本地验证项（Builder 校验、链式 API 结构、三种隧道定义等，无需真实 SSH 服务器）；当前模块目录下未发现 `src/test` 测试源码（以文件清点为准）。
+测试：模块附《单元测试覆盖矩阵.md》（`docs/单元测试覆盖矩阵.md`），记录 `SshClientTest` 的本地验证项（Builder 校验、链式 API 结构、三种隧道定义等，无需真实 SSH 服务器）；当前模块目录下未发现 `src/test` 测试源码（以文件清点为准）。
 
 ---
 
@@ -502,4 +502,4 @@ mvn -o -q compile -DskipTests
 
 ## 9. 文档索引
 
-- [单元测试覆盖矩阵.md](./单元测试覆盖矩阵.md) —— `SshClientTest` 覆盖项与各客户端能力覆盖范围。
+- [单元测试覆盖矩阵.md](docs/单元测试覆盖矩阵.md) —— `SshClientTest` 覆盖项与各客户端能力覆盖范围。

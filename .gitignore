@@ -38,6 +38,9 @@ build/
 /META-INF/
 /.repository/
 /reverse/
+# 各模块 docs/ 是版本管理文档（允许入库）；仅仓库根的生成输出才忽略。
+/docs/
+# 根资料目录与生成目录（不是模块 docs/）
 /doc/*
 /gen/*
 /backup/

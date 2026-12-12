@@ -238,7 +238,7 @@ Maven 坐标：`com.chua:utils-support-datasync-starter:4.0.0.51`，父模块 `c
 - 编译目标：JDK 25（父 POM `java.version=25`、`maven.compiler.release=25`）。
 - 本地编译（在 `utils-support-parent-starter` 仓库根目录）：`mvn -o -q compile -DskipTests`。
 - 随包附带 GraalVM native-image 反射配置：`META-INF/native-image/com.chua/utils-support-datasync-starter/reflect-config.json`。
-- 同目录《单元测试报告.md》记录了目录扫描、YAML / JSON / Properties 解析、字段映射与映射注册的真实启动测试结果。
+- 同目录《单元测试报告.md》（`docs/单元测试报告.md`）记录了目录扫描、YAML / JSON / Properties 解析、字段映射与映射注册的真实启动测试结果。
 
 ## 边界（这些能力不在本模块）
 

@@ -316,4 +316,4 @@ utils-support-deeplearning-starter
 
 9. **native-image 支持**：已提供 `META-INF/native-image/` 配置（`reflect-config.json` 注册 `com.chua.deeplearning.support.ocr.DirectionInfo`；`resource-config.json` 包含 `META-INF/extensions/.*` 与 `META-INF/services/.*`）。
 
-> 详细架构、OCR/人脸管线流程与新增子模块指南见 [架构设计.md](./架构设计.md)。
+> 详细架构、OCR/人脸管线流程与新增子模块指南见 [架构设计.md](docs/架构设计.md)。

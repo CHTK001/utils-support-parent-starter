@@ -334,4 +334,4 @@ mvn -pl utils-support-network-parent/utils-support-winrm-starter -am clean packa
 | 真实 PTY | 无；`terminal()` 的 `pty/width/height` 为兼容性占位（直接返回 this），伪终端按「每次 `send` 执行一条命令」模拟 |
 | 命令级超时控制 | 命令执行会设置 winrm4j operation timeout；真实远程超时计时尚未验收。`shell().readAll()` 固定返回空串（输出已在 `send()` 时同步返回） |
 | 非 Windows 主机 | 不支持；PowerShell / `sc.exe` / `Get-Process` 等命令仅适用于 Windows 目标机 |
-| 单元测试 | `src/test` 无测试源码；仓库内《单元测试覆盖矩阵.md》为早期规划文档，其中的 `WinRMClient`、`WinRmServer*Spi` 及 okhttp / jackson-dataformat-xml 依赖与当前源码**不一致**，以本 README 与源码为准 |
+| 单元测试 | `src/test` 无测试源码；仓库内《单元测试覆盖矩阵.md》（`docs/单元测试覆盖矩阵.md`）为早期规划文档，其中的 `WinRMClient`、`WinRmServer*Spi` 及 okhttp / jackson-dataformat-xml 依赖与当前源码**不一致**，以本 README 与源码为准 |
