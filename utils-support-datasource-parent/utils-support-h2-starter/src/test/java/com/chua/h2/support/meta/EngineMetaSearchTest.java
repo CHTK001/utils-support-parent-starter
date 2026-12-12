@@ -58,7 +58,8 @@ class EngineMetaSearchTest {
                 .field("TITLE", "text")
                 .execute();
 
-        assertEquals("META_BOOK", norm(created.getName()));
+        // 物理读回的索引名保持建表时的原样（大写引用命中的是同一索引），小写归一后比
+        assertEquals("meta_book", norm(created.getName()));
         assertNotNull(created.getFields());
         assertEquals(1, created.getFields().size(), "标题列应被纳入索引");
         assertEquals("title", norm(created.getFields().get(0).getName()));
