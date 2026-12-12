@@ -14,13 +14,15 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@code opentelemetry} 链路上下文提供者测试（门户：{@link TraceContextProvider} SPI）。
  * <p>
  * 用 OpenTelemetry 官方 API 构造活动的 {@link SpanContext} 并注入当前 {@link Context}，
  * 断言提供者读出的就是该 traceId/spanId；没有活动上下文时返回 null。
- * 不 mock 产品逻辑。
+ * 不 mock 产品逻辑。另断言 SPI 双实现（opentelemetry/skywalking）均已注册；
+ * SkyWalking 真实捕获需 agent 上下文，标未实测。
  * </p>
  *
  * @author CH
@@ -61,5 +63,16 @@ class OtelTraceContextProviderTest {
         try (Scope ignored = Context.root().makeCurrent()) {
             assertNull(contextProvider.capture(), "无活动 span 时必须返回 null，而不是空 ID");
         }
+    }
+
+    @Test
+    void bothProvidersAreRegistered() {
+        java.util.Set<String> names = ServiceProvider.of(TraceContextProvider.class).getExtensions();
+        assertTrue(names.contains("OPENTELEMETRY"), "注册表必须含 OPENTELEMETRY，实际 " + names);
+        assertTrue(names.contains("SKYWALKING"), "注册表必须含 SKYWALKING，实际 " + names);
+        assertNotNull(ServiceProvider.of(TraceContextProvider.class).getExtension("skywalking"),
+                "skywalking 实现必须能从 SPI 索引取到（真实捕获需 SkyWalking agent 上下文，未实测）");
+        assertNull(ServiceProvider.of(TraceContextProvider.class).getExtension("no-such-provider"),
+                "未知实现必须返回 null");
     }
 }
