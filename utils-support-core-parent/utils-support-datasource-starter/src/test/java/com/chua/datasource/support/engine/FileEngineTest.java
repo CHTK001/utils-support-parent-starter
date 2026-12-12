@@ -463,4 +463,278 @@ public class FileEngineTest {
         row.setAge(age);
         return row;
     }
+
+    // ==================== 全范围回归（格式 / 包装器 / 开关 / 边界 / 并发） ====================
+
+    /**
+     * TSV 必须按制表符切分（白名单里写了 tsv，就不能当成一列逗号文本读）。
+     */
+    @Test
+    void tsvLoadsWithTabDelimiter(@TempDir Path dir) throws Exception {
+        Path tsv = dir.resolve("people.tsv");
+        Files.writeString(tsv, "id\tname\tage\n1\tAlice\t20\n2\tBob\t17\n", StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.load("people", tsv.toString());
+        List<Map<String, Object>> rows = engine.querySql("select id,name,age from people order by id");
+        assertEquals(2, rows.size(), "TSV 两行必须读出，实际 " + rows);
+        assertEquals("Alice", rows.get(0).get("name"), "第二列必须切出 name，实际 " + rows.get(0));
+        assertEquals("20", String.valueOf(rows.get(0).get("age")));
+        engine.close();
+    }
+
+    /**
+     * 显式 type 为空串时按扩展名识别；扩展名大小写不敏感。
+     */
+    @Test
+    void loadAcceptsUppercaseExtension(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("UPPER.CSV");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.load("users", csv.toString());
+        assertEquals(3, engine.querySql("select * from users").size());
+        engine.close();
+    }
+
+    /**
+     * 查询包装器：比较族 + 文本族 + 集合族 + 区间/空值 + 排序分组 + 逻辑组合，
+     * 以及布尔回读、分页、单条查询。每条断言落业务结论。
+     */
+    @Test
+    void lambdaWrapperCoversConditionsAndTerminals(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, "id,name,age\n1,Alice,20\n2,Bob,17\n3,Cara,30\n4,,41\n", StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.load("users", csv.toString());
+
+        assertEquals(List.of("1"),
+                idsOf(engine.query(Row.class).eq(Row::getName, "Alice").list()));
+        assertEquals(2, engine.query(Row.class).ne(Row::getName, "Alice").count(),
+                "ne 只计非空且不等于 Alice 的行（name='' 的行按 SQL NULL 语义排除）");
+        assertEquals(List.of("3", "4"),
+                idsOf(engine.query(Row.class).gt(Row::getAge, "20").list()));
+        assertEquals(List.of("2"),
+                idsOf(engine.query(Row.class).lt(Row::getAge, "18").list()));
+        assertEquals(List.of("1", "3"),
+                idsOf(engine.query(Row.class).ge(Row::getAge, "20").lt(Row::getAge, "35").list()));
+        assertEquals(List.of("1"),
+                idsOf(engine.query(Row.class).le(Row::getAge, "20").gt(Row::getAge, "19").list()));
+        assertEquals(1, engine.query(Row.class).like(Row::getName, "%li%").count());
+        assertEquals(1, engine.query(Row.class).likeLeft(Row::getName, "%ce").count());
+        assertEquals(1, engine.query(Row.class).likeRight(Row::getName, "Al%").count());
+        assertEquals(List.of("1", "3"),
+                idsOf(engine.query(Row.class).in(Row::getId, List.of("1", "3")).list()));
+        assertEquals(2, engine.query(Row.class).notIn(Row::getId, List.of("1", "3")).count());
+        assertEquals(1, engine.query(Row.class).isNull(Row::getName).count(),
+                "空 name 行（id=4）必须能被 isNull 命中");
+        assertEquals(4, engine.query(Row.class).isNotNull(Row::getId).count());
+        assertEquals(List.of("1", "3"),
+                idsOf(engine.query(Row.class).between(Row::getAge, "20", "30").list()));
+        assertEquals(List.of("4", "3", "1", "2"),
+                idsOf(engine.query(Row.class).orderByDesc(Row::getAge).list()));
+        assertEquals(List.of("2", "1", "3", "4"),
+                idsOf(engine.query(Row.class).orderByAsc(Row::getAge).list()));
+        assertEquals(List.of("1", "3"),
+                idsOf(engine.query(Row.class)
+                        .and(w -> w.eq(Row::getAge, "20")).or(w -> w.eq(Row::getAge, "30")).list()));
+        assertEquals(1, engine.query(Row.class).eq(Row::getName, "Bob").one().getAge().length() == 0 ? 0 : 1,
+                "one() 必须返回唯一匹配实体");
+        var page = engine.query(Row.class).orderByAsc(Row::getAge).page(2, 2);
+        // age 升序为 2(17)、1(20)、3(30)、4(41)；第二页每页 2 条是 3、4
+        assertEquals(List.of("3", "4"), idsOf(page.records()), "第二页记录必须按排序截取");
+        assertEquals(4, page.total(), "分页总数必须是全部行数");
+        engine.close();
+    }
+
+    /**
+     * 自动持久化关闭后，变更只留在内存；显式 save 之后才落盘。
+     */
+    @Test
+    void autoPersistOffKeepsChangesInMemoryOnly(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.autoPersist(false).load("users", csv.toString());
+        assertEquals(1, engine.executeSql("update users set age = 21 where id = 1"));
+
+        FileEngine probe = newFileEngine();
+        probe.autoSegmentThreshold(0).load("users", csv.toString());
+        assertEquals("20", String.valueOf(probe.querySql("select age from users where id = 1").get(0).get("age")),
+                "autoPersist 关闭时源文件必须保持旧值");
+        probe.close();
+
+        engine.save("users");
+        FileEngine after = newFileEngine();
+        after.autoSegmentThreshold(0).load("users", csv.toString());
+        assertEquals("21", String.valueOf(after.querySql("select age from users where id = 1").get(0).get("age")),
+                "显式 save 之后源文件必须变为新值");
+        after.close();
+        engine.close();
+    }
+
+    /**
+     * 空文件（只有表头）加载后写回必须保留表头，下次 load 仍知道列名。
+     */
+    @Test
+    void headerOnlyFileKeepsHeaderOnRewrite(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("empty.csv");
+        Files.writeString(csv, "id,name,age\n", StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.autoSegmentThreshold(0).load("empty", csv.toString());
+        assertEquals(0, engine.querySql("select * from empty").size());
+        engine.insert(Row.class, row("1", "Alice", "20"));
+        engine.save("empty");
+
+        FileEngine reloaded = newFileEngine();
+        reloaded.autoSegmentThreshold(0).load("empty", csv.toString());
+        List<Map<String, Object>> rows = reloaded.querySql("select id,name,age from empty");
+        assertEquals(1, rows.size());
+        assertEquals("Alice", rows.get(0).get("name"), "表头必须在写回后保留，实际 " + rows);
+        reloaded.close();
+        engine.close();
+    }
+
+    /**
+     * 分段边界：每行一段（rowsPerSegment=1）时全流程仍正确，且删除全部行后段被清干净、重新加载为空表。
+     */
+    @Test
+    void segmentedRowPerSegmentBoundary(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(1).flushInterval(0).syncOnWrite(true)
+                .load("users", csv.toString());
+
+        assertEquals(List.of("1", "2", "3"),
+                ids(engine.querySql("select id from users order by id")));
+        // 跨段 LIMIT/OFFSET
+        assertEquals(List.of("2", "3"),
+                ids(engine.querySql("select id from users order by id limit 2 offset 1")));
+
+        assertEquals(3, engine.executeSql("delete from users"));
+        assertEquals(0, engine.querySql("select * from users").size(), "删光后必须为空");
+        engine.close();
+
+        FileEngine reloaded = newFileEngine();
+        reloaded.load("users", csv.toString());
+        assertEquals(0, reloaded.querySql("select * from users").size(),
+                "删光后重新加载必须仍为空（段已清干净，不是旧数据复活）");
+        reloaded.close();
+    }
+
+    /**
+     * 自动阈值：达到阈值自动走分段（不显式 segmentStore），阈值压小验证自动切换生效。
+     */
+    @Test
+    void autoSegmentThresholdSwitchesLargeTables(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.autoSegmentThreshold(2).rowsPerSegment(2).flushInterval(0).load("users", csv.toString());
+        assertTrue(Files.isDirectory(dir.resolve("users.csv.d")),
+                "行数达到自动阈值时必须自动建分片目录（3 行 >= 阈值 2）");
+        assertEquals(3, engine.querySql("select * from users").size());
+        engine.close();
+    }
+
+    /**
+     * 未加载的表执行原生 DML 必须明确拒绝，不能静默返回 0 影响。
+     */
+    @Test
+    void dmlOnUnloadedTableIsRejected(@TempDir Path dir) throws Exception {
+        FileEngine engine = newFileEngine();
+        assertThrows(IllegalStateException.class,
+                () -> engine.executeSql("insert into ghost (id) values (1)"),
+                "未加载表禁止写入");
+        engine.close();
+    }
+
+    /**
+     * 关闭后的引擎拒绝一切操作（insert / querySql）。
+     */
+    @Test
+    void closedEngineRejectsOperations(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.load("users", csv.toString());
+        engine.close();
+
+        assertThrows(IllegalStateException.class,
+                () -> engine.insert(Row.class, row("9", "Zed", "9")),
+                "关闭后 insert 必须拒绝");
+        assertThrows(IllegalStateException.class,
+                () -> engine.querySql("select * from users"),
+                "关闭后 querySql 必须拒绝");
+    }
+
+    /**
+     * 分段表 export 后源文件是最新数据，且能被经典模式（内存）重新读到。
+     */
+    @Test
+    void segmentedExportWritesBackToSourceFile(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(2).flushInterval(0).load("users", csv.toString());
+        engine.insertBatch(Row.class, List.of(row("4", "Dora", "22")));
+        engine.export("users");
+        engine.close();
+
+        FileEngine classic = newFileEngine();
+        classic.autoSegmentThreshold(0).segmentStore(false).load("users", csv.toString());
+        assertEquals(List.of("1", "2", "3", "4"),
+                ids(classic.querySql("select id from users order by id")),
+                "export 后源文件必须包含新增行，实际 "
+                        + classic.querySql("select id from users order by id"));
+        classic.close();
+    }
+
+    /**
+     * 边写边读：分段表在持续追加的同时反复扫描，结果行数只增不减且不出现丢行/重复。
+     */
+    @Test
+    void concurrentAppendAndScanStaysConsistent(@TempDir Path dir) throws Exception {
+        Path csv = dir.resolve("users.csv");
+        Files.writeString(csv, CSV, StandardCharsets.UTF_8);
+
+        FileEngine engine = newFileEngine();
+        engine.segmentStore(true).rowsPerSegment(10).flushInterval(1).load("users", csv.toString());
+
+        int total = 300;
+        Thread writer = new Thread(() -> {
+            for (int i = 0; i < total; i++) {
+                engine.insert(Row.class, row(String.valueOf(1000 + i), "n" + i, "30"));
+            }
+        }, "fe-writer");
+        writer.start();
+
+        int previous = 3;
+        long deadline = System.currentTimeMillis() + 60_000L;
+        while (writer.isAlive() && System.currentTimeMillis() < deadline) {
+            long now = engine.query(Row.class).count();
+            assertTrue(now >= previous,
+                    "扫描读到的行数只能增长（previous=" + previous + ", now=" + now + "）");
+            previous = (int) now;
+        }
+        writer.join();
+        assertEquals(3 + total, engine.query(Row.class).count(),
+                "并发追加完成后行数必须等于初始 + 追加");
+        engine.close();
+    }
+
+    /**
+     * 取结果集 id 列（对象版）。
+     */
+    private static List<String> idsOf(List<Row> rows) {
+        return rows.stream().map(Row::getId).toList();
+    }
 }

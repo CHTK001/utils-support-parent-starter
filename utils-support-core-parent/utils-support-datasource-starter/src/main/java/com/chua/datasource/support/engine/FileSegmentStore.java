@@ -252,7 +252,13 @@ final class FileSegmentStore implements AutoCloseable {
      * @return true 表示存在至少一个段文件
      */
     static boolean hasSegments(File source) {
-        return source != null && !partsOf(segmentsDir(source)).isEmpty();
+        if (source == null) {
+            return false;
+        }
+        File dir = segmentsDir(source);
+        // 段可能已被删光（删掉全部行）只剩 meta.properties：
+        // 此时必须继续按分段表打开（读到空表），回落去读源文件种子会把已删数据复活。
+        return dir.isDirectory() && new File(dir, META_FILE).isFile();
     }
 
     /**

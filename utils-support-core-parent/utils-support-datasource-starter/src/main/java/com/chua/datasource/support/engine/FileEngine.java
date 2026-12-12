@@ -296,7 +296,8 @@ public class FileEngine extends AbstractEngine {
             return finishLoad(name, meta);
         }
 
-        FileSystem fs = requireFileSystem("csv".equals(resolved) && meta.tabDelimited ? "csv" : resolved);
+        // tsv 归一化后类型为 csv，文件系统实现不变；只是分隔符不同（见 load 里的 tabDelimited）
+        FileSystem fs = requireFileSystem(resolved);
         ReadBuilder reader = fs.read(file);
         if (meta.tabDelimited && reader instanceof com.chua.common.support.file.impl.CsvFileSystem.CsvReadBuilder csvReader) {
             reader = csvReader.withDelimiter('\t');
@@ -429,6 +430,7 @@ public class FileEngine extends AbstractEngine {
                             + raw + " (" + file.getName() + ")");
         }
         return switch (raw) {
+            case "tsv" -> "csv";
             case "xls", "xlsx" -> "excel";
             case "json5" -> "json";
             default -> raw;
@@ -1151,6 +1153,7 @@ public class FileEngine extends AbstractEngine {
         if (sql == null) {
             throw new IllegalArgumentException("sql 不能为空");
         }
+        ensureOpen("查询 " + extractTable(sql));
         Object[] args = params == null ? new Object[0] : params;
         String table = extractTable(sql);
         FileSegmentStore store = storeOfTable(table);
