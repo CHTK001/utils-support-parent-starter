@@ -4,3 +4,4 @@ ftps=com.chua.common.support.network.ftp.FtpsServer
 sip=com.chua.common.support.network.sip.SipServer
 sniff-tcp=com.chua.common.support.network.tcp.ProtocolSniffingTcpServer
 udp=com.chua.common.support.network.sync.impl.UdpSyncServer
+com-proxy=com.chua.common.support.network.com.ComProxyServer

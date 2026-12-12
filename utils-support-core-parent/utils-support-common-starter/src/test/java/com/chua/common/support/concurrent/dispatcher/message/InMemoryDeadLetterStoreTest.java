@@ -69,7 +69,9 @@ class InMemoryDeadLetterStoreTest {
     void concurrentClearSaveAndRemoveKeepConsistentState() throws Exception {
         InMemoryDeadLetterStore store = new InMemoryDeadLetterStore(64);
         CyclicBarrier phase = new CyclicBarrier(3);
-        try (var executor = Executors.newFixedThreadPool(2)) {
+        try (var executor = new java.util.concurrent.ThreadPoolExecutor(
+                2, 2, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>())) {
             Future<?> writer = executor.submit(() -> {
                 for (int i = 0; i < 2000; i++) {
                     await(phase);

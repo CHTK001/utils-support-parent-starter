@@ -1,0 +1,571 @@
+package com.chua.common.support.network.com;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * 串口代理（ComProxy）帧工具：出站 WebSocket 拼帧与最小 JSON 读写。
+ *
+ * <p>服务端帧与既有 {@code JdkWebSocketServer} 同口径（服务器不掩码）；客户端帧
+ * 必须掩码（RFC 6455），这里用 JDK {@link WebSocket} 发文本/二进制，掩码由 JDK 处理。</p>
+ *
+ * <p>JSON 只做本契约需要的字段拼装与读取（{@code c} 命令名、整型/布尔字段），
+ * 不引入 Jackson 依赖——utils-common 本层保持零 Spring、轻依赖。</p>
+ *
+ * @author CH
+ * @since 4.0.0.52
+ */
+public final class ComProxyFrames {
+
+    /**
+     * 工具类不实例化。
+     */
+    private ComProxyFrames() {
+    }
+
+    /**
+     * 构建服务端文本帧（不掩码）。
+     *
+     * @param payload UTF-8 文本
+     * @return 完整帧字节
+     */
+    public static byte[] textFrame(String payload) {
+        return frame(0x1, payload.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * 构建服务端二进制帧（不掩码）。
+     *
+     * @param payload 原始字节
+     * @return 完整帧字节
+     */
+    public static byte[] binaryFrame(byte[] payload) {
+        return frame(0x2, payload == null ? new byte[0] : payload);
+    }
+
+    /**
+     * 构建服务端关闭帧（不掩码）。
+     *
+     * @param code   关闭码（如 4401 鉴权失败用 1008）
+     * @param reason 原因文本
+     * @return 完整帧字节
+     */
+    public static byte[] closeFrame(int code, String reason) {
+        byte[] text = reason == null ? new byte[0] : reason.getBytes(StandardCharsets.UTF_8);
+        byte[] payload = new byte[2 + text.length];
+        payload[0] = (byte) ((code >> 8) & 0xFF);
+        payload[1] = (byte) (code & 0xFF);
+        System.arraycopy(text, 0, payload, 2, text.length);
+        return frame(0x8, payload);
+    }
+
+    /**
+     * 按操作码构建服务端帧。
+     *
+     * @param opcode 操作码
+     * @param data   负载
+     * @return 帧字节
+     */
+    public static byte[] frame(int opcode, byte[] data) {
+        int headerLen = data.length < 126 ? 2 : (data.length <= 0xFFFF ? 4 : 10);
+        byte[] frame = new byte[headerLen + data.length];
+        frame[0] = (byte) (0x80 | opcode);
+        int pos;
+        if (data.length < 126) {
+            frame[1] = (byte) data.length;
+            pos = 2;
+        } else if (data.length <= 0xFFFF) {
+            frame[1] = (byte) 126;
+            frame[2] = (byte) ((data.length >> 8) & 0xFF);
+            frame[3] = (byte) (data.length & 0xFF);
+            pos = 4;
+        } else {
+            frame[1] = (byte) 127;
+            pos = 10;
+            for (int i = 0; i < 8; i++) {
+                frame[2 + i] = (byte) (((long) data.length >> (56 - i * 8)) & 0xFF);
+            }
+        }
+        System.arraycopy(data, 0, frame, pos, data.length);
+        return frame;
+    }
+
+    /**
+     * 转义 JSON 字符串内容（不含外层引号）。
+     *
+     * @param value 原始字符串
+     * @return 转义后内容
+     */
+    public static String escape(String value) {
+        if (value == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(value.length() + 8);
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            switch (ch) {
+                case '"' -> sb.append("\\\"");
+                case '\\' -> sb.append("\\\\");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                default -> {
+                    if (ch < 0x20) {
+                        sb.append(String.format("\\u%04x", (int) ch));
+                    } else {
+                        sb.append(ch);
+                    }
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 读取字符串字段（{@code "key":"value"}），未找到返回 null。
+     *
+     * @param json JSON 文本
+     * @param key  字段名
+     * @return 字段值
+     */
+    public static String readString(String json, String key) {
+        int idx = json.indexOf('"' + key + '"');
+        if (idx < 0) {
+            return null;
+        }
+        int colon = json.indexOf(':', idx);
+        if (colon < 0) {
+            return null;
+        }
+        int pos = colon + 1;
+        while (pos < json.length() && (json.charAt(pos) == ' ' || json.charAt(pos) == '\t')) {
+            pos++;
+        }
+        if (pos >= json.length() || json.charAt(pos) != '"') {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        pos++;
+        while (pos < json.length()) {
+            char ch = json.charAt(pos++);
+            if (ch == '"') {
+                break;
+            }
+            if (ch == '\\' && pos < json.length()) {
+                char nxt = json.charAt(pos++);
+                switch (nxt) {
+                    case 'n' -> sb.append('\n');
+                    case 'r' -> sb.append('\r');
+                    case 't' -> sb.append('\t');
+                    case 'b' -> sb.append('\b');
+                    case 'f' -> sb.append('\f');
+                    case 'u' -> {
+                        if (pos + 4 <= json.length()) {
+                            sb.append((char) Integer.parseInt(json.substring(pos, pos + 4), 16));
+                            pos += 4;
+                        }
+                    }
+                    default -> sb.append(nxt);
+                }
+            } else {
+                sb.append(ch);
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 读取整数字段。
+     *
+     * @param json JSON 文本
+     * @param key  字段名
+     * @param def  缺省值
+     * @return 字段值
+     */
+    public static long readLong(String json, String key, long def) {
+        int idx = json.indexOf('"' + key + '"');
+        if (idx < 0) {
+            return def;
+        }
+        int colon = json.indexOf(':', idx);
+        if (colon < 0) {
+            return def;
+        }
+        int pos = colon + 1;
+        while (pos < json.length() && (json.charAt(pos) == ' ' || json.charAt(pos) == '\t')) {
+            pos++;
+        }
+        int end = pos;
+        if (end < json.length() && json.charAt(end) == '-') {
+            end++;
+        }
+        while (end < json.length() && Character.isDigit(json.charAt(end))) {
+            end++;
+        }
+        if (end == pos) {
+            return def;
+        }
+        try {
+            return Long.parseLong(json.substring(pos, end));
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    /**
+     * 读取布尔字段（{@code true} / {@code false} / 0 / 1 均识别）。
+     *
+     * @param json JSON 文本
+     * @param key  字段名
+     * @param def  缺省值
+     * @return 字段值
+     */
+    public static boolean readBoolean(String json, String key, boolean def) {
+        String value = readRaw(json, key);
+        if (value == null) {
+            return def;
+        }
+        value = value.trim();
+        return "true".equals(value) || "1".equals(value);
+    }
+
+    /**
+     * 读取字段原始字面量（公开版，Agent 控制分发用）。
+     *
+     * @param json JSON 文本
+     * @param key  字段名
+     * @return 原始字面量，未找到返回 null
+     */
+    public static String readRawPublic(String json, String key) {
+        return readRaw(json, key);
+    }
+
+    /**
+     * 读取字段原始字面量（不含引号内容）。
+     *
+     * @param json JSON 文本
+     * @param key  字段名
+     * @return 原始字面量
+     */
+    private static String readRaw(String json, String key) {
+        int idx = json.indexOf('"' + key + '"');
+        if (idx < 0) {
+            return null;
+        }
+        int colon = json.indexOf(':', idx);
+        if (colon < 0) {
+            return null;
+        }
+        int pos = colon + 1;
+        while (pos < json.length() && (json.charAt(pos) == ' ' || json.charAt(pos) == '\t')) {
+            pos++;
+        }
+        int end = pos;
+        while (end < json.length() && ",}] \t\r\n".indexOf(json.charAt(end)) < 0) {
+            end++;
+        }
+        return json.substring(pos, end);
+    }
+
+    /**
+     * 出站 WebSocket 连接抽象：代理与 Agent 共用同一发送面。
+     *
+     * <p>服务端连接走原始帧写（见 {@code ComProxyServer.Conn}），
+     * 客户端连接走 JDK {@link WebSocket}（自带掩码与分片重组）。</p>
+     */
+    public interface Sink {
+
+        /**
+         * 发送文本帧（JSON 控制）。
+         *
+         * @param text 文本
+         * @throws IOException 发送失败
+         */
+        void sendText(String text) throws IOException;
+
+        /**
+         * 发送二进制帧（串口字节）。
+         *
+         * @param data 字节
+         * @throws IOException 发送失败
+         */
+        void sendBinary(byte[] data) throws IOException;
+
+        /**
+         * 关闭连接。
+         *
+         * @param code   关闭码
+         * @param reason 原因
+         */
+        void close(int code, String reason);
+
+        /**
+         * 是否仍打开。
+         *
+         * @return 打开返回 true
+         */
+        boolean isOpen();
+    }
+
+    /**
+     * JDK WebSocket 适配为 {@link Sink}（Agent 出站连接用）。
+     */
+    public static final class JdkSink implements Sink {
+
+        /**
+         * 底层连接
+         */
+        private final WebSocket socket;
+
+        /**
+         * 关闭标志
+         */
+        private final AtomicBoolean closed = new AtomicBoolean(false);
+
+        /**
+         * 构造适配器。
+         *
+         * @param socket JDK WebSocket
+         */
+        public JdkSink(WebSocket socket) {
+            this.socket = socket;
+        }
+
+        /**
+         * 发送文本帧。
+         *
+         * @param text 文本
+         * @throws IOException 发送失败
+         */
+        @Override
+        public void sendText(String text) throws IOException {
+            if (!isOpen()) {
+                throw new IOException("websocket closed");
+            }
+            socket.sendText(text, true).join();
+        }
+
+        /**
+         * 发送二进制帧。
+         *
+         * @param data 字节
+         * @throws IOException 发送失败
+         */
+        @Override
+        public void sendBinary(byte[] data) throws IOException {
+            if (!isOpen()) {
+                throw new IOException("websocket closed");
+            }
+            socket.sendBinary(ByteBuffer.wrap(data), true).join();
+        }
+
+        /**
+         * 关闭连接。
+         *
+         * @param code   关闭码
+         * @param reason 原因
+         */
+        @Override
+        public void close(int code, String reason) {
+            if (closed.compareAndSet(false, true)) {
+                try {
+                    socket.sendClose(code, reason == null ? "" : reason);
+                } catch (Exception ignored) {
+                    // 关闭失败不重试，底层连接回收负责兜底
+                }
+            }
+        }
+
+        /**
+         * 是否仍打开。
+         *
+         * @return 打开返回 true
+         */
+        @Override
+        public boolean isOpen() {
+            return !closed.get() && !socket.isInputClosed() && !socket.isOutputClosed();
+        }
+    }
+
+    /**
+     * 创建出站 WebSocket 并适配为 {@link Sink}。
+     *
+     * @param url 连接地址
+     * @return Sink
+     * @throws IOException 连接失败
+     */
+    public static Sink connect(String url) throws IOException {
+        HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .build();
+        try {
+            WebSocket socket = client.newWebSocketBuilder()
+                    .buildAsync(URI.create(url), new WebSocket.Listener() {
+                    })
+                    .join();
+            return new JdkSink(socket);
+        } catch (Exception e) {
+            throw new IOException("websocket connect failed: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 等待文本帧到达（Agent 读循环用，基于 JDK WebSocket Listener 桥接）。
+     *
+     * <p>故意非 final：PC 侧 ComAgent 直接继承本类作为 Listener，复用同一套队列。</p>
+     */
+    public static class TextPump implements WebSocket.Listener {
+
+        /**
+         * 待读文本队列
+         */
+        private final java.util.concurrent.BlockingQueue<String> texts =
+                new java.util.concurrent.LinkedBlockingQueue<>();
+
+        /**
+         * 待读二进制队列
+         */
+        private final java.util.concurrent.BlockingQueue<byte[]> binaries =
+                new java.util.concurrent.LinkedBlockingQueue<>();
+
+        /**
+         * 关闭标志
+         */
+        private volatile boolean closed;
+
+        /**
+         * 文本拼装缓冲（分片重组）。
+         */
+        private final StringBuilder textBuf = new StringBuilder();
+
+        /**
+         * 二进制拼装缓冲（分片重组）。
+         */
+        private final java.io.ByteArrayOutputStream binBuf = new java.io.ByteArrayOutputStream();
+
+        /**
+         * 收到文本分片。
+         *
+         * @param webSocket 连接
+         * @param data      分片文本
+         * @param last      是否末片
+         * @return 完成阶段
+         */
+        @Override
+        public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+            textBuf.append(data);
+            if (last) {
+                texts.offer(textBuf.toString());
+                textBuf.setLength(0);
+            }
+            return WebSocket.Listener.super.onText(webSocket, data, last);
+        }
+
+        /**
+         * 收到二进制分片。
+         *
+         * @param webSocket 连接
+         * @param data      分片字节
+         * @param last      是否末片
+         * @return 完成阶段
+         */
+        @Override
+        public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
+            byte[] chunk = new byte[data.remaining()];
+            data.get(chunk);
+            binBuf.write(chunk, 0, chunk.length);
+            if (last) {
+                binaries.offer(binBuf.toByteArray());
+                binBuf.reset();
+            }
+            return WebSocket.Listener.super.onBinary(webSocket, data, last);
+        }
+
+        /**
+         * 连接关闭。
+         *
+         * @param webSocket 连接
+         * @param statusCode 关闭码
+         * @param reason     原因
+         * @return 完成阶段
+         */
+        @Override
+        public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+            closed = true;
+            texts.offer("{\"c\":\"__closed\",\"code\":" + statusCode + "}");
+            return WebSocket.Listener.super.onClose(webSocket, statusCode, reason);
+        }
+
+        /**
+         * 传输错误。
+         *
+         * @param webSocket 连接
+         * @param error     错误
+         */
+        @Override
+        public void onError(WebSocket webSocket, Throwable error) {
+            closed = true;
+            texts.offer("{\"c\":\"__closed\",\"code\":1006}");
+        }
+
+        /**
+         * 取下一个文本帧（阻塞等待）。
+         *
+         * @return 文本帧
+         * @throws InterruptedException 中断
+         */
+        public String takeText() throws InterruptedException {
+            return texts.take();
+        }
+
+        /**
+         * 取下一个文本帧（带超时）。
+         *
+         * @param timeoutMs 超时毫秒
+         * @return 文本帧，超时返回 null
+         * @throws InterruptedException 中断
+         */
+        public String pollText(long timeoutMs) throws InterruptedException {
+            return texts.poll(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+
+        /**
+         * 取下一个二进制帧（阻塞等待）。
+         *
+         * @return 二进制帧
+         * @throws InterruptedException 中断
+         */
+        public byte[] takeBinary() throws InterruptedException {
+            return binaries.take();
+        }
+
+        /**
+         * 取下一个二进制帧（带超时）。
+         *
+         * @param timeoutMs 超时毫秒
+         * @return 二进制帧，超时返回 null
+         * @throws InterruptedException 中断
+         */
+        public byte[] pollBinary(long timeoutMs) throws InterruptedException {
+            return binaries.poll(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+
+        /**
+         * 是否已关闭。
+         *
+         * @return 关闭返回 true
+         */
+        public boolean isClosed() {
+            return closed;
+        }
+    }
+}

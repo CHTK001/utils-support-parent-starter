@@ -335,6 +335,19 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
      */
     protected abstract void doDiscoveryRound();
 
+    /**
+     * 手动触发一次发现轮（网络分区愈合后立即对齐，不必等下一周期）。
+     *
+     * <p>在调度线程外直接执行一轮，返回当前轮次号；调度线程的周期轮次不变。
+     * 调用方应在管理端点层做节流（本实现不做频控）。</p>
+     *
+     * @return 触发后的累计轮次
+     */
+    public long triggerDiscoveryRound() {
+        discoveryRound();
+        return discoveryRounds.get();
+    }
+
     @Override
     public ServiceDiscovery registerService(String path, Discovery discovery) {
         addToCache(path, discovery);

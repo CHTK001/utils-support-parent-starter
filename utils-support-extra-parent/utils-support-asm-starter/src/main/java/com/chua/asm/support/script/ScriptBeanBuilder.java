@@ -17,16 +17,16 @@ import java.util.Set;
  * Object bean = marker.create("demo.Account")
  *         .importType("java.util.*")
  *         .withImplement(java.io.Serializable.class)
- *         .stringField("name").withDefaultValue("\"anonymous\"").withGetter().withSetter().end()
- *         .intField("visits").withGetter().end()
- *         .booleanField("active").withValue(true).isPublic().end()
- *         .constructor().withParam(String.class, "name").withBody("this.name = name;").end()
+ *         .stringField("name").withDefaultValue("\"anonymous\"").withGetter().withSetter().done()
+ *         .intField("visits").withGetter().done()
+ *         .booleanField("active").withValue(true).isPublic().done()
+ *         .constructor().withParam(String.class, "name").withBody("this.name = name;").done()
  *         .method("describe")
  *             .withReturn(String.class)
  *             .withParam(String.class, "prefix")
  *             .withBody("return prefix + name;")
  *             .isPublic()
- *             .end()
+ *             .done()
  *         .build("zhuge");
  * }</pre>
  *
@@ -36,13 +36,13 @@ import java.util.Set;
  *   {@link #intField(String)} / {@link #booleanField(String)} ... 返回 {@link FieldBuilder}，
  *   可 {@code withType(Class|String)} / {@code withDefaultValue} / {@code withValue} /
  *   {@code isPublic} / {@code isStatic} / {@code withGetter} / {@code withSetter}，
- *   {@link FieldBuilder#end()} 回到类构建器；</li>
+ *   {@link FieldBuilder#done()} 回到类构建器；</li>
  *   <li>构造器 — {@link #constructor()} 返回 {@link ConstructorBuilder}，
  *   可 {@code withParam} / {@code withBody} / {@code isPublic}；</li>
  *   <li>方法 — {@link #method(String)} 返回 {@link MethodBuilder}，
  *   可 {@code withReturn(Class|String)} / {@code returns(...)} / {@code isVoid} /
  *   {@code withParam} / {@code withBody} / {@code withOverrider} / {@code isPublic} /
- *   {@code isStatic} / {@code withThrows}，{@link MethodBuilder#end()} 回到类构建器；</li>
+ *   {@code isStatic} / {@code withThrows}，{@link MethodBuilder#done()} 回到类构建器；</li>
  *   <li>访问器 — {@link #getter(String)} / {@link #setter(String)} /
  *   {@link #getterAndSetter(String)} / {@link #accessors()}；</li>
  *   <li>实现与继承 — {@link #extendsType(Class|String)} / {@link #implementsType} /
@@ -325,7 +325,7 @@ public final class ScriptBeanBuilder {
     }
 
     /**
-     * 开启构造器链式构建：{@code withParam / withBody / isPublic}。
+     * 开启构造器链式构建：{@code withParam / withBody / isPublic / done}。
      *
      * @return 构造器构建器
      */
@@ -333,6 +333,46 @@ public final class ScriptBeanBuilder {
         ConstructorModel model = new ConstructorModel();
         constructors.add(model);
         return new ConstructorBuilder(this, model);
+    }
+
+    /**
+     * 声明无参构造器（快捷方式）：{@code noArgConstructor().withBody(...)...done()}，
+     * 不写方法体时就是空构造器。
+     *
+     * @return 构造器构建器
+     */
+    public ConstructorBuilder noArgConstructor() {
+        return constructor();
+    }
+
+    /**
+     * 声明带指定参数的构造器（快捷方式）：每个参数形如 {@code "String name"}。
+     *
+     * @param parameters 形参声明源码，如 {@code "String name"}, {@code "int age"}
+     * @return 构造器构建器
+     */
+    public ConstructorBuilder constructorWithParams(String... parameters) {
+        ConstructorBuilder builder = constructor();
+        builder.withParams(parameters);
+        return builder;
+    }
+
+    /**
+     * 声明带指定参数的构造器（快捷方式，空参数等价无参）：{@code new String[]{}}。
+     *
+     * @param parameters 形参声明源码，如 {@code "String name"}, {@code "int age"}
+     * @return 构造器构建器
+     */
+    public ConstructorBuilder constructorWithParams(Object... parameters) {
+        ConstructorBuilder builder = constructor();
+        if (parameters != null) {
+            for (Object parameter : parameters) {
+                if (parameter != null) {
+                    builder.withParam(parameter.toString());
+                }
+            }
+        }
+        return builder;
     }
 
     /**
@@ -581,7 +621,7 @@ public final class ScriptBeanBuilder {
     }
 
     /**
-     * 追加已成型的方法（供 {@link MethodBuilder#end()} 使用）。
+     * 追加已成型的方法（供 {@link MethodBuilder#done()} 使用）。
      *
      * @param member 方法源码
      */
@@ -590,7 +630,7 @@ public final class ScriptBeanBuilder {
     }
 
     /**
-     * 追加构造器（供 {@link ConstructorBuilder#end()} 使用）。
+     * 追加构造器（供 {@link ConstructorBuilder#done()} 使用）。
      *
      * @param model 构造器模型
      */
@@ -1040,7 +1080,7 @@ public final class ScriptBeanBuilder {
     }
 
     /**
-     * 字段构建器：{@code withType / withDefaultValue / isPublic / withGetter ...}，{@link #end()} 回类构建器。
+     * 字段构建器：{@code withType / withDefaultValue / isPublic / withGetter ...}，{@link #done()} 回类构建器。
      */
     public static final class FieldBuilder {
 
@@ -1227,17 +1267,28 @@ public final class ScriptBeanBuilder {
         }
 
         /**
-         * 回到类构建器。
+         * 完成字段构建，回到类构建器。
          *
          * @return 类构建器
          */
+        public ScriptBeanBuilder done() {
+            return owner;
+        }
+
+        /**
+         * {@link #done()} 的旧名，请改用 {@link #done()}。
+         *
+         * @return 类构建器
+         * @deprecated 请用 {@link #done()}
+         */
+        @Deprecated
         public ScriptBeanBuilder end() {
             return owner;
         }
     }
 
     /**
-     * 构造器构建器：{@code withParam / withBody / isPublic}，{@link #end()} 回类构建器。
+     * 构造器构建器：{@code withParam / withBody / isPublic}，{@link #done()} 回类构建器。
      */
     public static final class ConstructorBuilder {
 
@@ -1390,10 +1441,21 @@ public final class ScriptBeanBuilder {
         }
 
         /**
-         * 回到类构建器。
+         * 完成构造器构建，回到类构建器。
          *
          * @return 类构建器
          */
+        public ScriptBeanBuilder done() {
+            return owner;
+        }
+
+        /**
+         * {@link #done()} 的旧名，请改用 {@link #done()}。
+         *
+         * @return 类构建器
+         * @deprecated 请用 {@link #done()}
+         */
+        @Deprecated
         public ScriptBeanBuilder end() {
             return owner;
         }
@@ -1748,11 +1810,11 @@ public final class ScriptBeanBuilder {
         }
 
         /**
-         * 结束方法构建，把方法加入类构建器。
+         * 完成方法构建，把方法加入类构建器，回到类构建器。
          *
          * @return 类构建器
          */
-        public ScriptBeanBuilder end() {
+        public ScriptBeanBuilder done() {
             StringBuilder rendered = new StringBuilder();
             for (String annotation : annotations) {
                 rendered.append("    @").append(annotation).append('\n');
@@ -1765,6 +1827,17 @@ public final class ScriptBeanBuilder {
             rendered.append(' ').append(body == null || body.isEmpty() ? ";" : renderBody(body, "        "));
             owner.addMember(rendered.toString());
             return owner;
+        }
+
+        /**
+         * {@link #done()} 的旧名，请改用 {@link #done()}。
+         *
+         * @return 类构建器
+         * @deprecated 请用 {@link #done()}
+         */
+        @Deprecated
+        public ScriptBeanBuilder end() {
+            return done();
         }
     }
 }

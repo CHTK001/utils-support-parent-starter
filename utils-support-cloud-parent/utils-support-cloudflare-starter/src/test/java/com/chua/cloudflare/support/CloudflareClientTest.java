@@ -60,7 +60,9 @@ class CloudflareClientTest {
     static void startServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", CloudflareClientTest::handle);
-        server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(4));
+        server.setExecutor(new java.util.concurrent.ThreadPoolExecutor(
+                4, 4, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>()));
         server.start();
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/client/v4";
     }

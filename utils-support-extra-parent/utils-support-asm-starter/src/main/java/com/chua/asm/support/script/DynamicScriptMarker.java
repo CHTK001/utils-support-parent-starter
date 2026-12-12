@@ -55,7 +55,7 @@ import java.lang.reflect.InvocationTargetException;
  *         .setter("name")
  *         .method("hello").returns("String").param("String", "who")
  *             .body("return \"hi \" + who + \" from \" + name;")
- *         .end()
+ *         .done()
  *         .build();
  * }</pre>
  *
@@ -85,7 +85,7 @@ public class DynamicScriptMarker extends AbstractScriptMarker {
      *         .setter("name")
      *         .method("hello").returns("String").param("String", "who")
      *             .body("return \"hi \" + who + \" from \" + name;")
-     *         .end()
+     *         .done()
      *         .build();
      * }</pre>
      *

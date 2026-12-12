@@ -86,10 +86,10 @@ class DynamicScriptMarkerTest {
                 .constructor("String name", "this.name = name;")
                 .method("describe").returns("String").param("String", "prefix")
                 .body("return prefix + \":\" + name + \":\" + visits;")
-                .end()
+                .done()
                 .method("get", new String[]{}).returns("String")
                 .body("return name")
-                .end()
+                .done()
                 .methodDeclaration("public int bump() { return ++visits; }");
 
         String source = definition.source();
@@ -136,15 +136,15 @@ class DynamicScriptMarkerTest {
                 .importType("java.util.*")
                 .withExtend(java.util.ArrayList.class)
                 .withImplement(java.util.function.Supplier.class)
-                .stringField("name").withDefaultValue("\"anonymous\"").withAccessors().end()
-                .intField("visits").withGetter().end()
-                .booleanField("active").withValue(true).isPublic().withGetter().end()
-                .withField("tags").withType(List.class).withDefaultValue("new ArrayList<>()").end()
-                .constructor().withParam(String.class, "name").withBody("this.name = name;").end()
+                .stringField("name").withDefaultValue("\"anonymous\"").withAccessors().done()
+                .intField("visits").withGetter().done()
+                .booleanField("active").withValue(true).isPublic().withGetter().done()
+                .withField("tags").withType(List.class).withDefaultValue("new ArrayList<>()").done()
+                .constructor().withParam(String.class, "name").withBody("this.name = name;").done()
                 .method("describe").withReturn(String.class).withParam(String.class, "prefix")
-                .withBody("return prefix + name;").isPublic().end()
-                .method("touch").isVoid().withBody("visits++;").end()
-                .method("get").withReturn(String.class).withOverrider("return name;").end()
+                .withBody("return prefix + name;").isPublic().done()
+                .method("touch").isVoid().withBody("visits++;").done()
+                .method("get").withReturn(String.class).withOverrider("return name;").done()
                 .getterAndSetting("tags");
 
         String source = definition.source();
@@ -173,6 +173,70 @@ class DynamicScriptMarkerTest {
         list.add("tag");
         assertEquals(1, list.size());
         assertEquals("tag", list.get(0));
+    }
+
+    /**
+     * 构造器快捷方式：done 收尾、无参构造器、带参构造器。
+     */
+    @Test
+    void buildsBeanWithConstructorShortcuts() throws Exception {
+        ScriptMarker marker = ServiceProvider.of(ScriptMarker.class).getExtension("dynamic");
+        assertNotNull(marker, "SPI 必须注册 dynamic 标记器");
+        DynamicScriptMarker builder = (DynamicScriptMarker) marker;
+
+        // 1) done 后回到类构建器（字段/方法之后还能继续链式）
+        Object probe = builder.create("probe.item.Probe")
+                .stringField("label").withAccessors().done()
+                .method("shout").withReturn(String.class).withBody("return label.toUpperCase() + \"!\";").done()
+                .withField("count").withType(String.class).withGetter().done()
+                .build();
+        assertEquals("probe.item.Probe", probe.getClass().getName());
+        probe.getClass().getMethod("setLabel", String.class).invoke(probe, "go");
+        assertEquals("GO!", probe.getClass().getMethod("shout").invoke(probe));
+
+        // 2) 无参构造器快捷方式（空体）
+        ScriptBeanBuilder empty = builder.create("probe.item.Empty")
+                .noArgConstructor().done()
+                .stringField("name").withAccessors().done();
+        assertTrue(empty.source().contains("public Empty()"), empty.source());
+        Object emptyBean = empty.build();
+        assertEquals("probe.item.Empty", emptyBean.getClass().getName());
+
+        // 3) 无参构造器带方法体
+        ScriptBeanBuilder greeting = builder.create("probe.item.Greeting")
+                .booleanField("active").withValue(true).withGetter().done()
+                .noArgConstructor().withBody("this.active = true;").isPublic().done()
+                .method("hello").withReturn(String.class).withBody("return active ? \"on\" : \"off\";").done();
+        assertTrue(greeting.source().contains("public Greeting()"), greeting.source());
+        assertTrue(greeting.source().contains("    public Greeting"), greeting.source());
+        Object greetingBean = greeting.build();
+        assertEquals("on", greetingBean.getClass().getMethod("hello").invoke(greetingBean));
+
+        // 4) 指定参数构造器快捷方式：声明式形参
+        ScriptBeanBuilder labelled = builder.create("probe.item.Labelled")
+                .intField("visits").withGetter().done()
+                .constructorWithParams("String label", "int visits")
+                .withBody("this.label = label; this.visits = visits;")
+                .done()
+                .stringField("label").withGetter().done();
+        assertTrue(labelled.source().contains("public Labelled(String label, int visits)"), labelled.source());
+        Object labelledBean = labelled.build("hot", 3);
+        assertEquals("hot", labelledBean.getClass().getMethod("getLabel").invoke(labelledBean));
+        assertEquals(3, labelledBean.getClass().getMethod("getVisits").invoke(labelledBean));
+
+        // 5) 指定参数但不指定具体参数时：空参 Object... 等价无参
+        ScriptBeanBuilder noParam = builder.create("probe.item.NoParam")
+                .constructorWithParams(new Object[0]).done()
+                .stringField("x").withAccessors().done();
+        assertTrue(noParam.source().contains("public NoParam()"), noParam.source());
+
+        // 6) end() 旧名仍可用（deprecated 别名行为不变）
+        Object oldStyle = builder.create("probe.item.OldStyle")
+                .stringField("name").withAccessors().end()
+                .method("greet").withReturn(String.class).withBody("return name;").end()
+                .build();
+        assertEquals("probe.item.OldStyle", oldStyle.getClass().getName());
+        assertEquals(null, oldStyle.getClass().getMethod("greet").invoke(oldStyle));
     }
 
     /**
