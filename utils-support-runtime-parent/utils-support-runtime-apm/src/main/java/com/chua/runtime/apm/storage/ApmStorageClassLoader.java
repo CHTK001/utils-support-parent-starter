@@ -1,5 +1,6 @@
 package com.chua.runtime.apm.storage;
 
+import com.chua.common.support.reflection.ReflectUtils;
 import lombok.extern.java.Log;
 
 import java.io.File;
@@ -209,7 +210,7 @@ public final class ApmStorageClassLoader {
             return null;
         }
         try {
-            return Class.forName(SESSION_CLASS, true, cl).getDeclaredConstructor().newInstance();
+            return ReflectUtils.newInstance(Class.forName(SESSION_CLASS, true, cl).getDeclaredConstructor());
         } catch (Throwable e) {
             log.warning("创建 SQLite 会话失败: " + e);
             return null;
@@ -254,7 +255,7 @@ public final class ApmStorageClassLoader {
     private static boolean probeDriver(ClassLoader loader) {
         for (String candidate : DRIVER_CLASSES) {
             try {
-                Class.forName(candidate, true, loader).getDeclaredConstructor().newInstance();
+                ReflectUtils.newInstance(Class.forName(candidate, true, loader).getDeclaredConstructor());
                 log.fine("SQLite 驱动就绪: " + candidate);
                 return true;
             } catch (Throwable e) {

@@ -337,7 +337,7 @@ public final class StorageManager {
         }
         try {
             Class<?> storageType = Class.forName(className, true, cl);
-            Object instance = storageType.getDeclaredConstructor().newInstance();
+            Object instance = com.chua.common.support.reflection.ReflectUtils.newInstance(storageType.getDeclaredConstructor());
             // 隔离侧实现的 ApmStorage 就是父侧接口：STORAGE_API 名单保证
             // ApmStorage 由 bootstrap 定义（父优先），隔离加载器加载 SqliteStorage 时
             // 其 implements 的接口仍从父链解析到同一份 —— 已实测 instanceof 为 true，

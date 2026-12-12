@@ -664,7 +664,7 @@ public class SourceJavaCompiler {
             throws ReflectiveOperationException {
         Object host;
         try {
-            host = clazz.getDeclaredConstructor().newInstance();
+            host = com.chua.common.support.reflection.ReflectUtils.newInstance(clazz.getDeclaredConstructor());
         } catch (NoSuchMethodException e) {
             log.warn("[osgi-source] 跳过 {}: 缺少 public 无参构造器", clazz.getName());
             return;

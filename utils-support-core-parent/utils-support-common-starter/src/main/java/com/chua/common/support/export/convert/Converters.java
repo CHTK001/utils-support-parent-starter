@@ -85,7 +85,7 @@ public final class Converters {
         }
         return INSTANCES.computeIfAbsent(type, it -> {
             try {
-                return (ValueConverter) it.getDeclaredConstructor().newInstance();
+                return (ValueConverter) ReflectUtils.newInstance(it.getDeclaredConstructor());
             } catch (Exception e) {
                 throw new IllegalStateException("转换器实例化失败: " + it.getName(), e);
             }

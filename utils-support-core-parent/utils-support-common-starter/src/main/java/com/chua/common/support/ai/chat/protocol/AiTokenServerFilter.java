@@ -5,6 +5,7 @@ import com.chua.common.support.network.server.filter.ServerFilter;
 import com.chua.common.support.network.server.filter.ServerFilterChain;
 import com.chua.common.support.network.server.request.ServerRequest;
 import com.chua.common.support.network.server.response.ServerResponse;
+import com.chua.common.support.spi.annotations.Spi;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -22,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
  * @since 4.0.0.42
  */
 @Slf4j
+@Spi("ai_token")
 public class AiTokenServerFilter implements ServerFilter {
 
     /**
@@ -55,6 +57,14 @@ public class AiTokenServerFilter implements ServerFilter {
      */
     @Setter
     private boolean enabled = true;
+
+    /**
+     * 无参构造（SPI 按名解析用）：令牌提供者为空时 {@link #doFilter} 直接放行，
+     * 实际提供者由宿主在 init 时经属性注入或构造器注入。
+     */
+    public AiTokenServerFilter() {
+        this.tokenProvider = null;
+    }
 
     /**
      * 创建 AiTokenServerFilter 实例

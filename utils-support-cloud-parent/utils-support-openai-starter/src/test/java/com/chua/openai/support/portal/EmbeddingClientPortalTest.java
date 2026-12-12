@@ -41,13 +41,13 @@ class EmbeddingClientPortalTest {
             "GITEE", "GITHUB", "OPENAI", "SENSETIME", "SILICONFLOW");
 
     /**
-     * 注册表完整、名称非空、实现类映射齐全。
+     * 注册表完整包含本模块 5 个别名、名称非空、实现类映射齐全
+     * （common 自带 memory 实现，注册表总数大于别名数属预期）。
      */
     @Test
     void spiCatalogRegistersEveryEmbeddingProvider() {
         ServiceProvider<EmbeddingClient> provider = ServiceProvider.of(EmbeddingClient.class);
         Set<String> names = provider.getExtensions();
-        assertEquals(5, names.size(), "嵌入 provider 注册数: " + names);
         Set<String> missing = new java.util.HashSet<>(EXPECTED);
         missing.removeAll(names);
         assertTrue(missing.isEmpty(), "缺少注册名: " + missing + "，实际: " + names);
@@ -59,14 +59,17 @@ class EmbeddingClientPortalTest {
     }
 
     /**
-     * 形态②：实现都依赖 {@code EmbeddingClientSetting}，{@code getExtension} 恒为 null 是设计，
-     * 正确入口是 {@code getNewExtension(name, setting)}。
+     * 本模块实现都依赖 {@code EmbeddingClientSetting}：{@code getExtension} 恒为 null 是设计，
+     * 正确入口是 {@code getNewExtension(name, setting)}；common 的 memory 无参实现
+     * 只须断言「至少一种形态可取」。
      */
     @Test
     void everyProviderIsInstantiableThroughConstructorArgs() {
         ServiceProvider<EmbeddingClient> provider = ServiceProvider.of(EmbeddingClient.class);
         for (String name : provider.getExtensions()) {
-            assertNull(provider.getExtension(name), "带参实现不得用无参 getExtension: " + name);
+            if (EXPECTED.contains(name)) {
+                assertNull(provider.getExtension(name), "带参实现不得用无参 getExtension: " + name);
+            }
             EmbeddingClient client = provider.getNewExtension(name,
                     com.chua.common.support.ai.embedding.EmbeddingClientSetting.builder()
                             .provider(name.toLowerCase()).appKey("portal-test-key").build());

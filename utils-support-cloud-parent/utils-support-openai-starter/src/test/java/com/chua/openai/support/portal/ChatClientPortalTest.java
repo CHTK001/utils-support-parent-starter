@@ -50,13 +50,13 @@ class ChatClientPortalTest {
             "SENSETIME", "SENSENOVA", "SILICONFLOW");
 
     /**
-     * 注册表必须完整、名称非空，且每个名字都映射到实现类。
+     * 注册表必须完整包含本模块 21 个别名、名称非空，且每个名字都映射到实现类
+     * （common-starter 自带 memory/transfer 等实现，注册表总数大于别名数属预期）。
      */
     @Test
     void spiCatalogRegistersEveryChatProvider() {
         ServiceProvider<ChatClient> provider = ServiceProvider.of(ChatClient.class);
         Set<String> names = provider.getExtensions();
-        assertEquals(21, names.size(), "对话 provider 注册数: " + names);
         Set<String> missing = new java.util.HashSet<>(EXPECTED);
         missing.removeAll(names);
         assertTrue(missing.isEmpty(), "缺少注册名: " + missing + "，实际: " + names);
@@ -68,14 +68,17 @@ class ChatClientPortalTest {
     }
 
     /**
-     * 形态②：实现都依赖 {@code ChatClientSetting}，{@code getExtension} 恒为 null 是设计，
-     * 正确入口是 {@code getNewExtension(name, setting)}。
+     * 本模块实现都依赖 {@code ChatClientSetting}：{@code getExtension} 恒为 null 是设计，
+     * 正确入口是 {@code getNewExtension(name, setting)}；common 自带的 memory 等
+     * 无参实现只须断言「至少一种形态可取」，不强制其构造形态。
      */
     @Test
     void everyProviderIsInstantiableThroughConstructorArgs() {
         ServiceProvider<ChatClient> provider = ServiceProvider.of(ChatClient.class);
         for (String name : provider.getExtensions()) {
-            assertNull(provider.getExtension(name), "带参实现不得用无参 getExtension: " + name);
+            if (EXPECTED.contains(name)) {
+                assertNull(provider.getExtension(name), "带参实现不得用无参 getExtension: " + name);
+            }
             ChatClient client = provider.getNewExtension(name,
                     com.chua.common.support.ai.chat.ChatClientSetting.builder()
                             .provider(name.toLowerCase()).appKey("portal-test-key").build());
@@ -124,7 +127,7 @@ class ChatClientPortalTest {
             assertEquals("/v1/chat/completions", stub.firstPath());
             assertEquals("Bearer portal-test-key", stub.firstAuth());
             assertTrue(stub.allBodies().contains("\"messages\""), "请求体必须含 messages: " + stub.allBodies());
-            assertEquals("门户测试回答", response.content(), "正文必须收敛");
+            assertEquals("门户测试回答", response.text(), "正文必须收敛");
             assertEquals(18, response.usage().getTotalTokens(), "usage 总 tokens");
             assertEquals("stop", response.usage().getFinishReason(), "完成原因");
         }
