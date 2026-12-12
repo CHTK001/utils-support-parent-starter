@@ -9,6 +9,7 @@ import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.ai.chat.ChatClientSetting;
 import com.chua.common.support.ai.chat.ChatResponse;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -55,24 +56,38 @@ class RouterAgentTest {
     /** 凭据。 */
     private static String key;
 
+    /** 无法跑真实链路的原因；非空时由 @BeforeEach 逐个跳过用例。 */
+    private static String skipReason;
+
     /**
-     * 读取真实链路凭据并确认端点可达。
+     * 读取凭据并确认端点可达；失败只记录原因，不在这里中止整类，
+     * 否则 JUnit 会把整类报成 0 个用例。
      */
     @BeforeAll
     static void prepareRealLink() {
         key = System.getenv(ENV_KEY);
-        assumeTrue(key != null && !key.isBlank(),
-                ENV_KEY + " is not set; the RouterAgent real-link test is skipped");
-        baseUrl = env("AGNES_TEST_BASE_URL", "https://api.agnes-ai.cn/v1");
-        model = env("AGNES_TEST_MODEL", "agnes-3.0-flash");
-        String probe;
-        try {
-            probe = new TestChatModel(baseUrl, model, key).chat("只回复 OK");
-        } catch (RuntimeException error) {
-            assumeTrue(false, "upstream unavailable, skipping: " + error.getMessage());
+        if (key == null || key.isBlank()) {
+            skipReason = ENV_KEY + " is not set; the RouterAgent real-link test is skipped";
             return;
         }
-        assumeTrue(probe != null, "upstream unreachable; skipping");
+        baseUrl = env("AGNES_TEST_BASE_URL", "https://api.agnes-ai.cn/v1");
+        model = env("AGNES_TEST_MODEL", "agnes-3.0-flash");
+        try {
+            String probe = new TestChatModel(baseUrl, model, key).chat("只回复 OK");
+            if (probe == null || probe.isBlank()) {
+                skipReason = "upstream returned no text; skipping";
+            }
+        } catch (RuntimeException error) {
+            skipReason = "upstream unavailable, skipping: " + error.getMessage();
+        }
+    }
+
+    /**
+     * 每个用例前检查上游可用性，保证跳过被计入 skipped 而不是让整类消失。
+     */
+    @BeforeEach
+    void requireUpstream() {
+        assumeTrue(skipReason == null, skipReason);
     }
 
     /**
