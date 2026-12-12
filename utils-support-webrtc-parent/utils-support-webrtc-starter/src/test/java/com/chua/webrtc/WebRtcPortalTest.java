@@ -56,7 +56,8 @@ class WebRtcPortalTest {
         try {
             awaitRunning(server);
             List<ProbeClient> clients = new ArrayList<>();
-            int total = 8;
+            // 服务端同会话 Peer 上限为 4（MAX_PEERS_PER_SESSION），并发断言必须落在上限内
+            int total = 4;
             for (int i = 0; i < total; i++) {
                 String peer = "peer-c" + i;
                 String token = server.issueSessionToken("sess-conc", peer);

@@ -70,14 +70,16 @@ POM 描述：*「OpenTelemetry 可观测性中间件集成模块，提供 Engine
 | 构建方法 | 说明 |
 | --- | --- |
 | `serviceName(String)` | 服务名，同时作为内部 Tracer 的标识，默认 `unknown-service` |
-| `endpoint(String)` | OTLP 接收机地址（当前版本仅记录，本地查询模式下不生效） |
+| `endpoint(String)` | OTLP 接收机地址（仅记录；日志桥据此派生裸端点 setting，本地查询模式下不生效） |
+| `setting(OtlpSetting)` | 完整 OTLP 设置（端点/认证/压缩/连接器齐全）；优先于 `endpoint(...)`，Span 与日志共用同一份 |
 | `sampler(Sampler)` | 采样器，默认 `Sampler.alwaysOn()` |
 | `spanExporter(SpanExporter)` | 指定后进入「传输模式」（`SimpleSpanProcessor` 转发）；不指定则用 `InMemorySpanExporter`（「本地查询模式」） |
+| `spanProcessor(SpanProcessor)` | 已组装的处理器（如 OTLP 的 `BatchSpanProcessor`），优先于 `spanExporter(...)`；进入传输模式 |
 | `resource(Resource)` / `attributes(Attributes)` / `attribute(String, String)` | 资源与属性；设置过 attributes 时会合并进 Resource |
 | `spanLimits(SpanLimits)` | Span 限制，默认 `SpanLimits.getDefault()` |
 | `build()` | 构建客户端 |
 
-**创建 Span**：`startSpan(String name)`、`startSpan(String name, SpanKind kind)`；复杂用法通过 `tracer()` 获取 `io.opentelemetry.api.trace.Tracer`。
+**创建 Span**：`startSpan(String name)`、`startSpan(String name, SpanKind kind)` 只建 Span 不挂作用域；`scopeSpan(name, kind, parentCtx)` 建 Span 并自动 `makeCurrent()` 返回 `Scope`（`try-with-resources` 关作用域、不结束 Span，Span 仍需调用方 `end()`），未传父上下文时以当前线程上下文为父；`startScopedSpan(name, kind, parentCtx)` 只建 Span 不挂作用域，需业务方自己 `makeCurrent()`；复杂用法通过 `tracer()` 获取 `io.opentelemetry.api.trace.Tracer`。
 
 **查询**（本地查询模式下从内存导出器读取，查询前会 `forceFlush`，最多等 5 秒）：
 
@@ -94,7 +96,7 @@ POM 描述：*「OpenTelemetry 可观测性中间件集成模块，提供 Engine
 
 **关闭语义**：`close()` 幂等（`AtomicBoolean` 保证），依次关闭 `SdkTracerProvider` 与内存导出器（各等 5 秒）。**关闭后** `startSpan(...)` / `tracer()` / `tracerProvider()` 抛 `IllegalStateException`；查询方法返回空列表，`trace(traceId)` 返回 null。
 
-**访问器**：`getServiceName()` / `getEndpoint()` / `getOpenTelemetry()`。
+**访问器**：`getServiceName()` / `getEndpoint()` / `getOtlpSetting()`（完整设置，未传 `setting(...)` 时为 null）/ `getOpenTelemetry()` / `tracerProvider()` / `isClosed()`。
 
 ### 2.2 OpenTelemetryEngine —— Engine SPI 引擎
 
