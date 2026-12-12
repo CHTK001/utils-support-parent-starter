@@ -1163,10 +1163,12 @@ public class FileEngine extends AbstractEngine {
         if (store != null) {
             rows = materialize(resolveMeta(table));
         } else {
-            // 未精确命中已加载表时返回空结果集（与原有 getOrDefault 语义一致），
-            // 不再回落到任意表，避免把别的表的数据当成 ghost 表返回。
+            // 未加载表与 DML 同口径明确拒绝（不再静默返回空集——那与真实空表无法区分）
             TableMeta meta = tableMetas.get(table);
-            rows = meta == null ? Collections.emptyList() : dataStores.getOrDefault(table, Collections.emptyList());
+            if (meta == null) {
+                throw new IllegalStateException("表未加载，请先 load: " + table);
+            }
+            rows = dataStores.getOrDefault(table, Collections.emptyList());
         }
         return interceptQuery(sql, args, () -> new MemorySqlParser().executeQuery(sql, rows, args));
     }

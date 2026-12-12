@@ -474,6 +474,16 @@ final class MemorySqlAst {
         int offset;
 
         /**
+         * LIMIT 是否为 ? 占位（绑定值为非负整数）
+         */
+        boolean limitParam;
+
+        /**
+         * OFFSET 是否为 ? 占位
+         */
+        boolean offsetParam;
+
+        /**
          * 绑定后的参数列表
         */
         private List<Object> boundParams;
@@ -485,6 +495,100 @@ final class MemorySqlAst {
          */
         void bind(List<Object> params) {
             this.boundParams = params == null ? List.of() : params;
+            if (limitParam) {
+                limit = resolvePagingParam("LIMIT", whereParamCount());
+            }
+            if (offsetParam) {
+                // OFFSET 在 LIMIT ? 之后：索引 = where 占位数 + (limit 是否占位 ? 1 : 0)
+                offset = resolvePagingParam("OFFSET", whereParamCount() + (limitParam ? 1 : 0));
+            }
+        }
+
+        /**
+         * 按占位顺序从绑定参数中取 LIMIT/OFFSET 的非负整数值。
+         *
+         * @param clause 条款名（LIMIT / OFFSET）
+         * @param index  在参数列表中的下标
+         * @return 非负整数
+         * @throws IllegalArgumentException 参数缺失、为 null、非整数或负数时抛出
+         */
+        private int resolvePagingParam(String clause, int index) {
+            Object value = index < boundParams.size() ? boundParams.get(index) : null;
+            if (value == null) {
+                throw new IllegalArgumentException(clause + " 参数缺失（占位下标 " + index
+                        + "，参数个数=" + boundParams.size() + "）");
+            }
+            Integer parsed = parsePagingInt(clause, value);
+            if (parsed == null || parsed < 0) {
+                throw new IllegalArgumentException(clause + " 参数必须是非负整数，实际: " + value);
+            }
+            return parsed;
+        }
+
+        private static Integer parsePagingInt(String clause, Object value) {
+            if (value instanceof Number n) {
+                double d = n.doubleValue();
+                if (d != Math.rint(d) || d < 0 || d > Integer.MAX_VALUE) {
+                    return null;
+                }
+                return (int) d;
+            }
+            if (value instanceof String s) {
+                try {
+                    return Integer.valueOf(s.trim());
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException(clause + " 参数必须是整数，实际: " + value, e);
+                }
+            }
+            throw new IllegalArgumentException(clause + " 参数必须是整数，实际类型: " + value.getClass().getSimpleName());
+        }
+
+        /**
+         * 统计 WHERE 树中占位符个数。
+         *
+         * <p>参数绑定顺序为 SQL 文本顺序：SELECT ... WHERE ? ... LIMIT ? OFFSET ?，
+         * LIMIT/OFFSET 在 WHERE 之后，所以下标要加上 WHERE 的占位数。</p>
+         *
+         * @return 占位数
+         */
+        private int whereParamCount() {
+            if (where == null) {
+                return 0;
+            }
+            return countParams(where);
+        }
+
+        private static int countParams(Node node) {
+            if (node == null) {
+                return 0;
+            }
+            if (node instanceof BinaryNode b) {
+                return countParams(b.left) + countParams(b.right);
+            }
+            if (node instanceof NotNode n) {
+                return countParams(n.child);
+            }
+            if (node instanceof BetweenNode b) {
+                return countOne(b.lo) + countOne(b.hi);
+            }
+            if (node instanceof InNode n) {
+                int total = 0;
+                for (Object v : n.values) {
+                    total += countOne(v);
+                }
+                return total;
+            }
+            if (node instanceof LikeNode l) {
+                return countOne(l.pattern);
+            }
+            if (node instanceof LiteralNode l) {
+                return countOne(l.value());
+            }
+            return 0;
+        }
+
+        private static int countOne(Object value) {
+            return value instanceof ParamMarker ? 1 : 0;
         }
 
         /**

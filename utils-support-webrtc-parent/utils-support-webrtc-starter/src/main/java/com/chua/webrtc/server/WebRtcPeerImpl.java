@@ -233,7 +233,7 @@ public class WebRtcPeerImpl implements WebRtcPeer {
                 RTCIceServer iceServer = new RTCIceServer();
                 iceServer.urls = server.urls();
                 iceServer.username = server.username();
-                iceServer.credential = server.credential();
+                iceServer.password = server.credential();
                 configuration.iceServers.add(iceServer);
             }
             peerConnection = factory.createPeerConnection(configuration, new PeerConnectionObserver() {

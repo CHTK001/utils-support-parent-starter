@@ -141,9 +141,17 @@ public class MemorySqlParser {
             } while (match(ts, ","));
         }
         if (matchKeyword(ts, "LIMIT")) {
-            stmt.limit = consumeNonNegativeInt(ts, "LIMIT");
+            if (match(ts, "?")) {
+                stmt.limitParam = true;
+            } else {
+                stmt.limit = consumeNonNegativeInt(ts, "LIMIT");
+            }
             if (matchKeyword(ts, "OFFSET")) {
-                stmt.offset = consumeNonNegativeInt(ts, "OFFSET");
+                if (match(ts, "?")) {
+                    stmt.offsetParam = true;
+                } else {
+                    stmt.offset = consumeNonNegativeInt(ts, "OFFSET");
+                }
             }
         }
         expectEnd(ts);

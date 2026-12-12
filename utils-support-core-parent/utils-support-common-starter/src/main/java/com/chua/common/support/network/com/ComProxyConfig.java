@@ -138,6 +138,27 @@ public final class ComProxyConfig {
     }
 
     /**
+     * 获取节点标识。
+     *
+     * @return 节点标识
+     */
+    public long getNodeId() {
+        return nodeId;
+    }
+
+    /**
+     * 获取 Client 票据签名密钥：优先 Agent token（com-proxy），回落节点标识派生串。
+     *
+     * @return 密钥
+     */
+    public String getTicketSecret() {
+        if (!isBlankToken()) {
+            return token;
+        }
+        return "com-proxy:" + nodeId;
+    }
+
+    /**
      * 是否未配置任意 Agent 令牌。
      *
      * @return 未配置返回 true（代理将拒绝一切 Agent 接入）
@@ -213,6 +234,17 @@ public final class ComProxyConfig {
          */
         public Builder agentTimeoutMs(long agentTimeoutMs) {
             config.agentTimeoutMs = agentTimeoutMs;
+            return this;
+        }
+
+        /**
+         * 设置节点标识（票据签名用）。
+         *
+         * @param nodeId 节点标识
+         * @return 构建器
+         */
+        public Builder nodeId(long nodeId) {
+            config.nodeId = nodeId;
             return this;
         }
 

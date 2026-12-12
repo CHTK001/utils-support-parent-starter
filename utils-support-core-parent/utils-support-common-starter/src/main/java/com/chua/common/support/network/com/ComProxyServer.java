@@ -37,7 +37,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * <ul>
  *   <li>Agent：{@code /agent?token=...}，token 与节点 config 一致（常量时间比较），
  *       周期回 {@code ping} 维持在线；新 Agent 踢旧 Agent（同节点只留一个）；</li>
- *   <li>Client：{@code /client?nodeId=...}，无 Agent 时回
+ *   <li>Client：{@code /client?nodeId=...&ticket=...}，票据由管理端签发（HMAC 短时票据，见
+ *       {@link ComProxyFrames#issueTicket}），无有效票据回 401；无 Agent 时回
  *       {@code {"c":"error","code":"agent_offline",...}} 并关闭；</li>
  *   <li>数据面：二进制帧双向原样透传；文本帧 JSON 控制原样转发
  *       （{@code signals/break/reopen/release/resize} 到 Agent 端执行）；</li>
@@ -95,6 +96,12 @@ public class ComProxyServer extends AbstractServer {
      * 在线 Client 集合。
      */
     private final java.util.Set<Conn> clients = ConcurrentHashMap.newKeySet();
+
+    /**
+     * RX 历史环形缓冲（Client 接入回放，1 MiB 上限）。
+     */
+    private final ComProxyFrames.HistoryRing history = new ComProxyFrames.HistoryRing(
+            ComProxyFrames.HistoryRing.DEFAULT_MAX_BYTES);
 
     /**
      * 审批表 id -> 登记。
@@ -299,8 +306,9 @@ public class ComProxyServer extends AbstractServer {
                 }
                 clients.add(conn);
                 conn.sendText("{\"c\":\"state\",\"state\":\"open\"}");
-                // 把当前信号/状态推给新 Client
+                // 把当前信号/状态推给新 Client，并回放历史 RX（先历史后实时，避免乱序）
                 pushAgentState(conn);
+                replayHistory(conn);
             }
             readLoop(conn, role);
         } catch (IOException e) {
@@ -374,6 +382,18 @@ public class ComProxyServer extends AbstractServer {
                 conn.closed.set(true);
                 return null;
             }
+        } else {
+            // Client 票据：必须带管理端签发的短时票据（nodeId 匹配 + 未过期 + HMAC 一致）
+            String ticket = query.get("ticket");
+            long nodeId = parseLongOr(query.get("nodeId"), comConfig.getNodeId());
+            if (!ComProxyFrames.validTicket(comConfig.getTicketSecret(), nodeId, ticket,
+                    System.currentTimeMillis())) {
+                out.write("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n"
+                        .getBytes(StandardCharsets.US_ASCII));
+                out.flush();
+                conn.closed.set(true);
+                return null;
+            }
         }
         String accept = computeAccept(key);
         String response = "HTTP/1.1 101 Switching Protocols\r\n"
@@ -406,6 +426,24 @@ public class ComProxyServer extends AbstractServer {
             return Base64.getEncoder().encodeToString(digest);
         } catch (Exception e) {
             throw new RuntimeException("WebSocket Accept 计算失败: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 解析长整型查询值，失败回落缺省。
+     *
+     * @param value 原值
+     * @param def   缺省值
+     * @return 解析结果
+     */
+    private static long parseLongOr(String value, long def) {
+        if (value == null || value.isBlank()) {
+            return def;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            return def;
         }
     }
 
@@ -740,6 +778,7 @@ public class ComProxyServer extends AbstractServer {
      */
     private void dispatchBinary(Conn conn, String role, byte[] data) {
         if ("agent".equals(role)) {
+            history.append(data);
             broadcastClientsBinary(data);
         } else {
             Conn a = agentConn;
@@ -846,6 +885,26 @@ public class ComProxyServer extends AbstractServer {
             conn.sendText("{\"c\":\"state\",\"state\":\"open\"}");
         } catch (IOException ignored) {
             // 读循环收口
+        }
+    }
+
+    /**
+     * 回放 RX 历史给刚接入的 Client（best-effort，失败不阻断接入）。
+     *
+     * @param conn Client 连接
+     */
+    private void replayHistory(Conn conn) {
+        try {
+            List<ComProxyFrames.HistoryRing.Entry> snapshot = history.snapshot();
+            for (ComProxyFrames.HistoryRing.Entry entry : snapshot) {
+                conn.sendBinary(entry.bytes());
+            }
+            long dropped = history.dropped();
+            if (dropped > 0) {
+                conn.sendText("{\"c\":\"log\",\"missed\":" + dropped + "}");
+            }
+        } catch (IOException ignored) {
+            log.debug("[com-proxy] 历史回放失败已忽略");
         }
     }
 

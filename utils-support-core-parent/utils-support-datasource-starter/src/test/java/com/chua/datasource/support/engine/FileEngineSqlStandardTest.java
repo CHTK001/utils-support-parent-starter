@@ -266,9 +266,19 @@ public class FileEngineSqlStandardTest {
             assertThrows(IllegalArgumentException.class,
                     () -> engine.querySql("select id from t order by id limit -1"),
                     label + " 负 LIMIT 必须拒绝");
+            assertIds(label, engine.querySql("select id from t order by id limit ? offset ?", 2, 1),
+                    List.of("2", "3"));
+            assertIds(label, engine.querySql("select id from t order by id limit ? offset 1", 2),
+                    List.of("2", "3"));
             assertThrows(IllegalArgumentException.class,
-                    () -> engine.querySql("select id from t order by id limit ? offset 1"),
-                    label + " LIMIT 参数绑定不是标准写法，必须拒绝");
+                    () -> engine.querySql("select id from t order by id limit ? offset 1", -1),
+                    label + " 负 LIMIT 参数必须拒绝");
+            assertThrows(IllegalArgumentException.class,
+                    () -> engine.querySql("select id from t order by id limit ?"),
+                    label + " 缺 LIMIT 参数必须拒绝");
+            assertThrows(IllegalStateException.class,
+                    () -> engine.querySql("select id from ghost"),
+                    label + " 未加载表查询必须拒绝（与 DML 同口径）");
         });
     }
 
