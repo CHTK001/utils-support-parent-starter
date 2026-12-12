@@ -25,6 +25,18 @@ public interface WebRtcSignalingRequest {
     String payload();
 
     /**
+     * 获取目标 Peer 标识。
+     *
+     * <p>浏览器首帧用 {@code peerId} 标识本次连接，answer / ice-candidate
+     * 用同一值路由到对应 Peer；缺省时由服务端按会话兜底。</p>
+     *
+     * @return Peer 标识，未提供时为 null
+     */
+    default String peerId() {
+        return null;
+    }
+
+    /**
      * 将请求序列化为 JSON。
      *
      * @return JSON 字符串

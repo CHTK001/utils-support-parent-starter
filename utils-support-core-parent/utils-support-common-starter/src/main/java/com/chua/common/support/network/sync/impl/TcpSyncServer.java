@@ -51,6 +51,15 @@ public class TcpSyncServer extends AbstractSyncServer<TcpSyncServer.ClientConnec
     private static final int READ_BUFFER_SIZE = 16384;
 
     /**
+     * 单行帧上限（字节）。{@code readBuffer} 必须能容纳一整行：日志批处理帧
+     * （{@code logger-events} 单行 JSON 数组）常达数百 KB，原固定 32KB 缓冲
+     * 在 {@link ClientConnection#appendBuffer} 中满后静默丢弃尾部字节，
+     * 导致大帧永远不完整、且其后所有帧与残缺行粘连整体丢失（2026-12-12 实测）。
+     * 超过上限的行按丢弃片处理并记一条限频 WARN，连接继续服务后续帧。
+     */
+    static final int MAX_LINE_BYTES = 8 * 1024 * 1024;
+
+    /**
      * 握手队列最小长度（等价于「用平台允许的最大队列」，内核按 somaxconn 截断）。
      */
     private static final int MIN_BACKLOG = 65536;
@@ -613,6 +622,16 @@ public class TcpSyncServer extends AbstractSyncServer<TcpSyncServer.ClientConnec
         private ByteBuffer readBuffer;
 
         /**
+         * 当前正在丢弃的超限行已丢弃字节数（0 表示未处于丢弃状态）。
+         * 超过 {@link TcpSyncServer#MAX_LINE_BYTES} 的行进入丢弃态：后续字节
+         * 直到行尾换行一律丢弃，防止残缺行与后续完整帧粘连丢失。
+         */
+        private long oversizedDropped;
+
+        /** 超限丢弃告警时间戳（毫秒）。 */
+        private long lastOversizeWarnAt;
+
+        /**
          * 发送队列（写事件就绪时冲刷）。
          *
          * <p>用 {@link java.util.ArrayDeque} + 同步块而非 {@link java.util.concurrent.LinkedBlockingQueue}：
@@ -677,9 +696,17 @@ public class TcpSyncServer extends AbstractSyncServer<TcpSyncServer.ClientConnec
                     readBuffer = ByteBuffer.allocate(READ_BUFFER_SIZE * 2);
                     readBuffer.limit(0);
                 }
+                // 先按已积压字节判断是否需要扩容：大帧（日志批处理单行可达数百 KB）
+                // 跨多次 read 到达时，上限内必须扩容容纳整行，否则尾部字节被静默
+                // 丢弃、整行永远不完整且其后帧全部粘连丢失（2026-12-12 实测）。
+                int buffered = readBuffer.limit() - readBuffer.position();
+                int need = buffered + buffer.remaining();
+                if (need > readBuffer.capacity()) {
+                    growReadBuffer(Math.min(need, Math.max(MAX_LINE_BYTES, readBuffer.capacity() * 2)));
+                }
                 readBuffer.compact();
-                // 按需拷贝：缓冲已满且仍有剩余时不再 put（否则 BufferOverflowException），
-                // 让调用方的 clear 循环在下一轮继续读（backpressure 天然生效）
+                // 缓冲已满（超限行进入丢弃态）时不再 put：剩余字节直接丢弃并计数，
+                // 由 drainLines 在看到行尾换行时重新同步，绝不静默截断成残缺行投递。
                 int toCopy = Math.min(buffer.remaining(), readBuffer.remaining());
                 if (toCopy > 0) {
                     int oldLimit = buffer.limit();
@@ -687,8 +714,30 @@ public class TcpSyncServer extends AbstractSyncServer<TcpSyncServer.ClientConnec
                     readBuffer.put(buffer);
                     buffer.limit(oldLimit);
                 }
+                if (buffer.hasRemaining()) {
+                    oversizedDropped += buffer.remaining();
+                    buffer.position(buffer.limit());
+                }
                 readBuffer.flip();
             }
+        }
+
+        /**
+         * 扩容读缓冲：把已积压字节拷到新缓冲并保持读模式。
+         * 扩容上限 {@link TcpSyncServer#MAX_LINE_BYTES}；超过上限的行不扩容，
+         * 转入丢弃态（见 {@link #oversizedDropped}）。
+         */
+        private void growReadBuffer(int newCapacity) {
+            ByteBuffer old = readBuffer;
+            ByteBuffer fresh = ByteBuffer.allocate(newCapacity);
+            int buffered = Math.min(old.limit() - old.position(), newCapacity);
+            if (buffered > 0) {
+                ByteBuffer copy = old.duplicate();
+                copy.limit(copy.position() + buffered);
+                fresh.put(copy);
+            }
+            fresh.flip();
+            readBuffer = fresh;
         }
 
         /**
@@ -709,9 +758,14 @@ public class TcpSyncServer extends AbstractSyncServer<TcpSyncServer.ClientConnec
                 ByteBuffer binary = rb.duplicate().slice();
                 int from = 0;
                 int len = limit - start;
+                boolean discarding = oversizedDropped > 0;
                 for (int i = 0; i < len; i++) {
                     if (binary.get(i) == (byte) '\n') {
-                        if (i > from) {
+                        if (discarding) {
+                            // 超限行已丢弃至行尾：整行不投递，告警后重新同步自下一行
+                            warnOversized();
+                            discarding = false;
+                        } else if (i > from) {
                             byte[] chunk = new byte[i - from];
                             binary.get(from, chunk, 0, i - from);
                             lines.add(new String(chunk, StandardCharsets.UTF_8));
@@ -720,8 +774,8 @@ public class TcpSyncServer extends AbstractSyncServer<TcpSyncServer.ClientConnec
                         from = i + 1;
                     }
                 }
-                // 未完成行写回缓冲头部，保持读模式
-                int tailLen = len - from;
+                // 未完成行写回缓冲头部，保持读模式；处于丢弃态时不保留尾部字节
+                int tailLen = discarding ? 0 : len - from;
                 rb.clear();
                 if (tailLen > 0) {
                     // 只有半包（一行还没收完）时才会走这里，分配一次小块即可；
@@ -731,8 +785,25 @@ public class TcpSyncServer extends AbstractSyncServer<TcpSyncServer.ClientConnec
                     rb.put(tail);
                 }
                 rb.flip();
+                if (discarding) {
+                    oversizedDropped = 0;
+                }
             }
             return lines;
+        }
+
+        /** 超限行丢弃完成：限频告警（每 60 秒最多一条），带已丢弃字节数。 */
+        private void warnOversized() {
+            long now = System.currentTimeMillis();
+            if (now - lastOversizeWarnAt < 60_000L) {
+                return;
+            }
+            lastOversizeWarnAt = now;
+            long dropped = oversizedDropped;
+            if (dropped > 0) {
+                log.warn("[sync] 单行帧超过上限 {} 字节已丢弃: 已丢弃 {} 字节, 连接继续服务后续帧",
+                        MAX_LINE_BYTES, dropped);
+            }
         }
 
         /**

@@ -169,6 +169,49 @@ public class JavaScreenCaptureService implements ScreenCaptureService {
     }
 
     @Override
+    public synchronized void selectScreen(String screenId) {
+        if (screenId == null || screenId.isBlank()) {
+            this.sourceId = 0L;
+            return;
+        }
+        long parsed;
+        try {
+            parsed = Long.parseLong(screenId.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("屏幕 ID 不是合法数字: " + screenId, e);
+        }
+        if (parsed <= 0) {
+            throw new IllegalArgumentException("屏幕 ID 必须为正数: " + screenId);
+        }
+        // 必须命中当前可枚举桌面源，避免把不存在的 id 交给 Native 后静默黑屏
+        boolean found = false;
+        for (DesktopSource source : screenCapturer().getDesktopSources()) {
+            if (source.id == parsed) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            throw new IllegalArgumentException("桌面源不存在: " + screenId);
+        }
+        this.sourceId = parsed;
+        // 已在采集时立即按新源重启；未启动时只记录，下一次 start 生效
+        if (desktopSource != null && videoTrack != null) {
+            start(videoTrack);
+        }
+    }
+
+    @Override
+    public String selectedScreenId() {
+        return sourceId > 0 ? String.valueOf(sourceId) : null;
+    }
+
+    @Override
+    public VideoTrack reusableTrack() {
+        return videoTrack;
+    }
+
+    @Override
     public boolean supportWindowMode() {
         return true;
     }

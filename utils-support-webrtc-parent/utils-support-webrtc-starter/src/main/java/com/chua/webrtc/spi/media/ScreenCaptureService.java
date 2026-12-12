@@ -57,6 +57,36 @@ public interface ScreenCaptureService {
     void setResize(int width, int height);
 
     /**
+     * 选择要采集的屏幕源。
+     *
+     * <p>实现应在下一次 {@link #start} 时生效；已在采集的轨道下次启动后切换。
+     * 未显式选择时使用第一个可用桌面源。</p>
+     *
+     * @param screenId {@link #screens()} 返回的屏幕 ID
+     */
+    default void selectScreen(String screenId) {
+        // 默认实现不支持选源：保持原行为
+    }
+
+    /**
+     * 获取当前已选择的屏幕 ID。
+     *
+     * @return 已选择屏幕 ID，未选择时为 null
+     */
+    default String selectedScreenId() {
+        return null;
+    }
+
+    /**
+     * 复用当前采集轨道（多 Peer 共享同一桌面源时返回已有轨道）。
+     *
+     * @return 当前视频轨道，尚未启动时为 null
+     */
+    default VideoTrack reusableTrack() {
+        return videoTrack();
+    }
+
+    /**
      * 是否支持 Window 模式（单个窗口而非全屏）
      *
      * @return true 表示支持窗口模式

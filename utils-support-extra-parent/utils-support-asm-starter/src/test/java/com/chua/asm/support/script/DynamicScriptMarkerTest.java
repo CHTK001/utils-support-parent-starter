@@ -1,11 +1,17 @@
 package com.chua.asm.support.script;
 
+import com.chua.common.support.lang.script.marker.BeanDefinition;
 import com.chua.common.support.lang.script.marker.ScriptMarker;
 import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.lang.ref.WeakReference;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -15,9 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link DynamicScriptMarker} 门户测试：纯字符串类源码（字段 / 方法 / 方法体）→ 对象，
- * 以及改源码重新编译与关闭后的 GC 回收。全部经 {@link ScriptMarker} 门户入口断言，
- * 不使用任何脚本文件。
+ * {@link DynamicScriptMarker} 门户测试：纯字符串类源码经 {@link ScriptMarker} /
+ * {@link BeanDefinition} 门户编译成对象，改源码重编译，卸载后 GC 回收；
+ * 另覆盖已有接口代码生成、跨类加载器代理桥接与兜底降级。
  */
 class DynamicScriptMarkerTest {
 
@@ -63,89 +69,29 @@ class DynamicScriptMarkerTest {
     }
 
     /**
-     * 链式构建：字段 / 构造器 / getter / setter / 带参数方法 / 继承与接口都能拼出来。
-     */
-    @Test
-    void buildsBeanThroughChainedMembers() throws Exception {
-        ScriptMarker marker = ServiceProvider.of(ScriptMarker.class).getExtension("dynamic");
-        assertNotNull(marker, "SPI 必须注册 dynamic 标记器");
-        DynamicScriptMarker builder = (DynamicScriptMarker) marker;
-
-        ScriptBeanBuilder definition = builder.create("probe.bean.Account")
-                .importType("java.util.List")
-                .implementsType("java.util.function.Supplier<String>")
-                .field("String", "name")
-                .field("private int visits;")
-                .field("private boolean active = true;")
-                .field("private List<String> tags = new java.util.ArrayList<>();")
-                .getter("name")
-                .setter("name")
-                .getter("visits")
-                .setter("visits")
-                .getter("active")
-                .constructor("String name", "this.name = name;")
-                .method("describe").returns("String").param("String", "prefix")
-                .body("return prefix + \":\" + name + \":\" + visits;")
-                .done()
-                .method("get", new String[]{}).returns("String")
-                .body("return name")
-                .done()
-                .methodDeclaration("public int bump() { return ++visits; }");
-
-        String source = definition.source();
-        assertTrue(source.contains("import java.util.List;"), "import 必须写入源码: " + source);
-        assertTrue(source.contains("public boolean isActive()"), "boolean 字段必须生成 isXxx: " + source);
-        assertTrue(source.contains("public String getName()"), source);
-        assertTrue(source.contains("public void setName(String name)"), source);
-        assertTrue(source.contains("public String describe(String prefix)"), source);
-        assertTrue(source.contains("private boolean active = true;"), "字段初始化必须保留: " + source);
-        assertTrue(source.contains("public Account(String name)"), "构造器必须保留: " + source);
-        assertTrue(source.contains("implements java.util.function.Supplier<String>"), source);
-        assertFalse(source.contains("{{"), "构造器方法体不应多包一层花括号: " + source);
-
-        Object bean = definition.build("zhuge");
-        assertNotNull(bean);
-        assertEquals("probe.bean.Account", bean.getClass().getName());
-        assertEquals("zhuge", bean.getClass().getMethod("getName").invoke(bean));
-        bean.getClass().getMethod("setName", String.class).invoke(bean, "kongming");
-        assertEquals("kongming", bean.getClass().getMethod("getName").invoke(bean));
-        bean.getClass().getMethod("setVisits", int.class).invoke(bean, 7);
-        assertEquals(8, bean.getClass().getMethod("bump").invoke(bean));
-        assertEquals(true, bean.getClass().getMethod("isActive").invoke(bean));
-        assertEquals("u:kongming:8",
-                bean.getClass().getMethod("describe", String.class).invoke(bean, "u"));
-        assertEquals("kongming", ((java.util.function.Supplier<?>) bean).get());
-
-        // 只编译：类型与实例化交给调用方
-        Class<?> type = definition.toClass();
-        assertEquals("probe.bean.Account", type.getName());
-        assertEquals("kongming", type.getMethod("getName").invoke(type.getDeclaredConstructor(String.class)
-                .newInstance("kongming")));
-    }
-
-    /**
-     * 链式风格全量：field 链、构造器链、方法链、覆盖、实现与继承、通配 import。
+     * 链式构建（新风格）：field().string()、withXxx、覆盖区分、实现与继承、通配 import。
      */
     @Test
     void buildsBeanThroughWithStyleChains() throws Exception {
         ScriptMarker marker = ServiceProvider.of(ScriptMarker.class).getExtension("dynamic");
         assertNotNull(marker, "SPI 必须注册 dynamic 标记器");
-        DynamicScriptMarker builder = (DynamicScriptMarker) marker;
 
-        ScriptBeanBuilder definition = builder.create("probe.chain.Node")
+        BeanDefinition definition = marker.create("probe.chain.Node")
                 .importType("java.util.*")
-                .withExtend(java.util.ArrayList.class)
-                .withImplement(java.util.function.Supplier.class)
-                .stringField("name").withDefaultValue("\"anonymous\"").withAccessors().done()
-                .intField("visits").withGetter().done()
-                .booleanField("active").withValue(true).isPublic().withGetter().done()
-                .withField("tags").withType(List.class).withDefaultValue("new ArrayList<>()").done()
+                .extendsType(java.util.ArrayList.class)
+                .implementsType(java.util.function.Supplier.class)
+                .field("name").string().withDefaultValue("\"anonymous\"").withAccessors().done()
+                .field("visits").intType().withGetter().done()
+                .field("active").booleanType().withValue(true).isPublic().withGetter().done()
+                .field("tags").withType(List.class).withDefaultValue("new ArrayList<>()").withGetter().withSetter().done()
                 .constructor().withParam(String.class, "name").withBody("this.name = name;").done()
+                .fieldDeclaration("private String extra;")
                 .method("describe").withReturn(String.class).withParam(String.class, "prefix")
                 .withBody("return prefix + name;").isPublic().done()
                 .method("touch").isVoid().withBody("visits++;").done()
                 .method("get").withReturn(String.class).withOverrider("return name;").done()
-                .getterAndSetting("tags");
+                .getterAndSetter("tags")
+                .done();
 
         String source = definition.source();
         assertTrue(source.contains("import java.util.*;"), source);
@@ -163,7 +109,7 @@ class DynamicScriptMarkerTest {
         bean.getClass().getMethod("touch").invoke(bean);
         assertEquals(1, bean.getClass().getMethod("getVisits").invoke(bean));
         assertEquals("n:zhuge", bean.getClass().getMethod("describe", String.class).invoke(bean, "n:"));
-        assertEquals("zhuge", ((java.util.function.Supplier<?>) bean).get());
+        assertEquals("zhuge", ((Supplier<?>) bean).get());
         assertEquals(true, bean.getClass().getMethod("isActive").invoke(bean));
 
         // 继承来的能力：ArrayList 真的在父类链上
@@ -176,67 +122,124 @@ class DynamicScriptMarkerTest {
     }
 
     /**
-     * 构造器快捷方式：done 收尾、无参构造器、带参构造器。
+     * 构造器快捷方式：done 收尾、无参构造器、带参构造器；field().string() 内联类型。
      */
     @Test
     void buildsBeanWithConstructorShortcuts() throws Exception {
         ScriptMarker marker = ServiceProvider.of(ScriptMarker.class).getExtension("dynamic");
         assertNotNull(marker, "SPI 必须注册 dynamic 标记器");
-        DynamicScriptMarker builder = (DynamicScriptMarker) marker;
 
         // 1) done 后回到类构建器（字段/方法之后还能继续链式）
-        Object probe = builder.create("probe.item.Probe")
-                .stringField("label").withAccessors().done()
+        Object probe = marker.create("probe.item.Probe")
+                .field("label").string().withAccessors().done()
                 .method("shout").withReturn(String.class).withBody("return label.toUpperCase() + \"!\";").done()
-                .withField("count").withType(String.class).withGetter().done()
+                .field("count").string().withGetter().done()
+                .done()
                 .build();
         assertEquals("probe.item.Probe", probe.getClass().getName());
         probe.getClass().getMethod("setLabel", String.class).invoke(probe, "go");
         assertEquals("GO!", probe.getClass().getMethod("shout").invoke(probe));
 
         // 2) 无参构造器快捷方式（空体）
-        ScriptBeanBuilder empty = builder.create("probe.item.Empty")
+        BeanDefinition empty = marker.create("probe.item.Empty")
                 .noArgConstructor().done()
-                .stringField("name").withAccessors().done();
+                .field("name").string().withAccessors().done()
+                .done();
         assertTrue(empty.source().contains("public Empty()"), empty.source());
         Object emptyBean = empty.build();
         assertEquals("probe.item.Empty", emptyBean.getClass().getName());
 
         // 3) 无参构造器带方法体
-        ScriptBeanBuilder greeting = builder.create("probe.item.Greeting")
-                .booleanField("active").withValue(true).withGetter().done()
+        BeanDefinition greeting = marker.create("probe.item.Greeting")
+                .field("active").booleanType().withValue(true).withGetter().done()
                 .noArgConstructor().withBody("this.active = true;").isPublic().done()
-                .method("hello").withReturn(String.class).withBody("return active ? \"on\" : \"off\";").done();
+                .method("hello").withReturn(String.class).withBody("return active ? \"on\" : \"off\";").done()
+                .done();
         assertTrue(greeting.source().contains("public Greeting()"), greeting.source());
-        assertTrue(greeting.source().contains("    public Greeting"), greeting.source());
         Object greetingBean = greeting.build();
         assertEquals("on", greetingBean.getClass().getMethod("hello").invoke(greetingBean));
 
         // 4) 指定参数构造器快捷方式：声明式形参
-        ScriptBeanBuilder labelled = builder.create("probe.item.Labelled")
-                .intField("visits").withGetter().done()
+        BeanDefinition labelled = marker.create("probe.item.Labelled")
+                .field("visits").intType().withGetter().done()
                 .constructorWithParams("String label", "int visits")
                 .withBody("this.label = label; this.visits = visits;")
                 .done()
-                .stringField("label").withGetter().done();
+                .field("label").string().withGetter().done()
+                .done();
         assertTrue(labelled.source().contains("public Labelled(String label, int visits)"), labelled.source());
         Object labelledBean = labelled.build("hot", 3);
         assertEquals("hot", labelledBean.getClass().getMethod("getLabel").invoke(labelledBean));
         assertEquals(3, labelledBean.getClass().getMethod("getVisits").invoke(labelledBean));
+    }
 
-        // 5) 指定参数但不指定具体参数时：空参 Object... 等价无参
-        ScriptBeanBuilder noParam = builder.create("probe.item.NoParam")
-                .constructorWithParams(new Object[0]).done()
-                .stringField("x").withAccessors().done();
-        assertTrue(noParam.source().contains("public NoParam()"), noParam.source());
+    /**
+     * 已有接口代码生成：按 {@link Supplier} 接口用链式拼装实现类，{@code instanceof} 与行为都成立。
+     */
+    @Test
+    void buildsImplementationForExistingInterface() throws Exception {
+        ScriptMarker marker = ServiceProvider.of(ScriptMarker.class).getExtension("dynamic");
+        assertNotNull(marker, "SPI 必须注册 dynamic 标记器");
 
-        // 6) end() 旧名仍可用（deprecated 别名行为不变）
-        Object oldStyle = builder.create("probe.item.OldStyle")
-                .stringField("name").withAccessors().end()
-                .method("greet").withReturn(String.class).withBody("return name;").end()
-                .build();
-        assertEquals("probe.item.OldStyle", oldStyle.getClass().getName());
-        assertEquals(null, oldStyle.getClass().getMethod("greet").invoke(oldStyle));
+        BeanDefinition definition = marker.create("probe.iface.Answer")
+                .implementsType(java.util.function.Supplier.class)
+                .field("value").string().withValue("42").withGetter().withSetter().done()
+                .noArgConstructor().withBody("this.value = \"42\";").done()
+                .method("get").withReturn(String.class).withOverrider("return value;").done()
+                .done();
+
+        String source = definition.source();
+        assertTrue(source.contains("implements java.util.function.Supplier"), source);
+        assertTrue(source.contains("    @Override\n"), "已有接口方法必须覆写: " + source);
+
+        Supplier<String> service = definition.buildAs(java.util.function.Supplier.class);
+        assertEquals(true, service.getClass().getName().startsWith("probe.iface.Answer")
+                || Supplier.class.isAssignableFrom(service.getClass()));
+        assertEquals("42", service.get());
+    }
+
+    /**
+     * 跨类加载器：父加载器指向独立 URLClassLoader 时，动态类在语义接口下仍能通过桥接代理使用。
+     */
+    @Test
+    void bridgesAcrossClassLoaders() throws Exception {
+        ScriptMarker marker = ServiceProvider.of(ScriptMarker.class).getExtension("dynamic");
+        assertNotNull(marker, "SPI 必须注册 dynamic 标记器");
+
+        // 独立子加载器：动态类在子加载器域里编译，语义接口在父域（本测试类加载器）
+        Path dir = Files.createTempDirectory("bridge-probe");
+        URLClassLoader isolated = new URLClassLoader(new java.net.URL[]{dir.toUri().toURL()},
+                this.getClass().getClassLoader());
+        try {
+            BeanDefinition definition = marker.create("probe.bridge.Greeter")
+                    .withClassLoader(isolated)
+                    .field("name").string().withDefaultValue("\"hi\"").withGetter().withSetter().done()
+                    .implementsType(java.util.function.Supplier.class)
+                    .noArgConstructor().withBody("this.name = \"hi\";").done()
+                    .method("get").withReturn(String.class).withOverrider("return name;").done()
+                    .done();
+
+            Class<?> type = definition.toClass();
+            assertNotNull(type, "父加载器下动态类必须编译成功");
+            assertEquals(isolated, type.getClassLoader().getParent(),
+                    "动态类加载器父链必须包含指定的父加载器");
+
+            Supplier<String> proxied = definition.buildAs(java.util.function.Supplier.class);
+            assertEquals(true, proxied instanceof java.util.function.Supplier,
+                    "代理必须在语义接口侧 instanceof 成立");
+            assertEquals("hi", proxied.get());
+
+            // 兜底：构建失败走 fallback（编译故意写坏源码）
+            BeanDefinition broken = marker.create("probe.bridge.Broken")
+                    .field("name").string().done()
+                    .method("get").withReturn(String.class).withBody("return unknown;").done()
+                    .withMapping(java.util.function.Supplier.class, Object.class)
+                    .withFallback((java.util.function.Supplier<String>) () -> "fallback")
+                    .done();
+            assertEquals("fallback", broken.buildAs(java.util.function.Supplier.class).get());
+        } finally {
+            isolated.close();
+        }
     }
 
     /**

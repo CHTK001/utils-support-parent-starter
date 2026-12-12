@@ -19,9 +19,14 @@ import com.chua.webrtc.capture.JavaScreenCaptureService;
 import com.chua.webrtc.input.JavaInputSender;
 import com.chua.webrtc.input.UnavailableSystemInput;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;

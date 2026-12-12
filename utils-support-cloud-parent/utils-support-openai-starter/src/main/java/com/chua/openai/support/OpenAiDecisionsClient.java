@@ -15,13 +15,20 @@ import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.spi.annotations.Spi;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OkHttpClient;
+import com.openai.client.okhttp.OpenAIOkHttpClient;
+import com.openai.core.JsonValue;
 import com.openai.core.http.HttpMethod;
 import com.openai.core.http.HttpRequest;
 import com.openai.core.http.HttpRequestBody;
 import com.openai.core.http.HttpResponse;
 import com.openai.core.RequestOptions;
 import com.openai.core.ObjectMappers;
+import com.openai.models.decisions.Decision;
+import com.openai.models.decisions.DecisionChoiceOption;
+import com.openai.models.decisions.DecisionChoiceValue;
+import com.openai.models.decisions.DecisionCreateParams;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -45,10 +52,11 @@ import com.chua.common.support.utils.CollectionUtils;
 /**
  * 打开AI 决策客户端
  *
- * <p>基于 OpenAI Java SDK 的 {@link DecisionsClient} 实现。标准服务由 SDK
- * {@link com.openai.client.OpenAIClient} 提供，但其技艺版本（4.76.0）尚未开放决策端点，因此本类
- * 使用原始 HTTP 通道（{@link com.openai.client.okhttp.OkHttpClient} + {@link HttpRequest}）
- * 直接调用决策端点，路由在两种协议之间：
+ * <p>基于 OpenAI Java SDK 的 {@link DecisionsClient} 实现。OpenAI 协议（openai-java 5.1.0 起
+ * 自带 decisions 服务）走 SDK 类型化客户端 {@link com.openai.client.OpenAIClient} 的
+ * {@code decisions().create(...)}；SystemOne 是 TypeSafe 的私有端点，SDK 无对应服务，
+ * 因此该协议仍使用 SDK 的原始 HTTP 通道（{@link com.openai.client.okhttp.OkHttpClient} +
+ * {@link HttpRequest}）直接调用，路由在两种协议之间：
  * <ul>
  *   <li>OpenAI 协议 — POST {@code /v1/decisions}，模型 {@code gpt-6-luna}，
  *       答案以 {@code answers} 数组返回</li>
@@ -160,6 +168,11 @@ public class OpenAiDecisionsClient implements DecisionsClient {
      * 认证方案
      */
     private String authScheme;
+
+    /**
+     * SDK 类型化客户端（懒创建后复用；配置未变时不变，关闭时释放）。
+     */
+    private OpenAIClient sdkClient;
 
     /**
      * 构造 打开AI 决策客户端。
@@ -337,12 +350,61 @@ public class OpenAiDecisionsClient implements DecisionsClient {
      */
     @Override
     public CompletableFuture<DecisionsResult> decideAsync(String input, List<DecisionQuestion> questions) {
-        return CompletableFuture.supplyAsync(() -> decide(input, questions));
+        String actualInput = input;
+        if (StringUtils.isBlank(actualInput)) {
+            actualInput = this.input;
+        }
+        List<DecisionQuestion> actualQuestions = questions;
+        if (CollectionUtils.isEmpty(actualQuestions)) {
+            actualQuestions = this.questions;
+        }
+        return decideAsync(DecisionsRequest.create(actualInput, actualQuestions));
     }
 
     @Override
     public CompletableFuture<DecisionsResult> decideAsync(DecisionsRequest request) {
-        return CompletableFuture.supplyAsync(() -> decide(request));
+        if (request == null) {
+            throw new IllegalArgumentException("request 不能为 null");
+        }
+        String input = request.input();
+        if (StringUtils.isBlank(input)) {
+            input = request.state();
+        }
+        if (StringUtils.isBlank(input)) {
+            throw new IllegalArgumentException("input / state 不能为 null 或空白");
+        }
+        if (CollectionUtils.isEmpty(request.questions())) {
+            throw new IllegalArgumentException("questions 不能为 null 或空");
+        }
+        if (protocol() == DecisionsProtocol.SYSTEMONE) {
+            return executeAsync(request);
+        }
+        return executeSdkAsync(request);
+    }
+
+    /**
+     * 关闭 SDK 客户端（懒创建、按配置复用）。
+     *
+     * <p>同步/异步与 {@link AutoCloseable} 的 try-with-resources 均走这里；关闭后
+     * {@link #sdkClient()} 会按当前配置重新懒创建，已关闭的客户端不会被复用。
+     * SystemOne 原始通道不持有长驻客户端，无需关闭。
+     */
+    @Override
+    public void close() {
+        synchronized (this) {
+            closeSdkClient();
+        }
+    }
+
+    private void closeSdkClient() {
+        if (sdkClient != null) {
+            try {
+                sdkClient.close();
+            } catch (Exception e) {
+                log.debug("关闭 OpenAI SDK 客户端失败（{}）", e.getClass().getSimpleName());
+            }
+            sdkClient = null;
+        }
     }
 
     @Override
@@ -380,7 +442,64 @@ public class OpenAiDecisionsClient implements DecisionsClient {
     // ==================== 执行层 ====================
 
     /**
-     * 同步执行一次决策请求。
+     * 同步执行一次决策请求：OpenAI 协议走 SDK 类型化端点，SystemOne 走原始 HTTP 通道。
+     *
+     * @param request 决策请求
+     * @return 决策结果
+     */
+    private DecisionsResult execute(DecisionsRequest request) {
+        if (protocol() == DecisionsProtocol.SYSTEMONE) {
+            return executeRaw(request);
+        }
+        return executeSdk(request);
+    }
+
+    /**
+     * 同步执行（OpenAI 协议，SDK 类型化端点）。
+     *
+     * @param request 决策请求
+     * @return 决策结果
+     */
+    private DecisionsResult executeSdk(DecisionsRequest request) {
+        long startTime = System.currentTimeMillis();
+        try {
+            Decision decision = sdkClient().decisions().create(toSdkParams(request),
+                    sdkRequestOptions());
+            return toResult(decision, request, startTime);
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            log.warn("决策请求失败（{}）", e.getClass().getSimpleName());
+            throw new IllegalStateException("决策请求失败，未取得有效结论");
+        }
+    }
+
+    /**
+     * 异步执行（OpenAI 协议，SDK 类型化端点）。
+     *
+     * @param request 决策请求
+     * @return 决策结果异步任务
+     */
+    private CompletableFuture<DecisionsResult> executeSdkAsync(DecisionsRequest request) {
+        long startTime = System.currentTimeMillis();
+        try {
+            return sdkClient().async().decisions().create(toSdkParams(request), sdkRequestOptions())
+                    .thenApply(decision -> toResult(decision, request, startTime))
+                    .exceptionally(e -> {
+                        log.warn("决策请求失败（{}）", e.getClass().getSimpleName());
+                        throw new IllegalStateException("决策请求失败，未取得有效结论");
+                    });
+        } catch (Exception e) {
+            log.warn("决策请求失败（{}）", e.getClass().getSimpleName());
+            CompletableFuture<DecisionsResult> failed = new CompletableFuture<>();
+            failed.completeExceptionally(new IllegalStateException("决策请求失败，未取得有效结论"));
+            return failed;
+        }
+    }
+
+    /**
+     * 同步执行一次决策请求（SystemOne 原始 HTTP 通道）。
      *
      * <p>先构建原始 HTTP 请求，用 {@link OkHttpClient#executeAsync} 发起调用并等待完整响应
      * （包含响应体），然后解析为 {@link DecisionsResult}。
@@ -388,7 +507,7 @@ public class OpenAiDecisionsClient implements DecisionsClient {
      * @param request 决策请求
      * @return 决策结果
      */
-    private DecisionsResult execute(DecisionsRequest request) {
+    private DecisionsResult executeRaw(DecisionsRequest request) {
         String url = buildUrl();
         long timeout = resolveTimeout();
         long startTime = System.currentTimeMillis();
@@ -500,9 +619,10 @@ public class OpenAiDecisionsClient implements DecisionsClient {
     /**
      * 将请求体 Map 序列化为 JSON 文本并包装为 {@link HttpRequestBody}。
      *
-     * <p>openai-java 4.76.0 提供的是 Kotlin 泛型方法
-     * {@code HttpRequestBodies.json(JsonMapper, T)}，Java 调用时类型推断不工作（所有参数类型都
+     * <p>openai-java 的 {@code HttpRequestBodies.json(JsonMapper, T)} 是 Kotlin 泛型方法，
+     * Java 调用时类型推断不工作（所有参数类型都
      * 报 {@code 找不到符号: 方法 json(JsonMapper,Map<String,Object>)>}，因此改为手动实现。
+     * 仅供 SystemOne 原始通道使用，OpenAI 协议走 SDK 类型化端点。
      *
      * @param requestJson 决策请求体
      * @return 以 UTF-8 字节为内容体的 HttpRequestBody（可重复, 长度可提前计算）
@@ -560,6 +680,389 @@ public class OpenAiDecisionsClient implements DecisionsClient {
         public void close() {
             // 文本体, 无需关闭
         }
+    }
+
+    // ==================== SDK 类型化端点（OpenAI 协议） ====================
+
+    /**
+     * 取得（懒创建并复用）SDK 类型化客户端。
+     *
+     * <p>鉴权与聊天客户端同口径：标准 {@code Authorization: Bearer} 走 SDK 原生
+     * {@code apiKey()}；非标准方案经 {@link OpenAiProviderAuth} 抑制自动认证头后由
+     * {@code putHeader} 承载；免鉴权（{@code authScheme=none}）用占位 Key 过 SDK 的凭据校验、
+     * 出站不带认证头。baseUrl 传入归一化后的根地址（SDK 自己追加 {@code /decisions}，
+     * 不再在本类拼端点路径）。
+     *
+     * @return SDK 客户端
+     */
+    private synchronized OpenAIClient sdkClient() {
+        if (sdkClient != null) {
+            return sdkClient;
+        }
+        OpenAIOkHttpClient.Builder builder = OpenAIOkHttpClient.builder()
+                .baseUrl(normalizeBaseUrl())
+                .timeout(Duration.ofMillis(resolveTimeout()));
+        Map.Entry<String, String> auth = resolveAuthHeader();
+        if (AuthHeaders.isNone(authScheme)) {
+            builder.apiKey(AuthHeaders.PLACEHOLDER_KEY);
+        } else if (!AuthHeaders.isDefault(auth)) {
+            boolean customAuth = OpenAiProviderAuth.apply(builder);
+            if (!customAuth) {
+                builder.apiKey(getApiKey());
+            } else if (auth != null) {
+                builder.putHeader(auth.getKey(), auth.getValue());
+            } else {
+                builder.apiKey(AuthHeaders.PLACEHOLDER_KEY);
+            }
+        } else {
+            builder.apiKey(getApiKey());
+        }
+        String proxyStr = setting != null ? setting.getProxy() : null;
+        if (StringUtils.isNotBlank(proxyStr)) {
+            builder.proxy(resolveProxy(proxyStr));
+        }
+        Map<String, String> headers = this.extraHeaders != null ? this.extraHeaders
+                : (setting != null ? setting.getExtraHeaders() : null);
+        if (headers != null) {
+            String authName = auth != null && !AuthHeaders.isDefault(auth)
+                    && !AuthHeaders.isNone(authScheme) ? auth.getKey() : null;
+            for (Map.Entry<String, String> entry : headers.entrySet()) {
+                if (entry.getKey() != null && StringUtils.equalsIgnoreCase(authName, entry.getKey())) {
+                    continue;
+                }
+                builder.putHeader(entry.getKey(), entry.getValue());
+            }
+        }
+        sdkClient = builder.build();
+        return sdkClient;
+    }
+
+    /**
+     * SDK 请求级选项（超时）。
+     *
+     * @return 请求选项
+     */
+    private RequestOptions sdkRequestOptions() {
+        return RequestOptions.builder().timeout(Duration.ofMillis(resolveTimeout())).build();
+    }
+
+    /**
+     * 把统一请求翻译为 SDK 的 {@link DecisionCreateParams}。
+     *
+     * <p>{@code predicate} 的 instructions 在 SDK 里带类型（{@code Question.Predicate.Instructions}），
+     * 与 {@code choice}/{@code score} 的 instructions 是三个不同类，无法统一赋值——
+     * 逐类型构建并用 {@code Question.ofXxx} 包成联合类型。
+     * {@code system} 提示词在 decisions 端点没有对应字段，只能以 {@code putAdditionalBodyProperty}
+     * 透传给兼容端点；标准 OpenAI 端点会忽略该字段。{@code temperature}/{@code maxTokens}/{@code topP}
+     * 同理无对应字段，OpenAI 协议下以附加字段透传（与旧原始通道行为对齐），
+     * SystemOne 协议仍按各自字段名下发。
+     *
+     * @param request 统一决策请求
+     * @return SDK 参数
+     */
+    private DecisionCreateParams toSdkParams(DecisionsRequest request) {
+        DecisionCreateParams.Builder builder = DecisionCreateParams.builder()
+                .model(request.model() != null && StringUtils.isNotBlank(request.model())
+                        ? request.model() : getModel())
+                .input(request.input());
+        for (DecisionQuestion question : request.questions()) {
+            builder.addQuestion(toSdkQuestion(question));
+        }
+        if (StringUtils.isNotBlank(system)) {
+            builder.putAdditionalBodyProperty("system", JsonValue.from(system));
+        }
+        if (temperature != null) {
+            builder.putAdditionalBodyProperty("temperature", JsonValue.from(temperature));
+        }
+        if (maxTokens != null) {
+            builder.putAdditionalBodyProperty("maxTokens", JsonValue.from(maxTokens));
+        }
+        if (topP != null) {
+            builder.putAdditionalBodyProperty("topP", JsonValue.from(topP));
+        }
+        appendExtraBody(builder, extraBody);
+        appendExtraBody(builder, request.extraBody());
+        return builder.build();
+    }
+
+    /**
+     * 把单个统一问题翻译为 SDK 的 {@code Question} 联合类型。
+     *
+     * @param question 统一问题定义
+     * @return SDK 问题
+     */
+    private DecisionCreateParams.Question toSdkQuestion(DecisionQuestion question) {
+        return switch (question.type()) {
+            case NOUL -> DecisionCreateParams.Question.ofPredicate(
+                    DecisionCreateParams.Question.Predicate.builder()
+                            .name(question.name())
+                            .instructions(question.instructions())
+                            .build());
+            case CHOICE -> DecisionCreateParams.Question.ofChoice(
+                    DecisionCreateParams.Question.Choice.builder()
+                            .name(question.name())
+                            .instructions(question.instructions())
+                            .choices(toSdkChoices(question.criteria()))
+                            .build());
+            case SCORE -> DecisionCreateParams.Question.ofScore(
+                    DecisionCreateParams.Question.Score.builder()
+                            .name(question.name())
+                            .instructions(question.instructions())
+                            .levels(toSdkLevels(question.levels()))
+                            .build());
+        };
+    }
+
+    /**
+     * 选项表翻译为 SDK choices（{@code value}/{@code description}）。
+     *
+     * @param criteria 选项表
+     * @return SDK choices
+     */
+    private static List<DecisionChoiceOption> toSdkChoices(Map<String, String> criteria) {
+        List<DecisionChoiceOption> result = new ArrayList<>(criteria.size());
+        for (Map.Entry<String, String> entry : criteria.entrySet()) {
+            DecisionChoiceOption.Builder builder = DecisionChoiceOption.builder()
+                    .value(entry.getKey());
+            if (entry.getValue() != null) {
+                builder.description(entry.getValue());
+            }
+            result.add(builder.build());
+        }
+        return result;
+    }
+
+    /**
+     * 等级列表翻译为 SDK levels（label 从 0 开始）。
+     *
+     * @param levels 等级列表
+     * @return SDK levels
+     */
+    private static List<DecisionCreateParams.Question.Score.Level> toSdkLevels(List<String> levels) {
+        List<DecisionCreateParams.Question.Score.Level> result = new ArrayList<>(levels.size());
+        int idx = 0;
+        for (String level : levels) {
+            result.add(DecisionCreateParams.Question.Score.Level.builder()
+                    .label(String.valueOf(idx))
+                    .description(level)
+                    .build());
+            idx++;
+        }
+        return result;
+    }
+
+    /**
+     * 把额外请求体参数追加为 SDK 的附加字段。
+     *
+     * @param builder SDK 参数构建器
+     * @param extraBody 额外参数（可为空）
+     */
+    private void appendExtraBody(DecisionCreateParams.Builder builder, Map<String, Object> extraBody) {
+        if (extraBody == null) {
+            return;
+        }
+        for (Map.Entry<String, Object> entry : extraBody.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null) {
+                continue;
+            }
+            builder.putAdditionalBodyProperty(entry.getKey(), JsonValue.from(entry.getValue()));
+        }
+    }
+
+    /**
+     * 把 SDK 决策响应收敛为统一结果。
+     *
+     * @param decision SDK 响应
+     * @param request  原始请求（按序对位、补默认答案）
+     * @param startTime 请求开始时间戳
+     * @return 统一结果
+     */
+    private DecisionsResult toResult(Decision decision, DecisionsRequest request, long startTime) {
+        Map<String, DecisionAnswer> answers = parseSdkAnswers(decision, request);
+        AiUsage usage = parseSdkUsage(decision, startTime);
+        return new DecisionsResult(decision.model().orElse(null), DecisionsProtocol.OPENAI, answers, usage);
+    }
+
+    /**
+     * 解析 SDK 答案（按问题序对位；答案自带 name 时以 name 为准）。
+     *
+     * @param decision SDK 响应
+     * @param request  原始请求
+     * @return 问题名 → 答案
+     */
+    private Map<String, DecisionAnswer> parseSdkAnswers(Decision decision, DecisionsRequest request) {
+        Map<String, DecisionAnswer> result = new LinkedHashMap<>();
+        List<Decision.Answer> sdkAnswers = decision.answers().orElse(List.of());
+        List<DecisionQuestion> questions = request.questions() == null ? List.of() : request.questions();
+        for (int i = 0; i < sdkAnswers.size() && i < questions.size(); i++) {
+            Decision.Answer answer = sdkAnswers.get(i);
+            DecisionQuestion question = questions.get(i);
+            DecisionAnswer converted = convertSdkAnswer(answer, question);
+            if (converted != null) {
+                result.put(converted.name(), converted);
+            }
+        }
+        // 未被响应覆盖的问题按拒绝回填，保证答案集合与问题集合一一对应
+        for (DecisionQuestion question : questions) {
+            result.putIfAbsent(question.name(), DecisionAnswer.refusal(question.name()));
+        }
+        return result;
+    }
+
+    /**
+     * 转换单个 SDK 答案；未知变体按拒绝处理（不得按字段猜测成可用结论）。
+     *
+     * @param answer   SDK 答案联合类型
+     * @param question 对应问题定义
+     * @return 统一答案
+     */
+    private DecisionAnswer convertSdkAnswer(Decision.Answer answer, DecisionQuestion question) {
+        String name = question.name();
+        if (answer.isRefusal()) {
+            return DecisionAnswer.refusal(name);
+        }
+        if (answer.isPredicate()) {
+            return convertPredicate(answer.asPredicate(), name);
+        }
+        if (answer.isChoice()) {
+            return convertChoice(answer.asChoice(), name);
+        }
+        if (answer.isScore()) {
+            return convertScore(answer.asScore(), name, question);
+        }
+        return DecisionAnswer.refusal(name);
+    }
+
+    /**
+     * predicate 答案（NOUL）：probability 即成立概率，标签由概率&gt;0.5 推导。
+     *
+     * @param predicate SDK predicate 答案
+     * @param name      问题名
+     * @return 统一答案
+     */
+    private DecisionAnswer convertPredicate(Decision.Answer.Predicate predicate, String name) {
+        Double probability = predicate.probability().orElse(null);
+        if (probability == null || !Double.isFinite(probability) || probability < 0d || probability > 1d
+                || probability == 0.5d) {
+            return DecisionAnswer.refusal(name);
+        }
+        String label = probability > 0.5d ? DecisionAnswer.YES_LABEL : DecisionAnswer.NO_LABEL;
+        Map<String, Double> probabilities = new LinkedHashMap<>();
+        probabilities.put(DecisionAnswer.YES_LABEL, probability);
+        probabilities.put(DecisionAnswer.NO_LABEL, 1 - probability);
+        return new DecisionAnswer(name, DecisionType.NOUL, label, probability,
+                null, null, null, probabilities, null, null);
+    }
+
+    /**
+     * choice 答案：选中值转字符串标签，分布按出现顺序收敛。
+     *
+     * @param choice SDK choice 答案
+     * @param name   问题名
+     * @return 统一答案
+     */
+    /**
+     * SDK 类型化 choice 值转字符串（bool 变体也转字符串，契约只认字符串标签）。
+     *
+     * @param value SDK choice 值
+     * @return 字符串标签；空值返回 null
+     */
+    private static String choiceValueText(DecisionChoiceValue value) {
+        if (value == null) {
+            return null;
+        }
+        if (value.isString()) {
+            return value.asString();
+        }
+        if (value.isBool()) {
+            return String.valueOf(value.asBool());
+        }
+        return null;
+    }
+
+    private DecisionAnswer convertChoice(Decision.Answer.Choice choice, String name) {
+        String chosen = choice.choice().map(OpenAiDecisionsClient::choiceValueText).orElse(null);
+        if (StringUtils.isBlank(chosen)) {
+            return DecisionAnswer.refusal(name);
+        }
+        Map<String, Double> probabilities = new LinkedHashMap<>();
+        for (Decision.Answer.Choice.Probability p : choice.probabilities().orElse(List.of())) {
+            p.value().ifPresent(v -> {
+                Double prob = p.probability().orElse(null);
+                if (prob != null && Double.isFinite(prob)) {
+                    probabilities.put(choiceValueText(v), prob);
+                }
+            });
+        }
+        Double confidence = choice.confidence().orElse(null);
+        return new DecisionAnswer(name, DecisionType.CHOICE, chosen, null, null, chosen,
+                confidence, probabilities.isEmpty() ? null : probabilities, null, null);
+    }
+
+    /**
+     * score 答案：期望分原样，标签表由问题定义补齐（响应只给分布不给标签表）。
+     *
+     * @param score    SDK score 答案
+     * @param name     问题名
+     * @param question 对应问题定义
+     * @return 统一答案
+     */
+    private DecisionAnswer convertScore(Decision.Answer.Score score, String name, DecisionQuestion question) {
+        Double scoreValue = score.score().orElse(null);
+        if (scoreValue == null || !Double.isFinite(scoreValue)) {
+            return DecisionAnswer.refusal(name);
+        }
+        Map<String, Double> probabilities = new LinkedHashMap<>();
+        for (Decision.Answer.Score.Probability p : score.probabilities().orElse(List.of())) {
+            String key = p.label().orElse(null);
+            if (key == null) {
+                p.value().ifPresent(v -> probabilities.put(String.valueOf(v), p.probability().orElse(0d)));
+            } else if (p.probability().isPresent() && Double.isFinite(p.probability().get())) {
+                probabilities.put(key, p.probability().get());
+            }
+        }
+        Map<Integer, String> legend = new LinkedHashMap<>();
+        if (question.levels() != null) {
+            for (int i = 0; i < question.levels().size(); i++) {
+                legend.put(i, question.levels().get(i));
+            }
+        }
+        String label = String.valueOf(Math.round(scoreValue));
+        Double confidence = score.confidence().orElse(null);
+        return new DecisionAnswer(name, DecisionType.SCORE, label, null, scoreValue, null,
+                confidence, probabilities.isEmpty() ? null : probabilities,
+                legend.isEmpty() ? null : legend, null);
+    }
+
+    /**
+     * 解析 SDK 用量（input_tokens/output_tokens 口径）。
+     *
+     * @param decision  SDK 响应
+     * @param startTime 请求开始时间戳
+     * @return 用量；无用量时返回 null
+     */
+    private AiUsage parseSdkUsage(Decision decision, long startTime) {
+        return decision.usage().map(usage -> {
+            Long input = usage.inputTokens().orElse(null);
+            Long output = usage.outputTokens().orElse(null);
+            Long total = usage.totalTokens().orElse(null);
+            if (input == null && output == null) {
+                return null;
+            }
+            if (total == null) {
+                total = (input == null ? 0L : input) + (output == null ? 0L : output);
+            }
+            return AiUsage.builder()
+                    .model(decision.model().orElse(null))
+                    .provider("openai")
+                    .startTime(startTime)
+                    .durationMillis(System.currentTimeMillis() - startTime)
+                    .firstTokenLatencyMillis(System.currentTimeMillis() - startTime)
+                    .inputTokens(input == null ? null : input.intValue())
+                    .outputTokens(output == null ? null : output.intValue())
+                    .totalTokens(total.intValue())
+                    .build();
+        }).orElse(null);
     }
 
     // ==================== 协议翻译 ====================

@@ -388,6 +388,12 @@ public class H2SearchEngineImpl implements SearchEngine {
      * H2 未加引号标识符统一转为大写，这里先大写归一再整体加引号，
      * 内部双引号成对转义，避免标识符携带引号或分号时改写 DDL。
      * </p>
+     * <p>
+     * 注意：与 {@code JdbcMetaTable}（引擎方言 {@code quote()}）共用同一约定——
+     * 方言 {@code quote()} 只加引号、不折叠大小写，因此 {@code create("META_BOOK")}
+     * 若按小写调用会建出小写列（引用后保序），而本类再大写引用就找不到列。
+     * 调用方应统一用一种大小写（推荐大写，与 H2 未加引号的原生折叠一致）。
+     * </p>
      *
      * @param name 名称
      * @return 可安全拼入 DDL 的标识符

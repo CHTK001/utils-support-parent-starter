@@ -588,7 +588,9 @@ public class FileEngine extends AbstractEngine {
      * @return 分片存储，null 表示该表走内存模式
      */
     private FileSegmentStore storeOfTable(String table) {
-        TableMeta meta = resolveMeta(table);
+        // 分段判定必须用「精确表名」：resolveMeta 会回落到任意一张已加载表，
+        // 那样 insert into 未加载表时也会被误路由到分段存储并写盘，而不是明确拒绝。
+        TableMeta meta = table == null ? null : tableMetas.get(table);
         return meta == null ? null : meta.store;
     }
 
@@ -1157,9 +1159,15 @@ public class FileEngine extends AbstractEngine {
         Object[] args = params == null ? new Object[0] : params;
         String table = extractTable(sql);
         FileSegmentStore store = storeOfTable(table);
-        List<Object> rows = new ArrayList<>(store != null
-                ? materialize(resolveMeta(table))
-                : dataStores.getOrDefault(table, Collections.<Object>emptyList()));
+        List<?> rows;
+        if (store != null) {
+            rows = materialize(resolveMeta(table));
+        } else {
+            // 未精确命中已加载表时返回空结果集（与原有 getOrDefault 语义一致），
+            // 不再回落到任意表，避免把别的表的数据当成 ghost 表返回。
+            TableMeta meta = tableMetas.get(table);
+            rows = meta == null ? Collections.emptyList() : dataStores.getOrDefault(table, Collections.emptyList());
+        }
         return interceptQuery(sql, args, () -> new MemorySqlParser().executeQuery(sql, rows, args));
     }
 
@@ -1229,7 +1237,7 @@ public class FileEngine extends AbstractEngine {
                 }
                 return affected;
             }
-            List<Object> rows = new ArrayList<>(resolveMutableRows(plan.table()));
+            List<Object> rows = resolveMutableRows(plan.table());
             int affected = MemorySqlAst.executeDml(plan, plist, () -> rows);
             if (affected > 0) {
                 TableMeta meta = resolveMeta(plan.table());

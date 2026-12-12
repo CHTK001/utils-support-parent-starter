@@ -24,12 +24,12 @@ import java.util.Set;
  * {@code create(...)} 取本实现，不直接依赖实现类。入口示例：</p>
  *
  * <pre>{@code
- * Object bean = marker.create("demo.Account")
+ * BeanDefinition bean = marker.create("demo.Account")
  *         .importType("java.util.*")
- *         .withImplement(java.io.Serializable.class)
- *         .stringField("name").withDefaultValue("\"anonymous\"").withGetter().withSetter().done()
- *         .intField("visits").withGetter().done()
- *         .booleanField("active").withValue(true).isPublic().done()
+ *         .implementsType(java.io.Serializable.class)
+ *         .field("name").string().withDefaultValue("\"anonymous\"").withGetter().withSetter().done()
+ *         .field("visits").intType().withGetter().done()
+ *         .field("active").booleanType().withValue(true).isPublic().done()
  *         .constructor().withParam(String.class, "name").withBody("this.name = name;").done()
  *         .method("describe")
  *             .withReturn(String.class)
@@ -37,27 +37,28 @@ import java.util.Set;
  *             .withBody("return prefix + name;")
  *             .isPublic()
  *             .done()
- *         .build("zhuge");
+ *         .done();
+ * Object instance = bean.build("zhuge");
  * }</pre>
  *
  * <p>链式入口：</p>
  * <ul>
- *   <li>字段 — {@link #withField(String)} / {@link #stringField(String)} /
- *   {@link #intField(String)} / {@link #booleanField(String)} ... 返回 {@link FieldBuilder}，
- *   可 {@code withType(Class|String)} / {@code withDefaultValue} / {@code withValue} /
+ *   <li>字段 — {@link #field(String)} / {@link #stringField(String)} /
+ *   {@link #intField(String)} / {@link #booleanField(String)} ... 返回字段构建器，
+ *   可 {@code withType(Class|String)} / {@code string()} / {@code intType()} /
+ *   {@code withDefaultValue} / {@code withValue} /
  *   {@code isPublic} / {@code isStatic} / {@code withGetter} / {@code withSetter}，
- *   {@link FieldBuilder#done()} 回到类构建器；</li>
- *   <li>构造器 — {@link #constructor()} 返回 {@link ConstructorBuilder}，
+ *   {@code done()} 回到类构建器；</li>
+ *   <li>构造器 — {@link #constructor()} 返回构造器构建器，
  *   可 {@code withParam} / {@code withBody} / {@code isPublic}；</li>
- *   <li>方法 — {@link #method(String)} 返回 {@link MethodBuilder}，
- *   可 {@code withReturn(Class|String)} / {@code returns(...)} / {@code isVoid} /
+ *   <li>方法 — {@link #method(String, String...)} 返回方法构建器，
+ *   可 {@code withReturn(Class|String)} / {@code isVoid} /
  *   {@code withParam} / {@code withBody} / {@code withOverrider} / {@code isPublic} /
- *   {@code isStatic} / {@code withThrows}，{@link MethodBuilder#done()} 回到类构建器；</li>
+ *   {@code isStatic} / {@code withThrows}，{@code done()} 回到类构建器；</li>
  *   <li>访问器 — {@link #getter(String)} / {@link #setter(String)} /
  *   {@link #getterAndSetter(String)} / {@link #accessors()}；</li>
- *   <li>实现与继承 — {@link #extendsType(Class|String)} / {@link #implementsType} /
- *   {@link #withExtend} / {@link #withImplement}；</li>
- *   <li>import — {@link #importType(String...)} / {@link #importType(Class...)}，
+ *   <li>实现与继承 — {@link #extendsType(Class)} / {@link #implementsType(Class<?>...)}；</li>
+ *   <li>import — {@link #importType(String...)} / {@link #importType(Class<?>...)},
  *   支持 {@code java.util.*} 通配与任意长度。</li>
  * </ul>
  *
@@ -189,27 +190,37 @@ public final class ScriptBeanBuilder implements BeanDefinition {
      */
     @Override
     public FieldBuilder stringField(String name) {
-        return new FieldBuilder(this, addField(name)).withType("String");
+        FieldBuilder builder = new FieldBuilder(this, addField(name));
+        builder.withType("String");
+        return builder;
     }
 
     @Override
     public FieldBuilder intField(String name) {
-        return new FieldBuilder(this, addField(name)).withType("int");
+        FieldBuilder builder = new FieldBuilder(this, addField(name));
+        builder.withType("int");
+        return builder;
     }
 
     @Override
     public FieldBuilder longField(String name) {
-        return new FieldBuilder(this, addField(name)).withType("long");
+        FieldBuilder builder = new FieldBuilder(this, addField(name));
+        builder.withType("long");
+        return builder;
     }
 
     @Override
     public FieldBuilder doubleField(String name) {
-        return new FieldBuilder(this, addField(name)).withType("double");
+        FieldBuilder builder = new FieldBuilder(this, addField(name));
+        builder.withType("double");
+        return builder;
     }
 
     @Override
     public FieldBuilder booleanField(String name) {
-        return new FieldBuilder(this, addField(name)).withType("boolean");
+        FieldBuilder builder = new FieldBuilder(this, addField(name));
+        builder.withType("boolean");
+        return builder;
     }
 
     /**
@@ -225,45 +236,26 @@ public final class ScriptBeanBuilder implements BeanDefinition {
     }
 
     /**
-     * 生成字段的 getter，{@code boolean} 字段生成 {@code isXxx}。
+     * 生成字段的 getter（{@code boolean} 字段生成 {@code isXxx}）。
      *
      * @param fieldName 已声明字段名
      * @return 当前构建器
      */
-    public ScriptBeanBuilder getter(String fieldName) {
+    @Override
+    public BeanDefinition getter(String fieldName) {
         getterFields.add(requireField(fieldName).name);
         return this;
     }
 
-    /**
-     * 生成字段的 setter。
-     *
-     * @param fieldName 已声明字段名
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder setter(String fieldName) {
+    @Override
+    public BeanDefinition setter(String fieldName) {
         setterFields.add(requireField(fieldName).name);
         return this;
     }
 
-    /**
-     * 同时生成字段的 getter 与 setter。
-     *
-     * @param fieldName 已声明字段名
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder getterAndSetter(String fieldName) {
+    @Override
+    public BeanDefinition getterAndSetter(String fieldName) {
         return getter(fieldName).setter(fieldName);
-    }
-
-    /**
-     * {@link #getterAndSetter(String)} 的别名。
-     *
-     * @param fieldName 已声明字段名
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder getterAndSetting(String fieldName) {
-        return getterAndSetter(fieldName);
     }
 
     /**
@@ -281,28 +273,12 @@ public final class ScriptBeanBuilder implements BeanDefinition {
     }
 
     /**
-     * 声明构造器（形参列表源码 + 方法体）。
-     *
-     * @param parameters 形参列表源码，如 {@code "String name, int age"}
-     * @param body       方法体，允许不带花括号
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder constructor(String parameters, String body) {
-        ConstructorModel model = new ConstructorModel();
-        if (parameters != null && !parameters.trim().isEmpty()) {
-            model.parameters.addAll(Arrays.asList(parameters.split("\\s*,\\s*")));
-        }
-        model.body = wrapBody(body);
-        constructors.add(model);
-        return this;
-    }
-
-    /**
      * 开启构造器链式构建：{@code withParam / withBody / isPublic / done}。
      *
      * @return 构造器构建器
      */
-    public ConstructorBuilder constructor() {
+    @Override
+    public BeanConstructorBuilder constructor() {
         ConstructorModel model = new ConstructorModel();
         constructors.add(model);
         return new ConstructorBuilder(this, model);
@@ -314,7 +290,8 @@ public final class ScriptBeanBuilder implements BeanDefinition {
      *
      * @return 构造器构建器
      */
-    public ConstructorBuilder noArgConstructor() {
+    @Override
+    public BeanConstructorBuilder noArgConstructor() {
         return constructor();
     }
 
@@ -324,42 +301,11 @@ public final class ScriptBeanBuilder implements BeanDefinition {
      * @param parameters 形参声明源码，如 {@code "String name"}, {@code "int age"}
      * @return 构造器构建器
      */
-    public ConstructorBuilder constructorWithParams(String... parameters) {
-        ConstructorBuilder builder = constructor();
+    @Override
+    public BeanConstructorBuilder constructorWithParams(String... parameters) {
+        ConstructorBuilder builder = (ConstructorBuilder) constructor();
         builder.withParams(parameters);
         return builder;
-    }
-
-    /**
-     * 声明带指定参数的构造器（快捷方式，空参数等价无参）：{@code new String[]{}}。
-     *
-     * @param parameters 形参声明源码，如 {@code "String name"}, {@code "int age"}
-     * @return 构造器构建器
-     */
-    public ConstructorBuilder constructorWithParams(Object... parameters) {
-        ConstructorBuilder builder = constructor();
-        if (parameters != null) {
-            for (Object parameter : parameters) {
-                if (parameter != null) {
-                    builder.withParam(parameter.toString());
-                }
-            }
-        }
-        return builder;
-    }
-
-    /**
-     * 原样添加一个方法声明，如 {@code public int bump() { return ++n; }}。
-     *
-     * @param declaration 方法声明
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder methodDeclaration(String declaration) {
-        if (declaration == null || declaration.trim().isEmpty()) {
-            throw new IllegalArgumentException("方法声明不能为空");
-        }
-        methods.add("    " + declaration.trim());
-        return this;
     }
 
     /**
@@ -369,7 +315,8 @@ public final class ScriptBeanBuilder implements BeanDefinition {
      * @param params 形参列表源码，可省略
      * @return 方法构建器
      */
-    public MethodBuilder method(String name, String... params) {
+    @Override
+    public BeanMethodBuilder method(String name, String... params) {
         MethodBuilder builder = new MethodBuilder(this, requireName(name));
         for (String param : params) {
             builder.withParam(param);
@@ -377,42 +324,21 @@ public final class ScriptBeanBuilder implements BeanDefinition {
         return builder;
     }
 
-    /**
-     * 添加 import；单个类型、多个类型、{@code java.util.*} 通配都支持，重复只保留一次。
-     *
-     * @param type 全限定类型名
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder importType(String type) {
-        String value = requireType(type);
-        if (!imports.contains(value)) {
-            imports.add(value);
-        }
-        return this;
-    }
-
-    /**
-     * 批量添加 import，长度不限。
-     *
-     * @param types 全限定类型名，支持 {@code xxx.*}
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder importType(String... types) {
+    @Override
+    public BeanDefinition importType(String... types) {
         if (types != null) {
             for (String type : types) {
-                importType(type);
+                String value = requireType(type);
+                if (!imports.contains(value)) {
+                    imports.add(value);
+                }
             }
         }
         return this;
     }
 
-    /**
-     * 按 {@link Class} 添加 import。
-     *
-     * @param types 类型，长度不限
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder importType(Class<?>... types) {
+    @Override
+    public BeanDefinition importType(Class<?>... types) {
         if (types != null) {
             for (Class<?> type : types) {
                 importType(canonical(type));
@@ -421,75 +347,30 @@ public final class ScriptBeanBuilder implements BeanDefinition {
         return this;
     }
 
-    /**
-     * 设置父类。
-     *
-     * @param type 父类（可带泛型）
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder extendsType(String type) {
+    @Override
+    public BeanDefinition extendsType(String type) {
         this.extendType = requireType(type);
         return this;
     }
 
-    /**
-     * 设置父类（来自 {@link Class}）。
-     *
-     * @param type 父类
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder extendsType(Class<?> type) {
+    @Override
+    public BeanDefinition extendsType(Class<?> type) {
         return extendsType(canonical(type));
     }
 
-    /**
-     * {@link #extendsType(String)} 的链式别名。
-     *
-     * @param type 父类
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder withExtend(String type) {
-        return extendsType(type);
-    }
-
-    /**
-     * {@link #extendsType(Class)} 的链式别名。
-     *
-     * @param type 父类
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder withExtend(Class<?> type) {
-        return extendsType(type);
-    }
-
-    /**
-     * 添加实现接口。
-     *
-     * @param type 接口类型（可带泛型）
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder implementsType(String type) {
+    @Override
+    public BeanDefinition implementsType(String type) {
         this.interfaceTypes.add(requireType(type));
         return this;
     }
 
-    /**
-     * 添加实现接口（来自 {@link Class}）。
-     *
-     * @param type 接口类型
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder implementsType(Class<?> type) {
+    @Override
+    public BeanDefinition implementsType(Class<?> type) {
         return implementsType(canonical(type));
     }
 
-    /**
-     * 批量添加实现接口，长度不限。
-     *
-     * @param types 接口类型
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder implementsType(String... types) {
+    @Override
+    public BeanDefinition implementsType(String... types) {
         if (types != null) {
             for (String type : types) {
                 implementsType(type);
@@ -498,24 +379,39 @@ public final class ScriptBeanBuilder implements BeanDefinition {
         return this;
     }
 
-    /**
-     * {@link #implementsType(String)} 的链式别名。
-     *
-     * @param types 接口类型，长度不限
-     * @return 当前构建器
-     */
-    public ScriptBeanBuilder withImplement(String... types) {
-        return implementsType(types);
+    @Override
+    public BeanDefinition implementsType(Class<?>... types) {
+        return importType(types).implementsType(canonical(types));
+    }
+
+    @Override
+    public BeanDefinition withClassLoader(ClassLoader loader) {
+        this.parentClassLoader = loader;
+        return this;
     }
 
     /**
-     * {@link #implementsType(String)} 的链式别名（来自 {@link Class}）。
+     * 当前生效的父类加载器（显式设置优先，否则标记器默认）。
      *
-     * @param types 接口类型，长度不限
-     * @return 当前构建器
+     * @return 父类加载器，允许为 null
      */
-    public ScriptBeanBuilder withImplement(Class<?>... types) {
-        return importType(types).implementsType(canonical(types));
+    public ClassLoader parentClassLoader() {
+        return parentClassLoader;
+    }
+
+    @Override
+    public BeanDefinition withMapping(Class<?> semanticInterface, Class<?> dynamicImpl) {
+        if (semanticInterface == null || dynamicImpl == null) {
+            throw new IllegalArgumentException("接口映射不能为空");
+        }
+        interfaceMappings.put(semanticInterface, dynamicImpl);
+        return this;
+    }
+
+    @Override
+    public BeanDefinition withFallback(Object value) {
+        this.fallback = value;
+        return this;
     }
 
     /**
@@ -566,34 +462,309 @@ public final class ScriptBeanBuilder implements BeanDefinition {
     }
 
     /**
-     * 编译并实例化（无构造参数）。
+     * 编译并实例化（无构造参数）；失败时回落 {@link #withFallback(Object)} 兜底值。
      *
      * @return 对象实例
      */
+    @Override
     public Object build() {
-        return marker.createObject(source());
+        return build(new Object[0]);
     }
 
     /**
-     * 编译并按构造参数实例化。
+     * 编译并按构造参数实例化；失败时回落兜底值。
      *
      * @param args 构造器参数
      * @return 对象实例
      */
+    @Override
     public Object build(Object... args) {
-        return marker.createObject(source(), args == null ? new Object[0] : args);
+        Object[] params = args == null ? new Object[0] : args;
+        try {
+            Class<?> type = compileOrNull();
+            if (type == null) {
+                return fallback;
+            }
+            return instantiate(type, params);
+        } catch (Throwable failure) {
+            if (fallback != null) {
+                return fallback;
+            }
+            if (failure instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            if (failure instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException("动态类构造失败: " + packageName + "." + simpleName, failure);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T buildAs(Class<T> semanticInterface) {
+        if (semanticInterface == null) {
+            throw new IllegalArgumentException("语义接口不能为空");
+        }
+        Class<?> mapped = interfaceMappings.get(semanticInterface);
+        Object target;
+        try {
+            Class<?> type = compileOrNull();
+            if (type == null) {
+                throw new IllegalStateException("动态类编译失败");
+            }
+            Object instance = findConstructor(type).newInstance(new Object[0]);
+            // 桥接模式：代理在语义接口侧，内部反射调动态实现，不直接转型
+            target = mapped != null && mapped != type
+                    ? instantiate(mapped, new Object[0])
+                    : instance;
+            if (semanticInterface.isInstance(target)) {
+                return (T) target;
+            }
+            return bridge(semanticInterface, target);
+        } catch (RuntimeException failure) {
+            if (fallback != null && semanticInterface.isInstance(fallback)) {
+                return (T) fallback;
+            }
+            throw failure;
+        } catch (Exception failure) {
+            if (fallback != null && semanticInterface.isInstance(fallback)) {
+                return (T) fallback;
+            }
+            throw new IllegalStateException("动态类代理构建失败: " + semanticInterface.getName(), failure);
+        }
     }
 
     /**
      * 只编译成 Class（不实例化）。
      *
-     * @return 编译类
+     * @return 编译类，编译失败返回 null（兜底为接口侧语义，见 buildAs）
      */
+    @Override
     public Class<?> toClass() {
-        return marker.compile(source());
+        try {
+            return compileOrNull();
+        } catch (RuntimeException | Error failure) {
+            return null;
+        }
     }
 
     /**
+     * 完成（收尾，保持链式可继续）。
+     *
+     * @return 当前构建器
+     */
+    @Override
+    public BeanDefinition done() {
+        return this;
+    }
+
+    /**
+     * 编译源码（走父类加载器通道）。
+     *
+     * @return 编译类，失败返回 null
+     */
+    private Class<?> compileOrNull() {
+        try {
+            return marker.compile(source(), parentClassLoader);
+        } catch (RuntimeException | Error failure) {
+            // 编译失败不是 null 结果：兜底语义由 build/buildAs 消费本方法时抛出，
+            // 这里保留原始异常给上层（build/buildAs 已按 withFallback 决策）
+            throw failure;
+        }
+    }
+
+    /**
+     * 找无参构造器并准备调用。
+     *
+     * @param type 动态类
+     * @return 构造器
+     * @throws Exception 构造失败
+     */
+    private static java.lang.reflect.Constructor<?> findConstructor(Class<?> type) throws Exception {
+        java.lang.reflect.Constructor<?> constructor = type.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        return constructor;
+    }
+
+    /**
+     * 实例化（按参匹配构造器，兼容基本类型装箱）。
+     *
+     * @param type 动态类
+     * @param args 构造器参数
+     * @return 对象实例
+     * @throws Exception 构造失败
+     */
+    private static Object instantiate(Class<?> type, Object... args) throws Exception {
+        for (java.lang.reflect.Constructor<?> candidate : type.getDeclaredConstructors()) {
+            if (candidate.getParameterCount() != args.length) {
+                continue;
+            }
+            if (!isCompatible(candidate.getParameterTypes(), args)) {
+                continue;
+            }
+            candidate.setAccessible(true);
+            return candidate.newInstance(args);
+        }
+        throw new NoSuchMethodException("未找到匹配构造器: " + type.getName()
+                + "/" + Arrays.toString(args));
+    }
+
+    /**
+     * 构造器参数是否兼容（基本类型 ↔ 包装类、null、继承；参数为类型数组时按类兼容判断）。
+     *
+     * @param types 构造器参数类型
+     * @param args  实际参数
+     * @return 兼容返回 true
+     */
+    private static boolean isCompatible(Class<?>[] types, Object[] args) {
+        if (types.length != args.length) {
+            return false;
+        }
+        for (int i = 0; i < types.length; i++) {
+            Object value = args[i];
+            if (value == null) {
+                if (types[i].isPrimitive()) {
+                    return false;
+                }
+                continue;
+            }
+            if (value instanceof Class<?> actual) {
+                if (!wrap(types[i]).isAssignableFrom(actual)) {
+                    return false;
+                }
+                continue;
+            }
+            if (!wrap(types[i]).isAssignableFrom(value.getClass())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 基本类型转包装类。
+     *
+     * @param type 类型
+     * @return 包装类
+     */
+    private static Class<?> wrap(Class<?> type) {
+        if (!type.isPrimitive()) {
+            return type;
+        }
+        if (type == boolean.class) {
+            return Boolean.class;
+        }
+        if (type == byte.class) {
+            return Byte.class;
+        }
+        if (type == short.class) {
+            return Short.class;
+        }
+        if (type == int.class) {
+            return Integer.class;
+        }
+        if (type == long.class) {
+            return Long.class;
+        }
+        if (type == float.class) {
+            return Float.class;
+        }
+        if (type == double.class) {
+            return Double.class;
+        }
+        if (type == char.class) {
+            return Character.class;
+        }
+        return Void.class;
+    }
+
+    /**
+     * 桥接代理：语义接口方法经内部反射调动态实现的同名方法。
+     *
+     * <p>跨类加载器时语义接口的 {@link Class} 与动态实现侧不是同一个，
+     * 直接转型会 {@code ClassCastException}；代理只在语义侧存在，
+     * 调用时按方法名 + 参数类型找动态实现的方法并反射执行，
+     * 找不到方法或实现抛异常时按 {@link #withFallback(Object)} 兜底（兜底须满足语义接口）。</p>
+     *
+     * @param semanticInterface 语义接口
+     * @param target            动态实现实例
+     * @return 语义接口代理
+     */
+    @SuppressWarnings("unchecked")
+    private <T> T bridge(Class<T> semanticInterface, Object target) {
+        InvocationHandler handler = (proxy, method, args) -> {
+            Object[] callArgs = args == null ? new Object[0] : args;
+            try {
+                Method impl = findMethod(target.getClass(), method);
+                if (impl == null) {
+                    return fallbackValue(semanticInterface);
+                }
+                impl.setAccessible(true);
+                return impl.invoke(target, callArgs);
+            } catch (InvocationTargetException failure) {
+                Throwable cause = failure.getCause() == null ? failure : failure.getCause();
+                if (fallback != null && semanticInterface.isInstance(fallback)) {
+                    return fallback;
+                }
+                if (cause instanceof RuntimeException runtime) {
+                    throw runtime;
+                }
+                if (cause instanceof Error error) {
+                    throw error;
+                }
+                throw new IllegalStateException("动态实现调用失败: " + method.getName(), cause);
+            } catch (RuntimeException | Error failure) {
+                if (fallback != null && semanticInterface.isInstance(fallback)) {
+                    return fallback;
+                }
+                throw failure;
+            }
+        };
+        return (T) Proxy.newProxyInstance(semanticInterface.getClassLoader(),
+                new Class<?>[]{semanticInterface}, handler);
+    }
+
+    /**
+     * 兜底值（须满足语义接口）。
+     *
+     * @param semanticInterface 语义接口
+     * @return 兜底值或 null
+     */
+    private Object fallbackValue(Class<?> semanticInterface) {
+        return fallback != null && semanticInterface.isInstance(fallback) ? fallback : null;
+    }
+
+    /**
+     * 按方法签名在动态实现上找方法（名称 + 参数类型兼容）。
+     *
+     * @param type   动态实现类型
+     * @param method 语义接口方法
+     * @return 同名方法，找不到返回 null
+     */
+    private static Method findMethod(Class<?> type, Method method) {
+        try {
+            Method impl = type.getMethod(method.getName(), method.getParameterTypes());
+            impl.setAccessible(true);
+            return impl;
+        } catch (NoSuchMethodException ignored) {
+            // 继续按名称 + 参数数兼容查找
+        }
+        for (Method impl : type.getMethods()) {
+            if (!impl.getName().equals(method.getName())
+                    || impl.getParameterCount() != method.getParameterCount()) {
+                continue;
+            }
+            if (isCompatible(impl.getParameterTypes(), method.getParameterTypes())) {
+                impl.setAccessible(true);
+                return impl;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 追加已成型的方法（供方法构建器 done 使用）。
      * 追加已成型的方法（供 {@link MethodBuilder#done()} 使用）。
      *
      * @param member 方法源码
@@ -636,7 +807,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
                 return model;
             }
         }
-        throw new IllegalStateException("未声明字段: " + name + "，请先调用 field(...) / withField(...)");
+        throw new IllegalStateException("未声明字段: " + name + "，请先调用 field(...)");
     }
 
     /**
@@ -1053,9 +1224,9 @@ public final class ScriptBeanBuilder implements BeanDefinition {
     }
 
     /**
-     * 字段构建器：{@code withType / withDefaultValue / isPublic / withGetter ...}，{@link #done()} 回类构建器。
+     * 字段子构建器：{@code withType / withDefaultValue / isPublic / withGetter ...}，{@link #done()} 回类构建器。
      */
-    public static final class FieldBuilder {
+    public static final class FieldBuilder implements BeanDefinition.BeanFieldBuilder {
 
         /**
          * 所属类构建器
@@ -1078,192 +1249,127 @@ public final class ScriptBeanBuilder implements BeanDefinition {
             this.model = model;
         }
 
-        /**
-         * 设置字段类型。
-         *
-         * @param type 类型源码
-         * @return 当前字段构建器
-         */
-        public FieldBuilder withType(String type) {
+        @Override
+        public BeanDefinition.BeanFieldBuilder withType(String type) {
             model.type = requireType(type);
             return this;
         }
 
-        /**
-         * 设置字段类型（来自 {@link Class}）。
-         *
-         * @param type 类型
-         * @return 当前字段构建器
-         */
-        public FieldBuilder withType(Class<?> type) {
+        @Override
+        public BeanDefinition.BeanFieldBuilder withType(Class<?> type) {
             return withType(canonical(type));
         }
 
-        /**
-         * 设置默认值（代码表达式，如 {@code "\"x\""}、{@code "new ArrayList<>()"}）。
-         *
-         * @param expression 表达式
-         * @return 当前字段构建器
-         */
-        public FieldBuilder withDefaultValue(String expression) {
+        @Override
+        public BeanDefinition.BeanFieldBuilder string() {
+            return withType("String");
+        }
+
+        @Override
+        public BeanDefinition.BeanFieldBuilder intType() {
+            return withType("int");
+        }
+
+        @Override
+        public BeanDefinition.BeanFieldBuilder longType() {
+            return withType("long");
+        }
+
+        @Override
+        public BeanDefinition.BeanFieldBuilder doubleType() {
+            return withType("double");
+        }
+
+        @Override
+        public BeanDefinition.BeanFieldBuilder booleanType() {
+            return withType("boolean");
+        }
+
+        @Override
+        public BeanDefinition.BeanFieldBuilder withDefaultValue(String expression) {
             model.defaultValue = expression == null ? null : expression.trim();
             return this;
         }
 
-        /**
-         * 设置默认值（按 Java 字面量渲染：字符串自动加引号，数字 / 布尔 / 字符 / 枚举直接输出）。
-         *
-         * @param value 字面量
-         * @return 当前字段构建器
-         */
-        public FieldBuilder withValue(Object value) {
+        @Override
+        public BeanDefinition.BeanFieldBuilder withValue(Object value) {
             model.defaultValue = literal(value);
             return this;
         }
 
-        /**
-         * {@link #withValue(Object)} 的别名。
-         *
-         * @param value 字面量
-         * @return 当前字段构建器
-         */
-        public FieldBuilder withDefault(Object value) {
-            return withValue(value);
-        }
-
-        /**
-         * 设置修饰符，如 {@code "public static"}。
-         *
-         * @param modifiers 修饰符
-         * @return 当前字段构建器
-         */
-        public FieldBuilder withModifier(String modifiers) {
+        @Override
+        public BeanDefinition.BeanFieldBuilder withModifier(String modifiers) {
             if (modifiers != null && !modifiers.trim().isEmpty()) {
                 model.modifiers = modifiers.trim();
             }
             return this;
         }
 
-        /**
-         * 追加修饰符。
-         *
-         * @param token 修饰符
-         * @return 当前字段构建器
-         */
-        public FieldBuilder withModifierToken(String token) {
-            model.modifiers = withToken(model.modifiers, token);
-            return this;
-        }
-
-        /**
-         * 公有的。
-         *
-         * @return 当前字段构建器
-         */
-        public FieldBuilder isPublic() {
+        @Override
+        public BeanDefinition.BeanFieldBuilder isPublic() {
             return withModifier("public");
         }
 
-        /**
-         * 私有的。
-         *
-         * @return 当前字段构建器
-         */
-        public FieldBuilder isPrivate() {
+        @Override
+        public BeanDefinition.BeanFieldBuilder isPrivate() {
             return withModifier("private");
         }
 
-        /**
-         * 包内可见。
-         *
-         * @return 当前字段构建器
-         */
-        public FieldBuilder isPackagePrivate() {
+        @Override
+        public BeanDefinition.BeanFieldBuilder isPackagePrivate() {
             return withModifier("");
         }
 
-        /**
-         * 受保护的。
-         *
-         * @return 当前字段构建器
-         */
-        public FieldBuilder isProtected() {
+        @Override
+        public BeanDefinition.BeanFieldBuilder isProtected() {
             return withModifier("protected");
         }
 
-        /**
-         * 静态字段。
-         *
-         * @return 当前字段构建器
-         */
-        public FieldBuilder isStatic() {
-            return withModifierToken("static");
+        @Override
+        public BeanDefinition.BeanFieldBuilder isStatic() {
+            model.modifiers = withToken(model.modifiers, "static");
+            return this;
         }
 
-        /**
-         * final 字段。
-         *
-         * @return 当前字段构建器
-         */
-        public FieldBuilder isFinal() {
-            return withModifierToken("final");
+        @Override
+        public BeanDefinition.BeanFieldBuilder isFinal() {
+            model.modifiers = withToken(model.modifiers, "final");
+            return this;
         }
 
-        /**
-         * 生成 getter。
-         *
-         * @return 当前字段构建器
-         */
-        public FieldBuilder withGetter() {
+        @Override
+        public BeanDefinition.BeanFieldBuilder withGetter() {
             owner.getter(model.name);
             return this;
         }
 
-        /**
-         * 生成 setter。
-         *
-         * @return 当前字段构建器
-         */
-        public FieldBuilder withSetter() {
+        @Override
+        public BeanDefinition.BeanFieldBuilder withSetter() {
             owner.setter(model.name);
             return this;
         }
 
-        /**
-         * 同时生成 getter 与 setter。
-         *
-         * @return 当前字段构建器
-         */
-        public FieldBuilder withAccessors() {
+        @Override
+        public BeanDefinition.BeanFieldBuilder withAccessors() {
             owner.getterAndSetter(model.name);
             return this;
         }
 
-        /**
-         * 完成字段构建，回到类构建器。
-         *
-         * @return 类构建器
-         */
-        public ScriptBeanBuilder done() {
+        @Override
+        public BeanDefinition done() {
             return owner;
         }
 
-        /**
-         * {@link #done()} 的旧名，请改用 {@link #done()}。
-         *
-         * @return 类构建器
-         * @deprecated 请用 {@link #done()}
-         */
-        @Deprecated
-        public ScriptBeanBuilder end() {
-            return owner;
+        @Override
+        public Object build() {
+            return owner.build();
         }
     }
 
     /**
      * 构造器构建器：{@code withParam / withBody / isPublic}，{@link #done()} 回类构建器。
      */
-    public static final class ConstructorBuilder {
+    public static final class ConstructorBuilder implements BeanDefinition.BeanConstructorBuilder {
 
         /**
          * 所属类构建器
@@ -1286,36 +1392,19 @@ public final class ScriptBeanBuilder implements BeanDefinition {
             this.model = model;
         }
 
-        /**
-         * 追加形参。
-         *
-         * @param type 形参类型
-         * @param name 形参名
-         * @return 当前构造器构建器
-         */
-        public ConstructorBuilder withParam(String type, String name) {
+        @Override
+        public BeanDefinition.BeanConstructorBuilder withParam(Class<?> type, String name) {
+            return withParam(canonical(type), name);
+        }
+
+        @Override
+        public BeanDefinition.BeanConstructorBuilder withParam(String type, String name) {
             model.parameters.add(requireType(type) + " " + requireName(name));
             return this;
         }
 
-        /**
-         * 追加形参（类型来自 {@link Class}）。
-         *
-         * @param type 形参类型
-         * @param name 形参名
-         * @return 当前构造器构建器
-         */
-        public ConstructorBuilder withParam(Class<?> type, String name) {
-            return withParam(canonical(type), name);
-        }
-
-        /**
-         * 追加剧形参声明，如 {@code "String name"}。
-         *
-         * @param declaration 形参声明
-         * @return 当前构造器构建器
-         */
-        public ConstructorBuilder withParam(String declaration) {
+        @Override
+        public BeanDefinition.BeanConstructorBuilder withParam(String declaration) {
             if (declaration == null || declaration.trim().isEmpty()) {
                 throw new IllegalArgumentException("形参声明不能为空");
             }
@@ -1338,98 +1427,20 @@ public final class ScriptBeanBuilder implements BeanDefinition {
             return this;
         }
 
-        /**
-         * 设置方法体。
-         *
-         * @param body 方法体
-         * @return 当前构造器构建器
-         */
-        public ConstructorBuilder withBody(String body) {
+        @Override
+        public BeanDefinition.BeanConstructorBuilder withBody(String body) {
             model.body = wrapBody(body);
             return this;
         }
 
-        /**
-         * 追加抛出异常。
-         *
-         * @param exception 异常类型
-         * @return 当前构造器构建器
-         */
-        public ConstructorBuilder withThrows(String exception) {
-            model.throwsTypes.add(requireType(exception));
-            return this;
-        }
-
-        /**
-         * 追加抛出异常（来自 {@link Class}）。
-         *
-         * @param exception 异常类型
-         * @return 当前构造器构建器
-         */
-        public ConstructorBuilder withThrows(Class<? extends Throwable> exception) {
-            return withThrows(canonical(exception));
-        }
-
-        /**
-         * 添加注解，如 {@code "Deprecated"}。
-         *
-         * @param annotation 注解名
-         * @return 当前构造器构建器
-         */
-        public ConstructorBuilder withAnnotation(String annotation) {
-            if (annotation != null && !annotation.trim().isEmpty()) {
-                model.annotations.add(annotation.trim());
-            }
-            return this;
-        }
-
-        /**
-         * 公有构造器。
-         *
-         * @return 当前构造器构建器
-         */
-        public ConstructorBuilder isPublic() {
+        @Override
+        public BeanDefinition.BeanConstructorBuilder isPublic() {
             model.modifiers = "public";
             return this;
         }
 
-        /**
-         * 私有构造器。
-         *
-         * @return 当前构造器构建器
-         */
-        public ConstructorBuilder isPrivate() {
-            model.modifiers = "private";
-            return this;
-        }
-
-        /**
-         * 受保护构造器。
-         *
-         * @return 当前构造器构建器
-         */
-        public ConstructorBuilder isProtected() {
-            model.modifiers = "protected";
-            return this;
-        }
-
-        /**
-         * 完成构造器构建，回到类构建器。
-         *
-         * @return 类构建器
-         */
-        public ScriptBeanBuilder done() {
-            return owner;
-        }
-
-        /**
-         * {@link #done()} 的旧名，请改用 {@link #done()}。
-         *
-         * @return 类构建器
-         * @deprecated 请用 {@link #done()}
-         */
-        @Deprecated
-        public ScriptBeanBuilder end() {
+        @Override
+        public BeanDefinition done() {
             return owner;
         }
     }
@@ -1437,7 +1448,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
     /**
      * 方法构建器：{@code withReturn / withParam / withBody / withOverrider / isPublic ...}。
      */
-    public static final class MethodBuilder {
+    public static final class MethodBuilder implements BeanDefinition.BeanMethodBuilder {
 
         /**
          * 所属类构建器
@@ -1491,44 +1502,20 @@ public final class ScriptBeanBuilder implements BeanDefinition {
         }
 
         /**
-         * 设置返回类型。
+         * 设置返回类型（源码字符串）。
          *
          * @param type 返回类型
          * @return 当前方法构建器
          */
-        public MethodBuilder returns(String type) {
+        @Override
+        public BeanMethodBuilder withReturn(String type) {
             this.returnType = requireType(type);
             return this;
         }
 
-        /**
-         * 设置返回类型（来自 {@link Class}）。
-         *
-         * @param type 返回类型
-         * @return 当前方法构建器
-         */
-        public MethodBuilder returns(Class<?> type) {
-            return returns(canonical(type));
-        }
-
-        /**
-         * {@link #returns(String)} 的链式别名。
-         *
-         * @param type 返回类型
-         * @return 当前方法构建器
-         */
-        public MethodBuilder withReturn(String type) {
-            return returns(type);
-        }
-
-        /**
-         * {@link #returns(Class)} 的链式别名。
-         *
-         * @param type 返回类型
-         * @return 当前方法构建器
-         */
-        public MethodBuilder withReturn(Class<?> type) {
-            return returns(type);
+        @Override
+        public BeanMethodBuilder withReturn(Class<?> type) {
+            return withReturn(canonical(type));
         }
 
         /**
@@ -1536,7 +1523,8 @@ public final class ScriptBeanBuilder implements BeanDefinition {
          *
          * @return 当前方法构建器
          */
-        public MethodBuilder isVoid() {
+        @Override
+        public BeanMethodBuilder isVoid() {
             this.returnType = "void";
             return this;
         }
@@ -1555,23 +1543,15 @@ public final class ScriptBeanBuilder implements BeanDefinition {
         }
 
         /**
-         * 追加修饰符。
+         * 添加注解，如 {@code "Override"}、{@code "Deprecated"}。
          *
-         * @param token 修饰符
+         * @param annotation 注解名
          * @return 当前方法构建器
          */
-        public MethodBuilder withModifierToken(String token) {
-            this.modifiers = withToken(this.modifiers, token);
-            return this;
-        }
-
-        /**
-         * 公有方法。
-         *
-         * @return 当前方法构建器
-         */
-        public MethodBuilder isPublic() {
-            this.modifiers = "public";
+        public MethodBuilder withAnnotation(String annotation) {
+            if (annotation != null && !annotation.trim().isEmpty()) {
+                annotations.add(annotation.trim());
+            }
             return this;
         }
 
@@ -1606,21 +1586,13 @@ public final class ScriptBeanBuilder implements BeanDefinition {
         }
 
         /**
-         * 静态方法。
-         *
-         * @return 当前方法构建器
-         */
-        public MethodBuilder isStatic() {
-            return withModifierToken("static");
-        }
-
-        /**
          * final 方法。
          *
          * @return 当前方法构建器
          */
         public MethodBuilder isFinal() {
-            return withModifierToken("final");
+            this.modifiers = withToken(this.modifiers, "final");
+            return this;
         }
 
         /**
@@ -1629,67 +1601,53 @@ public final class ScriptBeanBuilder implements BeanDefinition {
          * @return 当前方法构建器
          */
         public MethodBuilder isAbstract() {
-            withModifierToken("abstract");
+            this.modifiers = withToken(this.modifiers, "abstract");
             this.body = "";
             return this;
         }
 
         /**
-         * 追加形参。
+         * 追加抛出异常（来自 {@link Class}）。
          *
-         * @param type 形参类型
-         * @param name 形参名
+         * @param exception 异常类型
          * @return 当前方法构建器
          */
-        public MethodBuilder param(String type, String name) {
+        public MethodBuilder withThrows(Class<? extends Throwable> exception) {
+            withThrows(canonical(exception));
+            return this;
+        }
+
+        @Override
+        public BeanMethodBuilder isPublic() {
+            this.modifiers = "public";
+            return this;
+        }
+
+        @Override
+        public BeanMethodBuilder isStatic() {
+            this.modifiers = withToken(this.modifiers, "static");
+            return this;
+        }
+
+        @Override
+        public BeanMethodBuilder withParam(Class<?> type, String name) {
+            parameters.add(canonical(type) + " " + requireName(name));
+            return this;
+        }
+
+        @Override
+        public BeanMethodBuilder withParam(String type, String name) {
             parameters.add(requireType(type) + " " + requireName(name));
             return this;
         }
 
-        /**
-         * 追加形参声明，如 {@code "String who"} 或 {@code "int... ids"}。
-         *
-         * @param declaration 形参声明
-         * @return 当前方法构建器
-         */
-        public MethodBuilder param(String declaration) {
+        @Override
+        public BeanMethodBuilder withParam(String declaration) {
             if (declaration == null || declaration.trim().isEmpty()) {
                 throw new IllegalArgumentException("形参声明不能为空");
             }
             parameters.add(declaration.trim());
             return this;
-        }
-
-        /**
-         * 追加形参（{@code withParam} 风格）。
-         *
-         * @param type 形参类型
-         * @param name 形参名
-         * @return 当前方法构建器
-         */
-        public MethodBuilder withParam(String type, String name) {
-            return param(type, name);
-        }
-
-        /**
-         * 追加形参（{@code withParam} 风格，类型来自 {@link Class}）。
-         *
-         * @param type 形参类型
-         * @param name 形参名
-         * @return 当前方法构建器
-         */
-        public MethodBuilder withParam(Class<?> type, String name) {
-            return param(canonical(type), name);
-        }
-
-        /**
-         * 追加剧形参声明（{@code withParam} 风格）。
-         *
-         * @param declaration 形参声明
-         * @return 当前方法构建器
-         */
-        public MethodBuilder withParam(String declaration) {
-            return param(declaration);
         }
 
         /**
@@ -1707,87 +1665,42 @@ public final class ScriptBeanBuilder implements BeanDefinition {
             return this;
         }
 
-        /**
-         * 设置方法体，不带花括号也会自动补齐。
-         *
-         * @param body 方法体
-         * @return 当前方法构建器
-         */
-        public MethodBuilder body(String body) {
+        @Override
+        public BeanMethodBuilder withBody(String body) {
             this.body = wrapBody(body);
             return this;
         }
 
-        /**
-         * {@link #body(String)} 的链式别名。
-         *
-         * @param body 方法体
-         * @return 当前方法构建器
-         */
-        public MethodBuilder withBody(String body) {
-            return body(body);
-        }
-
-        /**
-         * 覆写方法体：自动加 {@code @Override}，方法体通常写 {@code super.xxx(...)}。
-         *
-         * @param body 覆写方法体
-         * @return 当前方法构建器
-         */
-        public MethodBuilder withOverrider(String body) {
+        @Override
+        public BeanMethodBuilder withOverrider(String body) {
             withAnnotation("Override");
-            return body(body);
-        }
-
-        /**
-         * 标记为覆写（只加 {@code @Override}，方法体另行 {@code withBody}）。
-         *
-         * @return 当前方法构建器
-         */
-        public MethodBuilder withOverrider() {
-            return withAnnotation("Override");
-        }
-
-        /**
-         * 添加注解，如 {@code "Override"}、{@code "Deprecated"}。
-         *
-         * @param annotation 注解名
-         * @return 当前方法构建器
-         */
-        public MethodBuilder withAnnotation(String annotation) {
-            if (annotation != null && !annotation.trim().isEmpty()) {
-                annotations.add(annotation.trim());
-            }
+            this.body = wrapBody(body);
             return this;
         }
 
-        /**
-         * 追加抛出异常。
-         *
-         * @param exception 异常类型
-         * @return 当前方法构建器
-         */
-        public MethodBuilder withThrows(String exception) {
+        @Override
+        public BeanMethodBuilder withOverrider() {
+            return withAnnotation("Override");
+        }
+
+        @Override
+        public boolean isOverrider() {
+            return annotations.stream().anyMatch(a -> "Override".equals(a));
+        }
+
+        @Override
+        public BeanMethodBuilder withThrows(String exception) {
             throwsTypes.add(requireType(exception));
             return this;
         }
 
-        /**
-         * 追加抛出异常（来自 {@link Class}）。
-         *
-         * @param exception 异常类型
-         * @return 当前方法构建器
-         */
-        public MethodBuilder withThrows(Class<? extends Throwable> exception) {
-            return withThrows(canonical(exception));
+        @Override
+        public String describe() {
+            return name + "(" + String.join(", ", parameters) + ")";
         }
 
-        /**
-         * 完成方法构建，把方法加入类构建器，回到类构建器。
-         *
-         * @return 类构建器
-         */
-        public ScriptBeanBuilder done() {
+        @Override
+        public BeanDefinition done() {
             StringBuilder rendered = new StringBuilder();
             for (String annotation : annotations) {
                 rendered.append("    @").append(annotation).append('\n');
@@ -1800,17 +1713,6 @@ public final class ScriptBeanBuilder implements BeanDefinition {
             rendered.append(' ').append(body == null || body.isEmpty() ? ";" : renderBody(body, "        "));
             owner.addMember(rendered.toString());
             return owner;
-        }
-
-        /**
-         * {@link #done()} 的旧名，请改用 {@link #done()}。
-         *
-         * @return 类构建器
-         * @deprecated 请用 {@link #done()}
-         */
-        @Deprecated
-        public ScriptBeanBuilder end() {
-            return done();
         }
     }
 }

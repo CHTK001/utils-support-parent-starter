@@ -275,6 +275,24 @@ public class OpenTelemetryClient implements AutoCloseable {
     }
 
     /**
+     * 创建并挂入上下文的 Span（scoped）：返回值需 {@code try-with-resources} 关闭作用域，
+     * 或在结束时参照 {@link io.opentelemetry.api.trace.Span} 手动结束。
+     * <p>未传入父上下文时以当前线程上下文为父（{@code Context.current()}）；
+     * 入口埋点应传入从 {@code traceparent} 提取的远端上下文。</p>
+     *
+     * @param name       Span 名称
+     * @param kind       跨度类型
+     * @param parentCtx  父上下文，可为 null（取当前线程上下文）
+     * @return Span 实例；调用方负责 {@code makeCurrent()} 的作用域或手动 {@code end()}
+     */
+    public io.opentelemetry.api.trace.Span startScopedSpan(String name, SpanKind kind,
+                                                         io.opentelemetry.context.Context parentCtx) {
+        ensureOpen();
+        io.opentelemetry.context.Context parent = parentCtx == null ? io.opentelemetry.context.Context.current() : parentCtx;
+        return spanBuilder(name).setSpanKind(kind).setParent(parent).startSpan();
+    }
+
+    /**
      * 关闭客户端, 释放内部 {@link SdkTracerProvider} 与 {@link InMemorySpanExporter}
      */
     @Override

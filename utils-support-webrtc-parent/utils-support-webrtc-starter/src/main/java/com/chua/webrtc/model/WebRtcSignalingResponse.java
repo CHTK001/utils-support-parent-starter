@@ -23,6 +23,15 @@ public interface WebRtcSignalingResponse {
     String payload();
 
     /**
+     * 获取响应所属 Peer 标识。
+     *
+     * @return Peer 标识，未设置时为 null
+     */
+    default String peerId() {
+        return null;
+    }
+
+    /**
      * 将响应序列化为 JSON。
      *
      * @return JSON 字符串
@@ -38,6 +47,18 @@ public interface WebRtcSignalingResponse {
      */
     static WebRtcSignalingResponse of(String type, String payload) {
         return new DefaultWebRtcSignalingResponse(type, payload);
+    }
+
+    /**
+     * 创建带 Peer 标识的信令响应。
+     *
+     * @param type    类型
+     * @param payload 载荷
+     * @param peerId  响应所属 Peer 标识
+     * @return 信令响应
+     */
+    static WebRtcSignalingResponse of(String type, String payload, String peerId) {
+        return new DefaultWebRtcSignalingResponse(type, payload, peerId);
     }
 
     /**

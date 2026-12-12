@@ -29,6 +29,12 @@ public class DefaultWebRtcSignalingRequest implements WebRtcSignalingRequest {
     private String payload;
 
     /**
+     * 目标 Peer 标识，对应 JSON 根节点 peerId
+     */
+    @JsonProperty("peerId")
+    private String peerId;
+
+    /**
      * 默认无参数构造函数（反射友好）
      */
     public DefaultWebRtcSignalingRequest() {
@@ -42,8 +48,20 @@ public class DefaultWebRtcSignalingRequest implements WebRtcSignalingRequest {
      * @param payload 载荷
      */
     public DefaultWebRtcSignalingRequest(String type, String payload) {
+        this(type, payload, null);
+    }
+
+    /**
+     * 参数化构造函数。
+     *
+     * @param type    类型
+     * @param payload 载荷
+     * @param peerId  目标 Peer 标识
+     */
+    public DefaultWebRtcSignalingRequest(String type, String payload, String peerId) {
         this.type = type;
         this.payload = payload;
+        this.peerId = peerId;
     }
 
     @Override
@@ -57,11 +75,19 @@ public class DefaultWebRtcSignalingRequest implements WebRtcSignalingRequest {
     }
 
     @Override
+    public String peerId() {
+        return peerId;
+    }
+
+    @Override
     public String toJson() {
         JsonObject json = Json.createJsonObject();
         json.fluentPut("type", type);
         if (payload != null) {
             json.fluentPut("payload", payload);
+        }
+        if (peerId != null) {
+            json.fluentPut("peerId", peerId);
         }
         return json.toJSONString();
     }

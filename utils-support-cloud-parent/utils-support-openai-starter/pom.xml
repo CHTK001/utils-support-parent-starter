@@ -20,6 +20,12 @@
             <groupId>com.openai</groupId>
             <artifactId>openai-java</artifactId>
         </dependency>
+        <!-- okhttp 5.x 的 okhttp 坐标是 KMP 空壳（754 字节、零 class），真实类在 okhttp-jvm；
+             openai-java 5.1.0 只传递 okhttp 空壳，SDK 客户端初始化时需 okhttp3.Interceptor，见仓库 okhttp 口径 -->
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>okhttp-jvm</artifactId>
+        </dependency>
     </dependencies>
     <build>
         <plugins>

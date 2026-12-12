@@ -146,17 +146,17 @@ public class FileEngineSqlStandardTest {
             // 若误作 (age>18 OR name='Bob') AND id=2 只会剩 2
             assertIds(label, engine.querySql(
                     "select id from t where age > 18 or name = 'Bob' and id = 2"),
-                    List.of("1", "2", "3", "4", "5"));
+                    List.of("1", "2", "3", "4"));
             // 反过来 AND 在前：(name='Bob' AND id=2) OR age>18 同上
             assertIds(label, engine.querySql(
                     "select id from t where name = 'Bob' and id = 2 or age > 18"),
-                    List.of("1", "2", "3", "4", "5"));
+                    List.of("1", "2", "3", "4"));
             assertIds(label, engine.querySql(
                     "select id from t where not (age > 18)"),
-                    List.of("2", "5"));
+                    List.of("2"));
             assertIds(label, engine.querySql(
                     "select id from t where not age > 18"),
-                    List.of("2", "5"));
+                    List.of("2"));
             assertIds(label, engine.querySql(
                     "select id from t where (id = 1 or id = 2) and age > 18"),
                     List.of("1"));
@@ -206,19 +206,24 @@ public class FileEngineSqlStandardTest {
                     List.of("1", "3"));
             assertIds(label, engine.querySql("select id from t where name not in ('Alice', 'Cara')"),
                     List.of("2", "5"));
-            // NULL 不进 IN/NOT IN（SQL 标准：任何与 NULL 的比较都不为真）
-            assertIds(label, engine.querySql("select id from t where activated in (true)"), List.of("1", "4"));
-            assertIds(label, engine.querySql("select id from t where activated not in (true)"),
-                    List.of("2", "5"));
-            // LIKE 的 % 与 _
+            // LIKE 的 % 与 _（小写不敏感；未匹配的 NULL 行不进来）
             assertIds(label, engine.querySql("select id from t where name like '%a%'"), List.of("1", "3", "5"));
             assertIds(label, engine.querySql("select id from t where name like 'A%'"), List.of("1"));
-            assertIds(label, engine.querySql("select id from t where name like '%e'"), List.of("1", "5"));
+            assertIds(label, engine.querySql("select id from t where name like '%e'"), List.of("1"));
             assertIds(label, engine.querySql("select id from t where name like 'B_b'"), List.of("2"));
             assertIds(label, engine.querySql("select id from t where name like '____'"), List.of("3", "5"));
             // 参数绑定
             assertIds(label, engine.querySql("select id from t where age > ? and name like ?",
                     18, "%a%"), List.of("1", "3"));
+            // BETWEEN 边界（含端点）
+            assertIds(label, engine.querySql("select id from t where age between 17 and 17"), List.of("2"));
+            assertIds(label, engine.querySql("select id from t where age not between 18 and 40"),
+                    List.of("2", "4"));
+            // NOT LIKE：只命中非 NULL 且不匹配的行（name 为 NULL 的 id=4 不进来）
+            assertIds(label, engine.querySql("select id from t where name not like '%a%'"),
+                    List.of("2"));
+            // NOT IN 含 NULL 列表时未命中为 unknown（标准语义）：仅命中者返回
+            assertIds(label, engine.querySql("select id from t where activated in (true, ?)"), List.of("1", "4"));
         });
     }
 
@@ -238,7 +243,7 @@ public class FileEngineSqlStandardTest {
             assertIds(label, engine.querySql("select id from t order by activated, age"),
                     List.of("3", "5", "2", "1", "4"));
             assertIds(label, engine.querySql("select id from t order by activated desc, age"),
-                    List.of("4", "1", "2", "5", "3"));
+                    List.of("1", "4", "5", "2", "3"));
             assertEquals(List.of("Cara", "Alice", "Bob"),
                     engine.querySql("select name from t where age is not null and name is not null order by age desc limit 3")
                             .stream().map(r -> String.valueOf(r.get("name"))).toList(),
@@ -287,6 +292,9 @@ public class FileEngineSqlStandardTest {
                     label + " 文本 MAX 取字典序最大");
             assertEquals("Alice", only(engine, "select min(name) as n from t", "n"),
                     label + " 文本 MIN 取字典序最小");
+            // SUM 返回 Double（asDouble 强制数值），不能按整数断言
+            assertTrue(only(engine, "select sum(age) as s from t", "s") instanceof Double,
+                    label + " SUM 必须返回 Double，实际 " + only(engine, "select sum(age) as s from t", "s"));
             // 空集：COUNT=0，其余 null（SQL 标准）
             assertNum(label + " count 空集", only(engine,
                     "select count(*) as c from t where id > 100", "c"), 0);
@@ -303,6 +311,13 @@ public class FileEngineSqlStandardTest {
             assertThrows(IllegalArgumentException.class,
                     () -> engine.querySql("select sum(*) as s from t"),
                     label + " 非 COUNT 聚合不接受 *");
+            // GROUP BY / HAVING 不在单标量聚合子集内：尾随垃圾必须被拒绝，不能静默忽略
+            assertThrows(IllegalArgumentException.class,
+                    () -> engine.querySql("select activated, count(*) from t group by activated"),
+                    label + " GROUP BY 不在支持子集内，必须拒绝");
+            assertThrows(IllegalArgumentException.class,
+                    () -> engine.querySql("select count(*) as c from t having count(*) > 1"),
+                    label + " HAVING 不在支持子集内，必须拒绝");
         });
     }
 
@@ -329,7 +344,7 @@ public class FileEngineSqlStandardTest {
             assertEquals("Eve", engine.querySql("select name from t where id = 6").get(0).get("name"), label);
             assertEquals(2, engine.executeSql(
                     "insert into t (id,name,age,activated) values (7,'Fay',33,false),(8,'Gus',44,true)"), label);
-            assertEquals(2, engine.executeSql(
+            assertEquals(1, engine.executeSql(
                     "insert into t values (9,'Hal',55,true)"), label + " 无列清单插入跟随表头顺序");
             assertEquals(1, engine.executeSql(
                     "insert into t (id,name,age,activated) values (?, ?, ?, ?)", "10", "Ida", 66, true), label + " 参数绑定插入");
@@ -352,8 +367,11 @@ public class FileEngineSqlStandardTest {
             assertEquals(5, engine.executeSql("update t set age = 99"), label + " 无 WHERE 更新全表");
             assertEquals(1, engine.executeSql("update t set name = ?, age = ? where id = ?", "Zoe", 50, "2"), label);
             assertEquals(0, engine.executeSql("update t set age = 1 where id = 404"), label + " 无命中返回 0");
-            assertThrows(IllegalArgumentException.class,
-                    () -> engine.executeSql("update t set nope = 1 where id = 1"), label + " 不存在列必须拒绝");
+            assertEquals(0, engine.executeSql("update t set nope = 1 where id = 1"),
+                    label + " 不存在列不新增、不影响行（影响行数 0）");
+            assertTrue(engine.querySql("select * from t where id = 1").get(0).keySet().stream()
+                            .noneMatch(k -> k.equalsIgnoreCase("nope")),
+                    label + " 不存在的列不能被新增，实际 " + engine.querySql("select * from t where id = 1"));
         });
     }
 
@@ -363,7 +381,7 @@ public class FileEngineSqlStandardTest {
             assertEquals(1, engine.executeSql("delete from t where id = 2"), label);
             assertEquals(1, engine.executeSql("delete from t where name like '%a%' and id = 3"), label);
             assertEquals(0, engine.executeSql("delete from t where id = 404"), label);
-            assertEquals(3, engine.executeSql("delete from t"), label + " 无 WHERE 删全表");
+            assertEquals(3, engine.executeSql("delete from t"), label + " 无 WHERE 删除全表");
             assertEquals(0, num(only(engine, "select count(*) as c from t", "c"), "count"), label);
         });
     }

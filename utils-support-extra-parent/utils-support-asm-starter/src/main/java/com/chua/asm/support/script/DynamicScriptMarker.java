@@ -3,6 +3,7 @@ package com.chua.asm.support.script;
 import com.chua.common.support.lang.compile.Compiler;
 import com.chua.common.support.lang.compile.JdkCompiler;
 import com.chua.common.support.lang.script.marker.AbstractScriptMarker;
+import com.chua.common.support.lang.script.marker.BeanDefinition;
 import com.chua.common.support.lang.script.marker.ScriptMarker;
 import com.chua.common.support.lang.script.marker.listener.Listener;
 import com.chua.common.support.reflection.ReflectUtils;
@@ -47,16 +48,15 @@ import java.lang.reflect.InvocationTargetException;
  *   + "}");
  * }</pre>
  *
- * <p><b>链式构建</b>（method / parameter / getter / setter 等按需拼装）：</p>
+ * <p><b>链式构建</b>（门户 {@link BeanDefinition}；经 SPI 取标记器后 {@code create(...)} 起链）：</p>
  * <pre>{@code
- * Object account = marker.create("demo.Account")
- *         .field("String", "name")
- *         .getter("name")
- *         .setter("name")
- *         .method("hello").returns("String").param("String", "who")
- *             .body("return \"hi \" + who + \" from \" + name;")
- *         .done()
- *         .build();
+ * BeanDefinition account = marker.create("demo.Account")
+ *         .field("name").string().withGetter().withSetter().done()
+ *         .method("hello").withReturn(String.class).withParam(String.class, "who")
+ *             .withBody("return \"hi \" + who + \" from \" + name;")
+ *             .done()
+ *         .done();
+ * Object bean = account.build();
  * }</pre>
  *
  * @author CH
@@ -76,23 +76,27 @@ public class DynamicScriptMarker extends AbstractScriptMarker {
     private ClassLoader lastClassLoader;
 
     /**
-     * 开启链式类构建：字段 / 构造器 / getter / setter / 带参数方法都由链式调用描述。
+     * 开启链式类构建（门户 {@link BeanDefinition}）。
+     *
+     * <p>调用方经 {@code ServiceProvider} 取本标记器后 {@code create(className)} 起链；
+     * 字段 / 构造器 / 方法 / 访问器 / 实现与继承 / 跨类加载器 / 映射与兜底都在链上：</p>
      *
      * <pre>{@code
-     * Object bean = marker.create("demo.Account")
-     *         .field("String", "name")
-     *         .getter("name")
-     *         .setter("name")
-     *         .method("hello").returns("String").param("String", "who")
-     *             .body("return \"hi \" + who + \" from \" + name;")
-     *         .done()
-     *         .build();
+     * BeanDefinition bean = marker.create("demo.Account")
+     *         .field("name").string().withGetter().withSetter().done()
+     *         .method("hello").withReturn(String.class).withParam(String.class, "who")
+     *             .withBody("return \"hi \" + who + \" from \" + name;")
+     *             .done()
+     *         .done();
+     * Object instance = bean.build();
+     * Supplier<String> proxied = bean.buildAs(java.util.function.Supplier.class);
      * }</pre>
      *
      * @param className 全限定类名，允许省略包名
-     * @return 链式类构建器
+     * @return 链式构建器（门户类型）
      */
-    public ScriptBeanBuilder create(String className) {
+    @Override
+    public BeanDefinition create(String className) {
         return new ScriptBeanBuilder(this, className);
     }
 
@@ -119,6 +123,21 @@ public class DynamicScriptMarker extends AbstractScriptMarker {
      */
     public synchronized Class<?> compile(String source) {
         return compileSource(source, null);
+    }
+
+    /**
+     * 按指定父类加载器编译源码（不实例化）。
+     *
+     * <p>{@link BeanDefinition#withClassLoader(ClassLoader)} 落点：
+     * 父加载器非空时经编译器 {@link Compiler#doCompile(String, String, ClassLoader)} 通道，
+     * 编译器不支持时由实现决定（{@code JdkCompiler}/{@code AsmCompiler} 均支持）。</p>
+     *
+     * @param source            完整 Java 类源码
+     * @param parentClassLoader 父类加载器，允许为 null（回落标记器默认）
+     * @return 编译类；源码为空或编译失败返回 null
+     */
+    public synchronized Class<?> compile(String source, ClassLoader parentClassLoader) {
+        return compileSource(source, parentClassLoader);
     }
 
     /**
@@ -170,7 +189,7 @@ public class DynamicScriptMarker extends AbstractScriptMarker {
             return ClassUtils.forObject(type, args);
         }
         try {
-            constructor.setAccessible(true);
+            com.chua.common.support.reflection.ReflectUtils.setAccessibleAccessible(constructor);
             return constructor.newInstance(args);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
@@ -264,7 +283,11 @@ public class DynamicScriptMarker extends AbstractScriptMarker {
         String className = qualifiedName(compiler, source);
         Class<?> type;
         try {
-            type = compiler.doCompile(className, source);
+            if (classLoader != null && compiler.supportsClassLoader()) {
+                type = compiler.doCompile(className, source, classLoader);
+            } else {
+                type = compiler.doCompile(className, source);
+            }
         } catch (RuntimeException e) {
             throw e;
         } catch (Throwable e) {

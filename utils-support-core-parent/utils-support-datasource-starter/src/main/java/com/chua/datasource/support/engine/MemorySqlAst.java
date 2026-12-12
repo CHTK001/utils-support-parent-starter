@@ -115,27 +115,28 @@ final class MemorySqlAst {
             // 标准三值逻辑：NOT(unknown)=unknown。
             // 子谓词对 NULL 返回 false（unknown 的近似表达），不能简单取反成 true，
             // 否则 age IS NULL 的行会被 NOT age > 18 误选进来。
-            if (involvesNull(child, row, p)) {
+            // 判断按两个入口分别做：比较类看左右操作数，BETWEEN/IN/LIKE 看列值与界/模式。
+            if (isUnknown(child, row)) {
                 return false;
             }
             return !child.eval(row, p);
         }
 
-        private static boolean involvesNull(Node node, Object row, ParamProvider p) {
+        private static boolean isUnknown(Node node, Object row) {
             if (node instanceof BinaryNode b) {
-                return value(b.left, row, p) == null || value(b.right, row, p) == null;
+                return value(b.left, row, null) == null || value(b.right, row, null) == null;
             }
             if (node instanceof BetweenNode b) {
                 return RowAccessor.value(row, b.col.name()) == null
-                        || LiteralNode.unwrap(b.lo, new ResetParamProvider(p)) == null;
+                        || LiteralNode.unwrap(b.lo, null) == null
+                        || LiteralNode.unwrap(b.hi, null) == null;
             }
             if (node instanceof InNode n) {
                 if (RowAccessor.value(row, n.col.name()) == null) {
                     return true;
                 }
-                // IN 列表含 NULL 时未命中也是 unknown，但取反语义上仍应排除
                 for (Object candidate : n.values) {
-                    if (LiteralNode.unwrap(candidate, new ResetParamProvider(p)) == null) {
+                    if (LiteralNode.unwrap(candidate, null) == null) {
                         return true;
                     }
                 }
@@ -143,23 +144,12 @@ final class MemorySqlAst {
             }
             if (node instanceof LikeNode l) {
                 return RowAccessor.value(row, l.col.name()) == null
-                        || LiteralNode.unwrap(l.pattern, new ResetParamProvider(p)) == null;
+                        || LiteralNode.unwrap(l.pattern, null) == null;
+            }
+            if (node instanceof NotNode n) {
+                return isUnknown(n.child, row);
             }
             return false;
-        }
-
-        /** 每次取参时重置游标，避免探测与正式求值抢参数。 */
-        private static final class ResetParamProvider implements ParamProvider {
-            private final ParamProvider delegate;
-
-            private ResetParamProvider(ParamProvider delegate) {
-                this.delegate = delegate;
-            }
-
-            @Override
-            public Object next() {
-                return delegate.next();
-            }
         }
     }
 

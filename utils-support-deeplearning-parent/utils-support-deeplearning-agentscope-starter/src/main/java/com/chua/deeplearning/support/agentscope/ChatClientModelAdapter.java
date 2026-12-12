@@ -45,6 +45,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+
+import com.chua.common.support.reflection.ReflectUtils;
 import java.util.Set;
 import java.util.UUID;
 import com.openai.models.chat.completions.ChatCompletionFunctionTool;
@@ -327,11 +329,12 @@ public class ChatClientModelAdapter implements Model {
                         throw new java.util.concurrent.CancellationException();
                     }
                     chunk.usage().ifPresent(u -> usage[0] = toAgentscopeUsage(u));
-                    for (var choice : chunk.choices()) {
-                        var delta = choice.delta();
-                        if (delta == null) {
+                    for (var choice : chunk.choices().orElse(java.util.Collections.emptyList())) {
+                        var deltaOpt = choice.delta();
+                        if (deltaOpt.isEmpty()) {
                             continue;
                         }
+                        var delta = deltaOpt.get();
                         // 推理增量（第三方 OpenAI 兼容接口多放在非标准字段 reasoning_content），
                         // 实时下发，避免思考阶段长时间无任何输出
                         String reasoning = extractReasoning(delta);
@@ -350,7 +353,7 @@ public class ChatClientModelAdapter implements Model {
                                 output.set(true);
                             }
                             for (var tc : list) {
-                                int idx = (int) tc.index();
+                                int idx = tc.index().map(Long::intValue).orElse(0);
                                 ToolCallAcc acc = accumulators.computeIfAbsent(idx, k -> new ToolCallAcc());
                                 tc.id().ifPresent(id -> acc.id = id);
                                 tc.function().ifPresent(fn -> {
@@ -1051,7 +1054,9 @@ public class ChatClientModelAdapter implements Model {
      * @return 推理文本，不存在时返回 null
      */
     private static String extractReasoning(ChatCompletionChunk.Choice.Delta delta) {
-        Map<String, JsonValue> extra = delta._additionalProperties();
+        @SuppressWarnings("unchecked")
+        Map<String, JsonValue> extra = (Map<String, JsonValue>) ReflectUtils.invoke(
+                delta, "_additionalProperties", Map.class);
         if (CollectionUtils.isEmpty(extra)) {
             return null;
         }
@@ -1092,8 +1097,8 @@ public class ChatClientModelAdapter implements Model {
      */
     private static ChatUsage toAgentscopeUsage(CompletionUsage usage) {
         return ChatUsage.builder()
-                .inputTokens((int) usage.promptTokens())
-                .outputTokens((int) usage.completionTokens())
+                .inputTokens(usage.promptTokens().map(Long::intValue).orElse(0))
+                .outputTokens(usage.completionTokens().map(Long::intValue).orElse(0))
                 .build();
     }
 
