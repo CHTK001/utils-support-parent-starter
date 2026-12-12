@@ -5,6 +5,7 @@ import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 
 import java.lang.ref.WeakReference;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -120,6 +121,57 @@ class DynamicScriptMarkerTest {
         assertEquals("probe.bean.Account", type.getName());
         assertEquals("kongming", type.getMethod("getName").invoke(type.getDeclaredConstructor(String.class)
                 .newInstance("kongming")));
+    }
+
+    /**
+     * 链式风格全量：field 链、构造器链、方法链、覆盖、实现与继承、通配 import。
+     */
+    @Test
+    void buildsBeanThroughWithStyleChains() throws Exception {
+        ScriptMarker marker = ServiceProvider.of(ScriptMarker.class).getExtension("dynamic");
+        assertNotNull(marker, "SPI 必须注册 dynamic 标记器");
+        DynamicScriptMarker builder = (DynamicScriptMarker) marker;
+
+        ScriptBeanBuilder definition = builder.create("probe.chain.Node")
+                .importType("java.util.*")
+                .withExtend(java.util.ArrayList.class)
+                .withImplement(java.util.function.Supplier.class)
+                .stringField("name").withDefaultValue("\"anonymous\"").withAccessors().end()
+                .intField("visits").withGetter().end()
+                .booleanField("active").withValue(true).end()
+                .withField("tags").withType(List.class).withDefaultValue("new ArrayList<>()").end()
+                .constructor().withParam(String.class, "name").withBody("this.name = name;").end()
+                .method("describe").withReturn(String.class).withParam(String.class, "prefix")
+                .withBody("return prefix + name;").isPublic().end()
+                .method("touch").isVoid().withBody("visits++;").end()
+                .method("get").withReturn(String.class).withOverrider("return name;").end()
+                .getterAndSetting("tags");
+
+        String source = definition.source();
+        assertTrue(source.contains("import java.util.*;"), source);
+        assertTrue(source.contains("extends java.util.ArrayList"), source);
+        assertTrue(source.contains("implements java.util.function.Supplier"), source);
+        assertTrue(source.contains("public boolean active = true;"), "字面量默认值必须渲染: " + source);
+        assertTrue(source.contains("private int visits;"), source);
+        assertTrue(source.contains("private List tags = new ArrayList<>();"), source);
+        assertTrue(source.contains("    @Override\n"), "覆盖方法必须带 @Override: " + source);
+
+        Object bean = definition.build("zhuge");
+        assertEquals("probe.chain.Node", bean.getClass().getName());
+        assertEquals("zhuge", bean.getClass().getMethod("getName").invoke(bean));
+        assertEquals(0, bean.getClass().getMethod("getVisits").invoke(bean));
+        bean.getClass().getMethod("touch").invoke(bean);
+        assertEquals(1, bean.getClass().getMethod("getVisits").invoke(bean));
+        assertEquals("n:zhuge", bean.getClass().getMethod("describe", String.class).invoke(bean, "n:"));
+        assertEquals("zhuge", ((java.util.function.Supplier<?>) bean).get());
+        assertEquals(true, bean.getClass().getMethod("isActive").invoke(bean));
+
+        // 继承来的能力：ArrayList 真的在父类链上
+        assertEquals(true, bean instanceof java.util.ArrayList);
+        List<?> list = (List<?>) bean;
+        list.add("tag");
+        assertEquals(1, list.size());
+        assertEquals("tag", list.get(0));
     }
 
     /**

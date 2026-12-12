@@ -202,6 +202,7 @@ engine.run(TaskSpec.builder("dispatch")
 - 契约：`TaskDispatchRequest` / `TaskDispatchResult` / `TaskDispatchClient`；实现 `LocalTaskDispatchClient`（本机）、`HttpTaskDispatchClient`（远端 HTTP）、`RoutingTaskDispatchClient`（按目标二选一）
 - 工作端执行器仍是 `com.chua.common.support.taskdistribution.spi.TaskExecutor`，按 `taskType` 选择；**缺执行器时任务立即失败**并回传「未找到任务执行器」
 - 路由：`remote=false`（默认）且无 `targetNodeId`/`tags` → 只走本机；显式目标、标签或 `remote=true` 才选远端。**远端不可用不静默回落本机**
+- 工作端发现：静态 `plugin.taskdistribution.nodes[]`；装了 `spring-support-scatter-starter` 时由装配层的 `ScatterNodeSynchronizer` 把 scatter 成员表里的 `protocol=http` 业务端点同步进 `NodeTable`（`serverId` 即 `targetNodeId`，端口是 `server.port`），本机与 tcp/udp 组网条目跳过
 - 远端协议：`POST /v2/taskdistribution/task/submit` + `GET /v2/taskdistribution/task/{id}`；配置 `plugin.taskdistribution.token` 时需 `X-Task-Token`
 - 装配层 `spring-support-asynctask-starter` 在 `plugin.taskdistribution.enabled`（缺省 true）下注册 `dispatch` 处理器，并用 `TaskExecutorDispatcherListener` 把派发器接到执行器；不需要任务分发的宿主显式关闭
 - 配置：`plugin.taskdistribution.nodes[]`（node-id/host/port/tags/weight）、`token`、`connect-timeout-ms`；节点每 20s 重登记（心跳超时 60s）
