@@ -93,6 +93,17 @@ public class ComProxyServer extends AbstractServer {
     private volatile String agentId = "";
 
     /**
+     * Agent 最近上报的真实状态帧（state 文本原样缓存，新 Client 接入时原样回放；
+     * 未收到过上报时为 null，接入只回放历史不回假 open）。
+     */
+    private volatile String agentStateFrame;
+
+    /**
+     * Agent 最近上报的信号回读帧（signals 文本原样缓存，新 Client 接入时原样回放）。
+     */
+    private volatile String agentSignalsFrame;
+
+    /**
      * 在线 Client 集合。
      */
     private final java.util.Set<Conn> clients = ConcurrentHashMap.newKeySet();
@@ -307,8 +318,7 @@ public class ComProxyServer extends AbstractServer {
                     return;
                 }
                 clients.add(conn);
-                conn.sendText("{\"c\":\"state\",\"state\":\"open\"}");
-                // 把当前信号/状态推给新 Client，并回放历史 RX（先历史后实时，避免乱序）
+                // 只回放 Agent 已上报的真实状态/信号，不替它造 open（首开失败时如实 failed）
                 pushAgentState(conn);
                 replayHistory(conn);
             }
@@ -350,7 +360,9 @@ public class ComProxyServer extends AbstractServer {
                 if (probe.indexOf("\r\n\r\n") < 0) {
                     try { Thread.sleep(50); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
                     int extra = in.available() > 0 ? in.read(buf, read, buf.length - read) : 0;
-                    if (extra > 0) read += extra;
+                    if (extra > 0) {
+                        read += extra;
+                    }
                 }
                 break;
             }
@@ -509,14 +521,16 @@ public class ComProxyServer extends AbstractServer {
         agentConn = conn;
         agentId = conn.id;
         agentLastSeen.set(System.currentTimeMillis());
+        // 新 Agent 尚未上报串口状态，清掉旧 Agent 的缓存状态，避免新 Client 拿到上一代的 open
+        agentStateFrame = null;
+        agentSignalsFrame = null;
         if (old != null && old != conn) {
             old.close(1000, "replaced by new agent");
             log.info("[com-proxy] Agent {} 接入，顶下旧 Agent {}", conn.id, old.id);
         } else {
             log.info("[com-proxy] Agent {} 接入", conn.id);
         }
-        // Agent 上线：已在线 Client 收到 open 通知
-        broadcastClients("{\"c\":\"state\",\"state\":\"open\"}");
+        // Agent 上线不等于串口已开：真实 state 由 Agent 上报后广播，这里只等它上报
     }
 
     /**
@@ -560,6 +574,9 @@ public class ComProxyServer extends AbstractServer {
             return;
         }
         agentConn = null;
+        // 下线即清缓存状态：后续新 Client 不应拿到上一代 Agent 的 open
+        agentStateFrame = null;
+        agentSignalsFrame = null;
         a.close(1008, "agent offline");
         broadcastClients("{\"c\":\"error\",\"code\":\"agent_offline\",\"msg\":\"串口设备已断开（ComAgent 离线）\"}");
         broadcastClients("{\"c\":\"state\",\"state\":\"disconnected\"}");
@@ -742,7 +759,19 @@ public class ComProxyServer extends AbstractServer {
         }
         switch (c) {
             case "ping" -> agentLastSeen.set(System.currentTimeMillis());
-            case "state", "signals", "error", "log" -> broadcastClients(text);
+            case "state" -> {
+                // 缓存 Agent 真实串口状态供新 Client 接入回放，再广播在线 Client
+                agentStateFrame = text;
+                if (text.contains("\"closed\"") || text.contains("\"failed\"")) {
+                    agentSignalsFrame = null;
+                }
+                broadcastClients(text);
+            }
+            case "signals" -> {
+                agentSignalsFrame = text;
+                broadcastClients(text);
+            }
+            case "error", "log" -> broadcastClients(text);
             case "approval" -> {
                 long id = approvalSeq.incrementAndGet();
                 approvals.put(id, new Approval(id, conn, System.currentTimeMillis()
@@ -903,13 +932,24 @@ public class ComProxyServer extends AbstractServer {
     }
 
     /**
-     * 把 Agent 当前状态推给新 Client（best-effort，失败不阻断接入）。
+     * 把缓存的 Agent 真实状态/信号推给新 Client（best-effort，失败不阻断接入）。
+     * 没有缓存就不发：不替 Agent 造 open，Client 会等到 Agent 上报后由广播收到真实状态。
      *
      * @param conn Client 连接
      */
     private void pushAgentState(Conn conn) {
         try {
-            conn.sendText("{\"c\":\"state\",\"state\":\"open\"}");
+            String state = agentStateFrame;
+            if (state == null) {
+                // Agent 已连但还没上报串口状态：如实“连接中”，不能无状态也不能替它造 open
+                conn.sendText("{\"c\":\"state\",\"state\":\"disconnected\"}");
+                return;
+            }
+            conn.sendText(state);
+            String signals = agentSignalsFrame;
+            if (signals != null && state.contains("\"open\"")) {
+                conn.sendText(signals);
+            }
         } catch (IOException ignored) {
             // 读循环收口
         }
