@@ -81,8 +81,10 @@ class DeltaHistoryStoreTest {
         assertEquals("t-1", asOfFirst.get(0).getTraceId());
         assertEquals("甲", String.valueOf(asOfFirst.get(0).getPayload().get("name")));
 
-        assertEquals(2, store.asOfTime(LocalDateTime.now().plusMinutes(1)).size(),
-                "时刻旅行必须读到两条");
+        assertEquals(2, store.asOfTime(LocalDateTime.of(2026, 12, 12, 10, 0)).size(),
+                "按过去时刻旅行必须读到两条（开放起点不能只扫当前片）");
+        assertEquals(0, store.asOfTime(LocalDateTime.of(2026, 12, 12, 9, 59)).size(),
+                "时刻早于全部事件时必须读空");
         assertEquals(2L, store.countRange(DeltaTimeRange.all()));
         assertEquals(2L, store.maxSeq());
     }

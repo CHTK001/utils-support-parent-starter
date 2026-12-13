@@ -838,13 +838,14 @@ public abstract class JdbcEngine extends AbstractEngine {
     /**
      * 读取时要扫的物理分片。
      *
-     * <p>半开区间有明确界时仍按 {@link ShardRule#tablesBetween} 枚举；两端都为空表示
-     * “全部已建分片”而不是“当天一片”，否则跨天后的历史事件会被当前日期枚举挡住。
-     * 数值分片在两端都为空时没有可枚举上界，同样改为只扫已存在物理表。</p>
+     * <p>两端都有界时按 {@link ShardRule#tablesBetween} 枚举；任一端为空表示
+     * “全部已建分片”而不是“当天一片”，否则跨天后的历史事件会被当前日期枚举挡住，
+     * 按「受理时刻 ≤ T」的时间旅行读也会恒空。开放端扫到已存物理表后，精确的时间窗
+     * 由上层内存过滤收口。数值分片没有可枚举上界，同样只扫已存在物理表。</p>
      */
     private List<ShardTable> readShards(ShardRule rule, java.time.LocalDateTime from, java.time.LocalDateTime to) {
         if (rule.key().isTimeBased()) {
-            if (from != null || to != null) {
+            if (from != null && to != null) {
                 return rule.tablesBetween(from, to);
             }
             List<ShardTable> existing = existingTimeShards(rule);

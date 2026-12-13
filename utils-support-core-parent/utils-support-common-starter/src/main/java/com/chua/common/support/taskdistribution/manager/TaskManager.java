@@ -308,6 +308,26 @@ private long cleanExpireMs = 60000;
     }
 
     /**
+     * 删除任务记录（内存持有者 + 持久化存储一并移除）。
+     *
+     * @param taskId 任务标识
+     * @return true 表示任务存在且已删除
+     */
+    public boolean removeTask(String taskId) {
+        if (taskId == null) {
+            return false;
+        }
+        boolean existed = tasks.remove(taskId) != null;
+        if (store != null) {
+            store.removeTask(taskId);
+        }
+        if (existed) {
+            log.info("任务已删除: {}", taskId);
+        }
+        return existed;
+    }
+
+    /**
      * 获取所有待重试的任务。
      *
      * @return 待重试任务列表（含回调）
