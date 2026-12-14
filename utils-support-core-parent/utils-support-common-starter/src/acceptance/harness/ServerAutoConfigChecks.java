@@ -24,6 +24,13 @@ public final class ServerAutoConfigChecks {
         setters.setMaxConcurrency(0);
         setters.setBufferSize(3073);
         setters.setUseDirectBuffer(true);
+        setters.setBossThreads(2);
+        setters.setAcceptBatch(17);
+        setters.setMaxReadBufferSize(65537);
+        setters.setMaxPendingWriteBytes(1234567L);
+        setters.setSoSndBuf(65536);
+        setters.setSoRcvBuf(131072);
+        setters.setMaxRequestSize(2097152L);
         setters.autoConfig().autoConfig();
         check("setter worker threads retained", setters.getWorkerThreads() == 3);
         check("setter backlog retained", setters.getBacklog() == 37);
@@ -34,10 +41,19 @@ public final class ServerAutoConfigChecks {
         check("setter unlimited concurrency retained", setters.getMaxConcurrency() == 0);
         check("setter buffer retained", setters.getBufferSize() == 3073);
         check("setter direct memory retained", setters.isUseDirectBuffer());
+        check("setter boss threads retained", setters.getBossThreads() == 2);
+        check("setter accept batch retained", setters.getAcceptBatch() == 17);
+        check("setter max read buffer retained", setters.getMaxReadBufferSize() == 65537);
+        check("setter pending write retained", setters.getMaxPendingWriteBytes() == 1234567L);
+        check("setter sndbuf retained", setters.getSoSndBuf() == 65536);
+        check("setter rcvbuf retained", setters.getSoRcvBuf() == 131072);
+        check("setter request size retained", setters.getMaxRequestSize() == 2097152L);
 
         ServerSetting built = ServerSetting.builder().workerThreads(3).backlog(37).maxFrameSize(12345)
                 .maxKeepAliveRequests(19).reactor(Runtime.getRuntime().availableProcessors() < 8)
-                .maxConnections(321).maxConcurrency(0).bufferSize(3073).useDirectBuffer(true).build();
+                .maxConnections(321).maxConcurrency(0).bufferSize(3073).useDirectBuffer(true)
+                .bossThreads(2).acceptBatch(17).maxReadBufferSize(65537)
+                .maxPendingWriteBytes(1234567L).soSndBuf(65536).soRcvBuf(131072).maxRequestSize(2097152L).build();
         built.autoConfig().autoConfig();
         check("builder worker threads retained", built.getWorkerThreads() == 3);
         check("builder backlog retained", built.getBacklog() == 37);
@@ -48,14 +64,52 @@ public final class ServerAutoConfigChecks {
         check("builder unlimited concurrency retained", built.getMaxConcurrency() == 0);
         check("builder buffer retained", built.getBufferSize() == 3073);
         check("builder direct memory retained", built.isUseDirectBuffer());
+        check("builder boss threads retained", built.getBossThreads() == 2);
+        check("builder accept batch retained", built.getAcceptBatch() == 17);
+        check("builder max read buffer retained", built.getMaxReadBufferSize() == 65537);
+        check("builder pending write retained", built.getMaxPendingWriteBytes() == 1234567L);
+        check("builder sndbuf retained", built.getSoSndBuf() == 65536);
+        check("builder rcvbuf retained", built.getSoRcvBuf() == 131072);
+        check("builder request size retained", built.getMaxRequestSize() == 2097152L);
         ServerSetting auto = ServerSetting.auto();
         int connections = auto.getMaxConnections();
         int buffer = auto.getBufferSize();
+        int autoBoss = auto.getBossThreads();
+        int autoBatch = auto.getAcceptBatch();
+        int autoReadCap = auto.getMaxReadBufferSize();
+        long autoPending = auto.getMaxPendingWriteBytes();
+        long autoRequest = auto.getMaxRequestSize();
         auto.autoConfig();
-        check("repeated auto configuration is stable", connections == auto.getMaxConnections() && buffer == auto.getBufferSize());
+        check("repeated auto configuration is stable", connections == auto.getMaxConnections() && buffer == auto.getBufferSize()
+                && autoBoss == auto.getBossThreads() && autoBatch == auto.getAcceptBatch()
+                && autoReadCap == auto.getMaxReadBufferSize() && autoPending == auto.getMaxPendingWriteBytes()
+                && autoRequest == auto.getMaxRequestSize());
+        check("automatic boss threads bounded", auto.getBossThreads() >= 1 && auto.getBossThreads() <= 4);
+        check("automatic accept batch bounded", auto.getAcceptBatch() >= 1 && auto.getAcceptBatch() <= 4096);
+        check("automatic read buffer cap bounded", auto.getMaxReadBufferSize() >= auto.getBufferSize()
+                && auto.getMaxReadBufferSize() <= 1024 * 1024);
+        check("automatic pending write bounded", auto.getMaxPendingWriteBytes() >= 256L * 1024L
+                && auto.getMaxPendingWriteBytes() <= 8L * 1024 * 1024);
+        check("automatic request size bounded", auto.getMaxRequestSize() >= 1024L * 1024L
+                && auto.getMaxRequestSize() <= 64L * 1024 * 1024);
         long budgetKb = Runtime.getRuntime().maxMemory() * 3L / 5L / 1024L;
         check("automatic connection estimate respects heap budget", auto.getMaxConnections() > 0
                 && auto.getMaxConnections() * auto.effectivePerConnectionKb() <= budgetKb);
+        ServerMetrics metrics = new ServerMetrics();
+        check("metrics empty rates", metrics.getAverageQps() == 0 && metrics.getErrorRate() == 0
+                && metrics.getSuccessRate() == 1.0d && metrics.getConnectionRejectRate() == 0);
+        for (int i = 0; i < 100; i++) {
+            metrics.incrementRequests();
+            metrics.recordLatency(2_000_000L);
+        }
+        for (int i = 0; i < 5; i++) {
+            metrics.incrementErrors();
+        }
+        check("metrics derived rates", Math.abs(metrics.getErrorRate() - 0.05d) < 1e-9
+                && Math.abs(metrics.getSuccessRate() - 0.95d) < 1e-9);
+        check("metrics average qps positive", metrics.getAverageQps() > 0);
+        check("metrics latency quantile clamps", metrics.getLatencyQuantileMillis(0.5d) == 5
+                && metrics.getLatencyQuantileMillis(2.0d) == 5 && metrics.getLatencyQuantileMillis(-1.0d) == 5);
         ServerSetting event = new ServerSetting();
         event.autoConfig();
         event.setIoThreads(1);

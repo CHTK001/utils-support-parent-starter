@@ -190,6 +190,18 @@ public class MetricsEndpointServerFilter implements ServerFilter, ReactiveServer
 
         appendGauge(sb, "server_uptime_seconds", "Server uptime in seconds.",
                 metrics.getUptime() / 1000.0d);
+        appendGauge(sb, "server_requests_average_qps", "Average requests per second since start.",
+                metrics.getAverageQps());
+        appendGauge(sb, "server_requests_error_rate", "Fraction of requests that ended with an error.",
+                metrics.getErrorRate());
+        appendGauge(sb, "server_requests_success_rate", "Fraction of requests that succeeded.",
+                metrics.getSuccessRate());
+        appendGauge(sb, "server_connections_reject_rate", "Fraction of accepted connections rejected due to limit.",
+                metrics.getConnectionRejectRate());
+        appendGauge(sb, "server_request_latency_p50_milliseconds", "Estimated p50 request latency in milliseconds.",
+                metrics.getLatencyQuantileMillis(0.50d));
+        appendGauge(sb, "server_request_latency_p99_milliseconds", "Estimated p99 request latency in milliseconds.",
+                metrics.getLatencyQuantileMillis(0.99d));
         return sb.toString();
     }
 

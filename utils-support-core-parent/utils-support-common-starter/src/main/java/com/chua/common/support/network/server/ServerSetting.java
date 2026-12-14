@@ -112,6 +112,13 @@ public class ServerSetting {
     private static final long EXPLICIT_REACTOR = 1L << 4;
     private static final long EXPLICIT_IO_THREADS = 1L << 5;
     private static final long EXPLICIT_EVENT_LOOPS = 1L << 6;
+    private static final long EXPLICIT_BOSS_THREADS = 1L << 7;
+    private static final long EXPLICIT_ACCEPT_BATCH = 1L << 8;
+    private static final long EXPLICIT_MAX_READ_BUFFER = 1L << 9;
+    private static final long EXPLICIT_MAX_PENDING_WRITE = 1L << 10;
+    private static final long EXPLICIT_SO_SNDBUF = 1L << 11;
+    private static final long EXPLICIT_SO_RCVBUF = 1L << 12;
+    private static final long EXPLICIT_MAX_REQUEST_SIZE = 1L << 13;
 
     /** 显式选项位图，覆盖 setter 与 Builder 两条配置路径。 */
     private long autoConfigExplicit;
@@ -158,6 +165,42 @@ public class ServerSetting {
         this.autoConfigExplicit = (autoConfigExplicit & ~EXPLICIT_IO_THREADS) | EXPLICIT_EVENT_LOOPS;
     }
 
+    /** @param bossThreads 显式 Boss/accept 线程数 */
+    public void setBossThreads(int bossThreads) {
+        this.bossThreads = bossThreads;
+        this.autoConfigExplicit |= EXPLICIT_BOSS_THREADS;
+    }
+
+    /** @param acceptBatch 显式单次 accept 批量上限 */
+    public void setAcceptBatch(int acceptBatch) {
+        this.acceptBatch = acceptBatch;
+        this.autoConfigExplicit |= EXPLICIT_ACCEPT_BATCH;
+    }
+
+    /** @param maxReadBufferSize 显式读缓冲自适应扩容上限 */
+    public void setMaxReadBufferSize(int maxReadBufferSize) {
+        this.maxReadBufferSize = maxReadBufferSize;
+        this.autoConfigExplicit |= EXPLICIT_MAX_READ_BUFFER;
+    }
+
+    /** @param soSndBuf 显式发送缓冲（0 表示内核自适应，不设该选项） */
+    public void setSoSndBuf(int soSndBuf) {
+        this.soSndBuf = soSndBuf;
+        this.autoConfigExplicit |= EXPLICIT_SO_SNDBUF;
+    }
+
+    /** @param soRcvBuf 显式接收缓冲（0 表示内核自适应，不设该选项） */
+    public void setSoRcvBuf(int soRcvBuf) {
+        this.soRcvBuf = soRcvBuf;
+        this.autoConfigExplicit |= EXPLICIT_SO_RCVBUF;
+    }
+
+    /** @param maxRequestSize 显式最大请求体/消息大小 */
+    public void setMaxRequestSize(long maxRequestSize) {
+        this.maxRequestSize = maxRequestSize;
+        this.autoConfigExplicit |= EXPLICIT_MAX_REQUEST_SIZE;
+    }
+
     /**
      * 创建保留显式配置来源的 Builder，不依赖 Lombok 的内部字段布局。
      *
@@ -174,6 +217,10 @@ public class ServerSetting {
         private boolean concurrency;
         private boolean buffer;
         private boolean direct;
+        private boolean pendingWrite;
+        private boolean sndBuf;
+        private boolean rcvBuf;
+        private boolean requestSize;
 
         @Override
         public ServerSettingBuilder workerThreads(int value) {
@@ -242,9 +289,63 @@ public class ServerSetting {
         }
 
         @Override
+        public ServerSettingBuilder bossThreads(int value) {
+            explicit |= EXPLICIT_BOSS_THREADS;
+            return super.bossThreads(value);
+        }
+
+        @Override
+        public ServerSettingBuilder acceptBatch(int value) {
+            explicit |= EXPLICIT_ACCEPT_BATCH;
+            return super.acceptBatch(value);
+        }
+
+        @Override
+        public ServerSettingBuilder maxReadBufferSize(int value) {
+            explicit |= EXPLICIT_MAX_READ_BUFFER;
+            return super.maxReadBufferSize(value);
+        }
+
+        @Override
+        public ServerSettingBuilder maxPendingWriteBytes(long value) {
+            pendingWrite = true;
+            return super.maxPendingWriteBytes(value);
+        }
+
+        @Override
+        public ServerSettingBuilder soSndBuf(int value) {
+            sndBuf = true;
+            return super.soSndBuf(value);
+        }
+
+        @Override
+        public ServerSettingBuilder soRcvBuf(int value) {
+            rcvBuf = true;
+            return super.soRcvBuf(value);
+        }
+
+        @Override
+        public ServerSettingBuilder maxRequestSize(long value) {
+            requestSize = true;
+            return super.maxRequestSize(value);
+        }
+
+        @Override
         public ServerSetting build() {
             ServerSetting setting = super.build();
             setting.autoConfigExplicit |= explicit;
+            if (pendingWrite) {
+                setting.autoConfigExplicit |= EXPLICIT_MAX_PENDING_WRITE;
+            }
+            if (sndBuf) {
+                setting.autoConfigExplicit |= EXPLICIT_SO_SNDBUF;
+            }
+            if (rcvBuf) {
+                setting.autoConfigExplicit |= EXPLICIT_SO_RCVBUF;
+            }
+            if (requestSize) {
+                setting.autoConfigExplicit |= EXPLICIT_MAX_REQUEST_SIZE;
+            }
             setting.maxConnectionsExplicit |= connections;
             setting.maxConcurrencyExplicit |= concurrency;
             setting.bufferSizeExplicit |= buffer;
@@ -277,7 +378,11 @@ public class ServerSetting {
             int minWorkers = Integer.getInteger("plugin.server.worker-min", 16);
             this.workerThreads = Math.max(minWorkers, cpus * Math.max(1, factor));
         }
-        if (this.bossThreads < 1) {
+        if ((autoConfigExplicit & EXPLICIT_BOSS_THREADS) == 0) {
+            // Boss 只负责 accept：Windows 多 acceptor 无实测收益且受 afd 队列约束，保持 1；
+            // Unix 按 IO 分片数扩展（上限 4），避免 accept 风暴时单线程成为瓶颈。
+            this.bossThreads = windows ? 1 : Math.min(Math.max(1, cpus / 2), 4);
+        } else if (this.bossThreads < 1) {
             this.bossThreads = 1;
         }
 
@@ -335,21 +440,84 @@ public class ServerSetting {
             this.maxConnections = (int) Math.max(1L, limit);
         }
 
-        // 最大帧/请求体：跟随缓冲区分级，容纳大消息往返（含长度头余量）
-        if ((autoConfigExplicit & EXPLICIT_FRAME_SIZE) == 0) {
-            this.maxFrameSize = heapMb >= 4096 ? 1024 * 1024 : 65536;
-        }
-
-        // 最大并发请求数：与连接池容量对齐（RPC auto 连接数=cpu*8）,
-        // 防止异常场景下在途请求无限堆积击穿内存,同时不限制正常高吞吐。
-        // 旧值 cpu*8（12 核=96）会把「百万连接下的正常请求突发」直接判成 503，
-        // 与「单服务支撑百万连接」的目标冲突，故按核数放大两个数量级并保底 4096。
-        // 显式配置过(>0 或 0=不限制)时保留原值,仅未配置时按核数给默认
+        // 最大并发请求数（先于读缓冲/待写封顶计算）：
+        // 与连接池容量对齐，防止在途请求与待写队列无限堆积。
+        // 显式配置过(>0 或 0=不限制)时保留原值,仅未配置时按核数给默认。
         if (!maxConcurrencyExplicit) {
             this.maxConcurrency = Math.max(cpus * 256, 4096);
             if (this.maxConnections > 0) {
                 this.maxConcurrency = Math.min(this.maxConcurrency, this.maxConnections);
             }
+        }
+
+        // accept 批量：只在未显式设置时按平台与连接容量放大。Windows 的 backlog 会被截断到约 200，
+        // 一轮多 accept 只能缩短排空时间而不能突破内核队列；Unix 给到 4096 以排空突发建连。
+        if ((autoConfigExplicit & EXPLICIT_ACCEPT_BATCH) == 0) {
+            int batch = windows ? 512 : Math.min(Math.max(cpus * 256, 1024), 4096);
+            if (this.maxConnections > 0) {
+                batch = Math.min(batch, Math.max(this.maxConnections, 1));
+            }
+            this.acceptBatch = Math.max(batch, 1);
+        }
+
+        // 读缓冲自适应扩容上限：跟随堆与连接容量收敛，避免“连接少时大缓冲”在高连接数下变成内存放大器。
+        // 显式值保持不变；未显式时按堆分级，并用 maxConcurrency 的在途大请求粗估封顶。
+        if ((autoConfigExplicit & EXPLICIT_MAX_READ_BUFFER) == 0) {
+            int cap = heapMb >= 8192 ? 1024 * 1024
+                    : heapMb >= 4096 ? 512 * 1024
+                    : heapMb >= 2048 ? 256 * 1024
+                    : 128 * 1024;
+            cap = Math.max(cap, Math.max(this.bufferSize, MIN_BUFFER_SIZE));
+            if (!maxConcurrencyExplicit && this.maxConcurrency > 0 && this.maxConnections > 0) {
+                long inFlightCap = Math.max(16L * 1024 * 1024L / Math.max(this.maxConcurrency, 1), 64L * 1024L);
+                if (inFlightCap < cap) {
+                    cap = (int) Math.max(inFlightCap, Math.max(this.bufferSize, MIN_BUFFER_SIZE));
+                }
+            }
+            this.maxReadBufferSize = cap;
+        }
+
+        // 待写背压门限：慢消费者保护。总量粗估 = 门限 × maxConcurrency，必须留给堆预算；
+        // 连接数很少的服务可放宽到大文件/慢链路场景，百万连接场景必须收敛。
+        if ((autoConfigExplicit & EXPLICIT_MAX_PENDING_WRITE) == 0) {
+            long base = heapMb >= 8192 ? 8L * 1024 * 1024
+                    : heapMb >= 4096 ? 4L * 1024 * 1024
+                    : heapMb >= 2048 ? 2L * 1024 * 1024
+                    : 1024L * 1024L;
+            if (this.maxConcurrency > 0) {
+                long heapCap = Math.max(budgetMb * 1024L * 1024L / 4L / this.maxConcurrency, 256L * 1024L);
+                base = Math.min(base, heapCap);
+            }
+            this.maxPendingWriteBytes = Math.max(base, 256L * 1024L);
+        }
+
+        // socket 缓冲：默认保持 0（内核自适应）。只有连接容量经内存预算收敛后，
+        // 且平台为 Linux/macOS、堆不小于 2GB 时，才给小连接数服务适度放大；
+        // Windows 与大连接数场景放大只会吃非分页池，不设。
+        if ((autoConfigExplicit & EXPLICIT_SO_RCVBUF) == 0 && !windows && heapMb >= 2048
+                && this.maxConnections > 0 && this.maxConnections <= 100_000) {
+            this.soRcvBuf = heapMb >= 8192 ? 256 * 1024 : 128 * 1024;
+        }
+        if ((autoConfigExplicit & EXPLICIT_SO_SNDBUF) == 0 && !windows && heapMb >= 2048
+                && this.maxConnections > 0 && this.maxConnections <= 100_000) {
+            this.soSndBuf = heapMb >= 8192 ? 256 * 1024 : 128 * 1024;
+        }
+
+        // 最大请求体/消息大小：未显式时跟随堆与帧上限收敛，避免小堆被单条大请求打满。
+        if ((autoConfigExplicit & EXPLICIT_MAX_REQUEST_SIZE) == 0) {
+            long requestCap = heapMb >= 8192 ? 64L * 1024 * 1024
+                    : heapMb >= 4096 ? 32L * 1024 * 1024
+                    : heapMb >= 2048 ? 16L * 1024 * 1024
+                    : 10L * 1024 * 1024;
+            this.maxRequestSize = Math.min(requestCap, Math.max(this.maxRequestSize, 1024L * 1024L));
+            if (this.maxRequestSize < 1024L * 1024L) {
+                this.maxRequestSize = 1024L * 1024L;
+            }
+        }
+
+        // 最大帧/请求体：跟随缓冲区分级，容纳大消息往返（含长度头余量）
+        if ((autoConfigExplicit & EXPLICIT_FRAME_SIZE) == 0) {
+            this.maxFrameSize = heapMb >= 4096 ? 1024 * 1024 : 65536;
         }
 
         // 最大 Keep-Alive 请求数：内存充足时放宽长连接复用次数，
@@ -810,6 +978,7 @@ public class ServerSetting {
      */
     public void setMaxPendingWriteBytes(long maxPendingWriteBytes) {
         this.maxPendingWriteBytes = maxPendingWriteBytes;
+        this.autoConfigExplicit |= EXPLICIT_MAX_PENDING_WRITE;
     }
 
     /**

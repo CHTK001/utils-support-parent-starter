@@ -351,6 +351,84 @@ public class ServerMetrics {
     }
 
     /**
+     * 获取自启动以来的平均 QPS（请求数 / 运行时长秒）。
+     *
+     * <p>这是累计平均，不是近窗速率；近窗速率看
+     * {@code BenchmarkReportServerFilter} 的窗口 QPS。无请求时返回 0。</p>
+     *
+     * @return 平均 QPS
+     */
+    public double getAverageQps() {
+        long uptimeMillis = getUptime();
+        long total = getTotalRequests();
+        if (uptimeMillis <= 0 || total <= 0) {
+            return 0;
+        }
+        return total * 1000.0d / uptimeMillis;
+    }
+
+    /**
+     * 获取错误率（错误数 / 请求总数），无请求时返回 0。
+     *
+     * @return 0~1 的错误率
+     */
+    public double getErrorRate() {
+        long total = getTotalRequests();
+        if (total <= 0) {
+            return 0;
+        }
+        return (double) Math.min(getErrorCount(), total) / total;
+    }
+
+    /**
+     * 获取成功率（1 - 错误率），无请求时返回 1（尚未失败）。
+     *
+     * @return 0~1 的成功率
+     */
+    public double getSuccessRate() {
+        return getTotalRequests() <= 0 ? 1.0d : 1.0d - getErrorRate();
+    }
+
+    /**
+     * 获取连接拒绝率（被上限拒绝的连接数 / 累计接受连接数），无连接时返回 0。
+     *
+     * @return 0~1 的拒绝率
+     */
+    public double getConnectionRejectRate() {
+        long total = getTotalConnections();
+        if (total <= 0) {
+            return 0;
+        }
+        return (double) Math.min(getRejectedConnections(), total) / total;
+    }
+
+    /**
+     * 获取指定分位延迟（毫秒），基于现有延迟桶的桶上界保守估计。
+     *
+     * <p>桶上界为 1/5/10/50/100/500/1000/5000ms 加溢出桶；
+     * 返回命中桶上界（溢出时返回 5000），只用于趋势与告警阈值，不作精确分位。</p>
+     *
+     * @param quantile 分位，0~1（越界自动钳制）
+     * @return 分位延迟毫秒，无样本时返回 0
+     */
+    public double getLatencyQuantileMillis(double quantile) {
+        long count = latencyCount.sum();
+        if (count <= 0) {
+            return 0;
+        }
+        double q = Math.max(0.0d, Math.min(1.0d, quantile));
+        long rank = Math.max(1, (long) Math.ceil(q * count));
+        long cumulative = 0;
+        for (int i = 0; i < LATENCY_BUCKETS.length; i++) {
+            cumulative += latencyBuckets[i].sum();
+            if (cumulative >= rank) {
+                return LATENCY_BUCKETS[i];
+            }
+        }
+        return LATENCY_BUCKETS[LATENCY_BUCKETS.length - 1];
+    }
+
+    /**
      * 获取最近一次错误的时间戳。
      *
      * @return 错误时间戳，无错误时返回 0

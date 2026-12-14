@@ -1,6 +1,5 @@
 package com.chua.common.support.spi.definition;
 
-import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.converter.Converter;
 import com.chua.common.support.function.NameAware;
 import com.chua.common.support.spi.autowire.ServiceAutowire;
@@ -13,12 +12,8 @@ import lombok.extern.slf4j.Slf4j;
 import java.lang.reflect.Constructor;
 import java.net.URL;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 
 /**
@@ -44,16 +39,6 @@ public class ServiceDefinition implements Comparable<ServiceDefinition> {
      * 服务实现类。
      */
     protected Class<?> implClass;
-
-    /**
-     * 服务实现类的父子类型集合，用于快速判断类型兼容性。
-     */
-    private Set<Class<?>> subType;
-
-    /**
-     * 子类型集合是否已初始化。
-     */
-    private volatile boolean subTypeInitialized = false;
 
     /**
      * 服务描述信息。
@@ -144,11 +129,10 @@ public class ServiceDefinition implements Comparable<ServiceDefinition> {
     private Class<?> finderType;
 
     /**
-     * 触发异常时保存的调用栈信息。
-     * <p>历史上会在实例化失败时自动捕获当前线程栈；因 {@link #ex} 已携带完整异常栈，
-     * 且全量线程栈会随失败定义永久滞留，现已不再自动填充，仅保留读写接口供外部按需设置。</p>
+     * 触发异常时保存的调用栈信息（已删字段，保留空实现兼容）。
+     * <p>全量线程栈会随失败定义永久滞留内存；异常本身已携带栈，外部按需设置也不再保留。</p>
      */
-    private StackTraceElement[] stack;
+    private transient StackTraceElement[] stack = null;
 
     /**
      * 创建一个已经初始化完成且绑定了实例对象的服务定义。
@@ -172,14 +156,13 @@ public class ServiceDefinition implements Comparable<ServiceDefinition> {
     }
 
     /**
-     * 设置服务实现类，并重置其子类型缓存。
+     * 设置服务实现类。
      *
      * @param implClass 服务实现类
      */
     public void setImplClass(Class<?> implClass) {
         this.implClass = implClass;
-        this.subTypeInitialized = false;
-        this.subType = null;
+        this.constructorCache = null;
     }
 
     /**
@@ -514,28 +497,6 @@ public class ServiceDefinition implements Comparable<ServiceDefinition> {
     }
 
     /**
-     * 获取实现类的所有父子类型集合，首次访问时进行懒加载。
-     *
-     * @return 实现类相关的类型集合
-     */
-    private Set<Class<?>> getSubType() {
-        if (!subTypeInitialized) {
-            synchronized (this) {
-                if (!subTypeInitialized) {
-                    if (null == implClass) {
-                        this.subType = Collections.emptySet();
-                    } else {
-                        this.subType = Wraps.set(ClassUtils.getAllType(implClass));
-                        this.subType.add(implClass);
-                    }
-                    this.subTypeInitialized = true;
-                }
-            }
-        }
-        return subType;
-    }
-
-    /**
      * 是否启用构造器缓存，默认开启。
      */
     private static final boolean ENABLE_CONSTRUCTOR_CACHE =
@@ -547,8 +508,13 @@ public class ServiceDefinition implements Comparable<ServiceDefinition> {
      * 避免每次实例化都重新遍历 {@code getDeclaredConstructors()}。
      * key 为参数类型列表（{@code Arrays.asList} 的值等价语义）；
      * 未匹配到构造器时不缓存，交由后续兜底逻辑处理。</p>
+     *
+     * <p>惰性分配：只给真正发生过「带参精确匹配」的定义建表。绝大多数 SPI 定义
+     * 走无参 {@link #getObj} 路径，不再为空表支付 ConcurrentHashMap 的桶数组与锁对象，
+     * 也避免每个 ServiceDefinition 都带一张 8 容量的空表常驻。字段为 volatile：
+     * CAS 失败者直接丢弃自己新建的表，避免并发下互相覆盖已写入的条目。</p>
      */
-    private final Map<List<Class<?>>, Constructor<?>> constructorCache = new ConcurrentHashMap<>(8);
+    private volatile java.util.Map<List<Class<?>>, Constructor<?>> constructorCache;
 
     /**
      * 按实参类型查找精确匹配的构造器（带缓存，受 {@link #ENABLE_CONSTRUCTOR_CACHE} 控制）。
@@ -560,14 +526,27 @@ public class ServiceDefinition implements Comparable<ServiceDefinition> {
         if (!ENABLE_CONSTRUCTOR_CACHE) {
             return ClassUtils.getConstructor(implClass, argTypes);
         }
+        java.util.Map<List<Class<?>>, Constructor<?>> cache = this.constructorCache;
         List<Class<?>> key = Arrays.asList(argTypes);
-        Constructor<?> cached = constructorCache.get(key);
-        if (null != cached) {
-            return cached;
+        if (null != cache) {
+            Constructor<?> cached = cache.get(key);
+            if (null != cached) {
+                return cached;
+            }
         }
         Constructor<?> resolved = ClassUtils.getConstructor(implClass, argTypes);
         if (null != resolved) {
-            constructorCache.put(key, resolved);
+            if (null == cache) {
+                cache = new java.util.concurrent.ConcurrentHashMap<>(4);
+                synchronized (this) {
+                    if (this.constructorCache == null) {
+                        this.constructorCache = cache;
+                    } else {
+                        cache = this.constructorCache;
+                    }
+                }
+            }
+            cache.put(key, resolved);
         }
         return resolved;
     }

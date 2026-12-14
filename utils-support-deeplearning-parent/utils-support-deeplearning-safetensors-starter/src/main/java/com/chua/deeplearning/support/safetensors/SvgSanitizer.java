@@ -50,14 +50,14 @@ public final class SvgSanitizer {
      * 可执行或可外联的 URL 协议。
      */
     private static final Pattern SCRIPT_URL = Pattern.compile(
-            "(href|xlink:href|src|from|to|values)\\s*=\\s*(\"|')\\s*(javascript:|data:text/html|vbscript:)",
+            "\\s+(?:href|xlink:href|src|from|to|values)\\s*=\\s*(?:\"[^\"]*(?:javascript:|data:text/html|vbscript:)[^\"]*\"|'[^']*(?:javascript:|data:text/html|vbscript:)[^']*')",
             Pattern.CASE_INSENSITIVE);
 
     /**
      * 指向外部站点的引用（http/https/protocol-relative），避免资源外带与请求伪造。
      */
     private static final Pattern EXTERNAL_URL = Pattern.compile(
-            "(href|xlink:href|src)\\s*=\\s*(\"|')\\s*(https?:)?//",
+            "\\s+(?:href|xlink:href|src)\\s*=\\s*(?:\"\\s*(?:https?:)?//[^\"]*\"|'\\s*(?:https?:)?//[^']*')",
             Pattern.CASE_INSENSITIVE);
 
     /**
@@ -110,10 +110,10 @@ public final class SvgSanitizer {
         text = DANGEROUS_ORPHAN.matcher(text).replaceAll("");
         // 4) 删除内联事件处理器
         text = EVENT_HANDLER.matcher(text).replaceAll("");
-        // 5) 清除可执行协议
-        text = SCRIPT_URL.matcher(text).replaceAll("$1=$2");
-        // 6) 清除外部站点引用
-        text = EXTERNAL_URL.matcher(text).replaceAll("$1=$2");
+        // 5) 整属性删除可执行协议，避免残留惰性脚本字符串
+        text = SCRIPT_URL.matcher(text).replaceAll("");
+        // 6) 整属性删除外部站点引用
+        text = EXTERNAL_URL.matcher(text).replaceAll("");
         // 7) 清除 CSS 表达式与 @import
         text = CSS_EXPRESSION.matcher(text).replaceAll("");
 

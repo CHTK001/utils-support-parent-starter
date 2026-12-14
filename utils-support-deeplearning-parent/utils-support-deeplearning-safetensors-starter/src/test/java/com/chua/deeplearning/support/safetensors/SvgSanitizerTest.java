@@ -68,6 +68,8 @@ class SvgSanitizerTest {
         String out = SvgSanitizer.sanitize(
                 "<svg xmlns=\"x\"><a href=\"javascript:alert(1)\"><path d=\"M0 0\"/></a></svg>");
         assertFalse(out.toLowerCase().contains("javascript:"));
+        assertFalse(out.toLowerCase().contains("href="));
+        assertFalse(out.contains("alert(1)"));
     }
 
     /**
@@ -78,6 +80,7 @@ class SvgSanitizerTest {
         String out = SvgSanitizer.sanitize(
                 "<svg xmlns=\"x\"><image href=\"https://evil.example/a.png\"/><path d=\"M0 0\"/></svg>");
         assertFalse(out.contains("https://evil.example"));
+        assertFalse(out.toLowerCase().contains("href="));
         assertTrue(out.contains("<path"));
     }
 

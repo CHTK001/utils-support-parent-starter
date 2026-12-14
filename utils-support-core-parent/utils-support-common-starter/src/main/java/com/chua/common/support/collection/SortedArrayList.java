@@ -25,6 +25,7 @@ public class SortedArrayList<E> extends ArrayList<E> implements SortedList<E> {
      * @param comparator 用于排序的比较器
      */
     public SortedArrayList(Comparator<? super E> comparator) {
+        super(1);
         this.comparator = comparator;
     }
 

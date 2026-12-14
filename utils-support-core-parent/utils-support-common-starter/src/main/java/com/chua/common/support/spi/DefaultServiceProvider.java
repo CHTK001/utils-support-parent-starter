@@ -25,10 +25,6 @@ import com.chua.common.support.spi.resolver.ServiceResolver;
 import com.chua.common.support.utils.*;
 import com.chua.common.support.value.Value;
 import com.google.common.base.Splitter;
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
-import com.google.common.cache.RemovalCause;
-import com.google.common.cache.RemovalListener;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -86,9 +82,12 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     private final ClassLoader classLoader;
     /**
-     * 自动装配器
+     * 自动装配器：无状态共享单例。
+     * <p>AutoServiceAutowire 只读静态 AUTOWIRES 链与 Spring 探测结果，实例本身不持状态，
+     * 此前每个 provider 都 new 一份纯属常驻开销；且构造还会触发类初始化与 Spring 类探测。
+     * 改为复用 INSTANCE 后属性语义不变（getServiceAutowire 返回同一对象）。</p>
      */
-    private final ServiceAutowire serviceAutowire = new AutoServiceAutowire();
+    private final ServiceAutowire serviceAutowire = AutoServiceAutowire.INSTANCE;
     /**
      * 服务定义映射表
      */
@@ -99,22 +98,26 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     private final Map<String, T> fallbackProxies = new ConcurrentHashMap<>();
     /**
-     * 默认服务定义列表
+     * 默认服务定义（单条失败定义）。
+     * <p>原实现用 SortedList 持有失败的默认定义，实际只取首个能建出的实例；且
+     * {@link #getPriorityServiceDefinitions()} 会把同一条定义再次 addAll 进结果，
+     * 顺序依赖列表排序。改单引用后：失败时只留首条参与 getPriority 排序，
+     * 成功后清掉，不再常驻 SortedArrayList。</p>
      */
-    private final SortedList<ServiceDefinition> defaultDefinitions = new SortedArrayList<>(COMPARATOR);
+    private volatile ServiceDefinition failedDefaultDefinition;
     /**
-     * 默认解析器列表
+     * 默认解析器列表（惰性构建，初始化完成后置空）。
      */
-    private final List<ServiceResolver> defaultResolvers = Wraps.list();
+    private List<ServiceResolver> defaultResolvers;
     /**
-     * 是否已加载默认实现
+     * 初始化是否完成；volatile 保证 initialized=true 对所有线程可见。
      */
-    private final AtomicBoolean hasDefaultAndLoaded = new AtomicBoolean(false);
+    private volatile boolean initialized;
 
     /**
-     * 条件评估器
+     * 条件评估器（无状态共享单例）。
      */
-    private final ConditionEvaluator conditionEvaluator = new ConditionEvaluator();
+    private static final ConditionEvaluator SHARED_EVALUATOR = new ConditionEvaluator();
 
     /**
      * 服务定义查找器
@@ -122,15 +125,15 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
     private final ServiceDefinitionFinder definitionFinder;
 
     /**
-     * 缓存存活扩展实例
-     */
-    /**
-     * 缓存存活扩展实例。
+     * 保活实例表（惰性，二维数组分桶代替 Guava Cache）。
      *
-     * <p><b>到期不 close</b>：调用方可能长期持有取到的实例，到期就 close 会让它在背后被关掉
-     * （表现为"跑一段时间后突然报连接已关闭"）。生命周期交给容器/调用方，这里只做缓存淘汰。</p>
+     * <p>语义：expireAfterAccess 10 分钟、到期只淘汰不 close、getKeepExtension 命中时刷新访问时间。
+     * Guava Cache 每实例都带一组并发结构与调度字段，绝大多数 provider 从不调用 keep 接口却常驻整套缓存；
+     * 改惰性 ConcurrentHashMap 值为 [实例, 最后访问纳秒] 数组，未用过 keep 的 provider 零分配。</p>
+     *
+     * <p>注：check() 只清理已过期条目、不刷新访问时间（与 Guava cleanUp 语义一致）。</p>
      */
-    Cache<String, Value<T>> keepAlive = CacheBuilder.newBuilder().expireAfterAccess(10, TimeUnit.MINUTES).build();
+    private volatile java.util.Map<String, Object[]> keepAlive;
 
     /**
      * 默认实现
@@ -143,7 +146,14 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
     private static volatile ScheduledExecutorService executor;
 
     /**
-     * 创建 默认服务提供者 实例
+     * 创建默认服务提供者实例。
+     *
+     * <p>构造器只存 type/classLoader 与建 finder，不再急切扫 classpath。
+     * 非动态解析器（ServiceLoader/Custom/SamePackage）推迟到首次真正查询时
+     * （{@link #ensureInitialized()}）一次性完成；Spring/OSGi/script 等动态解析器
+     * 在 finder.setDynamicResolvers 时同步登记可见。Void 与历史直接 new 后立即
+     * 调 afterPropertiesSet 的路径都走同一确保逻辑，重复调用幂等。</p>
+     *
      * @param type 类型
      * @param classLoader 类加载
      */
@@ -151,8 +161,87 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
         this.type = type;
         this.classLoader = classLoader;
         this.definitionFinder = new ServiceDefinitionFinder(definitions, serviceAutowire);
-        afterPropertiesSet();
-        definitionFinder.setDynamicResolvers(Collections.unmodifiableList(defaultResolvers), type, classLoader);
+        if (Void.class == type) {
+            initialized = true;
+            return;
+        }
+        definitionFinder.setDynamicResolvers(buildDefaultResolvers(), type, classLoader);
+    }
+
+    /**
+     * 构建默认解析器列表（仅构造期一次性）。
+     */
+    private List<ServiceResolver> buildDefaultResolvers() {
+        List<ServiceResolver> resolvers = Wraps.list(6);
+        resolvers.add(new ServiceLoaderServiceResolver());
+        resolvers.add(new CustomServiceResolver());
+        resolvers.add(new SamePackageServiceResolver());
+        ClassUtils.isPresent("com.chua.extension.support.spi.resolver.ScriptLoaderServiceResolver",
+                             ServiceResolver.class, resolvers::add);
+        ClassUtils.isPresent("com.chua.spring.support.configuration.spi.SpringServiceResolver", ServiceResolver.class,
+                             resolvers::add);
+        ClassUtils.isPresent("com.chua.common.support.spi.resolver.OsgiServiceResolver", ServiceResolver.class,
+                             resolvers::add);
+        return resolvers;
+    }
+
+    /**
+     * 确保非动态静态发现完成（幂等、双检）。
+     * <p>首次查询触发：逐个非动态 resolver resolve 后 registerDefinition。
+     * 动态 resolver 不在此解析（仍由 finder 按需实时解析，语义不变）。
+     * 初始化期间的 register() 竞争由 registerDefinition 的 synchronized(list) 与
+     * ConcurrentHashMap 保证；重复条目仍按原行为追加（不做额外去重）。</p>
+     */
+    private void ensureInitialized() {
+        if (initialized) {
+            return;
+        }
+        if (Void.class == type) {
+            initialized = true;
+            return;
+        }
+        synchronized (this) {
+            if (initialized) {
+                return;
+            }
+            List<ServiceResolver> resolvers = definitionFinder.dynamicResolversSnapshot();
+            if (resolvers != null) {
+                for (ServiceResolver resolver : resolvers) {
+                    if (resolver.isDynamic()) {
+                        continue;
+                    }
+                    List<ServiceDefinition> resolved = resolver.resolve(type, classLoader);
+                    if (resolved != null && !resolved.isEmpty()) {
+                        registerDefinition(resolved);
+                    }
+                }
+            }
+            initialized = true;
+        }
+    }
+
+    /**
+     * 惰性取保活表。
+     */
+    private java.util.Map<String, Object[]> keepAliveTable() {
+        java.util.Map<String, Object[]> table = this.keepAlive;
+        if (table == null) {
+            synchronized (this) {
+                table = this.keepAlive;
+                if (table == null) {
+                    table = new ConcurrentHashMap<>(8);
+                    this.keepAlive = table;
+                }
+            }
+        }
+        return table;
+    }
+
+    /**
+     * 保活条目是否过期（10 分钟未访问）。
+     */
+    private boolean keepExpired(Object[] entry) {
+        return entry == null || System.nanoTime() - (Long) entry[1] > TimeUnit.MINUTES.toNanos(10);
     }
 
     /**
@@ -394,28 +483,32 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public T getKeepExtension(String uid, String name, Object... args) {
+        ensureInitialized();
         ServiceDefinition current = StringUtils.isEmpty(name) ? singleDefinition()
                 : definitionFinder.getServiceDefinition(name, args);
+        java.util.Map<String, Object[]> table = keepAliveTable();
         if (isFrameworkManaged(current)) {
-            keepAlive.invalidate(uid);
+            table.remove(uid);
             return (T) current.getObj();
         }
         if (current == null || current == ServiceDefinitionFinder.DEFAULT_DEFINITION) {
-            keepAlive.invalidate(uid);
+            table.remove(uid);
             return getNewExtension(name, args);
         }
-        Value<T> ifPresent = keepAlive.getIfPresent(uid);
-        if (null != ifPresent) {
-            T value = ifPresent.getValue();
-            keepAlive.put(uid, ifPresent);
-            return value;
+        Object[] hit = table.get(uid);
+        if (hit != null && !keepExpired(hit)) {
+            hit[1] = System.nanoTime();
+            return (T) hit[0];
+        }
+        if (hit != null) {
+            table.remove(uid, hit);
         }
         T newExtension = newExtension(current, args);
         if (newExtension == null) {
             return getDefaultImpl(args);
         }
         checkDaemon();
-        keepAlive.put(uid, Value.of(newExtension));
+        table.put(uid, new Object[]{newExtension, System.nanoTime()});
         return newExtension;
     }
 
@@ -443,13 +536,16 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public void closeKeepExtension(String uid) {
-        Value<T> tValue = keepAlive.getIfPresent(uid);
-        if (null != tValue) {
-            T value = tValue.getValue();
+        java.util.Map<String, Object[]> table = this.keepAlive;
+        if (table == null) {
+            return;
+        }
+        Object[] entry = table.remove(uid);
+        if (entry != null) {
+            Object value = entry[0];
             if (value instanceof AutoCloseable) {
                 IoUtils.closeQuietly((AutoCloseable) value);
             }
-            keepAlive.invalidate(uid);
         }
     }
 
