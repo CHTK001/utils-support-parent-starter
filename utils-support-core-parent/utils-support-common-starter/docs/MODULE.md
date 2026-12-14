@@ -22,12 +22,12 @@
 
 ## 4. 任务：已完成
 
-- 暂无
+- ~~Server 自动配置按传输家族细化（socket 缓冲统一解析）~~（2026-12-14，证据：ServerSetting.resolveSoRcvBuf/resolveSoSndBuf；VertxTcpServer/VertxTcpProxyServer/VertxHttpProxyServer/NettyHttpServer 接入；ServerAutoConfigChecks 57/57；NIO 同口径冒烟 132764/149753 QPS errors=0）
+- ~~Server QoS 派生指标~~（2026-12-14，证据：ServerMetrics.getAverageQps/getErrorRate/getSuccessRate/getConnectionRejectRate/getLatencyQuantileMillis；/metrics 新增 server_requests_average_qps 等 gauge；ServerAutoConfigChecks 派生率断言 PASS）
 
 ## 5. 任务：进行中
 
-- Server 自动配置按传输家族细化（2026-12-14 开始；下一步：审计 NIO/AIO/JDK/Netty/Vert.x 对 eventLoops、socket 缓冲与虚拟线程的消费差异，只改未显式字段映射并做同口径对照）
-- Server QoS 派生指标验收补强（2026-12-14 开始；下一步：用真实 NIO 请求验证平均 QPS、错误率与 p50/p99 的读取口径）
+- Server 自动配置按传输家族细化（2026-12-14 开始；已完成 socket 缓冲统一解析，下一步：核对 Vert.x eventLoops 与 Netty worker 的家族差异及显式覆盖）
 
 ## 6. 任务：未完成
 

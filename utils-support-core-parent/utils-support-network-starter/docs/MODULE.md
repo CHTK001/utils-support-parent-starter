@@ -22,12 +22,16 @@
 
 ## 4. 任务：已完成
 
-- 暂无
+- ~~VertxWebSocketServer 端口回写与二进制回帧~~（2026-12-12，证据：54111753e；WsVertxFixProbe 7/7）
+- ~~VertxWebSocketServer @OnMessage 参数注册期预解析~~（2026-12-12，证据：f2ce11a48；WsVertxOnMessageProbe 三参回执 PASS）
+- ~~VertxWebSocketServer @OnOpen/@OnClose 回调快照缓存~~（2026-12-14，证据：ecda0d1ef；已入库）
+- ~~VertxWebSocketServer 二进制帧按字节切主题~~（2026-12-14，证据：67986a4f4；已入库）
+- ~~socket 缓冲自动值接入 Vert.x/Netty~~（2026-12-14，证据：resolveSoRcvBuf/resolveSoSndBuf；VertxTcpServer/VertxTcpProxyServer/VertxHttpProxyServer/NettyHttpServer；NIO 同口径冒烟 errors=0）
 
 ## 5. 任务：进行中
 
-- Server 自动配置按传输家族细化（2026-12-14 开始；下一步：核对 Vert.x/Netty 对 eventLoops、socket 缓冲的消费，未显式字段才映射自动值）
-- VertxWebSocketServer 热路径二次审计（2026-12-14 开始；已完成端口回写/二进制回帧/@OnMessage 预解析/@OnOpen 缓存/二进制切主题，待核对剩余整帧分配与 publish 扇出）
+- Server 自动配置按传输家族细化（2026-12-14 开始；已完成 socket 缓冲统一解析，下一步：核对 Vert.x eventLoops 与 Netty worker 的家族差异）
+- VertxWebSocketServer 热路径二次审计（2026-12-14 开始；端口回写/二进制回帧/@OnMessage 预解析/@OnOpen 缓存/二进制切主题已完成，待核对剩余整帧分配与 publish 扇出）
 
 ## 6. 任务：未完成
 
