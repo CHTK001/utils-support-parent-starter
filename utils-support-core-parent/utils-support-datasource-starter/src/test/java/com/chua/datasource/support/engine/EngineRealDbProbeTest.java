@@ -52,6 +52,8 @@ class EngineRealDbProbeTest {
     private EngineDataSource<DataSource> jdbc(String name, String url) {
         HikariConfig cfg = new HikariConfig();
         cfg.setJdbcUrl(url);
+        cfg.setUsername("root");
+        cfg.setPassword("EngineTest@200");
         cfg.setDriverClassName("com.mysql.cj.jdbc.Driver");
         cfg.setMaximumPoolSize(2);
         HikariDataSource pool = new HikariDataSource(cfg);

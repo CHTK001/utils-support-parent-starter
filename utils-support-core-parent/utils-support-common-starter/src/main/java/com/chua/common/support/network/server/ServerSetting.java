@@ -579,6 +579,38 @@ public class ServerSetting {
     }
 
     /**
+     * 解析工作线程池大小（供 Vert.x workerPool 等消费方统一取口径）。
+     *
+     * <p>显式设置的 {@link #workerThreads} 原样生效，不再被各实现的
+     * {@code Math.max(getWorkerThreads(), cpus*4)} 静默抬高；未显式时取
+     * {@code max(getWorkerThreads(), cpus*4)}，与 autoConfig 的 worker 公式同口径，
+     * 保证不调 autoConfig 的宿主也拿到足量 worker。</p>
+     *
+     * @return worker 池大小，恒至少为 1
+     */
+    public int resolveWorkerThreads() {
+        int configured = (autoConfigExplicit & EXPLICIT_WORKERS) != 0 ? workerThreads : 0;
+        if (configured > 0) {
+            return configured;
+        }
+        // 未显式（含显式设 0/负数）：回落自动公式，但不低于当前字段值
+        return Math.max(workerThreads, Runtime.getRuntime().availableProcessors() * 4);
+    }
+
+    /**
+     * 解析 Boss/accept 线程数（供 Netty 等框架实现统一取口径）。
+     *
+     * <p>显式 {@link #bossThreads} 直接生效；未显式时直接读字段（字段默认即
+     * {@code max(1, cpus)}，autoConfig 已按 Windows=1、Unix 封顶 4 写回该字段），
+     * 避免这里再算一遍与 autoConfig 不一致的公式。</p>
+     *
+     * @return Boss 线程数，恒至少为 1
+     */
+    public int resolveBossThreads() {
+        return Math.max(1, bossThreads);
+    }
+
+    /**
      * 按堆内存与操作系统计算最大连接数。
      *
      * <p>分级依据是「每连接常驻内存」：空闲连接不分配读写缓冲（各实现已改为懒分配），

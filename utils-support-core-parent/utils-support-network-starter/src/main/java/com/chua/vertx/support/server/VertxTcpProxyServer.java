@@ -95,8 +95,7 @@ public class VertxTcpProxyServer extends AbstractServer {
         try {
             var opts = new VertxOptions()
                     .setEventLoopPoolSize(setting.resolveEventLoops())
-                    .setWorkerPoolSize(Math.max(setting.getWorkerThreads(),
-                            Runtime.getRuntime().availableProcessors() * 4))
+                    .setWorkerPoolSize(setting.resolveWorkerThreads())
                     .setPreferNativeTransport(true);
             vertx = Vertx.vertx(opts);
             netClient = vertx.createNetClient(new NetClientOptions()

@@ -75,7 +75,7 @@ public class VertxWebSocketServer extends AbstractServer {
         // 事件循环数提到 CPU 核数:WebSocket 帧解析/回显都在事件循环执行,
  // bossthreads 默认 1 会让单事件循环成为高并发吞吐瓶颈
         int eventLoopPoolSize = setting.resolveEventLoops();
-        int workerPoolSize = Math.max(setting.getWorkerThreads(), Runtime.getRuntime().availableProcessors() * 4);
+        int workerPoolSize = setting.resolveWorkerThreads();
 
         var opts = new VertxOptions()
                 .setEventLoopPoolSize(eventLoopPoolSize)

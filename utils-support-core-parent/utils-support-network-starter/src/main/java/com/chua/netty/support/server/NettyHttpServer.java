@@ -57,10 +57,8 @@ public class NettyHttpServer extends AbstractServer {
     protected void doStart() {
         rejectStreamEncryption("Netty HTTP 当前未接 TLS；请前置 TLS 终止或改用支持 ServerSetting#ssl 的实现");
         epoll = !isWindows() && epollAvailable();
-        int workers = setting.getEventLoops() > 0
-                ? setting.getEventLoops()
-                : Math.max(2, Runtime.getRuntime().availableProcessors());
-        boss = newEventLoopGroup(Math.max(1, setting.getBossThreads()), epoll);
+        int workers = setting.resolveEventLoops();
+        boss = newEventLoopGroup(setting.resolveBossThreads(), epoll);
         worker = newEventLoopGroup(workers, epoll);
         executor = Executors.newVirtualThreadPerTaskExecutor();
 

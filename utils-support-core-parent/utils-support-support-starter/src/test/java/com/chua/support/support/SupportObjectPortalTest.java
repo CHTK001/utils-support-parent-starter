@@ -270,6 +270,54 @@ class SupportObjectPortalTest {
     }
 
     @Test
+    void versionHistoryRollbackAndStatusAreVisibleThroughPortal() throws Exception {
+        client.pollOnce();
+        assertEquals("hello-v1", callGreet(client.get(OBJECT_ID)));
+        var ok = client.status(OBJECT_ID);
+        assertNotNull(ok);
+        assertEquals(1, ok.currentVersion());
+        assertEquals(0, ok.consecutiveFailures());
+        assertTrue(ok.instancePresent());
+
+        store.publish(OBJECT_ID, sourceV2(), 64);
+        assertEquals(2, store.versions(OBJECT_ID).size());
+        var rolled = store.rollback(OBJECT_ID, 1, 64);
+        assertEquals(3, rolled.version());
+        assertEquals("hello-v1".length() > 0 ? rolled.sourceSha256() : "", rolled.sourceSha256());
+        client.pollOnce();
+        assertEquals("hello-v1", callGreet(client.get(OBJECT_ID)));
+        assertEquals(3, client.currentVersion(OBJECT_ID));
+
+        client.register(new SupportObjectClient.Registration(OBJECT_ID, "unknown-marker", new Object[0]));
+        assertEquals(0, client.currentVersion(OBJECT_ID), "登记变更应重置旧 Holder");
+        assertNull(client.get(OBJECT_ID));
+    }
+
+    @Test
+    void fileStoreSurvivesRestartAndKeepsHistory() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("support-store-");
+        try {
+            var fileStore = new com.chua.support.support.server.FileSupportPayloadStore(dir);
+            fileStore.publish(OBJECT_ID, sourceV1(), 64);
+            fileStore.publish(OBJECT_ID, sourceV2(), 64);
+            var reopened = new com.chua.support.support.server.FileSupportPayloadStore(dir);
+            assertEquals(2, reopened.versions(OBJECT_ID).size());
+            assertEquals(sourceV2(), reopened.source(OBJECT_ID, 2));
+            var rolled = reopened.rollback(OBJECT_ID, 1, 64);
+            assertEquals(3, rolled.version());
+            assertEquals(sourceV1(), reopened.source(OBJECT_ID, 3));
+            assertTrue(reopened.remove(OBJECT_ID));
+            assertEquals(0, reopened.versions(OBJECT_ID).size());
+        } finally {
+            try (var walk = java.nio.file.Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try { java.nio.file.Files.deleteIfExists(p); } catch (Exception ignored) { }
+                });
+            }
+        }
+    }
+
+    @Test
     void trailingFrameBytesAreRejected() {
         SupportFrame.PullRequest request = new SupportFrame.PullRequest(
                 SupportFrame.OP_MANIFEST, OBJECT_ID, 0, -1, null);

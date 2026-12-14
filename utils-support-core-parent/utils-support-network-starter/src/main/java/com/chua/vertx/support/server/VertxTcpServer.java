@@ -101,8 +101,7 @@ public class VertxTcpServer extends AbstractServer implements com.chua.common.su
         try {
             var opts = new VertxOptions()
                     .setEventLoopPoolSize(setting.resolveEventLoops())
-                    .setWorkerPoolSize(Math.max(setting.getWorkerThreads(),
-                            Runtime.getRuntime().availableProcessors() * 4))
+                    .setWorkerPoolSize(setting.resolveWorkerThreads())
                     .setPreferNativeTransport(true);
             vertx = Vertx.vertx(opts);
             workerPool = ThreadUtils.newVirtualThreadPerTaskExecutor();
