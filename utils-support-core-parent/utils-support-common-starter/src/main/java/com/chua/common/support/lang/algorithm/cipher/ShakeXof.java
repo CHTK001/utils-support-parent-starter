@@ -24,19 +24,11 @@ final class ShakeXof {
     };
 
     private static final int[] ROTATION_OFFSETS = {
-            0, 1, 62, 28, 27,
-            36, 44, 6, 55, 20,
-            3, 10, 43, 25, 39,
-            41, 45, 15, 21, 8,
-            18, 2, 61, 56, 14
-    };
-
-    private static final int[] PI_POSITIONS = {
-            10, 7, 11, 17, 18,
-            3, 5, 16, 8, 21,
-            24, 4, 15, 23, 19,
-            13, 12, 2, 20, 14,
-            22, 9, 6, 1
+            0, 36, 3, 41, 18,
+            1, 44, 10, 45, 2,
+            62, 6, 43, 15, 61,
+            28, 55, 25, 21, 56,
+            27, 20, 39, 8, 14
     };
 
     private ShakeXof() {
@@ -117,6 +109,7 @@ final class ShakeXof {
 
     private static void keccakF(long[] state) {
         long[] bc = new long[5];
+        long[] combined = new long[25];
         for (int round = 0; round < 24; round++) {
             for (int x = 0; x < 5; x++) {
                 bc[x] = state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20];
@@ -127,13 +120,14 @@ final class ShakeXof {
                     state[y + x] ^= t;
                 }
             }
-            long t = state[1];
-            for (int i = 0; i < 24; i++) {
-                int j = PI_POSITIONS[i];
-                long tmp = state[j];
-                state[j] = rotateLeft(t, ROTATION_OFFSETS[i]);
-                t = tmp;
+            for (int y = 0; y < 5; y++) {
+                for (int x = 0; x < 5; x++) {
+                    int lane = x + 5 * y;
+                    int rotatedLane = y + 5 * ((2 * x + 3 * y) % 5);
+                    combined[rotatedLane] = rotateLeft(state[lane], ROTATION_OFFSETS[lane]);
+                }
             }
+            System.arraycopy(combined, 0, state, 0, 25);
             for (int y = 0; y < 25; y += 5) {
                 for (int x = 0; x < 5; x++) {
                     bc[x] = state[y + x];
