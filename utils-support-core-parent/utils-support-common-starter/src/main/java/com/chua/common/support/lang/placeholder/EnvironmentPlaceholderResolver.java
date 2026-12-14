@@ -123,23 +123,45 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
         if (expression.startsWith("#{") && expression.endsWith("}")) {
             return ExpressionResolvers.resolve(expression, null, Map.of());
         }
-        // 2) 去掉 ${} 包裹后交 PlaceholderSupport：函数/三元/数组与普通键
+        // 2) 去掉包裹后交 PlaceholderSupport：函数/三元/数组与普通键
+        //    前后缀取 support 配置（自定义前缀场景与 resolveText 同口径，不再硬编码 ${ }）
+        String prefix = support.getPlaceholderPrefix();
+        String suffix = support.getPlaceholderSuffix();
         String inner = expression;
-        if (expression.startsWith("${") && expression.endsWith("}")) {
-            inner = expression.substring(2, expression.length() - 1);
+        if (prefix != null && suffix != null
+                && expression.startsWith(prefix) && expression.endsWith(suffix)
+                && expression.length() >= prefix.length() + suffix.length()) {
+            inner = expression.substring(prefix.length(), expression.length() - suffix.length());
         }
         String bySupport = support.resolvePlaceholder(inner);
         if (bySupport != null) {
             return expandValue(bySupport);
         }
-        // 3) ${key:default} 结构：环境取值，缺失回落默认值
-        PlaceholderSupport.ParsedExpression parsed = PlaceholderSupport.parseExpression(expression);
-        String value = environment.getProperty(parsed.key());
+        // 3) key:default 结构：按 support 分隔符拆 inner（自定义前缀时默认正则 ${...} 拆不到，
+        //    故先走配置分隔符，未命中再回落默认结构原语）
+        String separator = support.getValueSeparator();
+        String keyPart = inner;
+        String defaultPart = null;
+        if (separator != null && !separator.isEmpty()) {
+            int idx = inner.indexOf(separator);
+            if (idx > 0) {
+                keyPart = inner.substring(0, idx);
+                defaultPart = inner.substring(idx + separator.length());
+            }
+        }
+        if (defaultPart == null) {
+            PlaceholderSupport.ParsedExpression parsed = PlaceholderSupport.parseExpression(expression);
+            if (parsed.defaultValue() != null) {
+                keyPart = parsed.key();
+                defaultPart = parsed.defaultValue();
+            }
+        }
+        String value = environment.getProperty(keyPart);
         if (value != null) {
             return expandValue(value);
         }
-        if (parsed.defaultValue() != null) {
-            return expandValue(parsed.defaultValue());
+        if (defaultPart != null) {
+            return expandValue(defaultPart);
         }
         // 4) 裸键直查
         return expandValue(environment.getProperty(inner));

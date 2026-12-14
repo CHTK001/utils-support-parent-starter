@@ -309,6 +309,14 @@ class EnvironmentPlaceholderPortalTest {
         custom.getSupport().setPlaceholderSuffix("}");
         assertEquals("9090", custom.resolvePlaceholder("${server.port:8080}"),
                 "默认前缀单表达式保持不变（回归锚）");
+        // 非默认前缀（如 #{...} 风格用 ${} 之外）：resolvePlaceholder 与 resolveText 同口径
+        EnvironmentPlaceholderResolver bracket = portal(env());
+        bracket.getSupport().setPlaceholderPrefix("[[");
+        bracket.getSupport().setPlaceholderSuffix("]]");
+        assertEquals("9090", bracket.resolvePlaceholder("[[server.port:8080]]"),
+                "自定义前后缀单表达式须剥自定义包裹求值");
+        assertEquals("p=9090", bracket.resolveText("p=[[server.port:8080]]"),
+                "自定义前后缀文本须展开（carrier 透传已锁，此处与单表达式对齐）");
 
         // 未解析三路口径：单表达式回 null、文本默认抛异常、忽略开启后保留原样
         EnvironmentPlaceholderResolver fresh = portal(env());
