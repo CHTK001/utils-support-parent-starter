@@ -35,7 +35,7 @@
 | 维度 | 是 | 不是 |
 | --- | --- | --- |
 | 角色 | common-starter `lang.algorithm.cipher` 下 8 个 SPI 接口的 **BouncyCastle 实现** | 不定义 SPI 接口——接口与 `CipherFlow` / `HpkeFlow` 门面都在 `utils-support-common-starter` |
-| 算法 | SM2、SM4（国密）、RSA（2048/4096 位，含私钥派公钥）、ECIES、HPKE（RFC 9180 base 模式）、Twofish、Noekeon、3DES | 不含 AES / DES（走 `jdk` 提供者）；不含 SM3 摘要；Ed25519 / Ed448 / ECDSA 的签名与派公钥实现落在 common-starter 的 JDK 实现，本模块只提供 BC 运行时依赖供 `SHAKEDigest` 扩展输出（Ed448 钳制需 114 字节、SHAKE 任意长度输出，JDK 固定 64 字节不足） |
+| 算法 | SM2、SM4（国密）、RSA（2048/4096 位，含私钥派公钥）、ECIES、HPKE（RFC 9180 base 模式）、Twofish、Noekeon、3DES | 不含 AES / DES（走 `jdk` 提供者）；不含 SM3 摘要；Ed25519 / Ed448 / ECDSA 的签名与派公钥实现落在 common-starter 的 JDK 实现，Ed448 钳制与 SHAKE 任意长度输出走 common 原生 `ShakeXof`，本模块只提供 BC 算法实现 |
 | 形态 | 纯 SPI 扩展 jar：8 个实现类 + 8 份 `META-INF/extensions` 注册 + GraalVM native-image 配置 | 不是 Spring Boot Starter：无自动配置类、无配置属性、无 Web 端点 |
 | 依赖 | 仅 `utils-support-common-starter` + `org.bouncycastle:bcpkix-jdk18on` | 不依赖 Spring、不依赖任何上层业务 starter |
 
@@ -68,7 +68,7 @@
 | Twofish 对称加密 | `TwofishSymmetricCipher.create("bc")` | `BcTwofishSymmetricCipher`：`Twofish/CBC/PKCS7Padding`，随机 16 字节 IV 前置，密钥 16/24/32 字节 |
 | Noekeon 对称加密 | `NoekeonSymmetricCipher.create("bc")` | `BcNoekeonSymmetricCipher`：`Noekeon/ECB/PKCS7Padding`，密钥固定 16 字节 |
 | 3DES 对称加密 | `DesedeSymmetricCipher.create("bc")` | `BcDesedeSymmetricCipher`：`DESede/CBC/PKCS7Padding`，密钥 24 字节，8 字节 IV 前置 |
-| 按算法名统一入口 | `CipherFlow.of("sm2").provider("bc").sm2()` | 门面默认提供者即 `bc`；`resolve()` 支持 aes / des / rsa / sm2 / sm4 / ecies / hpke / ed25519 / ed448 / ecdsa / chacha20 / chacha20-poly1305 / blowfish / pbkdf2 / twofish / noekeon / desede(3des)；Ed25519 / Ed448 / ECDSA / ChaCha20 / Blowfish / PBKDF2 固定走 JDK 提供者，Ed448 派生另需类路径含 BC 的 `SHAKEDigest` |
+| 按算法名统一入口 | `CipherFlow.of("sm2").provider("bc").sm2()` | 门面默认提供者即 `bc`；`resolve()` 支持 aes / des / rsa / sm2 / sm4 / ecies / hpke / ed25519 / ed448 / ecdsa / chacha20 / chacha20-poly1305 / blowfish / pbkdf2 / twofish / noekeon / desede(3des)；Ed25519 / Ed448 / ECDSA / ChaCha20 / Blowfish / PBKDF2 固定走 JDK 提供者，Ed448 派生与 SHAKE 任意长度输出走 common 原生 `ShakeXof`（不依赖本模块） |
 
 ### 2.1 接口方法（本模块实现的方法集）
 
