@@ -1,0 +1,55 @@
+package com.chua.valkey.support;
+
+import com.chua.common.support.lang.datasource.engine.Engine;
+import com.chua.common.support.lang.datasource.kv.KvEngine;
+import com.chua.common.support.spi.ServiceProvider;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Valkey 门户测试（无服务端契约部分）：SPI 注册与 Client 构造。
+ *
+ * <p>门户口径：调用方只经 {@code Engine.create / ServiceProvider.of(KvEngine.class)}
+ * 取实现；真实读写在 {@code ValkeyRealProbeTest}（系统属性门控）。</p>
+ */
+class ValkeyPortalTest {
+
+    @Test
+    void spiResolvesValkeyEngineAndKv() {
+        Engine engine = Engine.create("valkey");
+        assertNotNull(engine, "valkey Engine 必须已注册");
+        assertEquals("ValkeyEngine", engine.getClass().getSimpleName());
+
+        KvEngine kv = ServiceProvider.of(KvEngine.class).getExtension("valkey");
+        assertNotNull(kv, "valkey KvEngine 必须已注册");
+        assertEquals("ValkeyClient", kv.getClass().getSimpleName());
+    }
+
+    @Test
+    void clientConstructorsDoNotThrow() {
+        // 构造只建连接池配置，不发起连接（懒连接），故无服务端时构造也应成功
+        assertNotNull(new com.chua.valkey.support.client.ValkeyClient("redis://127.0.0.1:6399"));
+        assertNotNull(new com.chua.valkey.support.client.ValkeyClient("redis://127.0.0.1:6399", "secret"));
+    }
+
+    @Test
+    void engineDeclaresNoSharding() {
+        Engine engine = Engine.create("valkey");
+        assertNotNull(engine);
+        assertFalse(engine.supportsSharding(), "Valkey 引擎未实现分表");
+        assertThrowsUnsupported(engine);
+    }
+
+    private void assertThrowsUnsupported(Engine engine) {
+        try {
+            engine.registerShardRule(com.chua.common.support.lang.datasource.engine.ShardRule.daily("x", "ingest_time"));
+            throw new AssertionError("未实现分表的引擎必须拒绝注册");
+        } catch (UnsupportedOperationException expected) {
+            assertTrue(expected.getMessage().contains("不支持"), expected.getMessage());
+        }
+    }
+}

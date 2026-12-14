@@ -1,0 +1,5 @@
+rfid-tcp=com.chua.rfid.support.client.RfidTcpClient
+tcp=com.chua.rfid.support.client.RfidTcpClient
+rfid-serial=com.chua.rfid.support.client.RfidSerialClient
+serial=com.chua.rfid.support.client.RfidSerialClient
+rs485=com.chua.rfid.support.client.RfidSerialClient

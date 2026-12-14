@@ -11,7 +11,7 @@ import com.chua.common.support.utils.StringUtils;
 /**
  * HMAC (Hash-based Message Authentication Code) 算法枚举。
  * <p>
- * 该枚举定义了支持的各类 HMAC 哈希算法，包括标准的 MD5、SHA 系列以及国密 SM3 算法。
+ * 该枚举定义了支持的各类 HMAC 哈希算法，包括标准的 MD5、SHA 系列、SHA3 系列以及国密 SM3 算法。
  * 支持通过字符串值快速查找对应的算法实例。
  * </p>
  *
@@ -75,7 +75,7 @@ public enum HmacAlgorithm {
   * 基于 SHA-512 截断至 256 位的变体算法。
   * 需要 JDK 9 或更高版本支持。
   */
- HMAC_SHA512_256("HmacSHA512/256"),
+ HMAC_SHA512_256("HmacSHA512/256"), HMAC_SHA3_224("HmacSHA3-224"), HMAC_SHA3_256("HmacSHA3-256"), HMAC_SHA3_384("HmacSHA3-384"), HMAC_SHA3_512("HmacSHA3-512"),
 
  /**
   * HMAC-SM3 算法。

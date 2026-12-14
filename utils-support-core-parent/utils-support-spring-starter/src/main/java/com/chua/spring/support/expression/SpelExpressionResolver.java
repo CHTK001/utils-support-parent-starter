@@ -59,9 +59,10 @@ public class SpelExpressionResolver implements ExpressionResolver {
     */
     @Override
     public String resolve(String expression, Object root, Map<String, Object> variables) {
-        if (expression == null) {
+        if (expression == null || !isSupport(expression)) {
             return null;
         }
+        // isSupport 已保证 #{...} 完整包裹；此处仅剥外层，空表达式交引擎判空回 null
         String expr = expression.substring(PREFIX.length(), expression.length() - SUFFIX.length());
         try {
             StandardEvaluationContext context = createEvaluationContext(root, variables);

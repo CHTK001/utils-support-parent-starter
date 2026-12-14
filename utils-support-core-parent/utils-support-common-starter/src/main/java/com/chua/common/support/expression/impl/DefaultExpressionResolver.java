@@ -47,7 +47,7 @@ public class DefaultExpressionResolver implements ExpressionResolver {
      */
     @Override
     public String resolve(String expression, Object root, Map<String, Object> variables) {
-        if (expression == null) {
+        if (expression == null || !isSupport(expression)) {
             return null;
         }
         // 提取 #{ } 包裹的内部内容

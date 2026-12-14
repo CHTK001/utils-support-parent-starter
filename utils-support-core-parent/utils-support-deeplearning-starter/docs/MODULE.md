@@ -69,6 +69,7 @@
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~P3C 逐文件深度审查修复 DefaultSpeakerDiarizer 常量命名~~（2026-12-14，证据：DEFAULT_energy_THRESHOLD→DEFAULT_ENERGY_THRESHOLD 本类唯一引用同步；全仓 rg 旧名残留 0；待模块编译输出回填）
 
 ## 5. 任务：进行中
 

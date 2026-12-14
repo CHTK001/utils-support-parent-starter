@@ -1,0 +1,2 @@
+jdk=com.chua.common.support.lang.algorithm.cipher.JdkBlowfishSymmetricCipher
+default=com.chua.common.support.lang.algorithm.cipher.JdkBlowfishSymmetricCipher

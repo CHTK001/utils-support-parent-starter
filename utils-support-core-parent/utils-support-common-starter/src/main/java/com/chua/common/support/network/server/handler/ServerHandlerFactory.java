@@ -290,6 +290,12 @@ public class ServerHandlerFactory<T extends ServerHandlerAnnotationParser> {
         if (handler != null) {
             return handler;
         }
+        // IPC/Shell 处理器 method() 为 null 时工厂已走 route(path, handler) 落 anyMethodRoutes；
+        // 若历史实现走了带方法路由（如默认 GET），这里补一层兜底，避免误判 404。
+        Map<HttpMethod, ServerHandler> byMethod = cur.routes.get(path);
+        if (byMethod != null && !byMethod.isEmpty()) {
+            return byMethod.values().iterator().next();
+        }
         for (PatternAnyRoute route : cur.patternAnyMethodRoutes) {
             if (!pathMatcher.match(route.pattern(), path)) {
                 continue;

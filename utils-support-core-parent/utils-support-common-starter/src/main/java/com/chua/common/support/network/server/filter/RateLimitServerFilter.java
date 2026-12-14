@@ -17,6 +17,9 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>{@code redis} — 分布式限流</li>
  * </ul>
  *
+ * <p>限流速率统一称 RPS（requests per second）；429 响应体同时给出 {@code rps}（现行）
+ * 与 {@code qps}（历史同值）两个字段，两个名字在本层是同一上限的两个写法。</p>
+ *
  * <h2>使用方式</h2>
  * <pre>{@code
  * // 全局限流：每秒 100 次，使用 guava 实现
@@ -106,7 +109,7 @@ public class RateLimitServerFilter implements ServerFilter {
         this.keyStrategy = keyStrategy;
         this.pathPrefix = pathPrefix;
         this.qpsLimitHeader = String.valueOf((int) qps);
-        this.tooManyRequestsBody = "{\"error\":\"Too Many Requests\",\"qps\":" + (int) qps + "}";
+        this.tooManyRequestsBody = "{\"error\":\"Too Many Requests\",\"rps\":" + (int) qps + ",\"qps\":" + (int) qps + "}";
     }
 
     /**

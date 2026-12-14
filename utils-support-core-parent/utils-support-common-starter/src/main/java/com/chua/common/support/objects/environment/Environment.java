@@ -142,4 +142,31 @@ public interface Environment {
      * 刷新过程中单个配置源的异常不会中断其他配置源的刷新。</p>
      */
     void refresh();
+
+    /**
+     * 解析单个占位符表达式（统一门户直达）。
+     *
+     * <p>默认实现走 {@code EnvironmentPlaceholderResolver} 门户：
+     * 函数/三元/数组、{@code ${key:default}} 与 {@code #{...}} 表达式链
+     * （Spring 在场时包含 SpEL）统一在此收敛，独立使用不依赖 Spring。
+     * 子类可重写以提供原生求值（如 Spring Environment 适配器走 Spring 原生）。</p>
+     *
+     * @param expression 表达式，如 {@code ${server.port:8080}}
+     * @return 解析结果；无法解析返回 null
+     */
+    default String resolvePlaceholder(String expression) {
+        return new com.chua.common.support.lang.placeholder.EnvironmentPlaceholderResolver(this)
+                .resolvePlaceholder(expression);
+    }
+
+    /**
+     * 对整段文本做占位符解析（统一门户直达）。
+     *
+     * @param text 原始文本
+     * @return 解析后的文本；text 为 null 返回 null
+     */
+    default String resolvePlaceholders(String text) {
+        return new com.chua.common.support.lang.placeholder.EnvironmentPlaceholderResolver(this)
+                .resolveText(text);
+    }
 }

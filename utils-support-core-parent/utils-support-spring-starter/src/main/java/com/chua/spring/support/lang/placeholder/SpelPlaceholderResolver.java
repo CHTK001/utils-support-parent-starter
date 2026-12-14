@@ -1,26 +1,23 @@
 package com.chua.spring.support.lang.placeholder;
 
+import com.chua.common.support.expression.ExpressionResolvers;
 import com.chua.common.support.lang.placeholder.PlaceholderResolver;
 import com.chua.common.support.spi.annotations.ConditionalOnClass;
 import com.chua.common.support.spi.annotations.Spi;
-import com.chua.spring.support.configuration.SpringBeanUtils;
-import org.springframework.context.expression.BeanFactoryResolver;
-import org.springframework.expression.ExpressionParser;
-import org.springframework.expression.spel.standard.SpelExpressionParser;
-import org.springframework.expression.spel.support.StandardEvaluationContext;
+
+import java.util.Map;
 
 /**
- * Spring spel 占位符解析器，支持 {@code #{...}} 表达式。
+ * Spring spel 占位符解析器：{@code #{...}} 表达式的 Spring 落点。
  *
- * <p>当文本中出现 {@code #{...}} 格式的表达式时，交给 Spring SpEL 引擎求值。
- * 支持 spel 的全部能力：属性访问、方法调用、条件运算、Bean 引用等。</p>
+ * <p>本身不持引擎：求值统一委托 common 的 {@link ExpressionResolvers} 链
+ * （{@code spel} 实现即 {@code SpelExpressionResolver}，支持 {@code @beanName}
+ * 引用 Spring 容器 Bean，如 {@code #{@config.getTimeout()}}）。
+ * 本类只负责把 {@code #{...}} 文本转交该链，让
+ * {@code PlaceholderResolver} SPI 链中出现 Spring 能力。</p>
  *
- * <p><b>支持 Bean 引用：</b>在 Spring 环境中注册 {@link BeanFactoryResolver}，
- * 表达式可通过 {@code @beanName} 引用容器中的 Bean，例如
- * {@code #{@config.getTimeout()}}。非 Spring 环境回退为纯表达式求值。</p>
- *
- * <p>本实现通过 {@code @Spi("spel")} 注册到注解式 SPI 框架，
- * 被占位符解析链自动发现与调用。</p>
+ * <p>非 {@code #{...}} 文本返回 null，交链中其它解析器（如 common 的
+ * {@code environment} 门户）处理；不独立实现第二套 SpEL 求值（R4）。</p>
  *
  * @author CH
  * @since 4.0.0.42
@@ -30,52 +27,31 @@ import org.springframework.expression.spel.support.StandardEvaluationContext;
 public class SpelPlaceholderResolver implements PlaceholderResolver {
 
     /**
-     * spel 表达式解析器，线程安全，可复用
+     * 解析 {@code #{...}} 表达式：委托 Spring SpEL 链求值。
+     *
+     * @param placeholderName 占位符名，如 {@code #{1+1}} 或 {@code #{@bean.method()}}
+     * @return 求值结果字符串；非 {@code #{...}} 或求值失败返回 null
      */
-    private final ExpressionParser parser = new SpelExpressionParser();
-
-    /**
-     * 解析Placeholder
-    */
     @Override
     public String resolvePlaceholder(String placeholderName) {
         if (placeholderName == null) {
             return null;
         }
- // 仅处理 #{...} 格式的 spel 表达式，其他格式交给链中的下一个解析器
-        if (placeholderName.startsWith("#{") && placeholderName.endsWith("}")) {
-            String expr = placeholderName.substring(2, placeholderName.length() - 1);
-            try {
-                Object value = parser.parseExpression(expr).getValue(createEvaluationContext());
-                return value != null ? value.toString() : null;
-            } catch (Exception e) {
-                return null;
-            }
+        String expression = placeholderName.trim();
+        if (!expression.startsWith("#{") || !expression.endsWith("}")) {
+            return null;
         }
-        return null;
+        return ExpressionResolvers.resolve(expression, null, Map.of());
     }
 
     /**
-     * 获取财产
-    */
+     * 占位符解析器不直接查属性键（属性查询走 Environment 门户）。
+     *
+     * @param key 配置键
+     * @return 恒为 null
+     */
     @Override
     public String getProperty(String key) {
         return null;
-    }
-
-    /**
-     * 创建 Spring Bean 感知的 spel 求值上下文。
-     *
-     * <p>Spring 环境中注册 {@link BeanFactoryResolver}，使表达式可通过
-     * {@code @beanName} 引用容器 Bean；非 Spring 环境仅支持纯表达式求值。</p>
-     *
-     * @return 绑定 Bean 解析器的求值上下文
-     */
-    private StandardEvaluationContext createEvaluationContext() {
-        var context = new StandardEvaluationContext();
-        if (SpringBeanUtils.getApplicationContextOrNull() != null) {
-            context.setBeanResolver(new BeanFactoryResolver(SpringBeanUtils.getApplicationContext()));
-        }
-        return context;
     }
 }

@@ -5,7 +5,7 @@
 - 一句话定位：核心基础包：工具类、接口、SPI（utils-support-common-starter，utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：AutoConfiguration.imports 0 条（）；SPI 索引 META-INF/extensions 提供 79 个接口、182 条实现登记
+- 装配入口：AutoConfiguration.imports 0 条（）；SPI 索引 META-INF/extensions 提供 80 个接口、184 条实现登记
 - 协作契约：提供 SPI：com.chua.common.support.ai.chat.ChatClient、com.chua.common.support.ai.chat.ToolOutputImageHandler、com.chua.common.support.ai.embedding.EmbeddingClient、com.chua.common.support.ai.image.AiImageDetector、com.chua.common.support.ai.rag.RagClient、com.chua.common.support.ai.rag.RagClient$UploadProvider、com.chua.common.support.ai.rule.RuleBuilder、com.chua.common.support.ai.splitter.TextSplitterProvider 等 79 项；消费 SPI：AesSymmetricCipher、Agent、AiImageDetector、AnnotationDefinitionResolver、BackoffProvider、BackupProvider、BackupUploader、BeanCopier 等 160 项
 - 协作契约（与相邻模块）：
 
@@ -173,6 +173,8 @@
 | com.chua.common.support.network.sync.SyncClient | websocket | com.chua.common.support.network.sync.impl.WebSocketSyncClient | utils-support-common-starter | 支持 | META-INF/extensions/com.chua.common.support.network.sync.SyncClient 索引登记；本模块源码含实现类 |
 | com.chua.common.support.objects.creator.Quick | quick | com.chua.common.support.objects.creator.DefaultQuick | utils-support-common-starter | 支持 | META-INF/extensions/com.chua.common.support.objects.creator.Quick 索引登记；本模块源码含实现类 |
 | com.chua.common.support.objects.environment.ConfigValueExpressionResolver | default | com.chua.common.support.objects.environment.impl.DefaultConfigValueExpressionResolver | utils-support-common-starter | 支持 | META-INF/extensions/com.chua.common.support.objects.environment.ConfigValueExpressionResolver 索引登记；本模块源码含实现类 |
+| com.chua.common.support.lang.placeholder.PlaceholderResolver | environment | com.chua.common.support.lang.placeholder.EnvironmentPlaceholderResolver | utils-support-common-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.placeholder.PlaceholderResolver 索引登记；Environment 直查 + PlaceholderSupport 函数/三元/数组 + ExpressionResolver 链；EnvironmentPlaceholderPortalTest 7/7 |
+| com.chua.common.support.lang.placeholder.PlaceholderResolver | system | com.chua.common.support.lang.placeholder.SystemPropertyPlaceholderResolver | utils-support-common-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.placeholder.PlaceholderResolver 索引登记；@Spi("system") + 同包扫描兜底 |
 | com.chua.common.support.objects.inject.BeanDefinitionConfigInjector | default | com.chua.common.support.objects.inject.impl.DefaultBeanDefinitionConfigInjector | utils-support-common-starter | 支持 | META-INF/extensions/com.chua.common.support.objects.inject.BeanDefinitionConfigInjector 索引登记；本模块源码含实现类 |
 | com.chua.common.support.objects.inject.BeanDefinitionMethodInjector | default | com.chua.common.support.objects.inject.impl.DefaultBeanDefinitionMethodInjector | utils-support-common-starter | 支持 | META-INF/extensions/com.chua.common.support.objects.inject.BeanDefinitionMethodInjector 索引登记；本模块源码含实现类 |
 | com.chua.common.support.objects.inject.BeanDefinitionMethodInjector | jsr | com.chua.common.support.objects.inject.impl.JsrBeanDefinitionMethodInjector | utils-support-common-starter | 支持 | META-INF/extensions/com.chua.common.support.objects.inject.BeanDefinitionMethodInjector 索引登记；本模块源码含实现类 |
@@ -365,16 +367,23 @@
 
 ## 4. 任务：已完成
 
+- ~~Environment 占位符统一门户（EnvironmentPlaceholderResolver SPI：Environment 直查 + PlaceholderSupport 函数/三元/数组 + ExpressionResolver 链 + ${key:default} 内建；ObjectContext/Environment 默认方法直达；spring-starter SpEL 委托 ExpressionResolvers 链并登记 PlaceholderResolver 索引）~~（2026-12-14，证据：common mvn -o compile BUILD SUCCESS；EnvironmentPlaceholderPortalTest 7/7；spring-starter mvn -o compile BUILD SUCCESS；六文件 BOM=0/NOT_UTF8=0/U+FFFD=0；根 reactor -pl 因他人缺失子模块不可达，已直编两目标模块；common install 因他人 CodecPrecheck 未落盘失败未改）
 - ~~Server 自动配置按传输家族细化（事件循环统一解析）~~（2026-12-14，证据：ServerSetting.resolveEventLoops() 无参入口；VertxTcpServer/VertxTcpProxyServer/VertxHttpProxyServer/VertxHttpServer/VertxWebSocketServer 改用统一解析；NettyHttpServer boss 吃配置值；ServerAutoConfigChecks 57/57；NIO 86669/111191、Netty 119531 QPS 均 errors=0）
 - ~~Server 自动配置按传输家族细化（worker/boss 统一解析）~~（2026-12-14，证据：ServerSetting.resolveWorkerThreads/resolveBossThreads；五个 Vert.x 实现 worker 改用统一解析（显式值不再被 cpus*4 静默抬高）、NettyHttpServer worker 改用 resolveEventLoops()、boss 改用 resolveBossThreads()；ServerAutoConfigChecks 64/64；Netty 121636 QPS errors=0）
 - ~~Server QoS 派生指标~~（2026-12-14，证据：ServerMetrics.getAverageQps/getErrorRate/getSuccessRate/getConnectionRejectRate/getLatencyQuantileMillis；/metrics 新增 server_requests_average_qps 等 gauge；ServerAutoConfigChecks 派生率断言 PASS）
 - ~~ServiceProvider/ObjectContext 存储与初始化优化（主体批次）~~（2026-12-14，证据：utils-support-common-starter mvn -o compile EXIT=0；对象门户测试 21/21 PASS；BOM=0/NOT_UTF8=0/U+FFFD=0；MODULE.md Verify pass=1）
+- ~~ServiceProvider/ObjectContext 生产级验收~~（2026-12-14，证据：报告 `07-平台能力/SPI与ObjectContext优化生产级验收/SPI与ObjectContext优化生产级验收.md`；回环探针 8 段 109/109 PASS；门户测试 29/29 PASS；冷并发首访缺陷已修并复测 0 空返回）
 - ~~codec 二级接口与公私钥算法~~（2026-12-14，证据：common CipherTest 9/9 PASS；jdk15on BcCipherPortalTest 12/12 PASS；BC 模块 mvn -o install EXIT=0；spring mybatis/oauth/oauth-third 与 api payment/tenant compile EXIT=0；spring-commonstarter compile 仅既有 FilePolicyStore.java:64 失败，与本次无关）
+- ~~HMAC 补齐（SHA224/384、SHA512/224、SHA512/256、SHA3-224/256/384/512 与 HmacSM3 工厂/工具方法，HmacAlgorithm 新增 SHA3 四种）~~（2026-12-14，证据：common HMacPortalTest 5 跑 4 过 1 跳（SM3 无 BC 跳过）；jdk15on BcHmacPortalTest 1/1 PASS（BC 注册后真往返）；实测 JDK 原生 12 种 HMAC 全可用、HmacSM3 仅 BC 可用）
+- JDK 原生其余算法全套（ChaCha20/ChaCha20-Poly1305/Blowfish 对称、ECDSA/Ed448 签名、PBKDF2 五档 KDF、DigestUtils 的 SHA3/SHA512-224/256/SHAKE 快捷方法）（2026-12-14 开始；下一步：新接口与实现落盘→CipherFlow 接线与 SPI 索引→编译与门户测试）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~Codec/StreamCodec 其他算法生产级验收~~（2026-12-14，证据：独立探针 23/23（含 SM4 未实测收口）、截图 `01-算法验收证据页.png`、报告 `07-平台能力/Codec与StreamCodec算法/Codec与StreamCodec算法.md`）
 
 ## 5. 任务：进行中
 
-- ServiceProvider/ObjectContext 生产级验收（2026-12-14 开始；下一步：回环探针覆盖惰性初始化、注册查询、保活、弱键、排序快照、类型缓存与判重，证据落 07-平台能力业务目录）
+- SPI/ObjectContext 未实测三项补测（2026-12-14 开始；范围：OSGi/Spring 动态解析真链路、URLClassLoader 卸载回收、初始化计时；下一步：探针落盘→分段执行→报告追加证据）
+- P3C 逐文件深度审查复扫（2026-12-14；ReflectUtils.newInstance/newProxy 门户已在上游模块替换裸调用，本模块 `ClassUtils` 反射基础设施本体与豁免类 `setAccessible(true)` 保持不改，结论见全仓 P3C 报告五次增量）
+- Codec 算法侧 UI/功能增强（2026-12-14 开始；范围：门户预检与错误码、能力清单、keylog 指纹强制策略、只读管理面接口；下一步：契约落盘→门户测试→只读接口→双主题截图验收）
 
 ## 6. 任务：未完成
 
@@ -384,5 +393,5 @@
 
 - 关键类/入口：`ServiceProvider.of`、`DefaultServiceProvider`、`ServiceDefinitionFinder`、`ObjectContext`、`DefaultObjectContext`、`BeanDefinitionRegistry`、`AbstractBeanDefinition`；codec 一级 `Cipher`、能力层 `SymmetricCipher`/`AsymmetricCipher`/`SignatureCipher`/`HybridCipher`、三级算法接口（`AesSymmetricCipher`、`RsaAsymmetricCipher`、`Sm2AsymmetricCipher`、`Ed25519SignatureCipher`、`EciesHybridCipher`、`HpkeHybridCipher` 等）与独立二级接口 `PublicKeyDeriver`/`PrivateKeyDeriver`、`PublicKeyExporter`/`PrivateKeyExporter`、`PublicKeyImporter`/`PrivateKeyImporter`、`PemPublicKeyConverter`/`PemPrivateKeyConverter`，统一门面 `CipherFlow`。
 - 当前有效口径：SPI 非动态发现惰性到首次查询；动态解析仍实时；保活表惰性且到期不 close；`ObjectContext` 静态表弱键；注册器排序快照缓存；类型层次/注解名按类共享；判重 peek 不触发初始化。codec 旧 `*Cipher` 接口（`AesCipher`/`RsaCipher`/`Sm2Cipher` 等）已全删，仅保留 `Cipher`/`CipherFlow` 名；Ed25519 只签名验签不加解密，私钥派公钥走种子钳制+基点标量乘（`Ed25519Support`），RSA 只收 2048/4096 位、派公钥由 CRT 参数重组 X.509；PEM 公私两侧方法名必须区分（`toPublicPem`/`toPrivatePem`、`fromPublicPem`/`fromPrivatePem`、`importPublicPem`/`importPrivatePem`），否则同名默认方法冲突整类编译失败。
-- 易踩坑：`ensureInitialized` 必须覆盖查询与注册入口；`clear()` 不清 registers 故排序快照不变，`close()` 必须清快照并复位 initialized；静态类级缓存需接受类加载器回收口径。codec 侧：Ed25519 基点 x 必须取偶数根（bit0=0），选根错误只会差最高字节奇偶位、其余字节全同；`CipherFlow.ed25519()` 固定走 JDK 提供者（门面默认 `bc` 取不到会显式失败）；二级接口同类双接口实现须在两个 `META-INF/extensions` 索引分别登记。
+- 易踩坑：`ensureInitialized` 必须覆盖查询与注册入口；`clear()` 不清 registers 故排序快照不变，`close()` 必须清快照并复位 initialized；静态类级缓存需接受类加载器回收口径。占位符门户：`EnvironmentPlaceholderResolver` 的 `PlaceholderSupport` 底层变量查找必须直连 `Environment`（回指门户会递归）；`resolveText` 须另建 carrier 以本门户为单占位解析器，`#{...}` 仅整串入口求值、文本中不展开；codec 侧：Ed25519 基点 x 必须取偶数根（bit0=0），选根错误只会差最高字节奇偶位、其余字节全同；`CipherFlow.ed25519()` 固定走 JDK 提供者（门面默认 `bc` 取不到会显式失败）；二级接口同类双接口实现须在两个 `META-INF/extensions` 索引分别登记。
 - 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）

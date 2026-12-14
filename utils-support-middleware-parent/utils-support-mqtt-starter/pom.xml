@@ -26,11 +26,12 @@
             <artifactId>org.eclipse.paho.mqttv5.client</artifactId>
         </dependency>
         <!-- 被动采集契约（PassiveCollector / DataHandler / DataEnvelope）：
-             仅 MqttV5PassiveCollector 使用，不向所有 MQTT 消费方强制传递 -->
+             本模块的 MqttV5PassiveCollector 直接引用，契约型依赖以 provided 声明（不传递给消费方）；
+             datalake 宿主运行时显式引入 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datalake-sink-starter</artifactId>
-            <optional>true</optional>
+            <scope>provided</scope>
         </dependency>
     </dependencies>
 </project>

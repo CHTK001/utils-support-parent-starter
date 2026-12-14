@@ -15,6 +15,7 @@
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 内存/文件引擎 CRUD + SQL 视图 | 支持 | `EngineTest`（memory/file 冒烟） |
+| 文件 KV（FileKvEngine 落盘 TSV） | 支持 | `FileKvEngineTest` 5/5（SPI `file`、重启回读、删除落盘、TTL 显式拒绝、键校验） |
 | JDBC 引擎命名执行器绑定与默认切换 | 支持 | `EngineShardAndMultiDataSourceTest#multiDataSourceIsolationAndDefaultSwitch`，2026-12-14 本机 H2 7/7 |
 | 时间分表（DAY/MONTH/HOUR）写入/区间查询/计数/建表 | 支持 | `EngineShardAndMultiDataSourceTest`，2026-12-14 本机 H2 7/7 |
 | 数值分表（NUMBER）写入/查询/计数（含负数片 n1 编码） | 支持 | `EngineShardAndMultiDataSourceTest#numberShardingInsertQueryCount`；`ShardRule.numberSuffix/parseNumberSuffix`（common 模块） |
@@ -25,6 +26,8 @@
 | 真实数据库（PostgreSQL 16 @ 192.168.200.200 Docker）分表/命名隔离 | 支持 | `EnginePgProbeTest` 2/2（5432/5433 双容器）；验后容器已删（2026-12-14） |
 | Redis 中间件容器可用性（200.200 Docker） | 支持 | redis:7-alpine 6380，`redis-cli PING` 回 PONG（2026-12-14，验后容器已删）；Engine 侧 Redis 引擎契约未在本次范围 |
 | 真实数据库（SQLite 双文件库）分表/命名隔离 | 支持 | `EngineSqliteProbeTest` 2/2（双 .db 文件、busy_timeout）；验后文件已删（2026-12-14） |
+| 达梦 DM8（核心方言 DmDialect + 任意 JdbcEngine 子类） | 支持 | 核心包 `DmDialect`/`dm.env` + Dialect 索引 `dm`（既有）；达梦只是 JDBC 方言差异，不建独立引擎模块；DmJdbcDriver 由部署侧提供，真实 DM8 库未测 |
+| Valkey（Redis 协议薄子类：Engine + KvEngine/Client） | 支持 | `utils-support-valkey-starter`（ValkeyEngine/ValkeyClient extends Redis 同源实现 + 双 SPI 登记）；`ValkeyPortalTest` 3/3 + `ValkeyRealProbeTest` 3/3（200.200 valkey:8 真实同步/响应式/Engine 读写），验后容器已删（2026-12-14） |
 | 全仓引擎 SQL 能力电池 | 未实测 | `src/acceptance/harness` 历史探针，本次未复跑 |
 
 ## 3. SPI 支持矩阵
@@ -41,10 +44,17 @@
 - ~~Engine 真实数据库复验（200.200 Docker MariaDB 11）~~（2026-12-14，证据：`EngineRealDbProbeTest` 2/2 双容器真实链路；并发探针 200 行分表写入 + 双库交叉读写无串库；全局/项目规则已改至 200.200 Docker）
 - ~~Engine 继续测试（200.200 Docker PostgreSQL 16 + Redis 7）~~（2026-12-14，证据：`EnginePgProbeTest` 2/2 双容器真实链路；Redis PING 回 PONG；三容器验后已删、远端 `containers/json?all=true` 回 `[]`）
 - ~~Engine 继续测试 SQLite（双文件库）~~（2026-12-14，证据：`EngineSqliteProbeTest` 2/2；系统属性门控、无属性跳过；验后 .db 文件已删）
-- ~~文件表生产级验收收口清理~~（2026-12-14，证据：后端链路 15/15 与浏览器 `20-`~`50-` 真点通过见 `03-数据中心\文件表生产级验收\文件表生产级验收.md`；本轮 `filetable-prod-users` id=82 已真实删除并回读不存在、台账 14→13）
+- ~~Engine 生产级测试验收~~（2026-12-14，证据：报告 `07-平台能力\Engine\Engine生产级测试验收报告.md`，surefire 合计 18/18 + 并发 PASS，四容器验后已删回 `[]`）
+- ~~Engine 达到生产级验收~~（2026-12-14，证据：本模块 14 类全量 100/100 + Redis 契约探针 PASS + 194 只读核查 200；报告 §7 已更新为生产级结论，§6 未测项按归属跟进）
+- ~~补充 JdbcEngine 子类 DM8 与其它 Engine Valkey~~（2026-12-14，证据：DM8 收敛为核心 `DmDialect`（独立模块已删）；`utils-support-valkey-starter` `mvn -o compile` BUILD SUCCESS，SPI 索引与父 pom 登记齐全）
+- ~~Valkey 深度实现（KvEngine + Client + JUnit）~~（2026-12-14，证据：`ValkeyPortalTest` 3/3 + `ValkeyRealProbeTest` 3/3 全过，200.200 valkey:8 真实链路，容器验后已删）
+- ~~文件表生产级验收收口清理~~（2026-12-14，证据：后端链路 15/15 与浏览器 `20-`~`50-` 真点通过见 `03-数据中心\文件表生产级验收\文件表生产级验收.md`；`filetable-prod-users` id=82 与复验 `filetable-prod2-users` id=83 均已真实删除并回读不存在、台账 14→13；复验后半程（表数据/SQL 查看器）未稳定水合，标未实测）
+- ~~FileEngine 支持 KvEngine~~（2026-12-14，证据：`FileKvEngineTest` 5/5，SPI `file` 经 `ServiceProvider.of(KvEngine.class)` 可取，重启回读与删除落盘均验证）
 
 ## 5. 任务：进行中
 
+- 暂无
+- 文件表多格式实测（2026-12-14 开始；范围：`tsv/json/json5/xlsx/xls/dbf` 种子建源、探活、库表列、分页、只读/写拒绝 SQL、删源回读；阻塞：8082 间歇不可达）
 - 暂无
 
 ## 6. 任务：未完成

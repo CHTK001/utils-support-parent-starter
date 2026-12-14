@@ -1,0 +1,2 @@
+environment=com.chua.common.support.lang.placeholder.EnvironmentPlaceholderResolver
+system=com.chua.common.support.lang.placeholder.SystemPropertyPlaceholderResolver

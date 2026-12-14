@@ -1,0 +1,5 @@
+PBKDF2WithHmacSHA1=com.chua.common.support.lang.algorithm.cipher.JdkPbkdf2KeyDeriver
+PBKDF2WithHmacSHA224=com.chua.common.support.lang.algorithm.cipher.JdkPbkdf2KeyDeriver
+PBKDF2WithHmacSHA256=com.chua.common.support.lang.algorithm.cipher.JdkPbkdf2KeyDeriver
+PBKDF2WithHmacSHA384=com.chua.common.support.lang.algorithm.cipher.JdkPbkdf2KeyDeriver
+PBKDF2WithHmacSHA512=com.chua.common.support.lang.algorithm.cipher.JdkPbkdf2KeyDeriver

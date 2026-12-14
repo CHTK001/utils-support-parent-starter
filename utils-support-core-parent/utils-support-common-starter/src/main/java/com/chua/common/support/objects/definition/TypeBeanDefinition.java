@@ -360,7 +360,20 @@ public class TypeBeanDefinition extends AbstractBeanDefinition {
     @Override
     public Object initializeBean() {
         if (initialized.get()) {
-            return doGetBean();
+            Object bean = doGetBean();
+            if (bean != null || destroyed.get()) {
+                return bean;
+            }
+            // Winner is mid-initialization: block on the completion signal (not spin).
+            awaitInitDone();
+            bean = doGetBean();
+            if (bean != null || destroyed.get()) {
+                return bean;
+            }
+            if (!initialized.get()) {
+                return initializeBean();
+            }
+            return null;
         }
         if (destroyed.get()) {
             return null;
@@ -370,16 +383,28 @@ public class TypeBeanDefinition extends AbstractBeanDefinition {
                 Object bean = createInstance();
                 if (bean == null) {
                     initialized.set(false);
+                    initDone.countDown();
                     return null;
                 }
                 setBean(bean);
+                initDone.countDown();
                 return bean;
             } catch (Exception e) {
                 initialized.set(false);
+                initDone.countDown();
                 throw e instanceof RuntimeException re ? re : new RuntimeException(e);
             }
         }
-        return doGetBean();
+        // CAS loser: wait for the winner to publish the singleton instead of returning null.
+        awaitInitDone();
+        Object bean = doGetBean();
+        if (bean != null || destroyed.get()) {
+            return bean;
+        }
+        if (!initialized.get()) {
+            return initializeBean();
+        }
+        return null;
     }
 
 }

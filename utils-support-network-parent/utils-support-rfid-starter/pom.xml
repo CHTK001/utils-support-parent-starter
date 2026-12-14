@@ -1,0 +1,49 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-network-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-rfid-starter</artifactId>
+    <name>Utils Support RFID Starter - RFID 读写器客户端（TCP/串口双通道）</name>
+    <description>
+        RFID 读写器门面 SPI（RfidReader）与频段抽象（RfidBand）：TCP 与串口双通道实现，
+        盘存、读 TID、读用户区、写用户区与锁定一律走门面；协议编解码由 RfidCodec SPI 按频段扩展，
+        数据湖主动采集器（RfidActiveCollector）只做调度与行拼装，不重复实现空口协议。
+    </description>
+    <dependencies>
+        <!-- 通用工具与 SPI 发现（ServiceProvider）：门面按名取实现、编解码按频段取实现 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- 串口通道底座：jSerialComm 提供串口枚举与同步读写，不引入第二份串口实现 -->
+        <dependency>
+            <groupId>com.fazecast</groupId>
+            <artifactId>jSerialComm</artifactId>
+        </dependency>
+        <!-- Modbus 门面 SPI：甲烷轮询通道经 ModbusClient 读保持寄存器，不自造 Modbus 协议栈 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-modbus-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 数据湖采集契约（ActiveCollector / DataHandler）：RFID 主动采集器向管线投递盘存行 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 门户单元测试：真实 TCP 回环起假读写器，不 mock 编解码与传输 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

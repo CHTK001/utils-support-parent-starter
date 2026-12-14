@@ -56,6 +56,7 @@
 ## 4. 任务：已完成
 
 - ~~codec 接口改名与新接口落盘（BC 实现类与 SPI 索引同步改名、补 `PublicKeyDeriver` 的 `rsa` 别名、RSA 只收 2048/4096 位）~~（2026-12-14，证据：BcCipherPortalTest 12/12 PASS；本模块 mvn -o install EXIT=0；common CipherTest 9/9 PASS）
+- ~~HMAC-SM3 BC 往返（注册 BC 提供者后 HmacSM3 真往返与直算一致）~~（2026-12-14，证据：BcHmacPortalTest 1/1 PASS；与 BcCipherPortalTest 合计 13/13 PASS）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中

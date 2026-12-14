@@ -1,7 +1,7 @@
 package com.chua.datalake.support.collector;
 
-import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.spi.annotations.Spi;
+import com.chua.datalake.support.collector.parser.JsonRowParser;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.BufferedReader;
@@ -110,7 +110,7 @@ public class TcpActiveCollector extends AbstractPollingCollector {
 
     @Override
     List<Map<String, Object>> fetch(Map<String, Object> context) throws Exception {
-        List<Map<String, Object>> rows = new ArrayList<>();
+        List<String> lines = new ArrayList<>();
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(host, port), connectTimeoutMillis);
             socket.setSoTimeout(connectTimeoutMillis);
@@ -121,43 +121,36 @@ public class TcpActiveCollector extends AbstractPollingCollector {
             BufferedReader reader = new BufferedReader(
                     new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
             String line;
-            while ((line = reader.readLine()) != null && rows.size() < maxLines) {
-                Map<String, Object> row = toRow(line);
-                if (row != null) {
-                    rows.add(row);
-                }
+            while ((line = reader.readLine()) != null && lines.size() < maxLines) {
+                lines.add(line);
+            }
+        }
+        // 解码归解析层：配了 parser 走 RowParser，未配走现行按行展开（行为不变）
+        List<Map<String, Object>> parsed = parseLinesViaParser(lines, context);
+        if (parsed != null) {
+            return parsed;
+        }
+        List<Map<String, Object>> rows = new ArrayList<>(lines.size());
+        for (String line : lines) {
+            Map<String, Object> row = toRow(line);
+            if (row != null) {
+                rows.add(row);
             }
         }
         return rows;
     }
 
     /**
-     * 一行文本转行：JSON 对象展开，否则包 value。
+     * 一行文本转行（薄封装，委托缺省 JSON 解析器，供 UDP 与存量调用点复用）。
      *
      * @param line 原始行
      * @return 行数据，空行返回 null
      */
-    @SuppressWarnings("unchecked")
     static Map<String, Object> toRow(String line) {
-        if (line == null) {
+        if (line == null || line.trim().isEmpty()) {
             return null;
         }
-        String trimmed = line.trim();
-        if (trimmed.isEmpty()) {
-            return null;
-        }
-        if (trimmed.startsWith("{")) {
-            try {
-                Map<String, Object> map = (Map<String, Object>) Json.fromJson(trimmed, Map.class);
-                if (map != null) {
-                    return new LinkedHashMap<>(map);
-                }
-            } catch (Throwable ignored) {
-                // 按纯文本处理
-            }
-        }
-        Map<String, Object> row = new LinkedHashMap<>();
-        row.put("value", line);
-        return row;
+        List<Map<String, Object>> rows = new JsonRowParser().parseLines(List.of(line), null);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 }

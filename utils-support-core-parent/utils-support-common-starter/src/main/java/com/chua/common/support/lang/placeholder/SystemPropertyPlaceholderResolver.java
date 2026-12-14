@@ -11,6 +11,7 @@ package com.chua.common.support.lang.placeholder;
  * @author CH
  * @since 4.0.0.42
  */
+@com.chua.common.support.spi.annotations.Spi("system")
 public class SystemPropertyPlaceholderResolver implements PlaceholderResolver {
 
     /**

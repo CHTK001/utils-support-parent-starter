@@ -27,6 +27,9 @@ import com.chua.common.support.network.server.request.ServerRequest;
  * }
  * }</pre>
  *
+ * <p>限流速率在本层统一称 RPS（requests per second）；同名历史参数 {@code qps}
+ * 与既有实现保持同值兼容，新增调用请用 {@code rps} 命名。</p>
+ *
  * @author CH
  * @since 2026/07/18
  */
@@ -35,19 +38,19 @@ public interface RateLimitProvider {
     /**
      * 创建限流器。
      *
-     * @param qps 每秒最大请求数
+     * @param rps 每秒最大请求数（RPS，与历史 qps 同值）
      * @return 限流器实例
      */
-    RateLimiter create(double qps);
+    RateLimiter create(double rps);
 
     /**
      * 创建按 key 分组的限流器。
      *
-     * @param qps 每秒最大请求数
+     * @param rps 每秒最大请求数（RPS，与历史 qps 同值）
      * @return 限流器实例
      */
-    default RateLimiter createPerKey(double qps) {
-        return create(qps);
+    default RateLimiter createPerKey(double rps) {
+        return create(rps);
     }
 
     /**
@@ -89,7 +92,7 @@ public interface RateLimitProvider {
         /**
          * 获取限流器容量。
          *
-         * @return QPS
+         * @return RPS（与历史 QPS 同值）
          */
         double getCapacity();
 

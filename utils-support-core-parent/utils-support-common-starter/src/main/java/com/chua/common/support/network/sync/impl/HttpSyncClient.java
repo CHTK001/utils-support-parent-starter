@@ -11,9 +11,11 @@ import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.utils.ThreadUtils;
 
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -357,10 +359,10 @@ public class HttpSyncClient implements SyncClient {
             if (topics.length() > 0) {
                 topics.append(",");
             }
-            topics.append(topic);
+            topics.append(URLEncoder.encode(topic, StandardCharsets.UTF_8));
         }
-        String url = serverUrl + "/api/sync/pull?clientId=" + java.net.URLEncoder.encode(clientId, "UTF-8")
-                + "&topics=" + java.net.URLEncoder.encode(topics.toString(), "UTF-8")
+        String url = serverUrl + "/api/sync/pull?clientId=" + URLEncoder.encode(clientId, StandardCharsets.UTF_8)
+                + "&topics=" + topics
                 + "&timeout=5";
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))

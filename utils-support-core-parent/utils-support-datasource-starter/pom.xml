@@ -63,5 +63,11 @@
             <artifactId>sqlite-jdbc</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- DDL 门户测试（DslManagerTest）：H2 方言实现类，测试态携带 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-h2-starter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

@@ -36,11 +36,11 @@ public class OutsideConfig {
     /**
      * Light
     */
-    public static final float light = 1f;
+    public static final float LIGHT = 1f;
 
     /**
      * Colour
     */
-    public static final float colour = 0.2f;
+    // Colour 字段已删除（零引用）
 
 }

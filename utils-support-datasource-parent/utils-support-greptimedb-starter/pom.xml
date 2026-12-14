@@ -72,12 +72,12 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- datalake Sink 契约（DataSink / DataEnvelope）：只有 GreptimeDbSink 使用，
-             可选能力，不向所有 greptimedb 消费方强制传递（宿主需显式声明） -->
+        <!-- datalake Sink 契约（DataSink / DataEnvelope）：本模块的 GreptimeDbSink 直接引用，
+             契约型依赖以 provided 声明（不传递给消费方）；datalake 宿主运行时显式引入 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datalake-sink-starter</artifactId>
-            <optional>true</optional>
+            <scope>provided</scope>
         </dependency>
 
     </dependencies>

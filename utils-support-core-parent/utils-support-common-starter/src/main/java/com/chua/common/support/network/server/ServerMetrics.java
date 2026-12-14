@@ -351,20 +351,32 @@ public class ServerMetrics {
     }
 
     /**
-     * 获取自启动以来的平均 QPS（请求数 / 运行时长秒）。
+     * 获取自启动以来的平均 RPS（请求数 / 运行时长秒）。
      *
      * <p>这是累计平均，不是近窗速率；近窗速率看
-     * {@code BenchmarkReportServerFilter} 的窗口 QPS。无请求时返回 0。</p>
+     * {@code BenchmarkReportServerFilter} 的窗口 RPS。无请求时返回 0。</p>
      *
-     * @return 平均 QPS
+     * @return 平均 RPS
      */
-    public double getAverageQps() {
+    public double getAverageRps() {
         long uptimeMillis = getUptime();
         long total = getTotalRequests();
         if (uptimeMillis <= 0 || total <= 0) {
             return 0;
         }
         return total * 1000.0d / uptimeMillis;
+    }
+
+    /**
+     * 获取自启动以来的平均 QPS（请求数 / 运行时长秒），与 {@link #getAverageRps()} 同源同值。
+     *
+     * @return 平均 QPS
+     * @deprecated 改用 {@link #getAverageRps()}；QPS 与 RPS 在本类中是同一累计平均值的两个名字，
+     *             不存在独立口径，保留仅为兼容既有调用方与监控名。
+     */
+    @Deprecated(since = "4.0.0.51")
+    public double getAverageQps() {
+        return getAverageRps();
     }
 
     /**

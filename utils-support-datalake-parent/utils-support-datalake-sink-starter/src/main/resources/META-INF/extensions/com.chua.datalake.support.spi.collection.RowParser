@@ -1,0 +1,2 @@
+json=com.chua.datalake.support.collector.parser.JsonRowParser
+text=com.chua.datalake.support.collector.parser.TextRowParser

@@ -237,7 +237,7 @@ public class ChannelQueueServerFilter implements ReactiveServerFilter, AutoClose
      */
     public ChannelQueueServerFilter() {
         this(resolveChannelsSystemProperty(),
-                resolveQpsSystemProperty(),
+                resolveRpsSystemProperty(),
                 (int) resolveLongSystemProperty("queue-capacity", DEFAULT_QUEUE_CAPACITY),
                 resolveLongSystemProperty("queue-timeout-ms", DEFAULT_QUEUE_TIMEOUT_MS),
                 resolveLongSystemProperty("retry-interval-ms", DEFAULT_RETRY_INTERVAL_MS),
@@ -368,12 +368,18 @@ public class ChannelQueueServerFilter implements ReactiveServerFilter, AutoClose
     }
 
     /**
-     * 从系统属性解析每通道 QPS（支持 auto）。
+     * 从系统属性解析每通道速率（支持 auto）。
      *
-     * @return 每通道 QPS；未配置返回 -1（交由构造器按 auto 处理）
+     * <p>现行属性名 {@code channel-rps} 优先，其次历史别名 {@code channel-qps}，
+     * 两者同值；都未配置时返回 -1（交由构造器按 auto 处理）。</p>
+     *
+     * @return 每通道 RPS；未配置返回 -1
      */
-    private static double resolveQpsSystemProperty() {
-        String value = System.getProperty(PROP_PREFIX + "channel-qps");
+    private static double resolveRpsSystemProperty() {
+        String value = System.getProperty(PROP_PREFIX + "channel-rps");
+        if (value == null || value.isBlank()) {
+            value = System.getProperty(PROP_PREFIX + "channel-qps");
+        }
         if (value == null || value.isBlank() || AUTO.equalsIgnoreCase(value.trim())) {
             return -1;
         }
@@ -630,10 +636,21 @@ public class ChannelQueueServerFilter implements ReactiveServerFilter, AutoClose
     }
 
     /**
-     * 获取每通道 QPS。
+     * 获取每通道 RPS（与历史 QPS 同值）。
      *
      * @return 每通道每秒放行数
      */
+    public double getChannelRps() {
+        return channelQps;
+    }
+
+    /**
+     * 获取每通道 QPS。
+     *
+     * @return 每通道每秒放行数
+     * @deprecated 改用 {@link #getChannelRps()}。
+     */
+    @Deprecated(since = "4.0.0.51")
     public double getChannelQps() {
         return channelQps;
     }

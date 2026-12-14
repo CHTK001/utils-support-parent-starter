@@ -73,11 +73,11 @@ public interface StreamCodec extends Codec {
         String name = StringUtils.isBlank(type) ? "aes-gcm" : type.trim().toLowerCase(Locale.ROOT);
         ServiceProvider<StreamCodec> provider = ServiceProvider.of(StreamCodec.class);
         if (!provider.isSupport(name)) {
-            throw new IllegalArgumentException("不支持的传输加密类型: " + type);
+            throw new CodecException(CodecErrorCode.UNKNOWN_TYPE, "不支持的传输加密类型: " + type);
         }
         StreamCodec codec = provider.getNewExtension(name);
         if (codec == null) {
-            throw new IllegalArgumentException("传输加密实现加载失败: " + type);
+            throw new CodecException(CodecErrorCode.UNKNOWN_TYPE, "传输加密实现加载失败: " + type);
         }
         return codec.key(key);
     }

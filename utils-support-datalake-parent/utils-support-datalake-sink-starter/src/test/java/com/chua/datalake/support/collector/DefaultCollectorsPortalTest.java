@@ -152,6 +152,54 @@ class DefaultCollectorsPortalTest {
     }
 
     /**
+     * 配 text 解析器：TCP 的 JSON 行不再展开，原文包 value（解析层接管解码的证据）。
+     */
+    @Test
+    void tcpCollectorWithTextParserKeepsRawLines() throws Exception {
+        try (ServerSocket server = new ServerSocket(0)) {
+            Thread echo = new Thread(() -> serveTcp(server), "test-tcp-text-parser");
+            echo.setDaemon(true);
+            echo.start();
+            List<DataEnvelope> delivered = new CopyOnWriteArrayList<>();
+            TcpActiveCollector collector = new TcpActiveCollector();
+            collector.configure(Map.of(
+                    "host", "127.0.0.1", "port", server.getLocalPort(),
+                    "source", "tcp-text-src", "parser", "text", "interval", 300));
+            collector.registerMapping("tcp-text-src", "p-tcp-text");
+            collector.setHandler((pipelineId, envelope) -> delivered.add(envelope));
+            collector.start(0);
+            try {
+                await(delivered, 2, 10_000);
+            } finally {
+                collector.stop();
+            }
+            assertTrue(delivered.stream().allMatch(e -> e.getParsed().containsKey("value")),
+                    "text 解析后每行应只有 value，实际: " + delivered.stream().map(e -> e.getParsed()).toList());
+            assertTrue(delivered.stream().anyMatch(e -> "{\"id\":1,\"name\":\"alpha\"}".equals(e.getParsed().get("value"))),
+                    "JSON 行应保留原文，实际: " + delivered.stream().map(e -> e.getParsed()).toList());
+            assertEquals("text", collector.getStatus().get("parser"));
+        }
+    }
+
+    /**
+     * 配了不存在的解析器名：启动应明确失败，不静默回落缺省。
+     */
+    @Test
+    void unknownParserFailsFast() {
+        TcpActiveCollector collector = new TcpActiveCollector();
+        collector.configure(Map.of(
+                "host", "127.0.0.1", "port", 9100,
+                "source", "tcp-bad-src", "parser", "no-such-parser"));
+        try {
+            collector.start(0);
+            org.junit.jupiter.api.Assertions.fail("未知解析器时启动必须失败");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage().contains("no-such-parser"),
+                    "失败信息应点名未知解析器，实际: " + expected.getMessage());
+        }
+    }
+
+    /**
      * SPI 目录应列出五种默认/脚本主动采集器，供管理面下拉渲染。
      */
     @Test

@@ -70,6 +70,14 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
     protected final AtomicBoolean destroyed = new AtomicBoolean(false);
 
     /**
+     * 初始化完成信号：赢家线程在 setBean 后计数，失败者在此等待发布完成。
+     * <p>替代固定自旋：创建+注入+代理包装耗时远超 1000 次 onSpinWait，
+     * 自旋耗尽后返回 null 是真实缺陷（冷并发首访全量落空）。等待有界 30 秒，
+     * 超时或被中断时放弃并回落到当前缓存值，不无限阻塞。</p>
+     */
+    protected final java.util.concurrent.CountDownLatch initDone = new java.util.concurrent.CountDownLatch(1);
+
+    /**
      * 是否启用代理
      *
      * 代理
@@ -203,7 +211,14 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
         if (!initialized.get()) {
             return initializeBean();
         }
-        return doGetBean();
+        Object bean = doGetBean();
+        if (bean == null && !destroyed.get()) {
+            // Another thread won the CAS and is still initializing (initialized==true but
+            // setBean not yet done). Wait for completion instead of returning null.
+            // Route through initializeBean() so subclass overrides share the same wait.
+            return initializeBean();
+        }
+        return bean;
     }
 
     /**
@@ -603,6 +618,7 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
                 Object bean = createInstance();
                 if (bean == null) {
                     initialized.set(false);
+                    initDone.countDown();
                     return null;
                 }
                 // 2. 保存实例
@@ -611,13 +627,38 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
                 injectAndAssemble(bean);
                 // 4. 执行生命周期初始化
                 BeanDefinitionLifecycleManager.init(this, bean);
+                initDone.countDown();
                 return bean;
             } catch (Exception e) {
                 initialized.set(false);
+                initDone.countDown();
                 throw e instanceof RuntimeException re ? re : new RuntimeException(e);
             }
         }
-        return getBean();
+        // CAS loser: wait for the winner to publish via setBean + countDown.
+        awaitInitDone();
+        Object bean = doGetBean();
+        if (bean != null) {
+            return bean;
+        }
+        if (destroyed.get()) {
+            return null;
+        }
+        if (!initialized.get()) {
+            return initializeBean();
+        }
+        return null;
+    }
+
+    /**
+     * 等待赢家线程完成初始化发布（有界 30 秒，被中断则恢复中断位后放弃等待）。
+     */
+    protected void awaitInitDone() {
+        try {
+            initDone.await(30, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**

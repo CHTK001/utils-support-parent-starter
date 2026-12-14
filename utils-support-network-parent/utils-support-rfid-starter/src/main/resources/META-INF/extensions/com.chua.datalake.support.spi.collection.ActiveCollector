@@ -1,0 +1,2 @@
+rfid=com.chua.rfid.support.collector.RfidActiveCollector
+methane=com.chua.rfid.support.collector.MethaneActiveCollector

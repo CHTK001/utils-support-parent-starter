@@ -209,6 +209,33 @@ public interface ObjectContext {
     Environment getEnvironment();
 
     /**
+     * 解析单个占位符表达式（统一门户直达）。
+     *
+     * <p>默认实现走 {@code EnvironmentPlaceholderResolver} 门户：
+     * 函数/三元/数组、{@code ${key:default}} 与 {@code #{...}} 表达式链
+     * （Spring 在场时包含 SpEL）统一在此收敛，独立使用不依赖 Spring。
+     * 环境来自 {@link #getEnvironment()}，Spring 宿主下即 Spring Environment 适配。</p>
+     *
+     * @param expression 表达式，如 {@code ${server.port:8080}}
+     * @return 解析结果；无法解析返回 null
+     */
+    default String resolvePlaceholder(String expression) {
+        return new com.chua.common.support.lang.placeholder.EnvironmentPlaceholderResolver(getEnvironment())
+                .resolvePlaceholder(expression);
+    }
+
+    /**
+     * 对整段文本做占位符解析（统一门户直达）。
+     *
+     * @param text 原始文本
+     * @return 解析后的文本；text 为 null 返回 null
+     */
+    default String resolvePlaceholders(String text) {
+        return new com.chua.common.support.lang.placeholder.EnvironmentPlaceholderResolver(getEnvironment())
+                .resolveText(text);
+    }
+
+    /**
      * 发布事件。
      * <p>默认委托给当前容器关联的 {@link EventPublisher#publish(Object)}，
      * 子类可重写以路由到原生容器（如 Spring application上下文）。</p>

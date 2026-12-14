@@ -64,11 +64,11 @@ public interface Codec {
         String name = StringUtils.isBlank(type) ? "aes" : type.trim().toLowerCase(Locale.ROOT);
         ServiceProvider<Codec> provider = ServiceProvider.of(Codec.class);
         if (!provider.isSupport(name)) {
-            throw new IllegalArgumentException("不支持的加解密类型: " + type);
+            throw new CodecException(CodecErrorCode.UNKNOWN_TYPE, "不支持的加解密类型: " + type);
         }
         Codec codec = provider.getNewExtension(name);
         if (codec == null) {
-            throw new IllegalArgumentException("加解密实现加载失败: " + type);
+            throw new CodecException(CodecErrorCode.UNKNOWN_TYPE, "加解密实现加载失败: " + type);
         }
         return codec.key(key);
     }

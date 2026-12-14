@@ -43,19 +43,12 @@
         </dependency>
 
         <!--
-          可选：中文纠错（macbert4csc）复用 onnx-starter 的 MacBertCscTranslator。
-          SherpaAsrPipeline.corrector("macbert4csc") 需要它的注册器与翻译器类在 classpath 上。
-
-          设为 optional 而不是硬依赖，原因：
-          1) 本模块的主线是 sherpa-onnx JNI，不应该被 onnxruntime/DJL 的依赖树绑架；
-          2) 宿主若只用 ASR/TTS 不需要纠错，就不必拉 onnx-starter（含 opencv/DJL 等较重依赖）；
-          3) 需要纠错时由宿主显式引入 onnx-starter 即可，本模块代码已做「未注册则跳过」的降级。
+          中文纠错（macbert4csc）复用 onnx-starter 的 MacBertCscTranslator。
+          SherpaAsrPipeline.corrector("macbert4csc") 经 ServiceProvider 按名取翻译器，
+          本模块主源码零 import onnx-starter 类：纠错是宿主可选能力，不在本模块声明依赖，
+          需要纠错时由宿主显式引入 onnx-starter（按 SPI 名取用，缺失走「未注册则跳过」降级）。
+          保留真实能力边界，不为凑 compile 声明零引用依赖。
         -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-deeplearning-onnx-starter</artifactId>
-            <optional>true</optional>
-        </dependency>
 
         <!-- 门户单元测试：JUnit 5，版本由根 POM 或 BOM 托管 -->
         <dependency>

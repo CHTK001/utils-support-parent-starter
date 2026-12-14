@@ -166,6 +166,20 @@ public class DigestUtils {
      */
     public static final String SHA3_512 = "SHA3-512";
 
+    /**
+     * SHAKE128 可扩展输出函数（FIPS PUB 202），输出长度由调用时指定
+     *
+     * @since Oracle Java 11
+     */
+    public static final String SHAKE_128 = "SHAKE128";
+
+    /**
+     * SHAKE256 可扩展输出函数（FIPS PUB 202），输出长度由调用时指定
+     *
+     * @since Oracle Java 11
+     */
+    public static final String SHAKE_256 = "SHAKE256";
+
     // ==================== 国密算法名称常量 ====================
 
     /**
@@ -245,6 +259,51 @@ public class DigestUtils {
      * hmacsha512 消息认证码算法
      */
     public static final String HMAC_SHA512 = "HmacSHA512";
+
+    /**
+     * HmacSHA224 消息认证码算法
+     */
+    public static final String HMAC_SHA224 = "HmacSHA224";
+
+    /**
+     * HmacSHA384 消息认证码算法
+     */
+    public static final String HMAC_SHA384 = "HmacSHA384";
+
+    /**
+     * HmacSHA512/224 消息认证码算法
+     */
+    public static final String HMAC_SHA512_224 = "HmacSHA512/224";
+
+    /**
+     * HmacSHA512/256 消息认证码算法
+     */
+    public static final String HMAC_SHA512_256 = "HmacSHA512/256";
+
+    /**
+     * HmacSHA3-224 消息认证码算法（JDK 9+ 原生，算法名带连字符）
+     */
+    public static final String HMAC_SHA3_224 = "HmacSHA3-224";
+
+    /**
+     * HmacSHA3-256 消息认证码算法（JDK 9+ 原生）
+     */
+    public static final String HMAC_SHA3_256 = "HmacSHA3-256";
+
+    /**
+     * HmacSHA3-384 消息认证码算法（JDK 9+ 原生）
+     */
+    public static final String HMAC_SHA3_384 = "HmacSHA3-384";
+
+    /**
+     * HmacSHA3-512 消息认证码算法（JDK 9+ 原生）
+     */
+    public static final String HMAC_SHA3_512 = "HmacSHA3-512";
+
+    /**
+     * HmacSM3 消息认证码算法（需要 BouncyCastle 提供者，JDK 原生没有 SM3）
+     */
+    public static final String HMAC_SM3 = "HmacSM3";
 
     // ==================== 密钥派生算法名称常量 ====================
 
@@ -725,6 +784,184 @@ public class DigestUtils {
      */
     public static byte[] sm3Bytes(byte[] content) {
         return hash(SM3, content);
+    }
+
+    // ==================== SHA-512/224 与 SHA-512/256 算法 ====================
+
+    /**
+     * 计算字节数组的 SHA-512/224 哈希值（返回字节数组）
+     *
+     * @param content 待计算的字节数组
+     * @return 28 字节 SHA-512/224 哈希值
+     * @since Oracle Java 9
+     */
+    public static byte[] sha512_224Bytes(byte[] content) {
+        return hash(SHA_512_224, content);
+    }
+
+    /**
+     * 计算字节数组的 SHA-512/256 哈希值（返回字节数组）
+     *
+     * @param content 待计算的字节数组
+     * @return 32 字节 SHA-512/256 哈希值
+     * @since Oracle Java 9
+     */
+    public static byte[] sha512_256Bytes(byte[] content) {
+        return hash(SHA_512_256, content);
+    }
+
+    // ==================== SHA3 算法 ====================
+
+    /**
+     * 计算字符串的 SHA3-224 哈希值
+     *
+     * @param content 待计算的内容
+     * @return 56 位小写十六进制字符串
+     * @since Oracle Java 9
+     */
+    public static String sha3_224(String content) {
+        return StringUtils.bytes2string(hash(SHA3_224, content));
+    }
+
+    /**
+     * 计算字节数组的 SHA3-224 哈希值（返回字节数组）
+     *
+     * @param content 待计算的字节数组
+     * @return 28 字节 SHA3-224 哈希值
+     * @since Oracle Java 9
+     */
+    public static byte[] sha3_224Bytes(byte[] content) {
+        return hash(SHA3_224, content);
+    }
+
+    /**
+     * 计算字符串的 SHA3-256 哈希值
+     *
+     * @param content 待计算的内容
+     * @return 64 位小写十六进制字符串
+     * @since Oracle Java 9
+     */
+    public static String sha3_256(String content) {
+        return StringUtils.bytes2string(hash(SHA3_256, content));
+    }
+
+    /**
+     * 计算字节数组的 SHA3-256 哈希值（返回字节数组）
+     *
+     * @param content 待计算的字节数组
+     * @return 32 字节 SHA3-256 哈希值
+     * @since Oracle Java 9
+     */
+    public static byte[] sha3_256Bytes(byte[] content) {
+        return hash(SHA3_256, content);
+    }
+
+    /**
+     * 计算字符串的 SHA3-384 哈希值
+     *
+     * @param content 待计算的内容
+     * @return 96 位小写十六进制字符串
+     * @since Oracle Java 9
+     */
+    public static String sha3_384(String content) {
+        return StringUtils.bytes2string(hash(SHA3_384, content));
+    }
+
+    /**
+     * 计算字节数组的 SHA3-384 哈希值（返回字节数组）
+     *
+     * @param content 待计算的字节数组
+     * @return 48 字节 SHA3-384 哈希值
+     * @since Oracle Java 9
+     */
+    public static byte[] sha3_384Bytes(byte[] content) {
+        return hash(SHA3_384, content);
+    }
+
+    /**
+     * 计算字符串的 SHA3-512 哈希值
+     *
+     * @param content 待计算的内容
+     * @return 128 位小写十六进制字符串
+     * @since Oracle Java 9
+     */
+    public static String sha3_512(String content) {
+        return StringUtils.bytes2string(hash(SHA3_512, content));
+    }
+
+    /**
+     * 计算字节数组的 SHA3-512 哈希值（返回字节数组）
+     *
+     * @param content 待计算的字节数组
+     * @return 64 字节 SHA3-512 哈希值
+     * @since Oracle Java 9
+     */
+    public static byte[] sha3_512Bytes(byte[] content) {
+        return hash(SHA3_512, content);
+    }
+
+    // ==================== SHAKE 可扩展输出算法 ====================
+
+    /**
+     * 计算字节数组的 SHAKE128 扩展输出（返回字节数组）。
+     *
+     * <p>SHAKE 是可扩展输出函数，输出长度调用时指定，与固定长度摘要不同：
+     * JDK/BC 的 JCA SHAKE 都只有固定长度，本方法经反射走 BC {@code SHAKEDigest}
+     * 的 {@code doFinal(out,off,len)} 取任意长度；BC 不在类路径时显式失败。</p>
+     *
+     * @param content      待计算的字节数组
+     * @param outputLength 输出字节数，必须为正数
+     * @return 指定长度的 SHAKE128 输出
+     * @since Oracle Java 11
+     */
+    public static byte[] shake128(byte[] content, int outputLength) {
+        return shake(SHAKE_128, content, outputLength);
+    }
+
+    /**
+     * 计算字节数组的 SHAKE256 扩展输出（返回字节数组）。
+     *
+     * @param content      待计算的字节数组
+     * @param outputLength 输出字节数，必须为正数
+     * @return 指定长度的 SHAKE256 输出
+     * @since Oracle Java 11
+     */
+    public static byte[] shake256(byte[] content, int outputLength) {
+        return shake(SHAKE_256, content, outputLength);
+    }
+
+    /**
+     * SHAKE 扩展输出的公共实现（新建实例，不走缓存）。
+     *
+     * @param algorithm    SHAKE 算法名（{@link #SHAKE_128} / {@link #SHAKE_256}）
+     * @param content      待计算的字节数组
+     * @param outputLength 输出字节数，必须为正数
+     * @return 指定长度的扩展输出
+     */
+    private static byte[] shake(String algorithm, byte[] content, int outputLength) {
+        if (outputLength <= 0) {
+            throw new IllegalArgumentException("SHAKE 输出长度必须为正数");
+        }
+        // JDK/BC 的 JCA SHAKE 只有固定长度（SHAKE128→32、SHAKE256→64）且无长度设置 API，
+        // 任意长度扩展输出只能走 BC SHAKEDigest 底层类（反射调用，不直依赖 bcprov）；
+        // BC 不在类路径时显式失败，不静默截断成固定长度冒充任意长度。
+        int bits = SHAKE_128.equals(algorithm) ? 128 : 256;
+        try {
+            Class<?> shakeClass = Class.forName("org.bouncycastle.crypto.digests.SHAKEDigest");
+            Object digest = shakeClass.getConstructor(int.class).newInstance(bits);
+            shakeClass.getMethod("update", byte[].class, int.class, int.class)
+                    .invoke(digest, content, 0, content.length);
+            byte[] out = new byte[outputLength];
+            shakeClass.getMethod("doFinal", byte[].class, int.class, int.class)
+                    .invoke(digest, out, 0, outputLength);
+            return out;
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException(
+                    "SHAKE 任意长度输出需要 BouncyCastle 的 SHAKEDigest（JDK SHAKE 固定长度），"
+                            + "请引入 utils-support-jdk15on-starter 或 bcprov 依赖", e);
+        } catch (Exception e) {
+            throw new IllegalStateException("SHAKE 扩展输出失败（" + algorithm + "）", e);
+        }
     }
 
     // ==================== HMAC-SHA256 算法 ====================

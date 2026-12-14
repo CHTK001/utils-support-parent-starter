@@ -479,7 +479,7 @@ class FtpSession {
      * @return 是否成功（true 表示成功）
      */
     boolean canWrite(Path path) {
-        if (anonymous) {
+        if (anonymous || FtpConfig.ANONYMOUS_USER.equalsIgnoreCase(username)) {
             return config.isAnonymousWriteEnabled();
         }
         // 已认证用户默认允许写入

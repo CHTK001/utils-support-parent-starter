@@ -18,11 +18,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
- * 异步基准报告过滤器：服务端侧直接产出 p50/p99/p999 延迟分位、QPS、RPM 与并发连接（ramp）等指标。
+ * 异步基准报告过滤器：服务端侧直接产出 p50/p99/p999 延迟分位、RPS（同值双写 qps）、RPM 与并发连接（ramp）等指标。
  *
  * <p>免去每次现搭 benchmark 客户端：开启后过滤器在服务进程内统计运行指标，两种取数方式：</p>
  * <ul>
- *   <li><b>Pull 端点</b>：GET {@code /benchmark-report} 返回 JSON 报告（含 p50/p99/p999、qps、rpm、连接数）；</li>
+ *   <li><b>Pull 端点</b>：GET {@code /benchmark-report} 返回 JSON 报告（含 p50/p99/p999、rps/qps、rpm、连接数）；</li>
  *   <li><b>Push 周期输出</b>：守护线程每 {@code benchmarkIntervalSec} 秒打一条 {@code BENCHMARK {...}} 日志，
  *       供脚本 tail/grep 直接取数。</li>
  * </ul>
@@ -375,12 +375,13 @@ public class BenchmarkReportServerFilter implements ServerFilter, ReactiveServer
         StringBuilder sb = new StringBuilder(512);
         double windowSec = Math.max((snap.windowEnd - snap.windowStart) / 1000.0d, 0.001d);
         long requests = snap.total;
-        double qps = requests / windowSec;
+        double rps = requests / windowSec;
         sb.append('{');
         appendField(sb, "window_seconds", format(windowSec, 1));
         appendField(sb, "requests", requests);
-        appendField(sb, "qps", format(qps, 1));
-        appendField(sb, "rpm", format(qps * 60.0d, 1));
+        appendField(sb, "rps", format(rps, 1));
+        appendField(sb, "qps", format(rps, 1));
+        appendField(sb, "rpm", format(rps * 60.0d, 1));
         appendField(sb, "p50_ms", format(quantileMillis(snap.buckets, requests, 0.50d), 3));
         appendField(sb, "p90_ms", format(quantileMillis(snap.buckets, requests, 0.90d), 3));
         appendField(sb, "p99_ms", format(quantileMillis(snap.buckets, requests, 0.99d), 3));

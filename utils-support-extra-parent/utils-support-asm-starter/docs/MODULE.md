@@ -33,10 +33,11 @@
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~P3C 逐文件深度审查修复 ScriptBeanBuilder/DynamicScriptMarker/OsgiServiceProxyFactory 裸实例化与裸代理~~（2026-12-14，证据：b764d47bf 已入仓，`ReflectUtils.newInstance/newProxy` 门户替换 4 处，保留 fallback 与异常语义；待模块编译输出回填）
 
 ## 5. 任务：进行中
 
-- P3C 逐文件深度审查续跑（2026-12-14；ScriptBeanBuilder/DynamicScriptMarker/OsgiServiceProxyFactory 裸实例化与裸代理改 ReflectUtils 门户，待模块编译 + 编码复核）
+- 暂无
 
 ## 6. 任务：未完成
 

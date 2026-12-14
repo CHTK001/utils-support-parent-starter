@@ -36,11 +36,11 @@ public class InsideConfig {
     /**
      * Light
     */
-    public static final float light = 0.3f;
+    public static final float LIGHT = 0.3f;
 
     /**
-     * Colour
+     * Colour 字段已删除（零引用）
     */
-    public static final float colour = 0.2f;
+
 
 }

@@ -77,7 +77,7 @@ public class DefaultSpeakerDiarizer implements SpeakerDiarizer {
      * <p>能量计算公式：E = (1/N) * sum(x[i]^2)，x[i] 为归一化采样值 [-1, 1]。
      * 0.002 对应 RMS ≈ 0.045，约为安静房间的底色噪声水平。</p>
      */
-    private static final double DEFAULT_energy_THRESHOLD = 0.002d;
+    private static final double DEFAULT_ENERGY_THRESHOLD = 0.002d;
     /**
      * 最小有效语音片段时长：80ms。短于此值的片段视为噪声/咔嗒声，予以丢弃
     */
@@ -131,7 +131,7 @@ public class DefaultSpeakerDiarizer implements SpeakerDiarizer {
     /**
      * 能量检测阈值
     */
-    private double energyThreshold = DEFAULT_energy_THRESHOLD;
+    private double energyThreshold = DEFAULT_ENERGY_THRESHOLD;
     /**
      * 最小语音片段时长（毫秒），短于此值的静音间隙不被计入
     */

@@ -112,7 +112,14 @@ public class UdpActiveCollector extends AbstractPollingCollector {
             byte[] buffer = new byte[MAX_PACKET_BYTES];
             DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
             socket.receive(packet);
-            String text = new String(packet.getData(), packet.getOffset(), packet.getLength(), StandardCharsets.UTF_8);
+            byte[] payload = new byte[packet.getLength()];
+            System.arraycopy(packet.getData(), packet.getOffset(), payload, 0, packet.getLength());
+            // 解码归解析层：配了 parser 走 RowParser 整包解析，未配走现行单行展开（行为不变）
+            List<Map<String, Object>> parsed = parseWholeViaParser(payload, context);
+            if (parsed != null) {
+                return parsed;
+            }
+            String text = new String(payload, StandardCharsets.UTF_8);
             Map<String, Object> row = TcpActiveCollector.toRow(text);
             return row == null ? List.of() : List.of(row);
         }

@@ -1,9 +1,11 @@
 package com.chua.datalake.support.collector;
 
+import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datalake.support.model.DataEnvelope;
 import com.chua.datalake.support.spi.collection.ActiveCollector;
 import com.chua.datalake.support.spi.collection.ConfigurableCollector;
 import com.chua.datalake.support.spi.collection.DataHandler;
+import com.chua.datalake.support.spi.collection.RowParser;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.LinkedHashMap;
@@ -34,9 +36,24 @@ abstract class AbstractPollingCollector implements ActiveCollector, Configurable
      */
     protected static final long DEFAULT_INTERVAL_MILLIS = 5_000L;
 
+    /**
+     * 缺省解析器名（与现行行为一致：像 JSON 才展开）。
+     */
+    public static final String DEFAULT_PARSER = "json";
+
     volatile String source = protocol().toLowerCase();
 
     volatile long intervalMillis = DEFAULT_INTERVAL_MILLIS;
+
+    /**
+     * 解析器配置名（{@code parser} 配置项，缺省 {@link #DEFAULT_PARSER}）。
+     */
+    volatile String parserName = DEFAULT_PARSER;
+
+    /**
+     * 已解析的解析器实例（start 时按名取，未配 parser 时为 null 走子类现行解析）。
+     */
+    private volatile RowParser rowParser;
 
     volatile DataHandler handler;
 
@@ -87,6 +104,10 @@ abstract class AbstractPollingCollector implements ActiveCollector, Configurable
         if (text != null) {
             source = text;
         }
+        text = textOf(config, "parser");
+        if (text != null) {
+            parserName = text;
+        }
         Long millis = longOf(config, "interval");
         if (millis == null) {
             millis = longOf(config, "intervalMillis");
@@ -95,6 +116,39 @@ abstract class AbstractPollingCollector implements ActiveCollector, Configurable
             intervalMillis = millis;
         }
         applyConfig(config);
+    }
+
+    /**
+     * 是否已显式配了解析器（配了 {@code parser} 项才走 RowParser，未配走子类现行解析）。
+     *
+     * @return true 表示走解析层
+     */
+    boolean parserConfigured() {
+        return rowParser != null;
+    }
+
+    /**
+     * 按行载荷过解析层（未配解析器时返回 null，调用方走现行解析）。
+     *
+     * @param lines   文本行
+     * @param context 上下文
+     * @return 行列表；未配解析器返回 null
+     */
+    List<Map<String, Object>> parseLinesViaParser(List<String> lines, Map<String, Object> context) {
+        RowParser current = rowParser;
+        return current == null ? null : current.parseLines(lines, context);
+    }
+
+    /**
+     * 整包载荷过解析层（未配解析器时返回 null，调用方走现行解析）。
+     *
+     * @param payload 原始字节
+     * @param context 上下文
+     * @return 行列表；未配解析器返回 null
+     */
+    List<Map<String, Object>> parseWholeViaParser(byte[] payload, Map<String, Object> context) {
+        RowParser current = rowParser;
+        return current == null ? null : current.parseWhole(payload, context);
     }
 
     /**
@@ -111,6 +165,7 @@ abstract class AbstractPollingCollector implements ActiveCollector, Configurable
             return;
         }
         validateConfig();
+        resolveRowParser();
         running = true;
         scheduler = new ScheduledThreadPoolExecutor(1, runnable -> {
             Thread thread = new Thread(runnable, "datalake-" + protocol().toLowerCase() + "-collector");
@@ -194,12 +249,52 @@ abstract class AbstractPollingCollector implements ActiveCollector, Configurable
         this.handler = handler;
     }
 
+    /**
+     * 按配置名解析 RowParser：显式配了 {@code parser} 才解析取实例；
+     * 未配保持 null（走子类现行解析，行为逐字不变）；配了取不到则启动失败，不静默回落。
+     */
+    private void resolveRowParser() {
+        if (parserName == null || DEFAULT_PARSER.equals(parserName)) {
+            return;
+        }
+        RowParser found = lookupRowParser(parserName);
+        if (found == null) {
+            throw new IllegalStateException("未找到行解析器实现: " + parserName
+                    + "（请检查 RowParser SPI 索引，或去掉 parser 配置走缺省 json 现行口径）");
+        }
+        rowParser = found;
+    }
+
+    private static RowParser lookupRowParser(String name) {
+        if (name == null || name.isBlank()) {
+            return null;
+        }
+        try {
+            RowParser found = ServiceProvider.of(RowParser.class).getExtension(name);
+            if (found != null) {
+                return found;
+            }
+        } catch (RuntimeException ignored) {
+            // 按名未命中走小写重试
+        }
+        String lower = name.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!lower.equals(name)) {
+            try {
+                return ServiceProvider.of(RowParser.class).getExtension(lower);
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
     @Override
     public Map<String, Object> getStatus() {
         Map<String, Object> status = new LinkedHashMap<>();
         status.put("protocol", protocol());
         status.put("running", running);
         status.put("source", source);
+        status.put("parser", rowParser == null ? null : rowParser.name());
         status.put("intervalMillis", intervalMillis);
         status.put("mappings", Map.copyOf(topicToPipeline));
         status.putAll(extraStatus());

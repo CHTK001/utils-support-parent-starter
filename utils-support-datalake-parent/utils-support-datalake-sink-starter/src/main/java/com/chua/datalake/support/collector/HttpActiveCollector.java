@@ -1,6 +1,5 @@
 package com.chua.datalake.support.collector;
 
-import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.spi.annotations.Spi;
 import lombok.extern.slf4j.Slf4j;
 
@@ -149,48 +148,29 @@ public class HttpActiveCollector extends AbstractPollingCollector {
         if (status < 200 || status >= 300) {
             throw new IllegalStateException("HTTP 请求失败: status=" + status + ", url=" + url);
         }
-        return toRows(response.body());
+        // 解码归解析层：配了 parser 走 RowParser 整包解析，未配走现行归一（行为不变）
+        String responseBody = response.body();
+        byte[] payload = responseBody == null ? new byte[0]
+                : responseBody.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        List<Map<String, Object>> parsed = parseWholeViaParser(payload, context);
+        if (parsed != null) {
+            return parsed;
+        }
+        return toRows(responseBody);
     }
 
     /**
-     * 响应体归一行列表。
+     * 响应体归一行列表（薄封装，委托缺省 JSON 解析器整包口径，供存量调用点复用）。
      *
      * @param text 响应体
      * @return 行列表
      */
-    @SuppressWarnings("unchecked")
     static List<Map<String, Object>> toRows(String text) {
         if (text == null || text.isBlank()) {
             return List.of();
         }
-        String trimmed = text.trim();
-        if (trimmed.startsWith("[")) {
-            try {
-                List<Map<String, Object>> rows = (List<Map<String, Object>>) (List<?>) Json.fromJsonToList(trimmed, Map.class);
-                if (rows != null && !rows.isEmpty()) {
-                    List<Map<String, Object>> result = new ArrayList<>(rows.size());
-                    for (Map<String, Object> row : rows) {
-                        result.add(row == null ? Map.of() : new LinkedHashMap<>(row));
-                    }
-                    return result;
-                }
-            } catch (Throwable ignored) {
-                // 按文本处理
-            }
-        }
-        if (trimmed.startsWith("{")) {
-            try {
-                Map<String, Object> map = (Map<String, Object>) Json.fromJson(trimmed, Map.class);
-                if (map != null) {
-                    return List.of(new LinkedHashMap<>(map));
-                }
-            } catch (Throwable ignored) {
-                // 按文本处理
-            }
-        }
-        Map<String, Object> row = new LinkedHashMap<>();
-        row.put("value", text);
-        return List.of(row);
+        return new com.chua.datalake.support.collector.parser.JsonRowParser()
+                .parseWhole(text.getBytes(java.nio.charset.StandardCharsets.UTF_8), null);
     }
 
     /**

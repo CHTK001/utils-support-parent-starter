@@ -277,6 +277,11 @@
                 <artifactId>utils-support-crawler-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-redis-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             
 
             <dependency>
@@ -2486,6 +2491,12 @@
                 <version>3.2.1</version>
             </dependency>
             <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-modbus-starter</artifactId>
+                <!-- 本仓制品版本单源：供 rfid 甲烷轮询通道经 ModbusClient 门面读寄存器 -->
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>com.github.kokorin.jaffree</groupId>
                 <artifactId>jaffree</artifactId>
                 <!-- 版本单源：原 utils-support-ffmpeg-starter 内联声明 -->
@@ -2824,6 +2835,12 @@
                 <artifactId>ahocorasick</artifactId>
                 <!-- 版本单源：TinyPinyin 传递依赖的 trie 引擎 -->
                 <version>0.4.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.java-websocket</groupId>
+                <artifactId>Java-WebSocket</artifactId>
+                <!-- 版本单源：utils-support-webrtc-starter 门户测试信令握手使用，子模块不再写 inline 版本 -->
+                <version>1.6.0</version>
             </dependency>
             </dependencies>
     </dependencyManagement>

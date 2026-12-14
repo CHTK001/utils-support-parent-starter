@@ -9,6 +9,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -188,5 +189,141 @@ class CodecTest {
 
         byte[] expected = text.getBytes(StandardCharsets.UTF_8);
         assertEquals(Hex.encodeHexString(expected), hex.encodeHex(text), "必须按 UTF-8 编码");
+    }
+
+    /**
+     * 能力清单：方向/前缀/随机 IV/推荐口径按算法逐行可查，别名落同一行，未知类型返回 null。
+     */
+    @Test
+    void capabilityRegistryDescribesEveryBuiltInAlgorithm() {
+        CodecCapability gcm = CodecCapabilityRegistry.capability("AES-GCM");
+        assertNotNull(gcm);
+        assertEquals("aes-gcm", gcm.type());
+        assertEquals("g1:", gcm.framePrefix());
+        assertTrue(gcm.randomIv(), "GCM 必须随机 IV");
+        assertTrue(gcm.authenticated(), "GCM 必须带认证标签");
+        assertTrue(gcm.legacyRead(), "GCM 兼容只读历史 CBC 帧");
+        assertTrue(gcm.stream(), "GCM 同时提供流式实现");
+        assertEquals(CodecCapability.Recommendation.RECOMMENDED, gcm.recommended());
+
+        CodecCapability aes = CodecCapabilityRegistry.capability("aes-cbc");
+        assertNotNull(aes, "别名 aes-cbc 必须落到 aes 同一行");
+        assertEquals("aes", aes.type());
+        assertEquals(CodecCapability.Recommendation.LEGACY_ONLY, aes.recommended(),
+                "CBC 确定性派生 IV 只作线协议兼容，新增业务不得推荐");
+        assertFalse(aes.authenticated());
+
+        CodecCapability keylog = CodecCapabilityRegistry.capability("hpke");
+        assertNotNull(keylog, "hpke 必须与 keylog 同一行（同实现别名）");
+        assertEquals("keylog", keylog.type());
+        assertTrue(keylog.requiresHandshake(), "keylog 流式需要握手");
+        assertEquals("k2:", keylog.framePrefix());
+
+        CodecCapability hex = CodecCapabilityRegistry.capability("hex");
+        assertNotNull(hex);
+        assertEquals(CodecCapability.Direction.ENCODING_ONLY, hex.direction());
+
+        CodecCapability sm4 = CodecCapabilityRegistry.capability("sm4-ecb");
+        assertNotNull(sm4);
+        assertEquals("bc", sm4.requiresProvider(), "SM4 必须标注必需的 bc 提供者");
+
+        assertNull(CodecCapabilityRegistry.capability("not-exists-accept"), "未知类型无能力行");
+        assertFalse(CodecCapabilityRegistry.supports("not-exists-accept"));
+        assertTrue(CodecCapabilityRegistry.all().size() >= 6, "内置六行必须齐全");
+    }
+
+    /**
+     * 预检：可用算法构建+往返通过；未知类型与缺提供者给出可区分状态与错误码。
+     */
+    @Test
+    void precheckReportsAvailabilityWithoutThrowing() {
+        assertTrue(CodecPrecheck.check("aes-gcm", "precheck-key").available());
+        assertEquals(CodecPrecheckResult.Status.OK,
+                CodecPrecheck.check("hex", null).status());
+
+        CodecPrecheckResult unknown = CodecPrecheck.check("not-exists-accept", "k");
+        assertEquals(CodecPrecheckResult.Status.UNKNOWN_TYPE, unknown.status());
+        assertEquals(CodecErrorCode.UNKNOWN_TYPE, unknown.errorCode());
+        assertFalse(unknown.available());
+
+        // SM4 是否可用取决于类路径上的 bc 提供者：预检结论必须与真实编码能力一致，不预设方向
+        boolean sm4Usable;
+        try {
+            sm4Usable = Codec.build("sm4", "probe-key").encodeHex("probe") != null;
+        } catch (RuntimeException e) {
+            sm4Usable = false;
+        }
+        CodecPrecheckResult sm4 = CodecPrecheck.check("sm4", "probe-key");
+        assertEquals(sm4Usable, sm4.available(),
+                "SM4 预检可用性必须与真实编码能力一致，实际 status=" + sm4.status() + " detail=" + sm4.detail());
+        if (!sm4Usable) {
+            assertEquals(CodecErrorCode.PROVIDER_MISSING, sm4.errorCode());
+        }
+
+        // keylog 方向拆分：server-only 预检靠临时对侧现签验私钥路径
+        String[] pair = KeyLogCodec.generateKeyPair();
+        assertTrue(CodecPrecheck.check("keylog", "server:" + pair[1]).available(),
+                "server 私钥路径预检必须通过");
+        assertTrue(CodecPrecheck.check("keylog", "client:" + pair[0]).available(),
+                "client 裸公钥默认可构建（钉死强制由 requirePin 开关控制）");
+    }
+
+    /**
+     * 预检构建：不可用算法抛带错误码的 CodecException，可用算法返回可往返的实例。
+     */
+    @Test
+    void buildCheckedFailsFastWithStableErrorCode() {
+        CodecException unknown = assertThrows(CodecException.class,
+                () -> CodecPrecheck.buildChecked("not-exists-accept", "k"));
+        assertEquals(CodecErrorCode.UNKNOWN_TYPE, unknown.errorCode());
+        assertEquals("CODEC_UNKNOWN_TYPE", unknown.code());
+        assertTrue(unknown instanceof IllegalArgumentException, "CodecException 必须保持参数错误兼容");
+
+        Codec ok = CodecPrecheck.buildChecked("aes-gcm", "checked-key");
+        assertEquals("checked", ok.decodeHex(ok.encodeHex("checked")));
+    }
+
+    /**
+     * 错误码：门户拒绝面带稳定码，宿主按码映射文案而不解析消息文本。
+     */
+    @Test
+    void portalRejectionsCarryStableErrorCodes() {
+        CodecException pin = assertThrows(CodecException.class, () -> {
+            String[] pair = KeyLogCodec.generateKeyPair();
+            Codec.build("keylog", "client:" + pair[0] + "#" + "00".repeat(32));
+        });
+        assertEquals(CodecErrorCode.PIN_MISMATCH, pin.errorCode());
+
+        String[] pair = KeyLogCodec.generateKeyPair();
+        Codec client = Codec.build("keylog", "client:" + pair[0]);
+        CodecStateException role = assertThrows(CodecStateException.class,
+                () -> client.decodeHex(client.encodeHex("x")));
+        assertEquals(CodecErrorCode.ROLE_NOT_ALLOWED, role.errorCode());
+        assertTrue(role instanceof IllegalStateException, "状态异常必须保持 IllegalStateException 兼容");
+    }
+
+    /**
+     * 指纹强制（P0）：默认裸公钥可构建（兼容旧口径）；requirePin() 开启后裸公钥拒绝、带针放行，
+     * 且 clientPinPresent 反映本次绑定钉死状态。
+     */
+    @Test
+    void keylogPinGateRejectsBarePublicKeyOnlyWhenRequired() {
+        String[] pair = KeyLogCodec.generateKeyPair();
+        String pin = KeyLogCodec.fingerprint(pair[0]);
+
+        KeyLogCodec bare = new KeyLogCodec();
+        bare.key("client:" + pair[0]);
+        assertFalse(bare.clientPinPresent(), "裸公钥绑定钉死状态必须为 false");
+
+        CodecException required = assertThrows(CodecException.class,
+                () -> new KeyLogCodec().requirePin().key("client:" + pair[0]));
+        assertEquals(CodecErrorCode.PIN_REQUIRED, required.errorCode());
+        assertEquals("CODEC_PIN_REQUIRED", required.code());
+
+        KeyLogCodec pinned = new KeyLogCodec();
+        pinned.requirePin().key("client:" + pair[0] + "#" + pin);
+        assertTrue(pinned.clientPinPresent(), "带针绑定钉死状态必须为 true");
+        assertEquals("pinned-ok", Codec.build("keylog", "server:" + pair[1])
+                .decodeHex(pinned.encodeHex("pinned-ok")));
     }
 }

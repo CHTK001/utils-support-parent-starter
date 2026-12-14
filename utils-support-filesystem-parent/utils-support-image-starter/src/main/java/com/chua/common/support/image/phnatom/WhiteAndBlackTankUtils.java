@@ -36,8 +36,8 @@ public class WhiteAndBlackTankUtils {
                 outside = ImgRgbUtils.getPixels(ImgRgbUtils.resizeImage(ImageIO.read(outsideImg), wl, hl));
             }
             GetGrayScale(outside, OutsideConfig.A, OutsideConfig.R, OutsideConfig.G, OutsideConfig.B,
-                         OutsideConfig.light);
-            GetGrayScale(inside, InsideConfig.A, InsideConfig.R, InsideConfig.G, InsideConfig.B, InsideConfig.light);
+                         OutsideConfig.LIGHT);
+            GetGrayScale(inside, InsideConfig.A, InsideConfig.R, InsideConfig.G, InsideConfig.B, InsideConfig.LIGHT);
             Color[][] colors = GrayMerge(outside, inside);
             BufferedImage bufferedImage = ImgRgbUtils.toImage(colors);
             ImageIO.write(bufferedImage, "png", new File(path));

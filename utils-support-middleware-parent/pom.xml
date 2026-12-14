@@ -20,6 +20,7 @@
         <module>utils-support-mqtt-starter</module>
         <module>utils-support-chronicle-starter</module>
         <module>utils-support-redis-starter</module>
+        <module>utils-support-valkey-starter</module>
         <module>utils-support-nacos-starter</module>
         <module>utils-support-zookeeper-starter</module>
         <module>utils-support-mongodb-starter</module>

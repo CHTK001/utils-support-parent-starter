@@ -1,2 +1,4 @@
 ed25519=com.chua.common.support.lang.algorithm.cipher.JdkEd25519SignatureCipher
 rsa=com.chua.common.support.lang.algorithm.cipher.JdkRsaCipher
+ecdsa=com.chua.common.support.lang.algorithm.cipher.JdkEcdsaSignatureCipher
+ed448=com.chua.common.support.lang.algorithm.cipher.JdkEd448SignatureCipher

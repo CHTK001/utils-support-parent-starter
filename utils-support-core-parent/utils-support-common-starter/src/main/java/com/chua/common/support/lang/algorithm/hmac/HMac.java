@@ -208,7 +208,30 @@ public class HMac implements Serializable {
  return new HMac(HmacAlgorithm.HMAC_SHA512, key);
  }
 
- // ==================== 核心摘要计算方法 ====================
+ public static HMac hmacSha224(String key) { return new HMac(HmacAlgorithm.HMAC_SHA224, key); }
+ public static HMac hmacSha224(byte[] key) { return new HMac(HmacAlgorithm.HMAC_SHA224, key); }
+ public static HMac hmacSha384(String key) { return new HMac(HmacAlgorithm.HMAC_SHA384, key); }
+ public static HMac hmacSha384(byte[] key) { return new HMac(HmacAlgorithm.HMAC_SHA384, key); }
+ public static HMac hmacSha512_224(String key) { return new HMac(HmacAlgorithm.HMAC_SHA512_224, key); }
+ public static HMac hmacSha512_224(byte[] key) { return new HMac(HmacAlgorithm.HMAC_SHA512_224, key); }
+ public static HMac hmacSha512_256(String key) { return new HMac(HmacAlgorithm.HMAC_SHA512_256, key); }
+ public static HMac hmacSha512_256(byte[] key) { return new HMac(HmacAlgorithm.HMAC_SHA512_256, key); }
+ public static HMac hmacSha3_224(String key) { return new HMac(HmacAlgorithm.HMAC_SHA3_224, key); }
+ public static HMac hmacSha3_224(byte[] key) { return new HMac(HmacAlgorithm.HMAC_SHA3_224, key); }
+ public static HMac hmacSha3_256(String key) { return new HMac(HmacAlgorithm.HMAC_SHA3_256, key); }
+ public static HMac hmacSha3_256(byte[] key) { return new HMac(HmacAlgorithm.HMAC_SHA3_256, key); }
+ public static HMac hmacSha3_384(String key) { return new HMac(HmacAlgorithm.HMAC_SHA3_384, key); }
+ public static HMac hmacSha3_384(byte[] key) { return new HMac(HmacAlgorithm.HMAC_SHA3_384, key); }
+ public static HMac hmacSha3_512(String key) { return new HMac(HmacAlgorithm.HMAC_SHA3_512, key); }
+ public static HMac hmacSha3_512(byte[] key) { return new HMac(HmacAlgorithm.HMAC_SHA3_512, key); }
+ public static HMac hmacSm3(String key) { return new HMac(HmacAlgorithm.HMAC_SM3, key); }
+ public static HMac hmacSm3(byte[] key) { return new HMac(HmacAlgorithm.HMAC_SM3, key); }
+
+ /**
+  * HMAC-SHA3/SM3 说明：SHA3 四种由 JDK SunJCE 原生提供（算法名带连字符 HmacSHA3-224 等）；
+  * HMAC-SM3 依赖 BouncyCastle 提供者，调用前须先注册 BC，未注册时构造抛
+  * IllegalArgumentException，不静默回落别的算法。
+  */
 
  /**
   * 对字节数组数据进行 HMAC 摘要计算

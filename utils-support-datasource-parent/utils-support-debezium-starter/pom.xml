@@ -17,12 +17,12 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
-        <!-- 被动采集契约（PassiveCollector / DataHandler）与数据模型：仅本模块的 Debezium 采集器实现使用，
-             不向所有 debezium 消费方强制传递，故 optional；宿主（datalake/datapool）自行提供 -->
+        <!-- 被动采集契约（PassiveCollector / DataHandler）与数据模型：本模块的 Debezium 采集器直接引用，
+             契约型依赖以 provided 声明（不传递给消费方）；宿主（datalake/datapool）运行时显式引入 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datalake-sink-starter</artifactId>
-            <optional>true</optional>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>io.debezium</groupId>

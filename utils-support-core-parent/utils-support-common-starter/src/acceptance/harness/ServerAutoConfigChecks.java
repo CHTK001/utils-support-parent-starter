@@ -108,6 +108,8 @@ public final class ServerAutoConfigChecks {
         check("metrics derived rates", Math.abs(metrics.getErrorRate() - 0.05d) < 1e-9
                 && Math.abs(metrics.getSuccessRate() - 0.95d) < 1e-9);
         check("metrics average qps positive", metrics.getAverageQps() > 0);
+        check("metrics average rps equals qps", metrics.getAverageRps() == metrics.getAverageQps()
+                && metrics.getAverageRps() > 0);
         check("metrics latency quantile clamps", metrics.getLatencyQuantileMillis(0.5d) == 5
                 && metrics.getLatencyQuantileMillis(2.0d) == 5 && metrics.getLatencyQuantileMillis(-1.0d) == 5);
         ServerSetting event = new ServerSetting();

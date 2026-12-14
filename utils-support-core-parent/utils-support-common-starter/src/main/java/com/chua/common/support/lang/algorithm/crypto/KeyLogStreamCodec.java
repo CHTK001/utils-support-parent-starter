@@ -77,13 +77,36 @@ public class KeyLogStreamCodec implements StreamCodec {
      */
     private Codec messageCodec;
 
+    /**
+     * 是否要求 client 公钥带 {@code #指纹} 钉死段（生产门禁，须在 {@link #key(String)} 前调用）。
+     */
+    private boolean pinRequired;
+
+    /**
+     * 开启生产门禁：绑定 {@code client:<公钥>} 时强制指纹段，缺失抛 {@link CodecErrorCode#PIN_REQUIRED}。
+     *
+     * @return 当前实例
+     */
+    public KeyLogStreamCodec requirePin() {
+        this.pinRequired = true;
+        return this;
+    }
+
     @Override
     public StreamCodec key(String key) {
         if (StringUtils.isBlank(key)) {
-            throw new IllegalArgumentException(
+            throw new CodecException(CodecErrorCode.INVALID_KEY,
                     "keylog 传输加密缺少密钥，需 server:<私钥hex> 或 client:<公钥hex>[#指纹]");
         }
-        this.messageCodec = Codec.build("keylog", key);
+        if (pinRequired) {
+            // 流式入口同样受生产门禁：先建带门禁的消息级编解码器再绑定
+            KeyLogCodec gated = new KeyLogCodec();
+            gated.requirePin();
+            Codec message = gated.key(key);
+            this.messageCodec = message;
+        } else {
+            this.messageCodec = Codec.build("keylog", key);
+        }
         return this;
     }
 

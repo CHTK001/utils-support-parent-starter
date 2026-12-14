@@ -188,6 +188,40 @@ public class KeyLogCodec implements Codec {
     private long replayWindowMillis = DEFAULT_REPLAY_WINDOW_MS;
 
     /**
+     * 本实例的密钥串若为 {@code client:} 裸公钥（无 {@code #指纹}），是否要求指纹钉死。
+     * 默认 false（兼容裸公钥旧口径）；生产门禁开启时必须经 {@link #requirePin()} 显式置真。
+     */
+    private boolean pinRequired;
+
+    /**
+     * 本次 client 绑定是否带了指纹段（供上层读取「钉死状态」用于审计展示）。
+     */
+    private boolean clientPinPresent;
+
+    /**
+     * 开启生产门禁：本实例绑定 {@code client:<公钥>} 时强制要求 {@code #指纹} 段，
+     * 缺失直接抛 {@link CodecException}（{@link CodecErrorCode#PIN_REQUIRED}）。
+     *
+     * <p>必须在 {@link #key(String)} 之前调用（绑定后置位无效）。门户入口
+     * {@link CodecPrecheck} 在预检时不强制本开关，由宿主在生产配置里显式开启。</p>
+     *
+     * @return 当前实例
+     */
+    public KeyLogCodec requirePin() {
+        this.pinRequired = true;
+        return this;
+    }
+
+    /**
+     * 本次 client 绑定是否带指纹钉死段。
+     *
+     * @return 带 {@code #指纹} 返回 true；裸公钥/server/pair 返回 false
+     */
+    public boolean clientPinPresent() {
+        return clientPinPresent;
+    }
+
+    /**
      * 生成一对长期 X25519 密钥。
      *
      * <p>公钥可公开下发；<b>私钥只应保存在服务端进程内存或受保护载体</b>，
@@ -220,6 +254,32 @@ public class KeyLogCodec implements Codec {
             return Hex.encodeHexString(digest);
         } catch (Exception e) {
             throw new IllegalArgumentException("公钥指纹计算失败: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 校验一串 PKCS#8 私钥十六进制能否参与 X25519 密钥协商（供 server-only 预检实证）。
+     *
+     * <p>server-only 绑定没有公钥、无法自签一帧再自解；本方法用该私钥与一对临时
+     * 公钥做真实协商，成功即证明材料可用。失败（解析失败/协商异常）返回 false。</p>
+     *
+     * @param privateKeyHex PKCS#8 私钥十六进制
+     * @return 能协商返回 true
+     */
+    public static boolean privateKeyAgrees(String privateKeyHex) {
+        try {
+            KeyFactory factory = KeyFactory.getInstance(X25519);
+            PrivateKey probePrivate;
+            try {
+                probePrivate = factory.generatePrivate(new PKCS8EncodedKeySpec(Hex.decodeHex(privateKeyHex)));
+            } catch (Exception e) {
+                return false;
+            }
+            KeyPair ephemeral = KeyPairGenerator.getInstance(X25519).generateKeyPair();
+            byte[] secret = agreement(probePrivate, ephemeral.getPublic());
+            return secret != null && secret.length > 0;
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -274,7 +334,8 @@ public class KeyLogCodec implements Codec {
     @Override
     public Codec key(String key) {
         if (StringUtils.isBlank(key)) {
-            throw new IllegalArgumentException("keylog 密钥不能为空，需 client:<公钥hex>[#指纹] / server:<私钥hex> / pair:<公钥hex>:<私钥hex>");
+            throw new CodecException(CodecErrorCode.INVALID_KEY,
+                    "keylog 密钥不能为空，需 client:<公钥hex>[#指纹] / server:<私钥hex> / pair:<公钥hex>:<私钥hex>");
         }
         String[] parts = key.trim().split(":");
         try {
@@ -283,8 +344,12 @@ public class KeyLogCodec implements Codec {
                 case ROLE_CLIENT -> {
                     requireParts(parts, 2);
                     String[] pinParts = parts[1].split(PIN_SEPARATOR, 2);
+                    this.clientPinPresent = pinParts.length == 2;
                     if (pinParts.length == 2) {
                         verifyPin(pinParts[0], pinParts[1]);
+                    } else if (pinRequired) {
+                        throw new CodecException(CodecErrorCode.PIN_REQUIRED,
+                                "keylog 生产模式强制指纹钉死：client:<公钥hex> 必须带 #指纹 段，裸公钥仅测试配置可显式放行");
                     }
                     this.publicKey = factory.generatePublic(new X509EncodedKeySpec(Hex.decodeHex(pinParts[0])));
                 }
@@ -297,12 +362,12 @@ public class KeyLogCodec implements Codec {
                     this.publicKey = factory.generatePublic(new X509EncodedKeySpec(Hex.decodeHex(parts[1])));
                     this.privateKey = factory.generatePrivate(new PKCS8EncodedKeySpec(Hex.decodeHex(parts[2])));
                 }
-                default -> throw new IllegalArgumentException("未知的 keylog 角色: " + parts[0]);
+                default -> throw new CodecException(CodecErrorCode.INVALID_KEY, "未知的 keylog 角色: " + parts[0]);
             }
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Exception e) {
-            throw new IllegalArgumentException("keylog 密钥解析失败: " + e.getMessage(), e);
+            throw new CodecException(CodecErrorCode.INVALID_KEY, "keylog 密钥解析失败: " + e.getMessage(), e);
         }
         return this;
     }
@@ -325,7 +390,7 @@ public class KeyLogCodec implements Codec {
             return null;
         }
         if (publicKey == null) {
-            throw new IllegalStateException("keylog 加密需要服务端公钥（client:<公钥hex>）");
+            throw new CodecStateException(CodecErrorCode.ROLE_NOT_ALLOWED, "keylog 加密需要服务端公钥（client:<公钥hex>）");
         }
         byte[] shared = null;
         byte[] ek = null;
@@ -365,7 +430,7 @@ public class KeyLogCodec implements Codec {
             return null;
         }
         if (privateKey == null) {
-            throw new IllegalStateException("keylog 解密需要服务端私钥（server:<私钥hex>）");
+            throw new CodecStateException(CodecErrorCode.ROLE_NOT_ALLOWED, "keylog 解密需要服务端私钥（server:<私钥hex>）");
         }
         if (!hex.startsWith(PREFIX)) {
             throw new IllegalArgumentException("keylog 密文缺少 " + PREFIX + " 前缀");
@@ -504,7 +569,7 @@ public class KeyLogCodec implements Codec {
         byte[] expected = Hex.decodeHex(expectedPin);
         byte[] actual = Hex.decodeHex(fingerprint(publicKeyHex));
         if (!MessageDigest.isEqual(expected, actual)) {
-            throw new IllegalArgumentException("keylog 服务端公钥指纹不匹配，公钥可能已被替换");
+            throw new CodecException(CodecErrorCode.PIN_MISMATCH, "keylog 服务端公钥指纹不匹配，公钥可能已被替换");
         }
     }
 

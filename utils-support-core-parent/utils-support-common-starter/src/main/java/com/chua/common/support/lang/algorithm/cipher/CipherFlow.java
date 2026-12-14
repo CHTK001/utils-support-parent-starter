@@ -144,7 +144,7 @@ public final class CipherFlow {
      * 按绑定的算法名解析出对应 {@link Cipher} 实现（统一入口）。
      *
      * <p>{@code ed25519} 在此解析为 {@link Ed25519SignatureCipher}；
-     * {@code sm2} / {@code rsa} 的解析结果同时实现 {@link AsymmetricCipher}
+    * {@code sm2} / {@code rsa} 的解析结果同时实现 {@link AsymmetricCipher}
      * 与 {@link SignatureCipher}，调用方按窄类型使用。</p>
      *
      * @return 对应的 Cipher 实现
@@ -161,6 +161,12 @@ public final class CipherFlow {
             case "ecies" -> ecies();
             case "hpke" -> hpke();
             case "ed25519" -> ed25519();
+            case "ed448" -> ed448();
+            case "ecdsa" -> ecdsa();
+            case "chacha20" -> chacha20();
+            case "chacha20-poly1305" -> chacha20Poly1305();
+            case "blowfish" -> blowfish();
+            case "pbkdf2" -> pbkdf2();
             case "twofish" -> twofish();
             case "noekeon" -> noekeon();
             case "desede", "3des" -> desede();
@@ -260,6 +266,61 @@ public final class CipherFlow {
      */
     public Ed25519SignatureCipher ed25519Jdk() {
         return Ed25519SignatureCipher.create(ED25519_PROVIDER);
+    }
+
+    /**
+     * Ed448 签名验签（仅签名，不能加解密；固定走 JDK 提供者，与 ed25519() 同口径）
+     *
+     * @return Ed448SignatureCipher 对象
+     */
+    public Ed448SignatureCipher ed448() {
+        return Ed448SignatureCipher.create(JDK_PROVIDER);
+    }
+
+    /**
+     * ECDSA 签名验签（仅签名，不能加解密；固定走 JDK 提供者）
+     *
+     * @return EcdsaSignatureCipher 对象
+     */
+    public EcdsaSignatureCipher ecdsa() {
+        return EcdsaSignatureCipher.create(JDK_PROVIDER);
+    }
+
+    /**
+     * ChaCha20 流密码（纯流密码无认证；固定走 JDK 提供者）
+     *
+     * @return ChaCha20SymmetricCipher 对象
+     */
+    public ChaCha20SymmetricCipher chacha20() {
+        return ChaCha20SymmetricCipher.create(JDK_PROVIDER);
+    }
+
+    /**
+     * ChaCha20-Poly1305 AEAD（固定走 JDK 提供者）
+     *
+     * @return ChaCha20Poly1305SymmetricCipher 对象
+     */
+    public ChaCha20Poly1305SymmetricCipher chacha20Poly1305() {
+        return ChaCha20Poly1305SymmetricCipher.create(JDK_PROVIDER);
+    }
+
+    /**
+     * Blowfish 对称加解密（遗留兼容；固定走 JDK 提供者）
+     *
+     * @return BlowfishSymmetricCipher 对象
+     */
+    public BlowfishSymmetricCipher blowfish() {
+        return BlowfishSymmetricCipher.create(JDK_PROVIDER);
+    }
+
+    /**
+     * PBKDF2 密钥派生（默认 SHA256 档；其余档经
+     * {@link Pbkdf2KeyDeriver#create(String)} 按算法名取）
+     *
+     * @return Pbkdf2KeyDeriver 对象
+     */
+    public Pbkdf2KeyDeriver pbkdf2() {
+        return Pbkdf2KeyDeriver.create("PBKDF2WithHmacSHA256");
     }
 
     /**

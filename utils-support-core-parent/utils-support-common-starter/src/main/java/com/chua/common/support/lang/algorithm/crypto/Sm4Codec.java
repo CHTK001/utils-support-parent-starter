@@ -78,8 +78,8 @@ public class Sm4Codec implements Codec {
     private Sm4SymmetricCipher sm4() {
         Sm4SymmetricCipher cipher = Sm4SymmetricCipher.create(PROVIDER);
         if (cipher == null) {
-            throw new IllegalStateException("SM4 需要 utils-support-jdk15on-starter 提供 "
-                    + PROVIDER + " 实现");
+            throw new CodecStateException(CodecErrorCode.PROVIDER_MISSING,
+                    "SM4 需要 utils-support-jdk15on-starter 提供 " + PROVIDER + " 实现");
         }
         return cipher;
     }

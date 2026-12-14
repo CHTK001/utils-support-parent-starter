@@ -29,22 +29,24 @@
             <artifactId>asm-commons</artifactId>
         </dependency>
 
-        <!-- 可选：SpringBoot 支持（自动装配 + 加密配置文件装载），普通 Java/FatJar 运行时不引入也可用 -->
+        <!-- SpringBoot 契约（自动装配 + 加密配置文件装载）：本模块源码直接引用 org.springframework.boot 类型，
+             契约型依赖以 provided 声明（不传递给消费方），普通 Java/FatJar 宿主不引入 spring boot 栈时该路径不可用 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot</artifactId>
-            <optional>true</optional>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
-            <optional>true</optional>
+            <scope>provided</scope>
         </dependency>
-        <!-- 可选：YAML 配置文件解析 -->
+        <!-- YAML 配置文件解析：CryptoEnvironmentPostProcessor 按类名存在性探测 org.yaml.snakeyaml.Yaml，
+             契约型依赖以 provided 声明（不传递给消费方）；宿主未引入 snakeyaml 时 YAML 路径自动跳过 -->
         <dependency>
             <groupId>org.yaml</groupId>
             <artifactId>snakeyaml</artifactId>
-            <optional>true</optional>
+            <scope>provided</scope>
         </dependency>
     </dependencies>
 </project>
