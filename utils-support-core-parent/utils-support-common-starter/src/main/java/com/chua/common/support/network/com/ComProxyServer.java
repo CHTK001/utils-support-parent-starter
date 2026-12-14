@@ -109,6 +109,12 @@ public class ComProxyServer extends AbstractServer {
     private final java.util.Set<Conn> clients = ConcurrentHashMap.newKeySet();
 
     /**
+     * 当前控制者（首个接入的 Client）；其余 Client 只读观察。
+     * 控制者断开后由下一个接入的 Client 接管；{@code approve} 裁决不走此门禁。
+     */
+    private volatile Conn controllerConn;
+
+    /**
      * RX 历史环形缓冲（Client 接入回放，1 MiB 上限）。
      */
     private final ComProxyFrames.HistoryRing history = new ComProxyFrames.HistoryRing(
@@ -318,8 +324,12 @@ public class ComProxyServer extends AbstractServer {
                     return;
                 }
                 clients.add(conn);
+                // 单控制者：首个接入的 Client 取得控制权，其余只读；控制者断开后下一接入者接管
+                boolean controller = claimController(conn);
+                conn.controller = controller;
                 // 只回放 Agent 已上报的真实状态/信号，不替它造 open（首开失败时如实 failed）
                 pushAgentState(conn);
+                conn.sendText("{\"c\":\"control\",\"controller\":" + controller + "}");
                 replayHistory(conn);
             }
             readLoop(conn, role);
@@ -791,6 +801,52 @@ public class ComProxyServer extends AbstractServer {
     }
 
     /**
+     * 是否控制者（无控制者时放行首个写请求接管）。
+     *
+     * @param conn 连接
+     * @return 是控制者返回 true
+     */
+    private boolean isController(Conn conn) {
+        return conn != null && conn == controllerConn;
+    }
+
+    /**
+     * 申领控制权（首个接入者取得；已有控制者时只读）。
+     *
+     * @param conn 连接
+     * @return 取得控制权返回 true
+     */
+    private synchronized boolean claimController(Conn conn) {
+        if (controllerConn == null || !controllerConn.isOpen()) {
+            controllerConn = conn;
+            return true;
+        }
+        return controllerConn == conn;
+    }
+
+    /**
+     * 只读 Client 的写控制拦截：回明确错误并拒绝转发。
+     *
+     * @param conn 连接
+     * @return 已拦截返回 true
+     */
+    private boolean rejectReadOnly(Conn conn) {
+        if (isController(conn)) {
+            return false;
+        }
+        if (!claimController(conn)) {
+            try {
+                conn.sendText("{\"c\":\"error\",\"code\":\"read_only\",\"msg\":\"当前 Client 为只读观察者，控制权在其他连接\"}");
+            } catch (IOException ignored) {
+                // 读循环收口
+            }
+            return true;
+        }
+        conn.controller = true;
+        return false;
+    }
+
+    /**
      * Client 文本下行：二进制之外的控制原样转发 Agent；approve 结清审批。
      *
      * @param conn 连接
@@ -804,6 +860,9 @@ public class ComProxyServer extends AbstractServer {
         }
         if ("approve".equals(c)) {
             settleApproval(text);
+            return false;
+        }
+        if (rejectReadOnly(conn)) {
             return false;
         }
         Conn a = agentConn;
@@ -837,6 +896,9 @@ public class ComProxyServer extends AbstractServer {
             history.append(data);
             broadcastClientsBinary(data);
         } else {
+            if (rejectReadOnly(conn)) {
+                return;
+            }
             Conn a = agentConn;
             if (!agentOnline() || a == null) {
                 try {
@@ -1034,6 +1096,11 @@ public class ComProxyServer extends AbstractServer {
         final AtomicBoolean closed = new AtomicBoolean(false);
 
         /**
+         * 是否持有控制权（接入时由服务器授予）。
+         */
+        volatile boolean controller;
+
+        /**
          * 握手同段到达的残留字节（首帧可能与请求头同读到）。
          */
         byte[] leftover;
@@ -1215,6 +1282,10 @@ public class ComProxyServer extends AbstractServer {
             }
             if ("client".equals(role)) {
                 clients.remove(this);
+                if (controllerConn == this) {
+                    controllerConn = null;
+                    controller = false;
+                }
             } else if ("agent".equals(role)) {
                 if (agentConn == this) {
                     handleAgentDown("closed");

@@ -442,6 +442,15 @@ public class ServiceDefinitionFinder {
             if (!definition.isPresent()) {
                 continue;
             }
+            // 已缓存实例直接判名，避免为枚举而反复 construct + autowire 已单例化的实现
+            Object cached = definition.getObj();
+            if (cached != null) {
+                if (cached instanceof NameAware && !containsName(((NameAware) cached).named(), name)) {
+                    continue;
+                }
+                rs.add(definition);
+                continue;
+            }
 
             T obj = definition.newInstance(serviceAutowire, args);
             if (null == obj) {

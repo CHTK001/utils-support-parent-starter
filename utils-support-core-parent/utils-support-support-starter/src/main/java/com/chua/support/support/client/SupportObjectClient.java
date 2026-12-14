@@ -7,6 +7,7 @@ import com.chua.support.support.protocol.SupportAuth;
 import com.chua.support.support.protocol.SupportFragment;
 import com.chua.support.support.protocol.SupportFrame;
 import com.chua.support.support.protocol.SupportManifest;
+import com.chua.support.support.spi.SupportMarkerResolver;
 import com.chua.support.support.spi.SupportUpdateListener;
 import lombok.extern.slf4j.Slf4j;
 
@@ -57,6 +58,7 @@ public final class SupportObjectClient implements Closeable {
 
     private static final long DEFAULT_MANIFEST_MAX_AGE_MILLIS = 5 * 60 * 1000L;
     private static final int DEFAULT_MAX_SOURCE_BYTES = 8 * 1024 * 1024;
+    private static final long DEFAULT_MAX_BACKOFF_MILLIS = 60_000L;
 
     private final TcpClient transport;
     private final String host;
@@ -66,8 +68,11 @@ public final class SupportObjectClient implements Closeable {
     private final String manifestVerifySecret;
     private final long manifestMaxAgeMillis;
     private final int maxSourceBytes;
+    private final long maxBackoffMillis;
+    private final SupportMarkerResolver markerResolver;
     private final java.util.Map<String, Registration> registrations = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, SupportObjectHolder> holders = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, SupportObjectStatus> statuses = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.List<SupportUpdateListener> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final SecureRandom random = new SecureRandom();
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -103,6 +108,27 @@ public final class SupportObjectClient implements Closeable {
      */
     public SupportObjectClient(TcpClient transport, String host, int port, String appKey, String secret,
                                String manifestVerifySecret, long manifestMaxAgeMillis, int maxSourceBytes) {
+        this(transport, host, port, appKey, secret, manifestVerifySecret, manifestMaxAgeMillis, maxSourceBytes,
+                DEFAULT_MAX_BACKOFF_MILLIS, SupportMarkerResolver.spi());
+    }
+
+    /**
+     * 构造（带退避上限与 Marker 解析器）。
+     *
+     * @param transport            传输客户端
+     * @param host                 服务端主机
+     * @param port                 服务端端口
+     * @param appKey               客户端标识
+     * @param secret               身份共享密钥
+     * @param manifestVerifySecret 清单验签密钥，空表示不验签
+     * @param manifestMaxAgeMillis 清单允许最大年龄，小于等于 0 表示不校验
+     * @param maxSourceBytes       单对象源码字节上限，必须大于 0
+     * @param maxBackoffMillis     定时拉取最大退避间隔，小于等于 0 表示不退避
+     * @param markerResolver       Marker 解析器，null 按 SPI 解析
+     */
+    public SupportObjectClient(TcpClient transport, String host, int port, String appKey, String secret,
+                               String manifestVerifySecret, long manifestMaxAgeMillis, int maxSourceBytes,
+                               long maxBackoffMillis, SupportMarkerResolver markerResolver) {
         this.transport = Objects.requireNonNull(transport, "transport");
         if (host == null || host.isBlank()) {
             throw new IllegalArgumentException("host 不能为空");
@@ -120,6 +146,8 @@ public final class SupportObjectClient implements Closeable {
             throw new IllegalArgumentException("maxSourceBytes 必须大于 0: " + maxSourceBytes);
         }
         this.maxSourceBytes = maxSourceBytes;
+        this.maxBackoffMillis = maxBackoffMillis;
+        this.markerResolver = markerResolver == null ? SupportMarkerResolver.spi() : markerResolver;
     }
 
     /**
@@ -130,9 +158,28 @@ public final class SupportObjectClient implements Closeable {
      */
     public SupportObjectClient register(Registration registration) {
         Objects.requireNonNull(registration, "registration");
-        registrations.put(registration.objectId(), registration);
+        Registration previous = registrations.put(registration.objectId(), registration);
+        if (previous != null && !sameRegistration(previous, registration)) {
+            SupportObjectHolder old = holders.remove(registration.objectId());
+            if (old != null) {
+                SupportObjectHolder.Snapshot snapshot = old.snapshot();
+                old.clear();
+                closeSnapshot(snapshot);
+            }
+            statuses.put(registration.objectId(),
+                    SupportObjectStatus.empty(registration.objectId(), registration.markerName()));
+        } else {
+            statuses.computeIfAbsent(registration.objectId(),
+                    ignored -> SupportObjectStatus.empty(registration.objectId(), registration.markerName()));
+        }
         holders.computeIfAbsent(registration.objectId(), SupportObjectHolder::new);
         return this;
+    }
+
+    private static boolean sameRegistration(Registration left, Registration right) {
+        return left.objectId().equals(right.objectId())
+                && left.markerName().equals(right.markerName())
+                && Arrays.equals(left.constructorArgs(), right.constructorArgs());
     }
 
     /**
@@ -192,7 +239,28 @@ public final class SupportObjectClient implements Closeable {
     }
 
     /**
-     * 启动定时拉取（单飞：上一轮没完不叠下一轮，失败按退避间隔重试）。
+     * 取单对象状态快照（未登记返回 null）。
+     *
+     * @param objectId 对象标识
+     * @return 状态或 null
+     */
+    public SupportObjectStatus status(String objectId) {
+        return objectId == null ? null : statuses.get(objectId.trim());
+    }
+
+    /**
+     * 全部已登记对象状态快照。
+     *
+     * @return 不可变列表（按登记顺序不保证）
+     */
+    public java.util.List<SupportObjectStatus> statuses() {
+        return java.util.List.copyOf(statuses.values());
+    }
+
+    private volatile long baseIntervalMillis = 5_000L;
+
+    /**
+     * 启动定时拉取（单飞：上一轮没完不叠下一轮；失败按指数退避 + jitter 重试）。
      *
      * @param intervalMillis 拉取间隔（毫秒）
      * @param initialDelayMillis 首次延迟（毫秒）
@@ -201,14 +269,51 @@ public final class SupportObjectClient implements Closeable {
         if (!running.compareAndSet(false, true)) {
             return;
         }
+        long base = Math.max(100, intervalMillis);
+        baseIntervalMillis = base;
         scheduler = new ScheduledThreadPoolExecutor(1, runnable -> {
             Thread thread = new Thread(runnable, "support-object-poll");
             thread.setDaemon(true);
             return thread;
         });
         long delay = Math.max(0, initialDelayMillis);
-        scheduler.scheduleWithFixedDelay(this::pollAllQuietly, delay, Math.max(100, intervalMillis), TimeUnit.MILLISECONDS);
-        log.info("[support] 拉取已启动: {}:{} interval={}ms 登记={}", host, port, intervalMillis, registrations.keySet());
+        scheduler.schedule(() -> scheduleNext(base), delay, TimeUnit.MILLISECONDS);
+        log.info("[support] 拉取已启动: {}:{} interval={}ms maxBackoff={}ms 登记={}",
+                host, port, base, maxBackoffMillis, registrations.keySet());
+    }
+
+    private void scheduleNext(long delayMillis) {
+        if (!running.get() || scheduler == null) {
+            return;
+        }
+        try {
+            scheduler.schedule(this::pollAllQuietly, Math.max(0, delayMillis), TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // 关闭中：不再续排
+        }
+    }
+
+    /** 连续失败退避：base * 2^failures 封顶，加 0–25% jitter，避免同步重试风暴。 */
+    long backoffMillis(int consecutiveFailures) {
+        long base = Math.max(100, baseIntervalMillis);
+        if (consecutiveFailures <= 0 || maxBackoffMillis <= 0) {
+            return base;
+        }
+        long cap = Math.max(base, maxBackoffMillis);
+        long scaled = base;
+        for (int i = 0; i < Math.min(consecutiveFailures, 30); i++) {
+            if (scaled >= cap / 2) {
+                scaled = cap;
+                break;
+            }
+            scaled *= 2;
+        }
+        long jitter = scaled / 4 == 0 ? 0 : random.nextLong(scaled / 4 + 1);
+        return Math.min(cap, scaled + jitter);
+    }
+
+    private int maxConsecutiveFailures() {
+        return statuses.values().stream().mapToInt(SupportObjectStatus::consecutiveFailures).max().orElse(0);
     }
 
     /**
@@ -254,6 +359,16 @@ public final class SupportObjectClient implements Closeable {
             pollOnce();
         } catch (Throwable e) {
             log.warn("[support] 本轮拉取异常: {}", e.getMessage(), e);
+        } finally {
+            if (running.get()) {
+                long next = backoffMillis(maxConsecutiveFailures());
+                long retryAt = System.currentTimeMillis() + next;
+                statuses.replaceAll((id, status) -> new SupportObjectStatus(
+                        status.objectId(), status.markerName(), status.currentVersion(), status.instancePresent(),
+                        status.consecutiveFailures(), status.lastSuccessAt(), status.lastFailureAt(),
+                        status.lastError(), retryAt));
+                scheduleNext(next);
+            }
         }
     }
 
@@ -271,6 +386,7 @@ public final class SupportObjectClient implements Closeable {
         byte[] manifestFrame = transport.call(host, port, manifestReq.encode());
         SupportFrame.PullResponse manifestResp = SupportFrame.PullResponse.decodeManifest(manifestFrame, objectId);
         if (manifestResp.status() == SupportFrame.STATUS_NOT_CHANGED) {
+            markSuccess(objectId, known);
             notifyNotChanged(objectId, known);
             return;
         }
@@ -299,6 +415,7 @@ public final class SupportObjectClient implements Closeable {
         }
         if (manifest.version() <= known) {
             // 服务端清单不比本地新（回放或竞态）：不拉分片
+            markSuccess(objectId, known);
             notifyNotChanged(objectId, known);
             return;
         }
@@ -306,8 +423,8 @@ public final class SupportObjectClient implements Closeable {
         // 3) 逐片拉齐并重组源码（任一片校验不过即整轮失败，不拼半成品）
         byte[] source = pullAndAssemble(manifest);
 
-        // 4) 喂 Marker 建新对象（建失败保持旧对象）
-        ScriptMarker marker = ServiceProvider.of(ScriptMarker.class).getExtension(registration.markerName());
+        // 4) 喂 Marker 建新对象（建失败保持旧对象）：优先宿主注入的解析器，其次 SPI
+        ScriptMarker marker = markerResolver.resolve(registration.markerName());
         if (marker == null) {
             throw new IllegalStateException("Marker 未注册: " + registration.markerName());
         }
@@ -324,10 +441,12 @@ public final class SupportObjectClient implements Closeable {
         SupportObjectHolder.Snapshot previous = holder.replaceFrom(known, next);
         if (previous == null) {
             closeSnapshot(next);
+            markSuccess(objectId, known);
             notifyNotChanged(objectId, known);
             return;
         }
         closeSnapshot(previous);
+        markSuccess(objectId, manifest.version());
         notifyUpdated(objectId, manifest.version(), instance);
     }
 
@@ -393,7 +512,41 @@ public final class SupportObjectClient implements Closeable {
         }
     }
 
+    private void markSuccess(String objectId, long version) {
+        Registration registration = registrations.get(objectId);
+        SupportObjectHolder holder = holders.get(objectId);
+        boolean present = holder != null && holder.get() != null;
+        long next = backoffMillis(0);
+        long retryAt = running.get() ? System.currentTimeMillis() + next : 0;
+        statuses.compute(objectId, (id, current) -> {
+            String marker = registration == null ? (current == null ? "dynamic" : current.markerName()) : registration.markerName();
+            SupportObjectStatus base = current == null ? SupportObjectStatus.empty(id, marker) : current;
+            return new SupportObjectStatus(id, marker, version, present, 0,
+                    System.currentTimeMillis(), base.lastFailureAt(), null, retryAt);
+        });
+    }
+
+    private void markFailure(String objectId, Throwable throwable) {
+        Registration registration = registrations.get(objectId);
+        if (registration == null) {
+            return;
+        }
+        SupportObjectHolder holder = holders.get(objectId);
+        long version = holder == null ? 0 : holder.version();
+        boolean present = holder != null && holder.get() != null;
+        String error = throwable == null ? "unknown" : String.valueOf(throwable.getMessage());
+        statuses.compute(objectId, (id, current) -> {
+            SupportObjectStatus base = current == null
+                    ? SupportObjectStatus.empty(id, registration.markerName()) : current;
+            int failures = Math.addExact(base.consecutiveFailures(), 1);
+            long retryAt = running.get() ? System.currentTimeMillis() + backoffMillis(failures) : 0;
+            return new SupportObjectStatus(id, registration.markerName(), version, present, failures,
+                    base.lastSuccessAt(), System.currentTimeMillis(), error, retryAt);
+        });
+    }
+
     private void notifyFailed(String objectId, long version, Throwable throwable) {
+        markFailure(objectId, throwable);
         log.warn("[support] 拉取/更新失败: objectId={} version={} err={}", objectId, version, throwable.getMessage(), throwable);
         for (SupportUpdateListener listener : listeners) {
             try {

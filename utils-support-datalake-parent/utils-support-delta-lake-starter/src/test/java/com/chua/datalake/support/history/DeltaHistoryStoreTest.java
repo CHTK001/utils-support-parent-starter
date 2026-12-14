@@ -3,6 +3,8 @@ package com.chua.datalake.support.history;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datalake.support.model.DataEnvelope;
 import com.chua.datalake.support.model.DeltaEvent;
+import com.chua.datalake.support.model.DeltaPage;
+import com.chua.datalake.support.model.DeltaShardStat;
 import com.chua.datalake.support.model.DeltaTimeRange;
 import com.chua.datalake.support.sink.HistorySink;
 import com.chua.datalake.support.spi.history.DeltaHistoryStore;
@@ -106,6 +108,34 @@ class DeltaHistoryStoreTest {
         DeltaHistoryStore restarted = store("delta_rollover");
         assertTrue(restarted.shardTables().contains("dl_history_event_20261212"), "重启后首日分片仍须可见: " + restarted.shardTables());
         assertEquals(2, restarted.readRange(DeltaTimeRange.all()).size(), "重启后开放区间仍须读回两天事件");
+    }
+
+    @Test
+    void rangePageAndShardStats() {
+        DeltaHistoryStore store = store("delta_page");
+        for (int i = 1; i <= 5; i += 1) {
+            store.append(event("pg-" + i, "p-page", Map.of("id", i),
+                    LocalDateTime.of(2026, 12, 12, 10, i)));
+        }
+        DeltaPage page1 = store.readRangePage(DeltaTimeRange.all(), 1, 2);
+        assertEquals(5L, page1.total(), "分页总数必须与区间总数一致");
+        assertEquals(3, page1.totalPages(), "5 条每页 2 条共 3 页");
+        assertEquals(2, page1.rows().size(), "第一页 2 条");
+        assertEquals("pg-1", page1.rows().get(0).getTraceId());
+        assertTrue(page1.hasNext(), "第一页后还有下一页");
+        DeltaPage page3 = store.readRangePage(DeltaTimeRange.all(), 3, 2);
+        assertEquals(1, page3.rows().size(), "末页只剩 1 条");
+        assertEquals("pg-5", page3.rows().get(0).getTraceId());
+        DeltaPage beyond = store.readRangePage(DeltaTimeRange.all(), 9, 2);
+        assertEquals(0, beyond.rows().size(), "越界页为空但总数不变");
+        assertEquals(5L, beyond.total());
+
+        List<DeltaShardStat> stats = store.shardStats();
+        assertEquals(1, stats.size(), "单日分片只应有一张表");
+        assertEquals("dl_history_event_20261212", stats.get(0).tableName());
+        assertEquals(5L, stats.get(0).rowCount(), "分片行数等于写入条数");
+        assertEquals(LocalDateTime.of(2026, 12, 12, 10, 1), stats.get(0).earliest());
+        assertEquals(LocalDateTime.of(2026, 12, 12, 10, 5), stats.get(0).latest());
     }
 
     @Test

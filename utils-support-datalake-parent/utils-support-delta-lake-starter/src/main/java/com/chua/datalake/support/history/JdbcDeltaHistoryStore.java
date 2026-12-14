@@ -10,6 +10,8 @@ import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.datalake.support.model.DeltaConfigVersion;
 import com.chua.datalake.support.model.DeltaEvent;
+import com.chua.datalake.support.model.DeltaPage;
+import com.chua.datalake.support.model.DeltaShardStat;
 import com.chua.datalake.support.model.DeltaTimeRange;
 import com.chua.datalake.support.spi.history.DeltaHistoryStore;
 import lombok.extern.slf4j.Slf4j;
@@ -348,6 +350,56 @@ public class JdbcDeltaHistoryStore implements DeltaHistoryStore {
         }
         out.sort(java.util.Comparator.comparingLong(DeltaEvent::getSeq));
         return out;
+    }
+
+    @Override
+    public DeltaPage readRangePage(DeltaTimeRange range, int pageNum, int pageSize) {
+        int pn = pageNum <= 0 ? 1 : pageNum;
+        List<DeltaEvent> all = readRange(range);
+        long total = all.size();
+        if (pageSize <= 0) {
+            return new DeltaPage(List.copyOf(all), total, pn, all.size(), 1);
+        }
+        long from = (long) (pn - 1) * pageSize;
+        if (from >= total) {
+            int pages = total == 0 ? 0 : (int) ((total + pageSize - 1) / pageSize);
+            return new DeltaPage(List.of(), total, pn, pageSize, pages);
+        }
+        int to = (int) Math.min(total, from + pageSize);
+        int pages = total == 0 ? 0 : (int) ((total + pageSize - 1) / pageSize);
+        return new DeltaPage(List.copyOf(all.subList((int) from, to)), total, pn, pageSize, pages);
+    }
+
+    @Override
+    public List<DeltaShardStat> shardStats() {
+        Engine e = engine();
+        List<String> tables = new ArrayList<>(shardTables());
+        tables.sort(String::compareTo);
+        List<DeltaShardStat> out = new ArrayList<>(tables.size());
+        for (String table : tables) {
+            String safe = SqlName.check(table, "物理表名");
+            Object count = null;
+            Object earliest = null;
+            Object latest = null;
+            try {
+                count = e.queryValue("SELECT COUNT(*) FROM " + safe);
+            } catch (Exception ex) {
+                log.debug("[delta-history] 分片计数失败 {}: {}", safe, ex.getMessage());
+            }
+            try {
+                var row = e.querySql("SELECT MIN(ingest_time) AS earliest, MAX(ingest_time) AS latest FROM " + safe);
+                if (row != null && !row.isEmpty()) {
+                    earliest = getCi(row.get(0), "earliest");
+                    latest = getCi(row.get(0), "latest");
+                }
+            } catch (Exception ex) {
+                log.debug("[delta-history] 分片时刻跨度失败 {}: {}", safe, ex.getMessage());
+            }
+            out.add(new DeltaShardStat(safe, count instanceof Number n ? n.longValue() : 0L,
+                    timeOf(earliest), timeOf(latest)));
+        }
+        out.sort(java.util.Comparator.comparing(DeltaShardStat::tableName));
+        return List.copyOf(out);
     }
 
     @Override

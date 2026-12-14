@@ -216,6 +216,15 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
     }
 
     /**
+     * 无副作用窥视已缓存实例（不触发初始化）。
+     * <p>供 containsInstance 判重：已初始化返回缓存实例，未初始化返回 null，
+     * 不再为判重而把全部 Bean 提前实例化。</p>
+     */
+    public Object peekBean() {
+        return initialized.get() ? doGetBean() : null;
+    }
+
+    /**
      * 保存 Bean 实例。
      *
      * @param bean Bean 实例
@@ -298,8 +307,7 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
             return true;
         }
         // 从缓存中检查
-        ensureTypeCaches(beanClass);
-        return annotationTypeNames.contains(annotationType.getName());
+        return annotationNamesOf(beanClass).contains(annotationType.getName());
     }
 
     /**
@@ -314,8 +322,7 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
         if (beanClass == null) {
             return false;
         }
-        ensureTypeCaches(beanClass);
-        return annotationTypeNames.contains(annotationTypeName);
+        return annotationNamesOf(beanClass).contains(annotationTypeName);
     }
 
     /**
@@ -336,8 +343,7 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
             return annotation;
         }
         // 从缓存中查找
-        ensureTypeCaches(beanClass);
-        if (!annotationTypeNames.contains(annotationType.getName())) {
+        if (!annotationNamesOf(beanClass).contains(annotationType.getName())) {
             return null;
         }
         return getAnnotationFromHierarchy(beanClass, annotationType);
@@ -355,8 +361,7 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
         if (beanClass == null) {
             return null;
         }
-        ensureTypeCaches(beanClass);
-        if (!annotationTypeNames.contains(annotationTypeName)) {
+        if (!annotationNamesOf(beanClass).contains(annotationTypeName)) {
             return null;
         }
         return getAnnotationFromHierarchy(beanClass, annotationTypeName);
@@ -380,8 +385,7 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
         if (ClassUtils.isAssignable(beanClass, clazz)) {
             return true;
         }
-        ensureTypeCaches(beanClass);
-        return typeHierarchyNames.contains(clazz.getName());
+        return typeHierarchyNamesOf(beanClass).contains(clazz.getName());
     }
 
     /**
@@ -396,8 +400,7 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
         if (beanClass == null) {
             return false;
         }
-        ensureTypeCaches(beanClass);
-        return typeHierarchyNames.contains(clazz);
+        return typeHierarchyNamesOf(beanClass).contains(clazz);
     }
 
     /**
@@ -416,8 +419,7 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
         if (ClassUtils.isAssignable(clazz, beanClass)) {
             return true;
         }
-        ensureTypeCaches(beanClass);
-        return typeHierarchyNames.contains(clazz.getName());
+        return typeHierarchyNamesOf(beanClass).contains(clazz.getName());
     }
 
     /**
@@ -432,8 +434,7 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
         if (beanClass == null) {
             return false;
         }
-        ensureTypeCaches(beanClass);
-        return typeHierarchyNames.contains(clazz);
+        return typeHierarchyNamesOf(beanClass).contains(clazz);
     }
 
     /**
@@ -452,8 +453,7 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
         if (beanClass == clazz || clazz.isAssignableFrom(beanClass)) {
             return true;
         }
-        ensureTypeCaches(beanClass);
-        return typeHierarchyNames.contains(clazz.getName());
+        return typeHierarchyNamesOf(beanClass).contains(clazz.getName());
     }
 
     /**
@@ -468,8 +468,7 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
         if (beanClass == null) {
             return false;
         }
-        ensureTypeCaches(beanClass);
-        return typeHierarchyNames.contains(clazz);
+        return typeHierarchyNamesOf(beanClass).contains(clazz);
     }
 
     // ==================== 方法查询 ====================
@@ -955,34 +954,31 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
     // ==================== 类型缓存 ====================
 
     /**
-     * 确保类型层次缓存有效。
-     *
-     * <p>如果缓存的 beanClass 与当前 beanClass 不同，则重新构建缓存。</p>
-     *
-     * @param beanClass 当前 Bean 类
+     * 类级类型层次名集合（同类共享，只建一次）。
      */
-    private void ensureTypeCaches(Class<?> beanClass) {
+    private static Set<String> typeHierarchyNamesOf(Class<?> beanClass) {
         if (beanClass == null) {
-            cachedBeanClass = null;
-            typeHierarchyNames = Collections.emptySet();
-            annotationTypeNames = Collections.emptySet();
-            return;
+            return Collections.emptySet();
         }
-        if (beanClass == cachedBeanClass) {
-            return;
-        }
-        synchronized (this) {
-            if (beanClass == cachedBeanClass) {
-                return;
-            }
+        return TYPE_HIERARCHY_CACHE.computeIfAbsent(beanClass, c -> {
             Set<String> hierarchy = Wraps.set();
-            Set<String> annotations = Wraps.set();
-            collectTypeHierarchy(beanClass, hierarchy);
-            collectAnnotationTypes(beanClass, annotations);
-            typeHierarchyNames = Collections.unmodifiableSet(hierarchy);
-            annotationTypeNames = Collections.unmodifiableSet(annotations);
-            cachedBeanClass = beanClass;
+            collectTypeHierarchy(c, hierarchy);
+            return Set.copyOf(hierarchy);
+        });
+    }
+
+    /**
+     * 类级注解类型名集合（同类共享，只建一次）。
+     */
+    private static Set<String> annotationNamesOf(Class<?> beanClass) {
+        if (beanClass == null) {
+            return Collections.emptySet();
         }
+        return ANNOTATION_CACHE.computeIfAbsent(beanClass, c -> {
+            Set<String> annotations = Wraps.set();
+            collectAnnotationTypes(c, annotations);
+            return Set.copyOf(annotations);
+        });
     }
 
     /**

@@ -274,18 +274,18 @@ public class BeanDefinitionRegistry {
         if (instance == null) {
             return false;
         }
-        for (String name : getBeanDefinitionNames()) {
-            BeanDefinition def = getBeanDefinition(name);
+        for (BeanDefinition def : getAllBeanDefinitions()) {
             if (def == null) {
                 continue;
             }
-            try {
-                Object bean = def.getBean();
-                if (bean == instance) {
-                    return true;
-                }
-            } catch (Exception e) {
-                log.debug("[registry] 操作失败，已忽略: {}", e.getMessage());
+            Object bean;
+            if (def instanceof com.chua.common.support.objects.definition.AbstractBeanDefinition abd) {
+                bean = abd.peekBean();
+            } else {
+                bean = null;
+            }
+            if (bean == instance) {
+                return true;
             }
         }
         return false;

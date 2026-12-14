@@ -1,0 +1,2 @@
+fileupload=com.chua.multipart.support.ApacheMultipartParser
+jdk=com.chua.multipart.support.JdkMultipartParser

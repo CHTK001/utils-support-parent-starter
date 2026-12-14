@@ -10,6 +10,7 @@ import com.chua.common.support.network.server.request.FormFile;
 import com.chua.common.support.network.server.request.MultipartParser;
 import com.chua.common.support.network.server.request.ServerRequest;
 import com.chua.common.support.network.server.response.ServerResponse;
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.spi.annotations.Spi;
 import com.linecorp.armeria.common.HttpResponse;
@@ -516,7 +517,12 @@ public class ArmeriaHttpServer extends AbstractServer {
             if (aggReq.content().isEmpty()) {
                 this.bodyBytes = new byte[0];
             } else {
-                this.bodyBytes = aggReq.content().array();
+                // HttpData extends Bytes，无 offset 公开 API；array() 可能带额外长度，
+                // 必须按 length() 截取，避免聚合缓冲尾部把 multipart 边界污染（实测上传为空）。
+                byte[] raw = aggReq.content().array();
+                int len = aggReq.content().length();
+                this.bodyBytes = new byte[len];
+                System.arraycopy(raw, 0, this.bodyBytes, 0, len);
             }
         }
 
@@ -713,21 +719,11 @@ public class ArmeriaHttpServer extends AbstractServer {
                 return Map.copyOf(form);
             }
             if (lower.startsWith("multipart/form-data")) {
-                MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
-                if (parser == null) {
-                    parser = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
-                }
+                // 只走纯 JDK 解析器（零三方依赖、与 SPI 发现无关）；
+                // fileupload 需 Commons FileUpload2 在 classpath，缺类时会让整个请求 500。
+                MultipartParser parser = preferredParser();
                 if (parser != null) {
                     Map<String, String> parsed = parser.parseFormFields(bodyBytes, ct);
-                    if ((parsed == null || parsed.isEmpty()) && "fileupload".equals(parserName(parser))) {
-                        MultipartParser fallback = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
-                        if (fallback != null && fallback != parser) {
-                            Map<String, String> fb = fallback.parseFormFields(bodyBytes, ct);
-                            if (fb != null && !fb.isEmpty()) {
-                                return Map.copyOf(fb);
-                            }
-                        }
-                    }
                     return parsed == null ? Map.of() : Map.copyOf(parsed);
                 }
             }
@@ -753,24 +749,25 @@ public class ArmeriaHttpServer extends AbstractServer {
             if (ct == null || !ct.toLowerCase().startsWith("multipart/form-data")) {
                 return List.of();
             }
-            MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
-            if (parser == null) {
-                parser = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
-            }
+            MultipartParser parser = preferredParser();
             if (parser == null) {
                 return List.of();
             }
             List<FormFile> parsed = parser.parse(bodyBytes, ct);
-            if ((parsed == null || parsed.isEmpty()) && isFileUploadParser(parser)) {
-                MultipartParser fallback = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
-                if (fallback != null && fallback != parser) {
-                    List<FormFile> fb = fallback.parse(bodyBytes, ct);
-                    if (fb != null && !fb.isEmpty()) {
-                        return List.copyOf(fb);
-                    }
-                }
-            }
             return parsed == null ? List.of() : List.copyOf(parsed);
+        }
+
+        private static MultipartParser preferredParser() {
+            MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
+            if (parser != null && !isFileUploadParser(parser)) {
+                return parser;
+            }
+            try {
+                Class<?> impl = Class.forName("com.chua.multipart.support.JdkMultipartParser");
+                return (MultipartParser) ReflectUtils.newInstance(impl.getDeclaredConstructor());
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
 
         private static boolean isFileUploadParser(MultipartParser parser) {

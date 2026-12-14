@@ -3,6 +3,8 @@ package com.chua.datalake.support.spi.history;
 import com.chua.common.support.lang.datasource.engine.ShardKey;
 import com.chua.datalake.support.model.DeltaConfigVersion;
 import com.chua.datalake.support.model.DeltaEvent;
+import com.chua.datalake.support.model.DeltaPage;
+import com.chua.datalake.support.model.DeltaShardStat;
 import com.chua.datalake.support.model.DeltaTimeRange;
 
 import java.time.LocalDateTime;
@@ -122,4 +124,21 @@ public interface DeltaHistoryStore {
      * 已确保存在的物理分片表名集合（诊断用）。
      */
     Set<String> shardTables();
+
+    /**
+     * 区间分页读（区间先按全量口径收窄，再按页截断；供管理台分页浏览）。
+     *
+     * @param range    区间（时间窗与 seq 窗任一为空表示不限）
+     * @param pageNum  页码（从 1 起；非正按 1 处理）
+     * @param pageSize 每页条数（非正表示不截断，整段返回一页）
+     * @return 分页结果（总数与 {@link #countRange} 同口径）
+     */
+    DeltaPage readRangePage(DeltaTimeRange range, int pageNum, int pageSize);
+
+    /**
+     * 各物理分片表盘点（行数与受理时刻跨度，只读）。
+     *
+     * @return 按物理表名升序的分片统计列表
+     */
+    List<DeltaShardStat> shardStats();
 }
