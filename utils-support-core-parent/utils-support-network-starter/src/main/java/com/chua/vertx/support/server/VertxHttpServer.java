@@ -131,7 +131,7 @@ public class VertxHttpServer extends AbstractServer {
     protected void doStart() {
         rejectStreamEncryption("HTTP 实现请改用 ServerSetting#ssl（SslConfig.auto 或 keyStore/pem）启用 TLS");
         this.reactive = setting.isReactor();
-        int eventLoopPoolSize = Math.max(Runtime.getRuntime().availableProcessors(), 2);
+        int eventLoopPoolSize = setting.resolveEventLoops();
         int workerPoolSize = Math.max(setting.getWorkerThreads(), Runtime.getRuntime().availableProcessors() * 4);
 
         var opts = new VertxOptions()

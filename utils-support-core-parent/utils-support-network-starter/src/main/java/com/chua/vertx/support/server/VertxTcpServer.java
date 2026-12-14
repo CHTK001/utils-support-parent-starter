@@ -100,7 +100,7 @@ public class VertxTcpServer extends AbstractServer implements com.chua.common.su
         initStreamCodec();
         try {
             var opts = new VertxOptions()
-                    .setEventLoopPoolSize(Math.max(Runtime.getRuntime().availableProcessors(), 2))
+                    .setEventLoopPoolSize(setting.resolveEventLoops())
                     .setWorkerPoolSize(Math.max(setting.getWorkerThreads(),
                             Runtime.getRuntime().availableProcessors() * 4))
                     .setPreferNativeTransport(true);

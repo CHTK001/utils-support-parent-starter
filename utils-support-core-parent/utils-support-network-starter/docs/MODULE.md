@@ -27,6 +27,7 @@
 - ~~VertxWebSocketServer @OnOpen/@OnClose 回调快照缓存~~（2026-12-14，证据：ecda0d1ef；已入库）
 - ~~VertxWebSocketServer 二进制帧按字节切主题~~（2026-12-14，证据：67986a4f4；已入库）
 - ~~socket 缓冲自动值接入 Vert.x/Netty~~（2026-12-14，证据：resolveSoRcvBuf/resolveSoSndBuf；VertxTcpServer/VertxTcpProxyServer/VertxHttpProxyServer/NettyHttpServer；NIO 同口径冒烟 errors=0）
+- ~~事件循环统一解析接入 Vert.x/Netty~~（2026-12-14，证据：ServerSetting.resolveEventLoops()；五个 Vert.x 实现改用统一解析、Netty boss 吃配置值；ServerAutoConfigChecks 57/57；Netty 单轮 119531 QPS errors=0）
 
 ## 5. 任务：进行中
 

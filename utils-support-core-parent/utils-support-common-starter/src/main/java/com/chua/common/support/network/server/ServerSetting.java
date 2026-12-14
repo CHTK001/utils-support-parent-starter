@@ -569,6 +569,16 @@ public class ServerSetting {
     }
 
     /**
+     * 解析当前平台应使用的事件循环数（无参版，供 Vert.x/Netty 等框架实现统一取口径）。
+     *
+     * @return 事件循环数，恒大于 0；Windows 恒不超过 4
+     */
+    public int resolveEventLoops() {
+        return resolveEventLoops(Runtime.getRuntime().availableProcessors(),
+                OsFamily.current().isWindows());
+    }
+
+    /**
      * 按堆内存与操作系统计算最大连接数。
      *
      * <p>分级依据是「每连接常驻内存」：空闲连接不分配读写缓冲（各实现已改为懒分配），

@@ -60,7 +60,7 @@ public class NettyHttpServer extends AbstractServer {
         int workers = setting.getEventLoops() > 0
                 ? setting.getEventLoops()
                 : Math.max(2, Runtime.getRuntime().availableProcessors());
-        boss = newEventLoopGroup(1, epoll);
+        boss = newEventLoopGroup(Math.max(1, setting.getBossThreads()), epoll);
         worker = newEventLoopGroup(workers, epoll);
         executor = Executors.newVirtualThreadPerTaskExecutor();
 

@@ -94,7 +94,7 @@ public class VertxTcpProxyServer extends AbstractServer {
         rejectStreamEncryption("字节透传代理，加解密必须由端点完成");
         try {
             var opts = new VertxOptions()
-                    .setEventLoopPoolSize(Math.max(Runtime.getRuntime().availableProcessors(), 2))
+                    .setEventLoopPoolSize(setting.resolveEventLoops())
                     .setWorkerPoolSize(Math.max(setting.getWorkerThreads(),
                             Runtime.getRuntime().availableProcessors() * 4))
                     .setPreferNativeTransport(true);
