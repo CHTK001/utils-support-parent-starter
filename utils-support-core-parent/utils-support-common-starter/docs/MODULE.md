@@ -23,13 +23,14 @@
 ## 4. 任务：已完成
 
 - ~~Server 自动配置按传输家族细化（事件循环统一解析）~~（2026-12-14，证据：ServerSetting.resolveEventLoops() 无参入口；VertxTcpServer/VertxTcpProxyServer/VertxHttpProxyServer/VertxHttpServer/VertxWebSocketServer 改用统一解析；NettyHttpServer boss 吃配置值；ServerAutoConfigChecks 57/57；NIO 86669/111191、Netty 119531 QPS 均 errors=0）
+- ~~Server 自动配置按传输家族细化（worker/boss 统一解析）~~（2026-12-14，证据：ServerSetting.resolveWorkerThreads/resolveBossThreads；五个 Vert.x 实现 worker 改用统一解析（显式值不再被 cpus*4 静默抬高）、NettyHttpServer worker 改用 resolveEventLoops()、boss 改用 resolveBossThreads()；ServerAutoConfigChecks 64/64；Netty 121636 QPS errors=0）
 - ~~Server QoS 派生指标~~（2026-12-14，证据：ServerMetrics.getAverageQps/getErrorRate/getSuccessRate/getConnectionRejectRate/getLatencyQuantileMillis；/metrics 新增 server_requests_average_qps 等 gauge；ServerAutoConfigChecks 派生率断言 PASS）
 - ~~ServiceProvider/ObjectContext 存储与初始化优化（主体批次）~~（2026-12-14，证据：utils-support-common-starter mvn -o compile EXIT=0；对象门户测试 21/21 PASS；BOM=0/NOT_UTF8=0/U+FFFD=0；MODULE.md Verify pass=1）
 
 ## 5. 任务：进行中
 
-- Server 自动配置按传输家族细化（2026-12-14 开始；已完成 socket 缓冲统一解析，下一步：核对 Vert.x eventLoops 与 Netty worker 的家族差异及显式覆盖）
 - ServiceProvider/ObjectContext 生产级验收（2026-12-14 开始；下一步：回环探针覆盖惰性初始化、注册查询、保活、弱键、排序快照、类型缓存与判重，证据落 07-平台能力业务目录）
+- codec 二级接口与公私钥算法（2026-12-14 开始；下一步：新接口落盘→三仓引用切换→编译与门户测试）
 
 ## 6. 任务：未完成
 

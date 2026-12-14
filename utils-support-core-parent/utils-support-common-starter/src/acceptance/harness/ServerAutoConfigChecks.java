@@ -137,6 +137,22 @@ public final class ServerAutoConfigChecks {
         event.autoConfig();
         check("zero restores automatic IO selection", event.getEventLoops() == event.resolveEventLoops(
                 Runtime.getRuntime().availableProcessors(), System.getProperty("os.name").startsWith("Windows")));
+        // worker/boss 解析：显式值原样生效，不被 cpus*4 抬高；未显式时走自动公式
+        check("explicit worker not inflated by resolver",
+                ServerSetting.builder().workerThreads(3).build().resolveWorkerThreads() == 3);
+        check("setter explicit worker not inflated by resolver", setters.resolveWorkerThreads() == 3);
+        ServerSetting noWorker = ServerSetting.builder().build();
+        check("implicit worker uses auto formula",
+                noWorker.resolveWorkerThreads() == Math.max(noWorker.getWorkerThreads(),
+                        Runtime.getRuntime().availableProcessors() * 4));
+        check("explicit boss resolves as-is",
+                ServerSetting.builder().bossThreads(2).build().resolveBossThreads() == 2);
+        check("boss floor is one",
+                ServerSetting.builder().bossThreads(0).build().resolveBossThreads() == 1);
+        check("windows event loops capped at four",
+                new ServerSetting().resolveEventLoops(Runtime.getRuntime().availableProcessors(), true) <= 4);
+        check("netty-style worker uses unified event loops",
+                ServerSetting.builder().eventLoops(2).build().resolveEventLoops() == 2);
         System.out.println("RESULT autoChecks=" + checks + " fail=" + failures);
         if (failures != 0) { throw new AssertionError("configuration failures=" + failures); }
     }

@@ -28,10 +28,10 @@
 - ~~VertxWebSocketServer 二进制帧按字节切主题~~（2026-12-14，证据：67986a4f4；已入库）
 - ~~socket 缓冲自动值接入 Vert.x/Netty~~（2026-12-14，证据：resolveSoRcvBuf/resolveSoSndBuf；VertxTcpServer/VertxTcpProxyServer/VertxHttpProxyServer/NettyHttpServer；NIO 同口径冒烟 errors=0）
 - ~~事件循环统一解析接入 Vert.x/Netty~~（2026-12-14，证据：ServerSetting.resolveEventLoops()；五个 Vert.x 实现改用统一解析、Netty boss 吃配置值；ServerAutoConfigChecks 57/57；Netty 单轮 119531 QPS errors=0）
+- ~~worker/boss 统一解析接入 Vert.x/Netty~~（2026-12-14，证据：ServerSetting.resolveWorkerThreads/resolveBossThreads；五个 Vert.x 实现 workerPool 改用统一解析、NettyHttpServer worker 改用 resolveEventLoops()（Windows 封顶 4、ioThreads 别名生效）、boss 改用 resolveBossThreads()；ServerAutoConfigChecks 64/64；Netty 121636 QPS errors=0）
 
 ## 5. 任务：进行中
 
-- Server 自动配置按传输家族细化（2026-12-14 开始；已完成 socket 缓冲统一解析，下一步：核对 Vert.x eventLoops 与 Netty worker 的家族差异）
 - VertxWebSocketServer 热路径二次审计（2026-12-14 开始；端口回写/二进制回帧/@OnMessage 预解析/@OnOpen 缓存/二进制切主题已完成，待核对剩余整帧分配与 publish 扇出）
 
 ## 6. 任务：未完成
