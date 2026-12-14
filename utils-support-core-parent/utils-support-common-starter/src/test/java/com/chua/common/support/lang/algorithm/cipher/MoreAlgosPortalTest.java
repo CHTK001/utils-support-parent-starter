@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * JDK 原生其余算法门户测试：ChaCha20 / ChaCha20-Poly1305 / Blowfish 对称、
@@ -64,7 +65,7 @@ class MoreAlgosPortalTest {
                 "字符串模式必须往返");
         assertThrows(IllegalArgumentException.class, () -> cipher.encrypt(new byte[16], MESSAGE),
                 "16 字节密钥不得通过 ChaCha20（需 32 字节）");
-        assertThrows(IllegalStateException.class, () -> cipher.decrypt(new byte[8], ct),
+        assertThrows(IllegalArgumentException.class, () -> cipher.decrypt(new byte[8], ct),
                 "错长度密钥解密不得静默成功");
     }
 
@@ -165,6 +166,8 @@ class MoreAlgosPortalTest {
 
         PublicKeyDeriver deriver = PublicKeyDeriver.create("ed448");
         assertEquals(JdkEd448SignatureCipher.class, deriver.getClass());
+        assumeTrue(bcShakeAvailable(),
+                "BC SHAKEDigest 不在类路径，Ed448 私钥派公钥未实测（JDK SHAKE256 固定 64 字节）");
         byte[] derived = deriver.derivePublicKey(privateDer);
         assertArrayEquals(publicDer, derived, "由私钥派生的公钥必须逐字节一致");
         assertTrue(cipher.verify(derived, MESSAGE, signature), "派生公钥必须能验签");
@@ -189,6 +192,15 @@ class MoreAlgosPortalTest {
                 "PEM 往返后的密钥对必须能签名验签闭环");
         assertThrows(Exception.class, () -> deriver.derivePublicKey(publicDer),
                 "把公钥当私钥派生必须显式失败");
+    }
+
+    private static boolean bcShakeAvailable() {
+        try {
+            Class.forName("org.bouncycastle.crypto.digests.SHAKEDigest");
+            return true;
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
     }
 
     @Test

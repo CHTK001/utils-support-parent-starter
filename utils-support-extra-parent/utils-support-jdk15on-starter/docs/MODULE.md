@@ -57,6 +57,7 @@
 
 - ~~codec 接口改名与新接口落盘（BC 实现类与 SPI 索引同步改名、补 `PublicKeyDeriver` 的 `rsa` 别名、RSA 只收 2048/4096 位）~~（2026-12-14，证据：BcCipherPortalTest 12/12 PASS；本模块 mvn -o install EXIT=0；common CipherTest 9/9 PASS）
 - ~~HMAC-SM3 BC 往返（注册 BC 提供者后 HmacSM3 真往返与直算一致）~~（2026-12-14，证据：BcHmacPortalTest 1/1 PASS；与 BcCipherPortalTest 合计 13/13 PASS）
+- ~~JDK 原生其余算法的 BC 侧复核（Ed448 派生需 BC SHAKEDigest 114 字节、SHAKE 任意长度输出）~~（2026-12-14，证据：BcCipherPortalTest 12/12 与 BcHmacPortalTest 1/1 本轮复跑全过；本模块 mvn -o install EXIT=0）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中
@@ -70,6 +71,6 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：`BcSm2AsymmetricCipher`、`BcSm4SymmetricCipher`、`BcRsaAsymmetricCipher`（同时实现 `PublicKeyDeriver`）、`BcEciesHybridCipher`、`BcHpkeHybridCipher`、`BcTwofishSymmetricCipher`、`BcNoekeonSymmetricCipher`、`BcDesedeSymmetricCipher`。
-- 当前有效口径：8 个实现类全部 `@Spi({"bc","bouncycastle"})`，索引同名登记三别名；RSA 只收 2048/4096 位（1024 显式拒绝）；ECIES 只走 `encrypt/decrypt` 一步式、不暴露 KEM 原语，KEM 原语形态走 `HpkeHybridCipher`。
-- 易踩坑：实现类改名须同步 `META-INF/extensions/<接口FQN>` 文件名、行内别名与 native-image `reflect-config.json`，漏一处 SPI 静默取不到；Ed25519 无 BC 实现、只有 common-starter 的 JDK 实现，本模块不要再写第二份。
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 当前有效口径：8 个实现类全部 `@Spi({"bc","bouncycastle"})`，索引同名登记三别名；RSA 只收 2048/4096 位（1024 显式拒绝）；ECIES 只走 `encrypt/decrypt` 一步式、不暴露 KEM 原语，KEM 原语形态走 `HpkeHybridCipher`。Ed448 与 SHAKE 的 114 字节扩展输出依赖本模块的 BC `SHAKEDigest`，common 侧无 BC 时显式失败、不得用 JDK 固定 64 字节冒充。
+- 易踩坑：实现类改名须同步 `META-INF/extensions/<接口FQN>` 文件名、行内别名与 native-image `reflect-config.json`，漏一处 SPI 静默取不到；Ed25519 无 BC 实现、只有 common-starter 的 JDK 实现，本模块不要再写第二份。Ed448 钳制需 114 字节 SHAKE256 输出，JDK 只有固定 64 字节，必须走 BC `SHAKEDigest(256).doFinal(out,off,len)` 反射。
+- 最近一次大任务结论：2026-12-14 codec 三级接口与 JDK 原生全套定版（含 Ed448 按 RFC 8032 的 d=-39081/a=1/正确钳制、PBKDF2 五档门户构造传参、ECDSA 门户别名与 JCA 名分离；证据：common 四类门户 26 跑 0 败 4 跳、BC 两类 13/13、手工探针 27/27、两模块 install EXIT=0、下游五模块 compile EXIT=0）

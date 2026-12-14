@@ -74,7 +74,12 @@ public interface Pbkdf2KeyDeriver extends Cipher {
      * @return 派生器实例
      */
     static Pbkdf2KeyDeriver create(String algorithm) {
-        return ServiceProvider.of(Pbkdf2KeyDeriver.class).getNewExtension(algorithm);
+        if (algorithm == null) {
+            return null;
+        }
+        Pbkdf2KeyDeriver deriver = ServiceProvider.of(Pbkdf2KeyDeriver.class)
+                .getNewExtension(algorithm, algorithm);
+        return deriver != null && algorithm.equals(deriver.algorithm()) ? deriver : null;
     }
 
     /**
@@ -91,6 +96,11 @@ public interface Pbkdf2KeyDeriver extends Cipher {
      * @return 派生器实例，未命中返回 null
      */
     static Pbkdf2KeyDeriver create(String provider, String algorithm) {
-        return ServiceProvider.of(Pbkdf2KeyDeriver.class).getNewExtension(algorithm);
+        if (algorithm == null) {
+            return null;
+        }
+        Pbkdf2KeyDeriver deriver = ServiceProvider.of(Pbkdf2KeyDeriver.class)
+                .getNewExtension(algorithm, algorithm);
+        return deriver != null && algorithm.equals(deriver.algorithm()) ? deriver : null;
     }
 }

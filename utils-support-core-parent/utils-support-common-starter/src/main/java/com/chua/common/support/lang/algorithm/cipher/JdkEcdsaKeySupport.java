@@ -28,9 +28,14 @@ public class JdkEcdsaKeySupport implements PublicKeyExporter, PrivateKeyExporter
         PublicKeyImporter, PrivateKeyImporter, PemPublicKeyConverter, PemPrivateKeyConverter {
 
     /**
-     * 算法名称
+     * JCA 密钥算法名称
      */
     private static final String KEY_ALGORITHM = "EC";
+
+    /**
+     * SPI / 门户算法别名
+     */
+    private static final String PORTAL_ALGORITHM = "ecdsa";
 
     @Override
     public byte[] exportPublicKey(PublicKey publicKey) {
@@ -76,6 +81,6 @@ public class JdkEcdsaKeySupport implements PublicKeyExporter, PrivateKeyExporter
 
     @Override
     public String algorithm() {
-        return KEY_ALGORITHM;
+        return PORTAL_ALGORITHM;
     }
 }
