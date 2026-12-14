@@ -103,6 +103,9 @@ public final class SafeTensorModelRegistry {
      * @return guess类型的结果
      */
     private static String guessType(String name) {
+        if (name.contains("mirage")) {
+            return "vlm";
+        }
         if (name.contains("qwen") || name.contains("llama") || name.contains("minimind") || name.contains("phi")) {
             if (name.contains("minimind-3v")) {
                 return "vlm";
@@ -194,6 +197,9 @@ public final class SafeTensorModelRegistry {
         // VLM
         list.add(new ModelEntry("facade-vlm", "vlm", "local", "SafeTensor VLM 门面（回退到 DJL 描述）"));
         list.add(new ModelEntry("minimind-3v", "vlm", "modelscope", "MiniMind-3V 图文理解"));
+        // Mirage（Cactus-Compute）：51M 端侧视觉模型，权重为 mirage.cact（2-bit 量化），走 cactus-compute 自带引擎；
+        // Python 侧由 MirageRunner 分发，输出为结构化 JSON（scene/objects/text/relations + 可选 form）。
+        list.add(new ModelEntry("mirage", "vlm", "huggingface", "Cactus Mirage 端侧视觉（场景/检测/OCR/分割/关系/结构化抽取）"));
 list.add(new ModelEntry("gpt-4o", "vlm", "openai", "GPT-4o 在线图文理解"));
         list.add(new ModelEntry("blip2-opt", "vlm", "modelscope", "BLIP2-OPT-2.7B 图像描述"));
         list.add(new ModelEntry("ofa-vqa", "vlm", "modelscope", "OFA 视觉问答"));

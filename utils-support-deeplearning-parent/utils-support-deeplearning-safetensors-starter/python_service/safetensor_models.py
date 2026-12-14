@@ -52,6 +52,10 @@ MODEL_REGISTRY = {
     "vlm": [
         {"id": "facade-vlm",    "local": True},
         {"id": "gpt-4o",        "openai": True},
+        # Mirage（Cactus-Compute）：51M 端侧视觉模型，权重为 mirage.cact（2-bit 量化），
+        # 不是标准 safetensors 目录；走 cactus-compute 自带引擎，首次调用自动下载并缓存。
+        # 输出为结构化 JSON（scene/objects/text/relations/reasoning + 可选 form）。
+        {"id": "mirage",        "hf": "Cactus-Compute/mirage", "source": "huggingface", "runner": "mirage"},
         {"id": "minimind-3v",    "ms": "gongjy/minimind-3v", "source": "modelscope",
          "vision_ms": "jingyaogong/siglip2-base-p32-256-ve", "vision_source": "huggingface"},
     ],
@@ -340,6 +344,8 @@ def _create_runner(model_name: str, model_type: str, model_root: Path, entry: di
         return DeepSeekOcrRunner(model_name, model_type, model_root, entry)
     if entry.get("runner") == "oxr":
         return OxrLayoutRunner(model_name, model_type, model_root, entry)
+    if entry.get("runner") == "mirage":
+        return MirageRunner(model_name, model_type, model_root, entry)
     if entry.get("local") and model_type in ("detection", "face_detection", "ocr"):
         return LocalVisionRunner(model_name, model_type, model_root, entry)
     if entry.get("local") and model_type == "vlm":
@@ -613,6 +619,83 @@ class QwenSvgRunner(BaseRunner):
             out[:, input_len:], skip_special_tokens=True
         )[0]
         return self.extract_svg(decoded)
+
+
+class MirageRunner(BaseRunner):
+    """Mirage（Cactus-Compute）：51M 端侧视觉模型（场景/检测/OCR/分割/关系/结构化决策）。
+
+    与其他 Runner 的差别：权重不是 safetensors 目录，而是 ``mirage.cact``
+    （2-bit Cactus Quants，约 22MB），必须经 ``cactus-compute`` 自带引擎加载；
+    本机未装该包时明确报错，不回退到 transformers 硬跑。
+
+    输入约定（与既有 VLM Runner 同口径）：
+    * ``inputs["image"]`` 为 base64 编码图片字节（Java 侧 byte[] 即走此路）；
+    * ``params`` 透传给 ``describe``，常用：``sections`` / ``fields`` /
+      ``mask_format`` / ``conf`` / ``text_conf`` / ``max_objects`` /
+      ``max_text_lines`` / ``max_tokens`` / ``language``；
+    * ``params["form"]`` 非空时走 ``extract`` 结构化抽取，返回里带 ``form`` 分节。
+
+    输出：上游结构化 dict 原样返回（scene/objects/text/relations/reasoning 等），
+    不在这里拼字符串、不伪造字段；``/infer`` 外层再包一层 ``{"output": ...}``。
+    """
+
+    #: 上游 describe 可接受的常用参数白名单（其余 params 键不透传，避免引擎 receiving 未知键报错）
+    _ALLOWED_OPTION_KEYS = (
+        "sections", "fields", "mask_format", "conf", "text_conf",
+        "max_objects", "max_text_lines", "max_tokens", "language", "keywords",
+    )
+
+    def _load(self):
+        # 懒加载：未装包时在此明确失败，服务层会把异常透传为 500，
+        # 不用空结果冒充成功，也不静默回退到别的模型。
+        try:
+            import cactus  # type: ignore
+        except ImportError as exc:
+            raise ImportError(
+                "Mirage 需要 cactus-compute 包：pip install -U cactus-compute"
+            ) from exc
+        weights = self.entry.get("weights")
+        if weights:
+            self._vision = cactus.Mirage(weights=weights)
+        else:
+            self._vision = cactus.Mirage()
+        self._loaded = True
+
+    @staticmethod
+    def _decode_image(inputs: dict):
+        """把 inputs 里的图片还原成上游可直接吃的字节。
+
+        支持 base64 字符串（Java byte[] 路径）与原始 bytes；其余形态明确报错，
+        不猜测路径、不读宿主文件系统任意路径。
+        """
+        raw = inputs.get("image")
+        if raw is None or raw == "":
+            raise ValueError("Mirage 需要 image 输入（base64 字符串或 bytes）")
+        if isinstance(raw, (bytes, bytearray)):
+            return bytes(raw)
+        if isinstance(raw, str):
+            return base64.b64decode(raw)
+        raise TypeError(f"Mirage image 输入类型不支持: {type(raw).__name__}")
+
+    def run(self, inputs: dict, params: dict) -> dict:
+        if not self._loaded:
+            self._apply_gpu(params)
+            self._load()
+
+        image_bytes = self._decode_image(inputs)
+        options = {k: params[k] for k in self._ALLOWED_OPTION_KEYS if k in params}
+
+        form = params.get("form")
+        if form:
+            if not isinstance(form, dict) or not form:
+                raise ValueError("Mirage form 必须为非空 dict")
+            result = self._vision.extract(image_bytes, form, **options)
+        else:
+            result = self._vision.describe(image_bytes, **options)
+
+        if not isinstance(result, dict):
+            raise TypeError(f"Mirage 输出应为 dict，实际为 {type(result).__name__}")
+        return result
 
 
 class TryonRunner(BaseRunner):

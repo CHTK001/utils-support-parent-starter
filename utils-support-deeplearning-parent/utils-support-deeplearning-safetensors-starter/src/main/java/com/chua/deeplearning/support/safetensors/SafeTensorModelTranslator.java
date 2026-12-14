@@ -145,8 +145,21 @@ public class SafeTensorModelTranslator implements ITranslator<Object, Object> {
             case "text_embedding" -> parseEmbedding(result);
             case "face_detection" -> parseFaceDetection(result);
             case "detection", "image_recognition" -> parseDetection(result);
-            case "llm", "vlm", "asr", "tts", "ocr" -> {
+            case "llm", "asr", "tts", "ocr" -> {
                 Object text = result.get("output");
+                if (text == null) {
+                    text = result.get("text");
+                }
+                yield text != null ? text.toString() : "";
+            }
+            case "vlm" -> {
+                // Mirage 等结构化视觉模型返回 dict（scene/objects/text/...），
+                // 不能走 toString() 压成文本；其余 VLM 仍取文本输出。
+                Object output = result.get("output");
+                if (output instanceof Map<?, ?> || output instanceof List<?>) {
+                    yield output;
+                }
+                Object text = output;
                 if (text == null) {
                     text = result.get("text");
                 }
