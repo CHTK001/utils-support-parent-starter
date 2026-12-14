@@ -12,8 +12,8 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| Mirage 端侧视觉（Python Runner + Java 注册/类型解析/结构化输出透传） | 支持 | `SafeTensorModelRegistry`（`mirage`/`vlm`）、`SafeTensorModelTranslator` vlm 结构透传分支、`python_service/safetensor_models.py` `MirageRunner`；`cactus-compute` 4.3.1 真推理：合成图 describe（scene/objects/text/relations/reasoning）+ 本仓 Runner describe/extract 两路均 PASS（`temp/svg-accept/mirage-probe-out.json`）；`/infer` 轻量路由/校验四判 PASS（非法类型与缺图均 500、健康仍通），整图 HTTP 在共享机重压下 900 秒读超时未通过；仅英/德/法/西/意/荷/波，中文未测 |
-| qwen_svg 文本输出接入骨架（注册、参数、Python Runner 分发） | 降级 | `SafeTensorModelRegistry`、`SafeTensorModelTranslator`、`python_service/safetensor_models.py`；官方权重未发布，端到端生成未测 |
+| Mirage 端侧视觉（Python Runner + Java 注册/类型解析/结构化输出透传） | 支持 | `SafeTensorModelRegistry`（`mirage`/`vlm`）、`SafeTensorModelTranslator` vlm 结构透传分支、`python_service/safetensor_models.py` `MirageRunner`；`cactus-compute` 4.3.1 真推理：合成图 describe（scene/objects/text/relations/reasoning）+ 本仓 Runner describe/extract 两路均 PASS（`temp/svg-accept/mirage-probe-out.json`）；`/infer` 轻量路由/校验四判 PASS（非法类型与缺图均 500、健康仍通），整图 HTTP 在共享机重压下 900 秒读超时未通过；中文合成图复验：默认语言对象正确但中文 OCR 读成 `TE`/`super`，`language=zh` 亦然（非中文支持），7 种欧洲语言见上游说明 |
+| qwen_svg 文本输出接入骨架（注册、参数、Python Runner 分发） | 降级 | `SafeTensorModelRegistry`、`SafeTensorModelTranslator`、`python_service/safetensor_models.py`；2026-12-14 复查 HF：`Qwen/Qwen-SVG` 与 `Qwen/Qwen-SVG-8B` 均 404、组织搜索为空，官方权重仍未发布，端到端生成未测 |
 | SVG 服务端净化（脚本/事件/外链整块删除，危险 URL 整属性删除） | 支持 | `SvgSanitizer.java`；`SvgSanitizerTest` 10/10（2026-12-14 复跑） |
 | qwen-svg 模型清单与参数契约 | 支持 | `QwenSvgModelCatalogTest` 2/2（2026-12-14 复跑） |
 | safetensors 模型注册与下载管理 | 未实测 | `SafeTensorModelRegistrar`、`download/SafeTensorModelDownloadManager.java`；本轮未做全量下载验收 |
@@ -43,9 +43,9 @@
 
 ## 6. 任务：未完成
 
-- Mirage 中文与真实照片未测（原因：上游仅 7 种欧洲语言；前置：用真实照片/中文图复验，不得标中文支持）
-- Mirage 共享机时延偏高（合成图 describe 约 15s 起、Runner 路径约 500s，含引擎预热与共享机争抢；前置：独占窗口复测时延再下结论）
-- qwen_svg 端到端生成未测（原因：官方权重未发布；前置：权重发布后真调 `/infer` 并截图归档）
+- Mirage 中文不支持已实测（默认与 `language=zh` 均把中文读成 `TE`/`super`，上游仅 7 种欧洲语言；真实照片仍未测，不得标中文支持）
+- Mirage 共享机时延偏高（合成图 describe 约 15s 起、Runner 路径约 500s、中文图双路约 522s/637s，含引擎预热与共享机争抢；前置：独占窗口复测时延再下结论）
+- qwen_svg 端到端生成未测（原因：官方权重未发布，2026-12-14 复查 `Qwen/Qwen-SVG` 仍 404；前置：权重发布后真调 `/infer` 并截图归档）
 - 多模态 safetensors Client 全量矩阵未扫描填充（原因：本轮只验 qwen-svg 净化链路；前置：逐 Client 真实推理验收）
 
 ## 7. 上下文说明（大任务后必更新）
@@ -53,4 +53,4 @@
 - 关键类/入口：`SafeTensorModelRegistry`（注册表）、`SafeTensorModelTranslator`（参数与输出分支）、`SvgSanitizer`（服务端净化第一道闸门）、`python_service/safetensor_models.py`（Runner 分发）。
 - 当前有效口径：净化必须整属性删除 `javascript:`/外链 `href/src`，不能只剥协议残留 `href="window..."`；前端仍走 sandbox iframe，两层同口径。
 - 易踩坑：`ServiceProvider` 名称规范化为大写；SPI 索引缺失会让实现不可见；PowerShell 里 `-Dtest=A,B` 逗号会被拆参，必须整体加引号；聚合构建缺子模块 POM 时改用模块 POM 直跑单测。
-- 最近一次大任务结论：qwen-svg 接入骨架已可发布，端到端生成仍未测（无权重），证据见验收报告 `01-AI控制台/Qwen-SVG生产级验收`；Mirage 已真推理通过（describe 两路 + Runner describe/extract 两路，合成图 OCR 命中 `MIRAGE TEST 42`、对象名 `red circle`/`blue square`），语言仅 7 种欧洲语言，中文与真实照片仍未测，时延在共享机偏高需独占窗口复测。
+- 最近一次大任务结论：qwen-svg 接入骨架已可发布，端到端生成仍未测（2026-12-14 复查官方权重仍 404），证据见验收报告 `01-AI控制台/Qwen-SVG生产级验收`；Mirage 已真推理通过（describe 两路 + Runner describe/extract 两路，合成图 OCR 命中 `MIRAGE TEST 42`、对象名 `red circle`/`blue square`），中文合成图已实测不支持（默认与 `zh` 均读成 `TE`/`super`），真实照片未测，时延在共享机偏高需独占窗口复测。
