@@ -1,6 +1,7 @@
 package com.chua.netty.support.server;
 
 import com.chua.common.support.network.ProtocolType;
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.network.server.AbstractServer;
 import com.chua.common.support.network.server.ServerSetting;
 import com.chua.common.support.network.server.io.TransportFamily;
@@ -171,7 +172,7 @@ public class NettyHttpServer extends AbstractServer {
         }
         try {
             Class<?> group = Class.forName("io.netty.channel.epoll.EpollEventLoopGroup");
-            return (EventLoopGroup) group.getConstructor(int.class).newInstance(threads);
+            return (EventLoopGroup) ReflectUtils.newInstance(group.getConstructor(int.class), threads);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("epoll 可用但无法实例化 EpollEventLoopGroup", e);
         }

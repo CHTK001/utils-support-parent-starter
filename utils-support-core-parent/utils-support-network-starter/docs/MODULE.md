@@ -2,23 +2,34 @@
 
 ## 1. 模块说明
 
-- 一句话定位：
+- 一句话定位：网络通信模块：Vert.x HTTP/WebSocket、Socket、ServerFilter 集合（utils-support-network-starter，utils-support-parent-starter/utils-support-core-parent/utils-support-network-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：
+- 装配入口：SPI 索引 META-INF/extensions 提供 1 个接口、11 条实现登记
+- 协作契约：提供 SPI：com.chua.common.support.network.server.filter.ServerFilter；消费 SPI：无（ServiceProvider.of 命中 0 处）
 - 协作契约（与相邻模块）：
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 待扫描填充 | 未实测 | 待扫端点/入口后填真实功能行 |
+| SPI 实现组 com.chua.common.support.network.server.filter.ServerFilter（11 个实现） | 支持 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引（实现明细见 §3） |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 待扫描填充 | - | - | utils-support-network-starter | 未实测 | 待扫 `META-INF/extensions` 索引与 `@Spi` 后填 |
+| com.chua.common.support.network.server.filter.ServerFilter | cors | com.chua.common.support.network.server.filter.CorsServerFilter | utils-support-network-starter | 未实测 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引登记；本模块未找到实现类文件 |
+| com.chua.common.support.network.server.filter.ServerFilter | firewall | com.chua.common.support.network.server.filter.FirewallServerFilter | utils-support-network-starter | 未实测 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引登记；本模块未找到实现类文件 |
+| com.chua.common.support.network.server.filter.ServerFilter | gzip | com.chua.common.support.network.server.filter.GzipServerFilter | utils-support-network-starter | 未实测 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引登记；本模块未找到实现类文件 |
+| com.chua.common.support.network.server.filter.ServerFilter | ipc | com.chua.common.support.network.server.filter.IpcServerFilter | utils-support-network-starter | 未实测 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引登记；本模块未找到实现类文件 |
+| com.chua.common.support.network.server.filter.ServerFilter | ip | com.chua.common.support.network.server.filter.IpServerFilter | utils-support-network-starter | 未实测 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引登记；本模块未找到实现类文件 |
+| com.chua.common.support.network.server.filter.ServerFilter | ws-proxy | com.chua.common.support.network.server.filter.proxy.VertxWebSocketProxyServerFilter | utils-support-network-starter | 支持 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引登记；本模块源码含实现类 |
+| com.chua.common.support.network.server.filter.ServerFilter | rate-limit | com.chua.common.support.network.server.filter.RateLimitServerFilter | utils-support-network-starter | 未实测 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引登记；本模块未找到实现类文件 |
+| com.chua.common.support.network.server.filter.ServerFilter | request-id | com.chua.common.support.network.server.filter.RequestIdServerFilter | utils-support-network-starter | 未实测 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引登记；本模块未找到实现类文件 |
+| com.chua.common.support.network.server.filter.ServerFilter | request-timeout | com.chua.common.support.network.server.filter.RequestTimeoutServerFilter | utils-support-network-starter | 未实测 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引登记；本模块未找到实现类文件 |
+| com.chua.common.support.network.server.filter.ServerFilter | response-rewrite | com.chua.common.support.network.server.filter.ResponseRewriteServerFilter | utils-support-network-starter | 未实测 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引登记；本模块未找到实现类文件 |
+| com.chua.common.support.network.server.filter.ServerFilter | routing | com.chua.common.support.network.server.filter.UrlMappingServerFilter | utils-support-network-starter | 未实测 | META-INF/extensions/com.chua.common.support.network.server.filter.ServerFilter 索引登记；本模块未找到实现类文件 |
 
 ## 4. 任务：已完成
 
@@ -29,18 +40,20 @@
 - ~~socket 缓冲自动值接入 Vert.x/Netty~~（2026-12-14，证据：resolveSoRcvBuf/resolveSoSndBuf；VertxTcpServer/VertxTcpProxyServer/VertxHttpProxyServer/NettyHttpServer；NIO 同口径冒烟 errors=0）
 - ~~事件循环统一解析接入 Vert.x/Netty~~（2026-12-14，证据：ServerSetting.resolveEventLoops()；五个 Vert.x 实现改用统一解析、Netty boss 吃配置值；ServerAutoConfigChecks 57/57；Netty 单轮 119531 QPS errors=0）
 - ~~worker/boss 统一解析接入 Vert.x/Netty~~（2026-12-14，证据：ServerSetting.resolveWorkerThreads/resolveBossThreads；五个 Vert.x 实现 workerPool 改用统一解析、NettyHttpServer worker 改用 resolveEventLoops()（Windows 封顶 4、ioThreads 别名生效）、boss 改用 resolveBossThreads()；ServerAutoConfigChecks 64/64；Netty 121636 QPS errors=0）
+- ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中
 
 - VertxWebSocketServer 热路径二次审计（2026-12-14 开始；端口回写/二进制回帧/@OnMessage 预解析/@OnOpen 缓存/二进制切主题已完成；本轮细化：publish 预编码 Buffer 一次扇出、二进制 handler 直用 Buffer 切片免整帧 getBytes）
+- P3C 逐文件深度审查续跑（2026-12-14；NettyHttpServer 裸构造器实例化改 ReflectUtils 门户，待模块编译 + 编码复核）
 
 ## 6. 任务：未完成
 
-- 功能矩阵与 SPI 矩阵待扫描填充（原因：模块文档新建；前置：扫端点/入口与 SPI 索引后逐行填依据）
+- 暂无
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：
-- 当前有效口径：
-- 易踩坑：
-- 最近一次大任务结论：
+- 关键类/入口：FirewallServerFilter、IpServerFilter、RateLimitServerFilter、RequestIdServerFilter、RequestTimeoutServerFilter、UrlMappingServerFilter
+- 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 3 个内部模块
+- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
+- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）

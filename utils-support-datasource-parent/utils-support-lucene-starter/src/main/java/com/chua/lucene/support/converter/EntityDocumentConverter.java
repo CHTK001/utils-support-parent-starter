@@ -175,7 +175,7 @@ public final class EntityDocumentConverter {
         try {
             java.lang.reflect.Constructor<T> ctor = recordClass.getDeclaredConstructor(paramTypes);
             ReflectUtils.setAccessibleAccessible(ctor);
-            return ctor.newInstance(args);
+            return ReflectUtils.newInstance(ctor, args);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("record 还原失败: " + recordClass.getName(), e);
         }

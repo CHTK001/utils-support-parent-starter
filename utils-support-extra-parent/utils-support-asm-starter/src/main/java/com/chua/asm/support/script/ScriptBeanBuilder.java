@@ -1,11 +1,11 @@
 package com.chua.asm.support.script;
 
 import com.chua.common.support.lang.script.marker.BeanDefinition;
+import com.chua.common.support.reflection.ReflectUtils;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -513,7 +513,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
             if (type == null) {
                 throw new IllegalStateException("动态类编译失败");
             }
-            Object instance = findConstructor(type).newInstance(new Object[0]);
+            Object instance = ReflectUtils.newInstance(findConstructor(type), new Object[0]);
             // 桥接模式：代理在语义接口侧，内部反射调动态实现，不直接转型
             target = mapped != null && mapped != type
                     ? instantiate(mapped, new Object[0])
@@ -604,7 +604,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
                 continue;
             }
             com.chua.common.support.reflection.ReflectUtils.setAccessibleAccessible(candidate);
-            return candidate.newInstance(args);
+            return ReflectUtils.newInstance(candidate, args);
         }
         throw new NoSuchMethodException("未找到匹配构造器: " + type.getName()
                 + "/" + Arrays.toString(args));
@@ -721,7 +721,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
                 throw failure;
             }
         };
-        return (T) Proxy.newProxyInstance(semanticInterface.getClassLoader(),
+        return ReflectUtils.newProxy(semanticInterface.getClassLoader(),
                 new Class<?>[]{semanticInterface}, handler);
     }
 

@@ -189,8 +189,7 @@ public class DynamicScriptMarker extends AbstractScriptMarker {
             return ClassUtils.forObject(type, args);
         }
         try {
-            com.chua.common.support.reflection.ReflectUtils.setAccessibleAccessible(constructor);
-            return constructor.newInstance(args);
+            return ReflectUtils.newInstance(constructor, args);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RuntimeException runtime) {

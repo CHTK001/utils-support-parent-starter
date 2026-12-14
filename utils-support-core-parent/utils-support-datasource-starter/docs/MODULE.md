@@ -22,6 +22,9 @@
 | 多数据源下分表隔离（命名库互不可见） | 支持 | `EngineShardAndMultiDataSourceTest#shardingAcrossNamedDataSourcesIsolated` |
 | ShardingSphere 复合分库分表运行时 | 不支持 | 属 spring 层运行时管理（`ShardingRuleManager`），非本模块 `Engine` 契约 |
 | 真实数据库（MariaDB 11 @ 192.168.200.200 Docker）分表/命名隔离 | 支持 | `EngineRealDbProbeTest` 2/2（3307/3308 双容器、MySQL Connector）；并发探针 `ConcurrentProbe` 200 行无丢失、双库 8/8 不串库；验后容器已删（2026-12-14） |
+| 真实数据库（PostgreSQL 16 @ 192.168.200.200 Docker）分表/命名隔离 | 支持 | `EnginePgProbeTest` 2/2（5432/5433 双容器）；验后容器已删（2026-12-14） |
+| Redis 中间件容器可用性（200.200 Docker） | 支持 | redis:7-alpine 6380，`redis-cli PING` 回 PONG（2026-12-14，验后容器已删）；Engine 侧 Redis 引擎契约未在本次范围 |
+| 真实数据库（SQLite 双文件库）分表/命名隔离 | 支持 | `EngineSqliteProbeTest` 2/2（双 .db 文件、busy_timeout）；验后文件已删（2026-12-14） |
 | 全仓引擎 SQL 能力电池 | 未实测 | `src/acceptance/harness` 历史探针，本次未复跑 |
 
 ## 3. SPI 支持矩阵
@@ -36,11 +39,13 @@
 
 - ~~Engine 分表/分库/多数据源验收~~（2026-12-14，证据：`EngineShardAndMultiDataSourceTest` 7/7 本机 H2 全过；修复负数片号 `num_event_-1` 非法物理名与未实现引擎注册放行）
 - ~~Engine 真实数据库复验（200.200 Docker MariaDB 11）~~（2026-12-14，证据：`EngineRealDbProbeTest` 2/2 双容器真实链路；并发探针 200 行分表写入 + 双库交叉读写无串库；全局/项目规则已改至 200.200 Docker）
+- ~~Engine 继续测试（200.200 Docker PostgreSQL 16 + Redis 7）~~（2026-12-14，证据：`EnginePgProbeTest` 2/2 双容器真实链路；Redis PING 回 PONG；三容器验后已删、远端 `containers/json?all=true` 回 `[]`）
+- ~~Engine 继续测试 SQLite（双文件库）~~（2026-12-14，证据：`EngineSqliteProbeTest` 2/2；系统属性门控、无属性跳过；验后 .db 文件已删）
 - ~~文件表生产级验收收口清理~~（2026-12-14，证据：后端链路 15/15 与浏览器 `20-`~`50-` 真点通过见 `03-数据中心\文件表生产级验收\文件表生产级验收.md`；本轮 `filetable-prod-users` id=82 已真实删除并回读不存在、台账 14→13）
 
 ## 5. 任务：进行中
 
-- Engine 继续测试：PostgreSQL 真实分表/命名隔离 + Redis 中间件容器可用性（2026-12-14 开始；阻塞：200.200 为空 Docker，需经镜像源拉取 postgres/redis 并探明驱动可达；下一步：拉容器→写探针→复跑→停容器）
+- 暂无
 
 ## 6. 任务：未完成
 
@@ -52,4 +57,4 @@
 - 关键类/入口：`Engine`（契约）、`AbstractEngine`（数据源注册/分表规则表，含 `supportsSharding` 注册闸门）、`JdbcEngine`（命名执行器、连接获取、分表扇出实现）、`JdbcSqlExecutor`（按名取连接）、`ShardRule/ShardKey/ShardTable`（纯值对象，common 模块）。
 - 当前有效口径：命名执行器必须传数据源名，否则走默认；分表未注册规则退化单表；缺分片列整批拒绝不猜片；`supportsSharding()` 仅 JdbcEngine 为 true，未实现引擎 `registerShardRule` 抛 `UnsupportedOperationException`。
 - 易踩坑：根 reactor 若子模块 pom 缺失整仓构建失败，单模块须用 `-f <模块>/pom.xml` 且 `-D` 参数加引号（PowerShell 拆词）；H2 未加引号标识符折叠大写，物理表名与数值后缀（`n1`）比对须大小写不敏感；数值负片号编码为 `n+绝对值`（`num_event_n1`），裸 `_-1` 不是合法标识符。
-- 最近一次大任务结论：分表（DAY/MONTH/HOUR/NUMBER）与多数据源（命名隔离、默认切换、分表跨库隔离）门户验收 7/7 全过（2026-12-14，本机 H2 内存库；真实 MySQL 多库未测）。修复两真缺陷：① 数值负片号拼名 `logic_-1` 被 `SqlName.check` 拒绝 → `ShardRule.numberSuffix` 编码为 `n1` 并双向解析、区间枚举与已存扫描同步；② `AbstractEngine.registerShardRule` 未判能力位，未实现分表的引擎登记后静默走单表 → 加 `supportsSharding` 闸门显式拒绝。
+- 最近一次大任务结论：分表（DAY/MONTH/HOUR/NUMBER）与多数据源（命名隔离、默认切换、分表跨库隔离）门户验收 7/7 全过（2026-12-14，本机 H2 内存库）；真实库复验 MariaDB 11（200.200 Docker 3307/3308）2/2 + 并发 200 行、PostgreSQL 16（5432/5433）2/2、Redis 7 PING 通、SQLite 双文件库 2/2（2026-12-14，容器/文件验后已删）。修复两真缺陷：① 数值负片号拼名 `logic_-1` 被 `SqlName.check` 拒绝 → `ShardRule.numberSuffix` 编码为 `n1` 并双向解析、区间枚举与已存扫描同步；② `AbstractEngine.registerShardRule` 未判能力位，未实现分表的引擎登记后静默走单表 → 加 `supportsSharding` 闸门显式拒绝。200.200 的 MySQL 8.0 镜像因 `CPU does not support x86-64-v2` 不可运行，真实 MySQL 8.0 仍未测。

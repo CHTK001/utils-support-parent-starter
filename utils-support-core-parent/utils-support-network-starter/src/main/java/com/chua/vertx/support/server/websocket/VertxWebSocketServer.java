@@ -138,15 +138,16 @@ public class VertxWebSocketServer extends AbstractServer {
                     if (data.getByte(i) == '\n') { nl = i; break; }
                 }
                 String topic = "default";
-                io.vertx.core.buffer.Buffer bodyBuf = data;
+                int bodyOffset = 0;
                 if (nl > 0) {
                     topic = data.getString(0, nl, "UTF-8").trim();
-                    bodyBuf = data.slice(nl + 1, data.length());
+                    bodyOffset = nl + 1;
                 } else if (nl == 0) {
-                    bodyBuf = data.slice(1, data.length());
+                    bodyOffset = 1;
                 }
                 String finalTopic = topic;
-                byte[] finalBody = bodyBuf.getBytes();
+                int finalOffset = bodyOffset;
+                int finalLength = data.length() - bodyOffset;
                 List<ServerHandler> handlers = topicHandlers.get(finalTopic);
                 if (handlers == null) {
                     return;
@@ -156,7 +157,7 @@ public class VertxWebSocketServer extends AbstractServer {
                 // 直接调用订阅处理器：原实现走 handleRequest（路由/过滤器链），
                 // 那条路径不查 topicHandlers，导致 onSubscribe 注册的处理器永远不会被调用。
                 for (ServerHandler handler : handlers) {
-                    var request = new VertxServerRequest(finalTopic, finalBody);
+                    var request = new VertxServerRequest(finalTopic, data, finalOffset, finalLength);
                     var response = new VertxServerResponse(ws);
                     try {
                         handler.handle(request, response);
@@ -348,10 +349,15 @@ public class VertxWebSocketServer extends AbstractServer {
      * @param payload payload
      */
     public void publish(String topic, String payload) {
-        String text = topic + "\n" + payload;
+        // 预编码一次并以二进制帧扇出：避免逐连接把同一文本转码一遍，且不再拼中间字符串。
+        // Buffer 只读共享是安全的（Vert.x 写出后不回写该 Buffer）；帧载荷仍为 "topic\npayload"。
+        io.vertx.core.buffer.Buffer frame = io.vertx.core.buffer.Buffer.buffer()
+                .appendString(topic)
+                .appendString("\n")
+                .appendString(payload);
         for (ServerWebSocket ws : connections) {
             if (!ws.isClosed()) {
-                ws.writeTextMessage(text);
+                ws.writeBinaryMessage(frame);
             }
         }
     }
@@ -503,6 +509,9 @@ public class VertxWebSocketServer extends AbstractServer {
          * 请求体
         */
         private final String body;
+        private final io.vertx.core.buffer.Buffer bodyBuffer;
+        private final int bodyOffset;
+        private final int bodyLength;
         /**
          * attributes
         */
@@ -511,7 +520,14 @@ public class VertxWebSocketServer extends AbstractServer {
         private byte[] bodyBytes() {
             byte[] cached = bodyBytes;
             if (cached == null) {
-                cached = body != null ? body.getBytes(java.nio.charset.StandardCharsets.UTF_8) : new byte[0];
+                if (bodyBuffer != null) {
+                    cached = new byte[bodyLength];
+                    for (int i = 0; i < bodyLength; i++) {
+                        cached[i] = bodyBuffer.getByte(bodyOffset + i);
+                    }
+                } else {
+                    cached = body != null ? body.getBytes(java.nio.charset.StandardCharsets.UTF_8) : new byte[0];
+                }
                 bodyBytes = cached;
             }
             return cached;
@@ -520,6 +536,9 @@ public class VertxWebSocketServer extends AbstractServer {
         private String bodyText() {
             if (body != null) {
                 return body;
+            }
+            if (bodyBuffer != null) {
+                return bodyBuffer.getString(bodyOffset, bodyOffset + bodyLength, "UTF-8");
             }
             byte[] bytes = bodyBytes;
             return bytes == null ? null : new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
@@ -538,6 +557,9 @@ public class VertxWebSocketServer extends AbstractServer {
         VertxServerRequest(String topic, String body) {
             this.topic = topic;
             this.body = body;
+            this.bodyBuffer = null;
+            this.bodyOffset = 0;
+            this.bodyLength = 0;
         }
 
         /**
@@ -549,7 +571,26 @@ public class VertxWebSocketServer extends AbstractServer {
         VertxServerRequest(String topic, byte[] bodyBytes) {
             this.topic = topic;
             this.body = null;
+            this.bodyBuffer = null;
+            this.bodyOffset = 0;
+            this.bodyLength = 0;
             this.bodyBytes = bodyBytes;
+        }
+
+        /**
+         * 二进制帧 Buffer 切片构造：只记偏移/长度，handler 首次读取体时才物化。
+         *
+         * @param topic      主题
+         * @param bodyBuffer 整帧 Buffer
+         * @param offset     体在整帧中的起始偏移（已切掉主题与换行）
+         * @param length     体字节数
+         */
+        VertxServerRequest(String topic, io.vertx.core.buffer.Buffer bodyBuffer, int offset, int length) {
+            this.topic = topic;
+            this.body = null;
+            this.bodyBuffer = bodyBuffer;
+            this.bodyOffset = offset;
+            this.bodyLength = length;
         }
 
         /**
@@ -621,6 +662,9 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public long getContentLength() {
+            if (bodyBuffer != null) {
+                return bodyLength;
+            }
             return body != null || bodyBytes != null ? bodyBytes().length : -1;
         }
 
@@ -629,7 +673,7 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public byte[] getBody() {
-            return body != null || bodyBytes != null ? bodyBytes() : new byte[0];
+            return body != null || bodyBytes != null || bodyBuffer != null ? bodyBytes() : new byte[0];
         }
 
         /**
@@ -645,7 +689,7 @@ public class VertxWebSocketServer extends AbstractServer {
         */
         @Override
         public java.io.InputStream getInputStream() {
-            return new java.io.ByteArrayInputStream(body != null || bodyBytes != null ? bodyBytes() : new byte[0]);
+            return new java.io.ByteArrayInputStream(body != null || bodyBytes != null || bodyBuffer != null ? bodyBytes() : new byte[0]);
         }
 
         /**

@@ -1,12 +1,12 @@
 package com.chua.osgi.support.proxy;
 
+import com.chua.common.support.reflection.ReflectUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.lang.reflect.Proxy;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -98,7 +98,7 @@ public final class OsgiServiceProxyFactory {
                 continue;
             }
             try {
-                return Proxy.newProxyInstance(classLoader, interfaceArray, handler);
+                return ReflectUtils.newProxy(classLoader, interfaceArray, handler);
             } catch (Exception e) {
                 log.debug("[osgi] 类加载器 {} 创建切换代理失败，尝试下一个: {}",
                         classLoader, beanName);

@@ -51,4 +51,4 @@
 - 关键类/入口：门户 `DeltaHistoryStore`、实现 `JdbcDeltaHistoryStore`、模型 `DeltaEvent/DeltaTimeRange/DeltaConfigVersion`、分片表常量逻辑表 `dl_history_event`；端点在 `spring-support-delta-lake-starter` 的 `DeltaHistoryController`。
 - 当前有效口径：append-only 事件日志（不做业务目标快照）；全局单调 `seq`（计数表取号，失败回落进程内）；事件时间与受理时间双时间；分片默认按天 `DAY`（`Asia/Shanghai`），可配 `MONTH/HOUR/NUMBER`（数值只接受整数键）；开放区间扫已存在物理表，精确时间窗由内存过滤收口。
 - 易踩坑：`suffixesBetween(null,to)` 以当前片为起点会让过去时刻读空，必须走 Engine 开放端扫表；订阅回放位点须用事件 `seq` 的 `advanceTo`，不能用条数 +1；本地仓 jar 陈旧会伪装成编译/运行错误，先 `mvn -o install` 再跑测试。
-- 最近一次大任务结论：deltaLake 四层落地并部署 194:18196；历史/回放真实链路已测（2026-12-12~13）；前端历史页已登录态激活回读总览（2026-12-14），表格行仍待模块稳定后补断言。
+- 最近一次大任务结论：deltaLake 四层落地并部署 194:18196；历史/回放真实链路已测（2026-12-12~13）；分页/导出/分片统计已落代码并过门户测试（2026-12-14），整包部署到现数据源后复验；前端历史页已登录态激活回读总览（2026-12-14），表格行仍待模块稳定后补断言。
