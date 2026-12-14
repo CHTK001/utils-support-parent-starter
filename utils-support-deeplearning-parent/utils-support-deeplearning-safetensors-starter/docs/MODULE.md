@@ -16,8 +16,10 @@
 | qwen_svg 文本输出接入骨架（注册、参数、Python Runner 分发） | 降级 | `SafeTensorModelRegistry`、`SafeTensorModelTranslator`、`python_service/safetensor_models.py`；2026-12-14 复查 HF：`Qwen/Qwen-SVG` 与 `Qwen/Qwen-SVG-8B` 均 404、组织搜索为空，官方权重仍未发布，端到端生成未测 |
 | SVG 服务端净化（脚本/事件/外链整块删除，危险 URL 整属性删除） | 支持 | `SvgSanitizer.java`；`SvgSanitizerTest` 10/10（2026-12-14 复跑） |
 | qwen-svg 模型清单与参数契约 | 支持 | `QwenSvgModelCatalogTest` 2/2（2026-12-14 复跑） |
+| facade-vlm 门面（Pillow 统计摘要：尺寸/均值色/主导色） | 支持 | `LocalVisionUnderstandingRunner`；经 `_create_runner(facade-vlm,vlm)` 真调合成图 PASS（640x480、mean_rgb 三元）；纯统计路径，不冒充深度 VLM |
+| 其余 VLM 真模型（MiniMind-3V 等 transformers 路径） | 未实测 | `VlmRunner`；本机无 modelscope 且未下载权重，未做真推理 |
 | safetensors 模型注册与下载管理 | 未实测 | `SafeTensorModelRegistrar`、`download/SafeTensorModelDownloadManager.java`；本轮未做全量下载验收 |
-| 多模态本地 Client（chat/embedding/feature/audio/image/text-to-audio） | 未实测 | `@Spi("safetensors")` 实现类；本轮只验 qwen-svg 净化链路 |
+| 多模态本地 Client 其余项（embedding/feature/audio/image/text-to-audio） | 未实测 | `@Spi("safetensors")` 实现类；本轮只验 qwen-svg 净化链路与 facade-vlm 门面 |
 
 ## 3. SPI 支持矩阵
 
@@ -46,7 +48,7 @@
 - Mirage 中文不支持已实测（默认与 `language=zh` 均把中文读成 `TE`/`super`，上游仅 7 种欧洲语言；真实照片仍未测，不得标中文支持）
 - Mirage 共享机时延偏高（合成图 describe 约 15s 起、Runner 路径约 500s、中文图双路约 522s/637s，含引擎预热与共享机争抢；前置：独占窗口复测时延再下结论）
 - qwen_svg 端到端生成未测（原因：官方权重未发布，2026-12-14 复查 `Qwen/Qwen-SVG` 仍 404；前置：权重发布后真调 `/infer` 并截图归档）
-- 多模态 safetensors Client 全量矩阵未扫描填充（原因：本轮只验 qwen-svg 净化链路；前置：逐 Client 真实推理验收）
+- 其余多模态 safetensors Client 全量矩阵未扫描填充（原因：本轮只验 qwen-svg 净化链路与 facade-vlm 门面；前置：逐 Client 真实推理验收）
 
 ## 7. 上下文说明（大任务后必更新）
 
