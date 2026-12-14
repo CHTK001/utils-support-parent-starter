@@ -2886,8 +2886,12 @@ try (CmdSession session = CmdExecutors.getExecutor().open(
 | `document.DocumentProvider` | `html`、`markdown`、`benchmark-html` |
 | `export.spi.MetaResolver` | `javabean`、`third-party`、`export` |
 | `image.ImageProcessor` | `jdk`、`rust` |
-| `lang.algorithm.cipher.AesCipher` | `jdk` / `default`（AES/CBC/PKCS5Padding，密文前置 16 字节随机 IV） |
-| `lang.algorithm.cipher.DesCipher` | `jdk` / `default`（已废弃，新项目用 AES 或 SM4） |
+| `lang.algorithm.cipher.AesSymmetricCipher` | `jdk` / `default`（AES/CBC/PKCS5Padding，密文前置 16 字节随机 IV） |
+| `lang.algorithm.cipher.DesSymmetricCipher` | `jdk` / `default`（已废弃，新项目用 AES 或 SM4） |
+| `lang.algorithm.cipher.RsaAsymmetricCipher` | `jdk` / `default`（`JdkRsaCipher`，2048/4096 位）；`bc`（`BcRsaAsymmetricCipher`，jdk15on 模块） |
+| `lang.algorithm.cipher.Ed25519SignatureCipher` | `jdk` / `default`（`JdkEd25519SignatureCipher`，仅签名验签） |
+| `lang.algorithm.cipher.PublicKeyDeriver` / `PrivateKeyDeriver` | `ed25519`（种子派生与私钥派公钥）、`rsa`（私钥派公钥） |
+| `lang.algorithm.cipher.PublicKeyExporter` / `PrivateKeyExporter` / `PublicKeyImporter` / `PrivateKeyImporter` / `PemPublicKeyConverter` / `PemPrivateKeyConverter` | `ed25519`、`rsa`（DER 导入导出与 PEM 互转） |
 | `lang.algorithm.crypto.Codec` | `aes` / `aes-cbc`、`aes-gcm`、`sm4`、`des`、`hex`、`keylog` / `hpke` |
 | `lang.algorithm.crypto.StreamCodec` | `aes-gcm` / `aes`、`keylog` / `hpke` |
 | `lang.benchmark.Benchmark` | `k6`、`java` |

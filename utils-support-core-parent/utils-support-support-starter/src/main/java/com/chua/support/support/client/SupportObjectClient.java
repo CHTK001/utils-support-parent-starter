@@ -317,6 +317,35 @@ public final class SupportObjectClient implements Closeable {
     }
 
     /**
+     * 立即刷新单个已登记对象（同步执行；未登记直接返回 false，失败回调监听并保留旧对象）。
+     *
+     * @param objectId 对象标识
+     * @return 已尝试拉取返回 true；未登记或已有拉取在途返回 false
+     */
+    public boolean refresh(String objectId) {
+        if (objectId == null || objectId.isBlank()) {
+            return false;
+        }
+        Registration registration = registrations.get(objectId.trim());
+        if (registration == null) {
+            return false;
+        }
+        if (!polling.compareAndSet(false, true)) {
+            return false;
+        }
+        try {
+            try {
+                pollOne(registration);
+            } catch (Exception e) {
+                notifyFailed(registration.objectId(), holderVersion(registration.objectId()), e);
+            }
+            return true;
+        } finally {
+            polling.set(false);
+        }
+    }
+
+    /**
      * 立即拉一轮（同步执行，供初始化与测试用；失败不抛，回调失败监听）。
      */
     public void pollOnce() {

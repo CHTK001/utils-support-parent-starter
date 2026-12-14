@@ -1,0 +1,3 @@
+bc=com.chua.jdk15on.support.crypto.BcSm4SymmetricCipher
+bce=com.chua.jdk15on.support.crypto.BcSm4SymmetricCipher
+bouncycastle=com.chua.jdk15on.support.crypto.BcSm4SymmetricCipher

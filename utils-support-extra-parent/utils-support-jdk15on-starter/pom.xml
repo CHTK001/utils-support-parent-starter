@@ -17,6 +17,19 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
+        <!--
+            单元测试：JUnit 5。版本由根 POM 导入的 spring-boot-dependencies BOM 托管，不写 inline 版本。
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!--
+            单元测试：JUnit 5。版本由根 POM 导入的 spring-boot-dependencies BOM 托管，不写 inline 版本。
+            BcCipherPortalTest 的 Ed25519 断言只经 SPI 门面取 common-starter 的 JDK 实现，
+            不直接依赖实现类。
+        -->
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcpkix-jdk18on</artifactId>

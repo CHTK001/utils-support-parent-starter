@@ -51,7 +51,7 @@ public class JdkEd25519SignatureCipher implements Ed25519SignatureCipher, Public
     public KeyPair generateKeyPair() {
         try {
             KeyPairGenerator gen = KeyPairGenerator.getInstance(KEY_ALGORITHM);
-            gen.initialize(RANDOM);
+            gen.initialize(new java.security.spec.NamedParameterSpec(KEY_ALGORITHM), RANDOM);
             return gen.generateKeyPair();
         } catch (Exception e) {
             throw new IllegalStateException("Ed25519 密钥对生成失败", e);

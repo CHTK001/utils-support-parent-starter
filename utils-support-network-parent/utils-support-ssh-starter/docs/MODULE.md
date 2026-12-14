@@ -22,11 +22,11 @@
 
 ## 4. 任务：已完成
 
-- 暂无
+- ~~SSH 认证 SPI 与 ssh-agent 支持：`SshAuthProvider` 门户（password/public-key/ssh-agent/none）+ `SshAuthContext` + `SshClient`/`SftpClient` 按类型经 SPI 挂载；恢复丢失的 `SshSessions` 源码并新增 agent 重载~~（2026-12-14，证据：`mvn -o install` EXIT=0；探针 12/12（四认证可取、大小写不敏感、agent 无 SOCK 时可读拒绝）；编码 BOM=0/NOT_UTF8=0/FFFD=0；Windows 原生命名管道 agent 未实测）
 
 ## 5. 任务：进行中
 
-- SSH 认证 SPI 与 ssh-agent 支持（2026-12-14 开始；下一步：新增 `SshAuthProvider` SPI 与 `SSH_AGENT` 门户调用、恢复 `SshSessions` 源码并接线后编译与探针复验）
+- 暂无
 
 ## 6. 任务：未完成
 

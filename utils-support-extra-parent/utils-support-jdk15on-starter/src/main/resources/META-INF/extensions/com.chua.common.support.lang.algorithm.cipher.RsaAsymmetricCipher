@@ -1,0 +1,3 @@
+bc=com.chua.jdk15on.support.crypto.BcRsaAsymmetricCipher
+bce=com.chua.jdk15on.support.crypto.BcRsaAsymmetricCipher
+bouncycastle=com.chua.jdk15on.support.crypto.BcRsaAsymmetricCipher

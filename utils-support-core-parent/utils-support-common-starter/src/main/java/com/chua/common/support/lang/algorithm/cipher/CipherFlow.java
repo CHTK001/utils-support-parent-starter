@@ -186,10 +186,24 @@ public final class CipherFlow {
 
     /**
      * RSA 非对称加解密 / 签名验签
+     *
+     * <p>门面默认提供者为 {@code bc}；本模块（common-starter）的 JDK RSA 实现
+     * 只登记 {@code jdk}/{@code default} 别名，调用方在本模块内解析时须显式
+     * {@code .provider("jdk")}，或在装配了 jdk15on 模块后用默认 {@code bc}。</p>
+     *
      * @return RsaAsymmetricCipher 对象
      */
     public RsaAsymmetricCipher rsa() {
         return RsaAsymmetricCipher.create(provider);
+    }
+
+    /**
+     * JDK RSA 非对称加解密 / 签名验签（显式 JDK 提供者）。
+     *
+     * @return RsaAsymmetricCipher 对象
+     */
+    public RsaAsymmetricCipher rsaJdk() {
+        return RsaAsymmetricCipher.create(JDK_PROVIDER);
     }
 
     /**
@@ -227,18 +241,16 @@ public final class CipherFlow {
     /**
      * Ed25519 签名验签（仅签名，不能加解密）
      *
-     * <p>默认提供者优先取门面已绑定的 provider；未显式切换时门面默认
-     * provider 为 {@code bc}，而 Ed25519 的 BC 实现在 jdk15on 模块登记
-     * {@code bc} 别名后同样可用。未登记 BC 别名时请显式
-     * {@code .provider("jdk")}，取不到会显式失败，不静默回落别的算法。</p>
+     * <p>Ed25519 在本仓只有 JDK 实现落在 common-starter（别名 {@code jdk}/
+     * {@code default}），门面默认提供者为 {@code bc} 时调本方法会取不到实例。
+     * 因此本方法<b>固定走 JDK 提供者</b>，不读取门面 provider；
+     * 需要显式提供者时请调 {@link Ed25519SignatureCipher#create(String)}
+     * 直接传 {@code "jdk"}。取不到时显式失败，不静默回落别的算法。</p>
      *
      * @return Ed25519SignatureCipher 对象
      */
     public Ed25519SignatureCipher ed25519() {
-        // 门面默认 provider 是 bc；Ed25519 的 JDK 实现只登记 jdk/default。
-        // 若调用方未显式切换 provider 且 bc 别名未登记，create 会返回 null
-        // 或抛扩展未找到——此处保持显式失败语义，不猜测回落。
-        return Ed25519SignatureCipher.create(provider);
+        return Ed25519SignatureCipher.create(ED25519_PROVIDER);
     }
 
     /**

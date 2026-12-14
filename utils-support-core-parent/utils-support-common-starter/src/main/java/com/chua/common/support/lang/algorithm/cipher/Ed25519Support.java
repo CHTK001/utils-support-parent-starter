@@ -31,8 +31,8 @@ final class Ed25519Support {
     private static final BigInteger BASE_Y = BigInteger.valueOf(4)
             .multiply(BigInteger.valueOf(5).modInverse(P)).mod(P);
 
-    /** 基点 x 坐标（恢复自曲线方程，取偶数根）。 */
-    private static final BigInteger BASE_X = recoverX(BASE_Y, false);
+    /** 基点 x 坐标（恢复自曲线方程；RFC 8032 规定基点 x 为偶数根，即 bit0 = 0）。 */
+    private static final BigInteger BASE_X = recoverBaseX(BASE_Y);
 
     /** 种子长度（字节）。 */
     static final int SEED_LENGTH = 32;
@@ -188,14 +188,14 @@ final class Ed25519Support {
     }
 
     /**
-     * 由 y 恢复 x（曲线方程 -x² + y² = 1 + d·x²y² → x² = (y²-1) / (d·y²+1)），
-     * 再开方（p ≡ 5 mod 8 时用 (p+3)/8 次幂修正），按奇偶标志选根。
+     * 由 y 恢复基点 x（曲线方程 -x² + y² = 1 + d·x²y² → x² = (y²-1) / (d·y²+1)），
+     * 再开方（p ≡ 5 mod 8 时用 (p+3)/8 次幂修正），最后固定取偶数根
+     * （RFC 8032 第 5.1 节基点编码的最高位为 0，即 x 的 bit0 = 0）。
      *
-     * @param y        y 坐标
-     * @param xNegative true 取奇根，否则取偶根
-     * @return x 坐标
+     * @param y y 坐标
+     * @return 偶数根 x 坐标
      */
-    private static BigInteger recoverX(BigInteger y, boolean xNegative) {
+    private static BigInteger recoverBaseX(BigInteger y) {
         BigInteger y2 = y.multiply(y).mod(P);
         BigInteger xx = y2.subtract(BigInteger.ONE).mod(P)
                 .multiply(D.multiply(y2).add(BigInteger.ONE).mod(P).modInverse(P)).mod(P);
@@ -205,7 +205,7 @@ final class Ed25519Support {
                     .modPow(P.subtract(BigInteger.ONE).shiftRight(2), P);
             x = x.multiply(sqrtM1).mod(P);
         }
-        if (x.testBit(0) == xNegative) {
+        if (x.testBit(0)) {
             x = P.subtract(x);
         }
         return x;

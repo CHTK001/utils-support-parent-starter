@@ -4,16 +4,13 @@ import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.utils.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.sshd.agent.SshAgent;
-import org.apache.sshd.agent.SshAgentConstants;
 import org.apache.sshd.agent.unix.AgentClient;
 import org.apache.sshd.agent.unix.UnixAgentFactory;
 import org.apache.sshd.client.auth.pubkey.SshAgentPublicKeyIterator;
 import org.apache.sshd.client.session.ClientSession;
-import org.apache.sshd.common.Factory;
 import org.apache.sshd.common.FactoryManager;
 import org.apache.sshd.common.session.Session;
 import org.apache.sshd.common.util.io.IoUtils;
-import org.apache.sshd.common.util.net.SshdSocketAddress;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -75,13 +72,14 @@ public class SshAgentAuthProvider implements SshAuthProvider {
             throw new SshClient.SshClientException(
                     "ssh-agent 中没有可用身份（未执行 ssh-add 或 agent 未加载密钥）", null);
         }
+        // MINA 2.20 的 ClientSession 只收 KeyPair，没有 PublicKeyIdentity 重载：
+        // agent 身份必须经会话的已注册身份提供者注入——把迭代器整体收进
+        // RegisteredIdentities（wrapIdentities 收 Iterable），让
+        // UserAuthPublicKeyFactory 从迭代器取 KeyAgentIdentity 走 agent 签名代理。
         var iterator = new SshAgentPublicKeyIterator(session, agent);
-        while (iterator.hasNext()) {
-            // SshAgentPublicKeyIterator 产出 KeyAgentIdentity（PublicKeyIdentity），
-            // 必须按 PublicKeyIdentity 重载挂载，走 agent 签名代理而非本地 KeyPair
-            session.addPublicKeyIdentity(
-                    (org.apache.sshd.client.auth.pubkey.PublicKeyIdentity) iterator.next());
-        }
+        var identities = org.apache.sshd.client.auth.AuthenticationIdentitiesProvider
+                .wrapIdentities(java.util.List.of(iterator));
+        session.setKeyIdentityProvider(identities);
         log.info("ssh-agent 认证：已挂载 {} 个身份", count);
     }
 

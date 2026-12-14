@@ -11,9 +11,9 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 /**
  * SM4 门户测试：{@link Codec#build(String, String)} 的 {@code sm4} 协议真实往返。
  *
- * <p>实现链 = {@code Sm4Codec}（本模块）→ {@code Sm4Cipher.create("bc")} →
- * {@code BcSm4Cipher}（utils-support-jdk15on-starter，BouncyCastle SM4/ECB/PKCS7Padding）。
- * BC 提供者不在类路径时 {@code Sm4Cipher.create} 返回 null，
+ * <p>实现链 = {@code Sm4Codec}（本模块）→ {@code Sm4SymmetricCipher.create("bc")} →
+ * {@code BcSm4SymmetricCipher}（utils-support-jdk15on-starter，BouncyCastle SM4/ECB/PKCS7Padding）。
+ * BC 提供者不在类路径时 {@code Sm4SymmetricCipher.create} 返回 null，
  * {@code Sm4Codec} 显式抛 {@code IllegalStateException}——本类用
  * {@code assumeTrue} 只在 BC 可用时跑往返，在无 BC 的环境整类跳过并明确标注，
  * 不伪造通过。</p>

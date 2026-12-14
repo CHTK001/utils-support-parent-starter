@@ -21,9 +21,9 @@
 | appkey 身份认证（HMAC + 时间窗 + nonce 去重） | 支持 | `SupportAuth` + `AppKeySupportAuthenticator`；门户测试契约断言同 nonce 第二次拒绝 |
 | keylog 传输加密（长期 X25519 + 每帧临时密钥） | 支持 | 复用 common `KeyLogCodec/StreamCodec` 与 `SupportKeyPairs`；门户测试与双进程探针均走真实 keylog 握手 |
 | 内存载荷发布与按版本分片读取 | 支持 | `InMemorySupportPayloadStore.publish/current/fragment`，发布临界区保证版本顺序；门户测试与双进程探针 |
-| 版本历史、回滚、删除审计、持久化存储 | 不支持 | `SupportPayloadStore` 只有 `publish/current/fragment`，内存实现只保留当前代且重启即丢；需先扩契约并加文件/数据库实现 |
-| 拉取指数退避与抖动、连续失败指标 | 不支持 | `start` 为固定间隔调度，无退避/jitter/上限，也无失败计数与下次重试时间状态面 |
-| 宿主 Spring Bean 形式的 Marker 注入 | 不支持 | 客户端只经 `ServiceProvider.of(ScriptMarker.class).getExtension(...)` 取 SPI 实现，宿主 Bean 不自动进入该路径 |
+| 版本历史、回滚、删除审计、持久化存储 | 支持 | `SupportPayloadStore` 已补 `versions/manifest/source/rollback/remove/objectIds`；内存与 `FileSupportPayloadStore` 均保留整代，文件版重启可恢复；门户测试 `versionHistoryRollbackAndStatusAreVisibleThroughPortal`、`fileStoreSurvivesRestartAndKeepsHistory` |
+| 拉取指数退避与抖动、连续失败指标 | 支持 | `SupportObjectClient` 自调度退避（base×2^failures 封顶 + jitter）并维护 `SupportObjectStatus` 连续失败/最后成功失败/下次重试；门户测试与双进程探针 A2/A5/A9 |
+| 宿主注入 Marker（解析器契约） | 支持 | `SupportMarkerResolver` 契约 + SPI 默认实现；客户端优先已注入解析器，Spring 侧可注入宿主解析 Bean |
 | OAuth/OIDC 等身份协议实现 | 不支持 | 当前只有 appkey 实现；后续应以 `SupportAuthenticator` 新实现替换，协议字段不变 |
 | 跨机真实网络与大源码压测 | 未实测 | 本轮为同机双进程回环；跨机时延、丢包重连与大分片吞吐未测 |
 
@@ -45,16 +45,15 @@
 - ~~协议门禁加固：清单自洽、空源码拒绝、帧严格消费、时间窗溢出安全、旧类加载器释放~~（2026-12-13，证据：门户测试新增不一致清单/空源码/尾随帧回归）
 - ~~模块 README 与父级索引登记~~（2026-12-13，证据：模块 README、根/core 索引条目）
 - ~~生产级双进程复验与截图更新~~（2026-12-14，证据：双进程探针 14/14、`10-双进程复验证据页.png`、报告 `07-平台能力/认证对象分发/认证对象分发/认证对象分发.md`）
+- ~~增强功能落地：版本历史/回滚契约、文件持久化、退避与状态快照、Marker 注入解析~~（2026-12-14，证据：门户测试 11/11、双进程探针 16/16、`11-双进程增强验收证据页.png`）
 
 ## 5. 任务：进行中
 
-- 增强功能落地：版本历史/回滚契约、文件持久化、退避与状态快照、Marker 注入解析（开始日期：2026-12-14；下一步：扩契约与实现并回归门户测试）
+- 异构 Marker 与大源码跨进程回归（开始日期：2026-12-14；阻塞：需确认第二种 Marker 引擎可离线装配；下一步：选定引擎后补同链路断言）
 
 ## 6. 任务：未完成
 
-- 发布历史、版本查询、回滚、删除审计契约与持久化存储实现（原因：当前只有内存当前代；前置：先扩 `SupportPayloadStore` 契约再落存储实现）
-- 客户端指数退避+jitter 与状态快照/指标面（原因：固定间隔轮询无失败计数与重试时间；前置：状态契约设计）
-- 宿主 Marker Bean 注入路径（原因：当前只认 SPI 单例；前置：解析器契约，宿主 Bean 优先）
+- 数据库版持久化实现（原因：当前只有内存与文件两种存储；前置：选定宿主数据库方言与台账表结构）
 - OAuth/OIDC 身份协议实现（原因：当前只有 appkey；前置：以 `SupportAuthenticator` 新实现接入，协议字段不变）
 - 非 dynamic Marker 同链路回归与大源码/跨机压测（原因：当前只实测 dynamic 与同机回环）
 

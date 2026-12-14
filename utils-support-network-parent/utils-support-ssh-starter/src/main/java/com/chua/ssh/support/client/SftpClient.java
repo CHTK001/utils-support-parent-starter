@@ -61,6 +61,18 @@ public class SftpClient implements AutoCloseable {
      * 已知主机密钥库路径
      */
     private final Path knownHostsPath;
+    /**
+     * 认证类型（归一化大写；空表示按凭据可用性推断）
+     */
+    private final String authType;
+    /**
+     * ssh-agent 套接字路径（仅 SSH_AGENT 用）
+     */
+    private final String agentSocket;
+    /**
+     * 本次连接实际使用的认证提供者（断开时供 agent 句柄收口）
+     */
+    private SshAuthProvider appliedAuthProvider;
 
     /**
      * ssh 客户端
@@ -94,6 +106,8 @@ public class SftpClient implements AutoCloseable {
         this.authTimeout = b.authTimeout;
         this.hostKeyPolicy = b.hostKeyPolicy;
         this.knownHostsPath = b.knownHostsPath;
+        this.authType = b.authType;
+        this.agentSocket = b.agentSocket;
     }
 
     /**
@@ -162,16 +176,7 @@ public class SftpClient implements AutoCloseable {
             sshClient.start();
             session = sshClient.connect(username, host, port)
                     .verify(connectTimeout, TimeUnit.SECONDS).getSession();
-            if (StringUtils.isNotEmpty(password)) {
-                session.addPasswordIdentity(password);
-            }
-            if (StringUtils.isNotEmpty(privateKeyPath)) {
-                var provider = new org.apache.sshd.common.keyprovider.FileKeyPairProvider(
-                        java.nio.file.Path.of(privateKeyPath));
-                for (java.security.KeyPair kp : provider.loadKeys(session)) {
-                    session.addPublicKeyIdentity(kp);
-                }
-            }
+            applyAuthentication();
             session.auth().verify(authTimeout, TimeUnit.SECONDS);
             sftp = org.apache.sshd.sftp.client.SftpClientFactory.instance().createSftpClient(session);
             log.info("SFTP 连接成功: {}@{}:{}", username, host, port);
@@ -187,8 +192,63 @@ public class SftpClient implements AutoCloseable {
     /**
      * 断开
     */
+    /**
+     * 按 Builder 的凭据经认证 SPI 挂载身份（与 {@link SshClient} 同一门户）。
+     *
+     * <p>{@code authType} 显式给了就按名取实现（未命中明确报错）；为空时按
+     * 私钥/口令有无推断，与既有 SftpClient 行为兼容（口令+私钥双挂）。
+     * 显式类型时不再双挂（选什么走什么）。</p>
+     *
+     * @throws Exception SPI 取用/挂载失败
+     */
+    private void applyAuthentication() throws Exception {
+        SshAuthContext auth = new SshAuthContext(authType, password, privateKeyPath, agentSocket);
+        String type = auth.normalizedType();
+        if (type.isEmpty()) {
+            if (StringUtils.isNotEmpty(privateKeyPath) || StringUtils.isNotEmpty(password)) {
+                // 兼容旧双挂：私钥与口令同传时两个身份都挂
+                if (StringUtils.isNotEmpty(password)) {
+                    session.addPasswordIdentity(password);
+                }
+                if (StringUtils.isNotEmpty(privateKeyPath)) {
+                    var fileProvider = new org.apache.sshd.common.keyprovider.FileKeyPairProvider(
+                            java.nio.file.Path.of(privateKeyPath));
+                    for (java.security.KeyPair kp : fileProvider.loadKeys(session)) {
+                        session.addPublicKeyIdentity(kp);
+                    }
+                }
+                return;
+            }
+            type = SshAuthContext.TYPE_NONE;
+            auth = auth.withType(type);
+        }
+        String spiName = switch (type) {
+            case SshAuthContext.TYPE_PASSWORD -> "password";
+            case SshAuthContext.TYPE_PUBLIC_KEY -> "public-key";
+            case SshAuthContext.TYPE_SSH_AGENT -> "ssh-agent";
+            case SshAuthContext.TYPE_NONE -> "none";
+            default -> type.toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+        };
+        SshAuthProvider provider = com.chua.common.support.spi.ServiceProvider
+                .of(SshAuthProvider.class).getExtension(spiName);
+        if (provider == null) {
+            throw new SftpClientException("SSH 认证SPI未装配: " + spiName
+                    + "（认证类型 " + type + "）", null);
+        }
+        appliedAuthProvider = provider;
+        provider.apply(session, auth);
+    }
+
     public void disconnect() {
         try {
+            if (appliedAuthProvider != null && session != null) {
+                try {
+                    appliedAuthProvider.close(session);
+                } catch (Exception ignored) {
+                    // agent 句柄关闭失败不阻断断开收口
+                }
+                appliedAuthProvider = null;
+            }
             if (sftp != null) {
                 sftp.close();
             }
@@ -748,6 +808,14 @@ public class SftpClient implements AutoCloseable {
          * 已知主机密钥库路径
          */
         private Path knownHostsPath = HostKeyVerifiers.defaultKnownHostsPath();
+        /**
+         * 认证类型（PASSWORD / PUBLIC_KEY / SSH_AGENT / NONE；空则按凭据推断）
+         */
+        private String authType;
+        /**
+         * ssh-agent 套接字路径（仅 SSH_AGENT 用）
+         */
+        private String agentSocket;
 
         /**
          * 设置主机密钥校验策略。
@@ -819,6 +887,26 @@ public class SftpClient implements AutoCloseable {
          */
         public Builder privateKey(String path) {
             this.privateKeyPath = path;
+            return this;
+        }
+        /**
+         * 认证类型（PASSWORD / PUBLIC_KEY / SSH_AGENT / NONE）
+         *
+         * @param t 类型
+         * @return 构建器
+         */
+        public Builder authType(String t) {
+            this.authType = t;
+            return this;
+        }
+        /**
+         * ssh-agent 套接字路径（空则读 SSH_AUTH_SOCK）
+         *
+         * @param p 路径
+         * @return 构建器
+         */
+        public Builder agentSocket(String p) {
+            this.agentSocket = p;
             return this;
         }
         /**

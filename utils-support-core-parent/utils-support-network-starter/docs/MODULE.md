@@ -32,7 +32,7 @@
 
 ## 5. 任务：进行中
 
-- VertxWebSocketServer 热路径二次审计（2026-12-14 开始；端口回写/二进制回帧/@OnMessage 预解析/@OnOpen 缓存/二进制切主题已完成，待核对剩余整帧分配与 publish 扇出）
+- VertxWebSocketServer 热路径二次审计（2026-12-14 开始；端口回写/二进制回帧/@OnMessage 预解析/@OnOpen 缓存/二进制切主题已完成；本轮细化：publish 预编码 Buffer 一次扇出、二进制 handler 直用 Buffer 切片免整帧 getBytes）
 
 ## 6. 任务：未完成
 

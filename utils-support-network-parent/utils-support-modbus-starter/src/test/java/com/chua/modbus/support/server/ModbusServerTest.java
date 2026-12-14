@@ -1,6 +1,8 @@
 package com.chua.modbus.support.server;
 
 import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.spi.definition.DescribeOptional;
+import com.chua.common.support.spi.definition.ServiceDefinition;
 import com.chua.modbus.support.ModbusClient;
 import com.chua.modbus.support.ModbusException;
 import com.chua.modbus.support.ModbusProtocol;
@@ -35,6 +37,30 @@ class ModbusServerTest {
         Set<String> serverNames = ServiceProvider.of(
                 com.chua.common.support.network.server.Server.class).getExtensions();
         assertTrue(serverNames.contains("MODBUS"), "Server 注册表必须含 MODBUS，实际 " + serverNames);
+    }
+
+    @Test
+    void tcpParamsCarryUnitIdAndPoolSize() {
+        ServiceDefinition definition = ServiceProvider.of(ModbusServer.class).getDefinition("modbus-tcp");
+        assertNotNull(definition, "MODBUS-TCP 定义必须可取");
+        assertEquals("Modbus TCP 从站", definition.getDescribe());
+        assertEquals(
+                java.util.List.of(
+                        new DescribeOptional("unitId", "1", "从站地址（0-255）", "number"),
+                        new DescribeOptional("poolSize", "8", "连接处理线程数（最小 1）", "number")),
+                definition.getDescribeOptional(),
+                "TCP 参数模板必须含 unitId 与 poolSize 的名称/默认值/说明/类型");
+    }
+
+    @Test
+    void udpParamsCarryOnlyUnitId() {
+        ServiceDefinition definition = ServiceProvider.of(ModbusServer.class).getDefinition("modbus-udp");
+        assertNotNull(definition, "MODBUS-UDP 定义必须可取");
+        assertEquals("Modbus UDP 从站", definition.getDescribe());
+        assertEquals(
+                java.util.List.of(new DescribeOptional("unitId", "1", "从站地址（0-255）", "number")),
+                definition.getDescribeOptional(),
+                "UDP 参数模板只含 unitId，不得带 TCP 专属的 poolSize");
     }
 
     @Test

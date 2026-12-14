@@ -1,6 +1,6 @@
 [
   {
-    "name": "com.chua.jdk15on.support.crypto.BcDesedeCipher",
+    "name": "com.chua.jdk15on.support.crypto.BcDesedeSymmetricCipher",
     "allDeclaredConstructors": true,
     "allPublicConstructors": true,
     "allDeclaredMethods": true,
@@ -9,7 +9,7 @@
     "allPublicFields": true
   },
   {
-    "name": "com.chua.jdk15on.support.crypto.BcEciesCipher",
+    "name": "com.chua.jdk15on.support.crypto.BcEciesHybridCipher",
     "allDeclaredConstructors": true,
     "allPublicConstructors": true,
     "allDeclaredMethods": true,
@@ -18,7 +18,7 @@
     "allPublicFields": true
   },
   {
-    "name": "com.chua.jdk15on.support.crypto.BcHpkeCipher",
+    "name": "com.chua.jdk15on.support.crypto.BcHpkeHybridCipher",
     "allDeclaredConstructors": true,
     "allPublicConstructors": true,
     "allDeclaredMethods": true,
@@ -27,7 +27,7 @@
     "allPublicFields": true
   },
   {
-    "name": "com.chua.jdk15on.support.crypto.BcNoekeonCipher",
+    "name": "com.chua.jdk15on.support.crypto.BcNoekeonSymmetricCipher",
     "allDeclaredConstructors": true,
     "allPublicConstructors": true,
     "allDeclaredMethods": true,
@@ -36,7 +36,7 @@
     "allPublicFields": true
   },
   {
-    "name": "com.chua.jdk15on.support.crypto.BcRsaCipher",
+    "name": "com.chua.jdk15on.support.crypto.BcRsaAsymmetricCipher",
     "allDeclaredConstructors": true,
     "allPublicConstructors": true,
     "allDeclaredMethods": true,
@@ -45,7 +45,7 @@
     "allPublicFields": true
   },
   {
-    "name": "com.chua.jdk15on.support.crypto.BcSm2Cipher",
+    "name": "com.chua.jdk15on.support.crypto.BcSm2AsymmetricCipher",
     "allDeclaredConstructors": true,
     "allPublicConstructors": true,
     "allDeclaredMethods": true,
@@ -54,7 +54,7 @@
     "allPublicFields": true
   },
   {
-    "name": "com.chua.jdk15on.support.crypto.BcSm4Cipher",
+    "name": "com.chua.jdk15on.support.crypto.BcSm4SymmetricCipher",
     "allDeclaredConstructors": true,
     "allPublicConstructors": true,
     "allDeclaredMethods": true,
@@ -63,7 +63,7 @@
     "allPublicFields": true
   },
   {
-    "name": "com.chua.jdk15on.support.crypto.BcTwofishCipher",
+    "name": "com.chua.jdk15on.support.crypto.BcTwofishSymmetricCipher",
     "allDeclaredConstructors": true,
     "allPublicConstructors": true,
     "allDeclaredMethods": true,

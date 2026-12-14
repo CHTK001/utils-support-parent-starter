@@ -33,7 +33,7 @@ public interface PemPrivateKeyConverter {
      * @param encoded 私钥编码字节（PKCS#8 DER）
      * @return PEM 文本
      */
-    default String toPem(byte[] encoded) {
+    default String toPrivatePem(byte[] encoded) {
         if (encoded == null || encoded.length == 0) {
             throw new IllegalArgumentException("私钥编码不能为空");
         }
@@ -48,11 +48,11 @@ public interface PemPrivateKeyConverter {
      * @param privateKey 私钥对象
      * @return PEM 文本
      */
-    default String toPem(PrivateKey privateKey) {
+    default String toPrivatePem(PrivateKey privateKey) {
         if (privateKey == null) {
             throw new IllegalArgumentException("私钥不能为空");
         }
-        return toPem(privateKey.getEncoded());
+        return toPrivatePem(privateKey.getEncoded());
     }
 
     /**
@@ -61,7 +61,7 @@ public interface PemPrivateKeyConverter {
      * @param pem PEM 文本（须含完整头尾）
      * @return 私钥编码字节（PKCS#8 DER）
      */
-    default byte[] fromPem(String pem) {
+    default byte[] fromPrivatePem(String pem) {
         return PemSupport.decodePem(pem, BEGIN, END, "私钥");
     }
 
@@ -71,8 +71,8 @@ public interface PemPrivateKeyConverter {
      * @param pem PEM 文本
      * @return 私钥对象
      */
-    default PrivateKey importPem(String pem) {
-        return PrivateKeyImporter.create(algorithm()).importPrivateKey(fromPem(pem));
+    default PrivateKey importPrivatePem(String pem) {
+        return PrivateKeyImporter.create(algorithm()).importPrivateKey(fromPrivatePem(pem));
     }
 
     /**

@@ -33,7 +33,7 @@ public interface PemPublicKeyConverter {
      * @param encoded 公钥编码字节（X.509 DER）
      * @return PEM 文本
      */
-    default String toPem(byte[] encoded) {
+    default String toPublicPem(byte[] encoded) {
         if (encoded == null || encoded.length == 0) {
             throw new IllegalArgumentException("公钥编码不能为空");
         }
@@ -48,11 +48,11 @@ public interface PemPublicKeyConverter {
      * @param publicKey 公钥对象
      * @return PEM 文本
      */
-    default String toPem(PublicKey publicKey) {
+    default String toPublicPem(PublicKey publicKey) {
         if (publicKey == null) {
             throw new IllegalArgumentException("公钥不能为空");
         }
-        return toPem(publicKey.getEncoded());
+        return toPublicPem(publicKey.getEncoded());
     }
 
     /**
@@ -61,7 +61,7 @@ public interface PemPublicKeyConverter {
      * @param pem PEM 文本（须含完整头尾）
      * @return 公钥编码字节（X.509 DER）
      */
-    default byte[] fromPem(String pem) {
+    default byte[] fromPublicPem(String pem) {
         return PemSupport.decodePem(pem, BEGIN, END, "公钥");
     }
 
@@ -71,8 +71,8 @@ public interface PemPublicKeyConverter {
      * @param pem PEM 文本
      * @return 公钥对象
      */
-    default PublicKey importPem(String pem) {
-        return PublicKeyImporter.create(algorithm()).importPublicKey(fromPem(pem));
+    default PublicKey importPublicPem(String pem) {
+        return PublicKeyImporter.create(algorithm()).importPublicKey(fromPublicPem(pem));
     }
 
     /**
