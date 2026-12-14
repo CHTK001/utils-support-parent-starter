@@ -49,17 +49,19 @@
 | com.chua.common.support.proxy.annotation.MethodAnnotationIntercept | com.chua.common.support.concurrent.rate.annotation.RateLimiter | com.chua.spring.support.proxy.intercept.RateLimiterIntercept | utils-support-spring-starter | 支持 | META-INF/extensions/com.chua.common.support.proxy.annotation.MethodAnnotationIntercept 索引登记；本模块源码含实现类 |
 | com.chua.common.support.proxy.annotation.MethodAnnotationIntercept | com.chua.common.support.concurrent.timeout.annotation.Timeout | com.chua.spring.support.proxy.intercept.TimeoutIntercept | utils-support-spring-starter | 支持 | META-INF/extensions/com.chua.common.support.proxy.annotation.MethodAnnotationIntercept 索引登记；本模块源码含实现类 |
 | com.chua.common.support.proxy.annotation.MethodAnnotationIntercept | org.springframework.transaction.annotation.Transactional | com.chua.spring.support.proxy.intercept.TransactionalIntercept | utils-support-spring-starter | 支持 | META-INF/extensions/com.chua.common.support.proxy.annotation.MethodAnnotationIntercept 索引登记；本模块源码含实现类 |
-| com.chua.common.support.lang.placeholder.PlaceholderResolver | spel | com.chua.spring.support.lang.placeholder.SpelPlaceholderResolver | utils-support-spring-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.placeholder.PlaceholderResolver 索引登记；委托 ExpressionResolvers 链（SpelExpressionResolver）；真实 SpEL 求值未实测 |
+| com.chua.common.support.lang.placeholder.PlaceholderResolver | spel | com.chua.spring.support.lang.placeholder.SpelPlaceholderResolver | utils-support-spring-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.placeholder.PlaceholderResolver 索引登记；委托 ExpressionResolvers 链（SpelExpressionResolver）；SpelExpressionPortalTest 5/5（真 AnnotationConfigApplicationContext + @beanName 引用） |
 | com.chua.common.support.concurrent.collapse.CollapseExecutorFactory | - | -（消费） | utils-support-spring-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-core-parent/utils-support-spring-starter/src/main/java/com/chua/spring/support/proxy/intercept/CollapsibleIntercept.java |
 
 ## 4. 任务：已完成
 
-- ~~Environment 占位符统一门户的 SpEL 落点（SpelPlaceholderResolver 收敛为委托 ExpressionResolvers 链，登记 PlaceholderResolver 索引 spel=com.chua.spring.support.lang.placeholder.SpelPlaceholderResolver）~~（2026-12-14，证据：spring-starter mvn -o compile BUILD SUCCESS；common EnvironmentPlaceholderPortalTest 7/7（独立无 Spring 路径）；真实 SpEL 求值未实测）
+- ~~Environment 占位符统一门户的 SpEL 落点（SpelPlaceholderResolver 收敛为委托 ExpressionResolvers 链，登记 PlaceholderResolver 索引 spel=com.chua.spring.support.lang.placeholder.SpelPlaceholderResolver）~~（2026-12-14，证据：spring-starter mvn -o compile BUILD SUCCESS；common EnvironmentPlaceholderPortalTest 7/7（独立无 Spring 路径）；真实 SpEL 实测见下一条）
+- ~~真实 SpEL 求值实测（SpelExpressionPortalTest：真 AnnotationConfigApplicationContext + @beanName 引用 + ExpressionResolvers 聚合链 + SpelPlaceholderResolver 委托 + EnvironmentPlaceholderResolver 在 Spring 类路径下求值；实测修退化表达式 #{} 在 SpEL 与默认实现里 substring 越界抛 StringIndexOutOfBoundsException，现两处 resolve 先经 isSupport 守卫再剥包裹）~~（2026-12-14，证据：SpelExpressionPortalTest 5/5；common ExpressionResolverTest+EnvironmentPlaceholderPortalTest 11/11；三文件 BOM=0/NOT_UTF8=0/U+FFFD=0）
+- ~~Environment 占位符门户生产级验收（SpEL 真链路复跑 + manual 属性递归展开回归）~~（2026-12-14，证据：SpelExpressionPortalTest+ConfigSourceProviderTest 8/8；common 回归 18/18；门户 14/14；@Test 5 与 surefire 一致）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中
 
-- 真实 SpEL 求值实测（2026-12-14 开始；spring-starter 补门户测试：真 `AnnotationConfigApplicationContext` + `@beanName` 引用 + `SpelPlaceholderResolver` 委托链 + `EnvironmentPlaceholderResolver` 在 Spring 类路径下求值，结论回写 §3/§7）
+- 暂无
 
 ## 6. 任务：未完成
 
@@ -69,5 +71,5 @@
 
 - 关键类/入口：SpelExpressionResolver、SpringBeanDefinitionConfigInjector、SpringBeanDefinitionMethodInjector、SpringBeanDefinitionServiceInjector、SpringConfigSourceProvider、SpringServerHandlerAnnotationParser
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 2 个内部模块。占位符：`SpelPlaceholderResolver` 不持引擎，委托 common `ExpressionResolvers` 链（`spel` = `SpelExpressionResolver`）；`PlaceholderResolver` 索引已登记 `spel` 一行
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
+- 易踩坑：`SpelExpressionResolver`/`DefaultExpressionResolver` 的 `resolve` 必须先经 `isSupport` 守卫再 `substring` 剥包裹——退化输入 `#{}`（长度 2）会越界抛 `StringIndexOutOfBoundsException`（2026-12-14 实测修）；SpEL 上下文变量语法为 `#name`，裸 `name` 无根对象时回 null；`getOrder()` 走接口默认 0，`@Spi(order=100)` 仅注解排序口径；其余为 2026-12-14 自动源码扫描填充，边界判断与坑位需模块 owner 复核
 - 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）

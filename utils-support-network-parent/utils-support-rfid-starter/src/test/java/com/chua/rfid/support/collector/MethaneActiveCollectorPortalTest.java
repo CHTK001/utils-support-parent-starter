@@ -1,15 +1,23 @@
 package com.chua.rfid.support.collector;
 
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.task.script.ScriptProvider;
 import com.chua.datalake.support.model.DataEnvelope;
 import com.chua.modbus.support.ModbusSetting;
 import com.chua.modbus.support.server.MemoryModbusDataStore;
 import com.chua.modbus.support.server.ModbusServer;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -93,6 +101,109 @@ class MethaneActiveCollectorPortalTest {
         assertEquals(65.8, ((Number) row.get("humidityRh")).doubleValue(), 0.001);
         assertEquals("push", row.get("_methane_channel"));
         assertEquals("AB4EA3250000", row.get("deviceId"));
+    }
+
+    /**
+     * 脚本轮询投递：寄存器原值经 groovy 脚本归一为行（脚本自带倍率并打脚本标记）。
+     */
+    @Test
+    void pollsRegistersWithScriptParser(@TempDir Path dir) throws Exception {
+        assumeGroovyAvailable();
+        Path script = dir.resolve("methane-script.groovy");
+        Files.writeString(script, """
+                def regs = registers
+                return [
+                    deviceId: deviceId,
+                    ch4Ppm: regs[6] * 0.1,
+                    tempC: regs[1] * 0.1,
+                    humidityRh: regs[0] * 0.1,
+                    via: 'scripted'
+                ]
+                """, StandardCharsets.UTF_8);
+        ModbusServer server = startServer();
+        List<DataEnvelope> delivered = new CopyOnWriteArrayList<>();
+        MethaneActiveCollector collector = new MethaneActiveCollector();
+        try {
+            collector.configure(Map.of(
+                    "mode", "poll",
+                    "host", "127.0.0.1",
+                    "port", serverPort(server),
+                    "unitId", 1,
+                    "parserScript", script.toString(),
+                    "parserEngine", "groovy",
+                    "parserMode", "script",
+                    "interval", 200));
+            collector.registerMapping("methane-src", "p-methane");
+            collector.setHandler((pipelineId, envelope) -> delivered.add(envelope));
+            collector.start(0);
+            awaitDelivered(delivered, 1, 15_000);
+        } catch (AssertionError timeout) {
+            throw new AssertionError(timeout.getMessage() + "，status=" + collector.getStatus(), timeout);
+        } finally {
+            collector.stop();
+            server.close();
+        }
+        assertTrue(!delivered.isEmpty(), "脚本轮询应至少投递一行");
+        Map<String, Object> row = delivered.get(0).getParsed();
+        assertEquals(18.9, ((Number) row.get("ch4Ppm")).doubleValue(), 0.001);
+        assertEquals("script", collector.getStatus().get("parser"));
+    }
+
+    /**
+     * 脚本上报投递：真 socket 发说明书示例帧，脚本归一温湿度后投递。
+     */
+    @Test
+    void receivesReportFrameWithScriptParser(@TempDir Path dir) throws Exception {
+        assumeGroovyAvailable();
+        Path script = dir.resolve("methane-frame.groovy");
+        Files.writeString(script, """
+                def b = payload
+                def tempRaw = ((b[16] & 0xff) << 24) | ((b[17] & 0xff) << 16) | ((b[18] & 0xff) << 8) | (b[19] & 0xff)
+                def humRaw = ((b[20] & 0xff) << 24) | ((b[21] & 0xff) << 16) | ((b[22] & 0xff) << 8) | (b[23] & 0xff)
+                def hex = '0123456789ABCDEF'
+                def dev = ''
+                for (int i = 3; i < 9; i++) {
+                    int v = b[i] & 0xff
+                    dev += hex.charAt(v >> 4).toString() + hex.charAt(v & 0x0f).toString()
+                }
+                return [deviceId: dev, tempC: tempRaw * 0.1, humidityRh: humRaw * 0.1, via: 'scripted']
+                """, StandardCharsets.UTF_8);
+        int listenPort = freePort();
+        List<DataEnvelope> delivered = new CopyOnWriteArrayList<>();
+        MethaneActiveCollector collector = new MethaneActiveCollector();
+        try {
+            collector.configure(Map.of(
+                    "mode", "push",
+                    "listenPort", listenPort,
+                    "parserScript", script.toString(),
+                    "parserEngine", "groovy",
+                    "parserMode", "script",
+                    "interval", 1000));
+            collector.registerMapping("methane-src", "p-methane");
+            collector.setHandler((pipelineId, envelope) -> delivered.add(envelope));
+            collector.start(0);
+            awaitListening(listenPort, 10_000);
+            try (Socket socket = new Socket("127.0.0.1", listenPort)) {
+                socket.getOutputStream().write(exampleReportFrame());
+                socket.getOutputStream().flush();
+            }
+            awaitDelivered(delivered, 1, 15_000);
+        } catch (AssertionError timeout) {
+            throw new AssertionError(timeout.getMessage() + "，status=" + collector.getStatus(), timeout);
+        } finally {
+            collector.stop();
+        }
+        assertTrue(!delivered.isEmpty(), "脚本上报应至少投递一行");
+        Map<String, Object> row = delivered.get(0).getParsed();
+        assertEquals(-10.1, ((Number) row.get("tempC")).doubleValue(), 0.001);
+        assertEquals(65.8, ((Number) row.get("humidityRh")).doubleValue(), 0.001);
+        assertEquals("AB4EA3250000", row.get("deviceId"));
+    }
+
+    private static void assumeGroovyAvailable() {
+        Set<String> engines = ServiceProvider.of(ScriptProvider.class).getExtensions();
+        Assumptions.assumeTrue(engines.stream().anyMatch(n -> n.equalsIgnoreCase("groovy")),
+                "groovy 脚本引擎未装配（注册表 " + engines + "），本类跳过并标未实测");
     }
 
     /**

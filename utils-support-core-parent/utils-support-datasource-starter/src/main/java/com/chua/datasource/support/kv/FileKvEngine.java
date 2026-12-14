@@ -163,6 +163,40 @@ public class FileKvEngine implements KvEngine, AutoCloseable {
     }
 
     @Override
+    public boolean supportsCompareAndSet() {
+        return true;
+    }
+
+    /**
+     * 原子比较更新（进程内单锁内完成比较与写入，跨进程不保证原子性，与 FileEngine 单写者同口径）。
+     * <p>{@code expectedValue} 为 null 表示键不存在；{@code newValue} 为 null 表示删除；
+     * {@code ttl} 非空视为不支持（落盘不存过期时间），拒绝时不写入任何数据。</p>
+     */
+    @Override
+    public boolean compareAndSet(String key, String expectedValue, String newValue, Duration ttl) {
+        requireKey(key);
+        if (ttl != null) {
+            throw new UnsupportedOperationException("该 KV 后端不支持 TTL");
+        }
+        synchronized (lock) {
+            ensureLoadedLocked();
+            String current = cache.get(key);
+            boolean matched = expectedValue == null ? current == null : expectedValue.equals(current);
+            if (!matched) {
+                return false;
+            }
+            if (newValue == null) {
+                cache.remove(key);
+            } else {
+                cache.put(key, newValue);
+            }
+            persistLocked();
+            version.incrementAndGet();
+            return true;
+        }
+    }
+
+    @Override
     public boolean supportsTtl() {
         return false;
     }

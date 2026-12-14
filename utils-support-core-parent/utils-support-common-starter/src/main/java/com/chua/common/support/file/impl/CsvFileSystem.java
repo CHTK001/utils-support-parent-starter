@@ -202,9 +202,15 @@ public class CsvFileSystem implements FileSystem {
             List<String> parts = CollectionUtils.newArrayList();
             StringBuilder sb = new StringBuilder();
             boolean inQuotes = false;
-            for (char c : line.toCharArray()) {
+            for (int i = 0; i < line.length(); i++) {
+                char c = line.charAt(i);
                 if (c == QUOTE_CHAR) {
-                    inQuotes = !inQuotes;
+                    if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == QUOTE_CHAR) {
+                        sb.append(QUOTE_CHAR);
+                        i++;
+                    } else {
+                        inQuotes = !inQuotes;
+                    }
                     continue;
                 }
                 if (c == delimiter && !inQuotes) {
@@ -331,7 +337,9 @@ public class CsvFileSystem implements FileSystem {
                     for (Map<String, Object> row : rows) {
                         String line = String.join(
                                 String.valueOf(delimiter),
-                                cols.stream().map(c -> row.getOrDefault(c, EMPTY_VALUE).toString()).toList());
+                                cols.stream()
+                                        .map(c -> escape(row.getOrDefault(c, EMPTY_VALUE).toString()))
+                                        .toList());
                         writer.write(line);
                         writer.newLine();
                         // 写入字节数加上换行符字节数
@@ -386,7 +394,7 @@ public class CsvFileSystem implements FileSystem {
                                         cols.stream()
                                                 .map(c -> {
                                                     Object v = row.get(c);
-                                                    return v == null ? EMPTY_VALUE : v.toString();
+                                                    return v == null ? EMPTY_VALUE : escape(v.toString());
                                                 })
                                                 .toList());
                                 writer.write(line);
@@ -403,6 +411,23 @@ public class CsvFileSystem implements FileSystem {
                 log.warn("CSV 文件写入失败: {}", file.getAbsolutePath(), e);
                 callback.onComplete(false);
             }
+        }
+
+        /**
+         * CSV 字段写出转义：含分隔符、双引号或换行时用双引号包裹，内部双引号写成两个。
+         *
+         * @param value 原字段值
+         * @return 可安全写入的字段文本
+         */
+        private String escape(String value) {
+            if (value == null) {
+                return EMPTY_VALUE;
+            }
+            if (value.indexOf(delimiter) < 0 && value.indexOf(QUOTE_CHAR) < 0
+                    && value.indexOf('\n') < 0 && value.indexOf('\r') < 0) {
+                return value;
+            }
+            return QUOTE_CHAR + value.replace("\"", "\"\"") + QUOTE_CHAR;
         }
 
         /**

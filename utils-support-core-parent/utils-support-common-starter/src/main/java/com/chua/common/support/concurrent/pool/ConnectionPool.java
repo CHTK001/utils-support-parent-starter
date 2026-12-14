@@ -4,7 +4,6 @@ import lombok.extern.slf4j.Slf4j;
 import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.reflection.ReflectUtils;
 
-import java.lang.reflect.Proxy;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.sql.CallableStatement;
@@ -178,7 +177,7 @@ public class ConnectionPool extends GenericObjectPool<Connection> {
 
         private ConnectionLease(Connection connection) {
             this.connection = connection;
-            this.proxy = (Connection) Proxy.newProxyInstance(ConnectionPool.class.getClassLoader(),
+            this.proxy = ReflectUtils.<Connection>newProxy(ConnectionPool.class.getClassLoader(),
                     new Class<?>[]{Connection.class}, this);
         }
 
@@ -265,7 +264,7 @@ public class ConnectionPool extends GenericObjectPool<Connection> {
             if (type == null) {
                 return value;
             }
-            return handles.computeIfAbsent(value, target -> Proxy.newProxyInstance(
+            return handles.computeIfAbsent(value, target -> ReflectUtils.<Object>newProxy(
                     ConnectionPool.class.getClassLoader(), new Class<?>[]{type},
                     (handle, method, args) -> invokeHandle(target, handle, method, args)));
         }

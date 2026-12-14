@@ -4,6 +4,10 @@ import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.modules.ModuleLoader;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
+
 import java.lang.invoke.*;
 import java.lang.reflect.AccessibleObject;
 import java.lang.reflect.Constructor;
@@ -48,9 +52,81 @@ public final class ReflectUtils {
     // ==================== 缓存 ====================
 
     /**
-     * 方法处理 缓存：键 = 类名称 + "." + 方法名称 + 参数类型
+     * 按 owner 类弱键的句柄表：HandleKey 是 record 强持有 Class，WeakHashMap 以 record 为键
+     * 永远不会弱（键对象本身可达）。故按 owner 分桶：外层 WeakHashMap[Class -> Map[op,handle]]，
+     * owner 死亡即整桶回收。computeIfAbsent 在同一同步块内。
      */
-    private static final ConcurrentMap<Object, MethodHandle> METHOD_HANDLE_CACHE = new ConcurrentHashMap<>(512);
+    static final class HandleCache extends java.util.AbstractMap<Object, MethodHandle> {
+        private final Map<Class<?>, Map<String, MethodHandle>> buckets =
+                Collections.synchronizedMap(new WeakHashMap<>(64));
+
+        private HandleKey keyOf(Object key) {
+            return key instanceof HandleKey hk ? hk : null;
+        }
+
+        @Override public MethodHandle get(Object key) {
+            HandleKey hk = keyOf(key);
+            if (hk == null || hk.owner() == null) {
+                return null;
+            }
+            synchronized (buckets) {
+                Map<String, MethodHandle> b = buckets.get(hk.owner());
+                return b == null ? null : b.get(hk.op());
+            }
+        }
+
+        @Override public MethodHandle put(Object key, MethodHandle value) {
+            HandleKey hk = keyOf(key);
+            if (hk == null || hk.owner() == null) {
+                return null;
+            }
+            synchronized (buckets) {
+                return buckets.computeIfAbsent(hk.owner(), o -> new java.util.HashMap<>()).put(hk.op(), value);
+            }
+        }
+
+        @Override public MethodHandle computeIfAbsent(Object key,
+                java.util.function.Function<? super Object, ? extends MethodHandle> mappingFunction) {
+            HandleKey hk = keyOf(key);
+            if (hk == null || hk.owner() == null) {
+                return null;
+            }
+            synchronized (buckets) {
+                Map<String, MethodHandle> b = buckets.computeIfAbsent(hk.owner(), o -> new java.util.HashMap<>());
+                return b.computeIfAbsent(hk.op(), op -> mappingFunction.apply(key));
+            }
+        }
+
+        @Override public boolean containsKey(Object key) { return get(key) != null; }
+        @Override public void clear() { buckets.clear(); }
+        @Override public int size() {
+            synchronized (buckets) {
+                int n = 0;
+                for (Map<String, MethodHandle> b : buckets.values()) {
+                    n += b.size();
+                }
+                return n;
+            }
+        }
+        @Override public java.util.Set<Map.Entry<Object, MethodHandle>> entrySet() {
+            Set<Map.Entry<Object, MethodHandle>> out = new java.util.LinkedHashSet<>();
+            synchronized (buckets) {
+                buckets.forEach((owner, b) -> b.forEach((op, h) -> out.add(new java.util.AbstractMap.SimpleEntry<>(new HandleKey(owner, op), h))));
+            }
+            return out;
+        }
+        void removeOwner(Class<?> type) {
+            synchronized (buckets) {
+                buckets.remove(type);
+            }
+        }
+        void clearHandlesFor(Class<?> type) { removeOwner(type); }
+    }
+
+    /**
+     * 方法处理 缓存（按 owner 弱键，见 HandleCache）。
+     */
+    private static final HandleCache METHOD_HANDLE_CACHE = new HandleCache();
 
     /**
      * 方法句柄缓存键。
@@ -70,25 +146,30 @@ public final class ReflectUtils {
     }
 
     /**
-     * 字段 getter 方法处理 缓存
+     * 字段 getter 方法处理 缓存（按 owner 弱键，理由同 METHOD_HANDLE_CACHE）。
      */
-    private static final ConcurrentMap<Object, MethodHandle> FIELD_GETTER_CACHE = new ConcurrentHashMap<>(256);
+    private static final HandleCache FIELD_GETTER_CACHE = new HandleCache();
 
     /**
-     * 字段 setter 方法处理 缓存
+     * 字段 setter 方法处理 缓存（按 owner 弱键，理由同上）。
      */
-    private static final ConcurrentMap<Object, MethodHandle> FIELD_SETTER_CACHE = new ConcurrentHashMap<>(256);
+    private static final HandleCache FIELD_SETTER_CACHE = new HandleCache();
 
     /**
-     * 类加载 缓存
+     * 类加载 缓存：键为类名字符串，值为 Class 本体（弱值，与 ClassUtils 同口径）。
+     * <p>值用 WeakReference 持有，避免按名强表钉住动态类加载器；显式 {@link #evict(Class)} 仍可摘除。</p>
      */
-    private static final ConcurrentMap<String, Class<?>> CLASS_NAME_CACHE = new ConcurrentHashMap<>(256);
+    private static final Map<String, Class<?>> CLASS_NAME_CACHE =
+            new com.chua.common.support.utils.ClassUtils.WeakClassValueMap();
 
     /**
      * 声明构造器缓存：构造器集合在类加载后不再变化，按类缓存消除重复的 JVM 元数据复制
      * （{@code getDeclaredConstructors()} 每次调用都会在 JVM 侧复制元数据并分配新数组）。
+     * <p>弱键：类卸载后条目随类加载器回收，不钉住动态/脚本类；值数组含 Constructor 本体，
+     * 故键必须弱、值由键存活期间保持。</p>
      */
-    private static final ConcurrentMap<Class<?>, Constructor<?>[]> DECLARED_CONSTRUCTOR_CACHE = new ConcurrentHashMap<>(256);
+    private static final Map<Class<?>, Constructor<?>[]> DECLARED_CONSTRUCTOR_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
 
     /**
      * 声明构造器缓存条目上限，防止动态生成类等极端场景下无界增长
@@ -99,7 +180,8 @@ public final class ReflectUtils {
      * 可持久化字段缓存：ORM 引擎按行摊平实体时逐行查询，按实体类缓存继承链字段清单。
      * 缓存值为不可变列表（{@code List.copyOf}），调用方只读。
      */
-    private static final ConcurrentMap<Class<?>, java.util.List<java.lang.reflect.Field>> PERSISTENT_FIELDS_CACHE = new ConcurrentHashMap<>(256);
+    private static final Map<Class<?>, java.util.List<java.lang.reflect.Field>> PERSISTENT_FIELDS_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
 
     /**
      * 可持久化字段缓存条目上限
@@ -109,17 +191,20 @@ public final class ReflectUtils {
     /**
      * 声明字段缓存：字段集合在类加载后不再变化，按类缓存消除重复的 JVM 元数据复制
      */
-    private static final ConcurrentMap<Class<?>, Field[]> DECLARED_FIELDS_CACHE = new ConcurrentHashMap<>(256);
+    private static final Map<Class<?>, Field[]> DECLARED_FIELDS_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
 
     /**
      * 声明方法缓存（含私有，不含继承）
      */
-    private static final ConcurrentMap<Class<?>, Method[]> DECLARED_METHODS_CACHE = new ConcurrentHashMap<>(256);
+    private static final Map<Class<?>, Method[]> DECLARED_METHODS_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
 
     /**
      * 公共方法缓存（含父类/接口继承，语义同 {@code getMethods()}）
      */
-    private static final ConcurrentMap<Class<?>, Method[]> PUBLIC_METHODS_CACHE = new ConcurrentHashMap<>(256);
+    private static final Map<Class<?>, Method[]> PUBLIC_METHODS_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
 
     /**
      * 反射元数据缓存条目上限，防止动态生成类等极端场景下无界增长

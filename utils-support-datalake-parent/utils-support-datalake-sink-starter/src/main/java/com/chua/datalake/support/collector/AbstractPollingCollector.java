@@ -51,6 +51,21 @@ abstract class AbstractPollingCollector implements ActiveCollector, Configurable
     volatile String parserName = DEFAULT_PARSER;
 
     /**
+     * 脚本解析路径（{@code parserScript} 配置项；非空时走脚本解析，优先于 {@link #parserName}）。
+     */
+    volatile String parserScript;
+
+    /**
+     * 脚本解析引擎（{@code parserEngine} 配置项，缺省 {@link com.chua.datalake.support.collector.parser.ScriptRowParser#DEFAULT_ENGINE}）。
+     */
+    volatile String parserEngine;
+
+    /**
+     * 脚本解析模式（{@code parserMode} 配置项，{@code script}/{@code bean}，{@code glue} 同 bean）。
+     */
+    volatile String parserMode;
+
+    /**
      * 已解析的解析器实例（start 时按名取，未配 parser 时为 null 走子类现行解析）。
      */
     private volatile RowParser rowParser;
@@ -107,6 +122,18 @@ abstract class AbstractPollingCollector implements ActiveCollector, Configurable
         text = textOf(config, "parser");
         if (text != null) {
             parserName = text;
+        }
+        text = textOf(config, "parserScript");
+        if (text != null) {
+            parserScript = text;
+        }
+        text = textOf(config, "parserEngine");
+        if (text != null) {
+            parserEngine = text;
+        }
+        text = textOf(config, "parserMode");
+        if (text != null) {
+            parserMode = text;
         }
         Long millis = longOf(config, "interval");
         if (millis == null) {
@@ -252,16 +279,35 @@ abstract class AbstractPollingCollector implements ActiveCollector, Configurable
     /**
      * 按配置名解析 RowParser：显式配了 {@code parser} 才解析取实例；
      * 未配保持 null（走子类现行解析，行为逐字不变）；配了取不到则启动失败，不静默回落。
+     *
+     * <p>脚本直走：配了 {@code parserScript} 时优先于 {@code parser} 名，
+     * 直接建脚本解析器并把三键整表透传给它，不查注册表。</p>
      */
     private void resolveRowParser() {
+        if (parserScript != null && !parserScript.isBlank()) {
+            com.chua.datalake.support.collector.parser.ScriptRowParser scriptParser =
+                    new com.chua.datalake.support.collector.parser.ScriptRowParser();
+            java.util.Map<String, Object> scriptConfig = new java.util.LinkedHashMap<>();
+            scriptConfig.put("parserScript", parserScript);
+            scriptConfig.put("parserEngine", parserEngine);
+            scriptConfig.put("parserMode", parserMode);
+            scriptParser.configure(scriptConfig);
+            rowParser = scriptParser;
+            return;
+        }
         if (parserName == null || DEFAULT_PARSER.equals(parserName)) {
             return;
         }
+        java.util.Map<String, Object> fullConfig = new java.util.LinkedHashMap<>();
+        fullConfig.put("parserScript", parserScript);
+        fullConfig.put("parserEngine", parserEngine);
+        fullConfig.put("parserMode", parserMode);
         RowParser found = lookupRowParser(parserName);
         if (found == null) {
             throw new IllegalStateException("未找到行解析器实现: " + parserName
                     + "（请检查 RowParser SPI 索引，或去掉 parser 配置走缺省 json 现行口径）");
         }
+        found.configure(fullConfig);
         rowParser = found;
     }
 
@@ -295,6 +341,9 @@ abstract class AbstractPollingCollector implements ActiveCollector, Configurable
         status.put("running", running);
         status.put("source", source);
         status.put("parser", rowParser == null ? null : rowParser.name());
+        status.put("parserScript", parserScript);
+        status.put("parserEngine", parserEngine);
+        status.put("parserMode", parserMode);
         status.put("intervalMillis", intervalMillis);
         status.put("mappings", Map.copyOf(topicToPipeline));
         status.putAll(extraStatus());

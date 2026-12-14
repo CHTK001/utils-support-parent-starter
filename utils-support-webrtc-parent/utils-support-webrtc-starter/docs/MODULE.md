@@ -26,6 +26,7 @@
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~依赖瘦身：configuration-processor optional→provided、Java-WebSocket 版本上提根 DM~~（2026-12-14，证据：test 作用域版本 1.6.0 已入 utils 根 dependencyManagement；`mvn -o -llr clean compile` EXIT=0）
 
 ## 5. 任务：进行中
 

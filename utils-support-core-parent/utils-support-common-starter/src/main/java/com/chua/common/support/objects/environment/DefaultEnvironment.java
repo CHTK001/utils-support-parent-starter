@@ -167,7 +167,7 @@ public class DefaultEnvironment implements Environment {
                 if (sourceValue != null) {
                     if (sourceValue instanceof String) {
                         String strValue = (String) sourceValue;
-                        strValue = resolvePlaceholders(strValue);
+                        strValue = resolveConfiguredValue(strValue);
                         if (targetType == String.class) {
                             return targetType.cast(strValue);
                         }
@@ -338,7 +338,22 @@ public class DefaultEnvironment implements Environment {
      * @param value 包含占位符的字符串
      * @return 解析后的字符串
      */
-    private String resolvePlaceholders(String value) {
+    @Override
+    public String resolvePlaceholders(String value) {
+        return new com.chua.common.support.lang.placeholder.EnvironmentPlaceholderResolver(this)
+                .resolveText(value);
+    }
+
+    /**
+     * 原生简单占位符展开（配置源值专用，不走门户）。
+     *
+     * <p>配置源取值时只展开本环境已有的键，避免门户解析再回查配置源形成递归；
+     * 对外整段文本解析统一走 {@link #resolvePlaceholders(String)} 门户路径。</p>
+     *
+     * @param value 配置源字符串值
+     * @return 展开后的字符串
+     */
+    private String resolveConfiguredValue(String value) {
         // 参数校验：value 不可为 null
         if (value == null) {
             return null;

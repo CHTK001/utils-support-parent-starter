@@ -35,6 +35,18 @@ public interface RowParser {
     String name();
 
     /**
+     * 注入配置（对应采集器 config 表里的 {@code parserScript/parserEngine/parserMode} 等键）。
+     *
+     * <p>需要脚本路径/引擎等构造参数的解析器（如脚本解析器）实现本方法，
+     * 由基类在按名取到实例后、启动前统一调用，避免采集器按实现类型分支。
+     * 无需配置的实现可不覆盖。</p>
+     *
+     * @param config 配置表，可为 null（实现方应忽略空配置）
+     */
+    default void configure(Map<String, Object> config) {
+    }
+
+    /**
      * 按行载荷 → 行列表（TCP 流式）。
      *
      * @param lines   已按行切分的文本行（不含换行符，空行由实现决定跳过）

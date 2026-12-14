@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-network-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-agnes-starter</artifactId>
+    <name>Utils Support Agnes Starter</name>
+    <description>
+        Agnes AI 自动注册：CDP 浏览器获取人机验证票据，PolledDirectory 全自动接收邮箱验证码。
+        门面契约在 utils-support-common-starter 的 com.chua.common.support.register 包。
+    </description>
+    <dependencies>
+        <!-- 注册门面、CDP 浏览器、JSON 与目录轮询契约 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+    </dependencies>
+</project>

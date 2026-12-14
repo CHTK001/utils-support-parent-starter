@@ -92,6 +92,21 @@ public class MethaneActiveCollector implements ActiveCollector, ConfigurableColl
 
     private volatile String parserName = DEFAULT_PARSER;
 
+    /**
+     * 脚本解析路径（{@code parserScript} 配置项；非空时走脚本解析，优先于 {@link #parserName}）。
+     */
+    private volatile String parserScript;
+
+    /**
+     * 脚本解析引擎（{@code parserEngine} 配置项）。
+     */
+    private volatile String parserEngine;
+
+    /**
+     * 脚本解析模式（{@code parserMode} 配置项，{@code script}/{@code bean}，{@code glue} 同 bean）。
+     */
+    private volatile String parserMode;
+
     private volatile String host = "127.0.0.1";
 
     private volatile int port = 502;
@@ -165,6 +180,18 @@ public class MethaneActiveCollector implements ActiveCollector, ConfigurableColl
         text = text(config, "parser");
         if (text != null) {
             parserName = text;
+        }
+        text = text(config, "parserScript");
+        if (text != null) {
+            parserScript = text;
+        }
+        text = text(config, "parserEngine");
+        if (text != null) {
+            parserEngine = text;
+        }
+        text = text(config, "parserMode");
+        if (text != null) {
+            parserMode = text;
         }
         text = text(config, "host");
         if (text != null) {
@@ -354,11 +381,22 @@ public class MethaneActiveCollector implements ActiveCollector, ConfigurableColl
     }
 
     /**
-     * 按配置名解析解析器（原样取失败再小写重试，未命中回落默认名）。
+     * 按配置解析甲烷解析器：配了 {@code parserScript} 时优先走脚本直走，
+     * 否则按 {@code parser} 名取具名实现（取不到回落默认名）；取到的实例统一注入整表配置。
      *
      * @return 解析器实例
      */
     private MethaneParser resolveParser() {
+        Map<String, Object> scriptConfig = new LinkedHashMap<>();
+        scriptConfig.put("parserScript", parserScript);
+        scriptConfig.put("parserEngine", parserEngine);
+        scriptConfig.put("parserMode", parserMode);
+        if (parserScript != null && !parserScript.isBlank()) {
+            com.chua.rfid.support.parser.ScriptMethaneParser scriptParser =
+                    new com.chua.rfid.support.parser.ScriptMethaneParser();
+            scriptParser.configure(scriptConfig);
+            return scriptParser;
+        }
         MethaneParser found = lookup(parserName);
         if (found == null && !DEFAULT_PARSER.equals(parserName)) {
             found = lookup(DEFAULT_PARSER);
@@ -367,6 +405,7 @@ public class MethaneActiveCollector implements ActiveCollector, ConfigurableColl
             throw new IllegalStateException("未找到甲烷解析器实现: " + parserName
                     + "（回落名 " + DEFAULT_PARSER + " 亦未注册）");
         }
+        found.configure(scriptConfig);
         return found;
     }
 

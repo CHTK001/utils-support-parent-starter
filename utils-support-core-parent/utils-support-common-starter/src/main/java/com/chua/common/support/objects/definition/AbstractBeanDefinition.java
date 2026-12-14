@@ -26,7 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -146,10 +146,12 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
     /**
      * 类级类型层次缓存（Class -> 类型名集合）。
      * <p>原实现每实例各持三字段并各自复制一份集合；同类多 Bean 时重复占用且每次查都要同步。
-     * 改静态共享后同类只建一份，弱键随类加载器回收。集合为不可变快照，查时无锁。</p>
+     * 改静态共享后同类只建一份，弱键随类加载器回收。集合为不可变快照，查时同步短临界区。</p>
      */
-    private static final ConcurrentHashMap<Class<?>, Set<String>> TYPE_HIERARCHY_CACHE = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<Class<?>, Set<String>> ANNOTATION_CACHE = new ConcurrentHashMap<>();
+    private static final Map<Class<?>, Set<String>> TYPE_HIERARCHY_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>(16));
+    private static final Map<Class<?>, Set<String>> ANNOTATION_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>(16));
 
     /**
      * 当前环境配置，注入时需要
@@ -710,14 +712,16 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
     private static final AtomicReference<List<BeanDefinitionConfigInjector>> CONFIG_INJECTORS = new AtomicReference<>();
 
     /**
-     * 全部字段（沿继承链）缓存：Entry 整体软可达，类随类加载器回收后条目可被 GC 释放。
+     * 全部字段（沿继承链）缓存（弱键：类卸载后条目随加载器回收，不钉住）。
      */
-    private static final ConcurrentReferenceHashMap<Class<?>, List<Field>> ALL_FIELDS_CACHE = new ConcurrentReferenceHashMap<>();
+    private static final Map<Class<?>, List<Field>> ALL_FIELDS_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
 
     /**
-     * 单参 setter 方法缓存（沿继承链，子类优先）：Entry 整体软可达，避免类加载器泄漏。
+     * 单参 setter 方法缓存（沿继承链，子类优先；弱键，理由同上）。
      */
-    private static final ConcurrentReferenceHashMap<Class<?>, Map<String, Method>> SETTER_CACHE = new ConcurrentReferenceHashMap<>();
+    private static final Map<Class<?>, Map<String, Method>> SETTER_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
 
     private static List<BeanDefinitionServiceInjector> serviceInjectors() {
         return cachedInjectors(SERVICE_INJECTORS, BeanDefinitionServiceInjector.class);
@@ -1001,11 +1005,13 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
         if (beanClass == null) {
             return Collections.emptySet();
         }
-        return TYPE_HIERARCHY_CACHE.computeIfAbsent(beanClass, c -> {
-            Set<String> hierarchy = Wraps.set();
-            collectTypeHierarchy(c, hierarchy);
-            return Set.copyOf(hierarchy);
-        });
+        synchronized (TYPE_HIERARCHY_CACHE) {
+            return TYPE_HIERARCHY_CACHE.computeIfAbsent(beanClass, c -> {
+                Set<String> hierarchy = Wraps.set();
+                collectTypeHierarchy(c, hierarchy);
+                return Set.copyOf(hierarchy);
+            });
+        }
     }
 
     /**
@@ -1015,11 +1021,13 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
         if (beanClass == null) {
             return Collections.emptySet();
         }
-        return ANNOTATION_CACHE.computeIfAbsent(beanClass, c -> {
-            Set<String> annotations = Wraps.set();
-            collectAnnotationTypes(c, annotations);
-            return Set.copyOf(annotations);
-        });
+        synchronized (ANNOTATION_CACHE) {
+            return ANNOTATION_CACHE.computeIfAbsent(beanClass, c -> {
+                Set<String> annotations = Wraps.set();
+                collectAnnotationTypes(c, annotations);
+                return Set.copyOf(annotations);
+            });
+        }
     }
 
     /**

@@ -98,6 +98,60 @@ class FileKvEngineTest {
     }
 
     @Test
+    void compareAndSetSemantics(@TempDir File dir) {
+        FileKvEngine kv = new FileKvEngine(new File(dir, "kv-cas.tsv"));
+        try {
+            assertTrue(kv.supportsCompareAndSet());
+            // 不存在时 expected=null 才能创建
+            assertTrue(kv.compareAndSet("cas:k", null, "v1", null));
+            assertEquals("v1", kv.get("cas:k"));
+            // 期望不符不覆盖
+            org.junit.jupiter.api.Assertions.assertFalse(kv.compareAndSet("cas:k", "wrong", "v2", null));
+            assertEquals("v1", kv.get("cas:k"));
+            // 期望相符才更新
+            assertTrue(kv.compareAndSet("cas:k", "v1", "v2", null));
+            assertEquals("v2", kv.get("cas:k"));
+            // newValue=null 删除
+            assertTrue(kv.compareAndSet("cas:k", "v2", null, null));
+            assertNull(kv.get("cas:k"));
+            // 带 ttl 显式拒绝且不写入
+            assertThrows(UnsupportedOperationException.class, () -> kv.compareAndSet("cas:x", null, "v", java.time.Duration.ofHours(1)));
+            assertNull(kv.get("cas:x"));
+        } finally {
+            kv.close();
+        }
+    }
+
+    @Test
+    void concurrentIncrNoLoss(@TempDir File dir) throws Exception {
+        FileKvEngine kv = new FileKvEngine(new File(dir, "kv-cc.tsv"));
+        try {
+            int threads = 8;
+            int perThread = 50;
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+            java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                final int tid = t;
+                futures.add(pool.submit(() -> {
+                    for (int i = 0; i < perThread; i++) {
+                        kv.incr("cc:counter");
+                        kv.put("cc:t" + tid + ":" + i, "v");
+                    }
+                    return null;
+                }));
+            }
+            for (java.util.concurrent.Future<?> f : futures) {
+                f.get(60, java.util.concurrent.TimeUnit.SECONDS);
+            }
+            pool.shutdown();
+            assertEquals((long) threads * perThread, kv.incr("cc:counter") - 1L);
+            assertEquals((long) threads * perThread, kv.findAllByPrefix("cc:t").size());
+        } finally {
+            kv.close();
+        }
+    }
+
+    @Test
     void keyValidation(@TempDir File dir) {
         FileKvEngine kv = new FileKvEngine(new File(dir, "kv4.tsv"));
         try {

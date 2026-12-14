@@ -27,6 +27,10 @@ import java.util.Map;
  *   <li>裸键直查。</li>
  * </ol>
  *
+ * <p>命中值若自身含 {@code ${...}}（如手动属性 {@code greeting=hello-${app.name}}）：
+ * {@link DefaultEnvironment} 只展开配置源值、不展开手动属性，因此门户对命中字符串值
+ * 再走一轮 {@code ${}} 展开（深度上限防环，环引用时响亮抛异常而非静默留残片）。</p>
+ *
  * <p><b>独立使用</b>（无容器）：</p>
  * <pre>{@code
  * EnvironmentPlaceholderResolver resolver = new EnvironmentPlaceholderResolver(env);
@@ -47,6 +51,17 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
      * 与门户绑定的环境（最高优先级的属性来源）。
      */
     private final Environment environment;
+
+    /**
+     * 命中值递归展开的最大深度，防止循环引用无限递归。
+     */
+    private static final int MAX_VALUE_EXPANSION_DEPTH = 100;
+
+    /**
+     * 当前线程的展开深度：跨门户/svpr 边界的环引用靠它兜底
+     * （每层 {@link StringValuePropertyResolver} 各自持 visited 集，跨层检测不到）。
+     */
+    private static final ThreadLocal<Integer> EXPANSION_DEPTH = ThreadLocal.withInitial(() -> 0);
 
     /**
      * 函数/三元/数组能力委托；底层变量查找直连环境（不回指本门户）。
@@ -92,7 +107,8 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
      * 解析单个占位符表达式（可带 {@code ${}} 包裹，也可为裸键名）。
      *
      * <p>顺序：{@code #{...}} → 函数/三元/数组 → {@code ${key:default}} →
-     * 裸键直查。整段文本（含多个占位符）请用 {@link #resolveText(String)}。</p>
+     * 裸键直查。整段文本（含多个占位符）请用 {@link #resolveText(String)}，
+     * 其单占位同样回本方法，保证文本与单表达式同口径。</p>
      *
      * @param placeholderName 占位符表达式或键名
      * @return 解析结果；无法解析返回 null
@@ -114,19 +130,19 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
         }
         String bySupport = support.resolvePlaceholder(inner);
         if (bySupport != null) {
-            return bySupport;
+            return expandValue(bySupport);
         }
         // 3) ${key:default} 结构：环境取值，缺失回落默认值
         PlaceholderSupport.ParsedExpression parsed = PlaceholderSupport.parseExpression(expression);
         String value = environment.getProperty(parsed.key());
         if (value != null) {
-            return value;
+            return expandValue(value);
         }
         if (parsed.defaultValue() != null) {
-            return parsed.defaultValue();
+            return expandValue(parsed.defaultValue());
         }
         // 4) 裸键直查
-        return environment.getProperty(inner);
+        return expandValue(environment.getProperty(inner));
     }
 
     /**
@@ -141,6 +157,84 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
             return null;
         }
         return environment.getProperty(key);
+    }
+
+    /**
+     * 对命中字符串值做递归 {@code ${}} 展开。
+     *
+     * <p>手动属性值（如 {@code hello-${app.name}}）在 {@link DefaultEnvironment}
+     * 里不展开（只展开配置源值），裸键查到的是含占位符的原文。此处逐轮展开：
+     * 每轮把值当文本交 {@link #resolveText(String)}（函数/嵌套/循环检测齐全）；
+     * 环引用时 {@code StringValuePropertyResolver} 抛
+     * {@code IllegalArgumentException} 并向外冒泡——响亮失败优于静默残留。</p>
+     *
+     * @param value 环境命中值，可为 null
+     * @return 展开后的值；无占位符原样返回
+     */
+    private String expandValue(String value) {
+        if (value == null || !value.contains("${")) {
+            return value;
+        }
+        int depth = EXPANSION_DEPTH.get();
+        if (depth > MAX_VALUE_EXPANSION_DEPTH) {
+            throw new IllegalArgumentException("Circular placeholder reference in value: " + value);
+        }
+        EXPANSION_DEPTH.set(depth + 1);
+        try {
+            String current = value;
+            for (int round = 0; round < MAX_VALUE_EXPANSION_DEPTH; round++) {
+                String next = resolveText(current);
+                if (next == null || next.equals(current) || !next.contains("${")) {
+                    return next;
+                }
+                current = next;
+            }
+            throw new IllegalArgumentException("Circular placeholder reference in value: " + value);
+        } finally {
+            EXPANSION_DEPTH.set(depth);
+        }
+    }
+
+    /**
+     * 无展开直查：只按键取环境值，不再递归展开（供文本解析的单占位叶子使用）。
+     *
+     * @param key 配置键
+     * @return 环境原值；不存在返回 null
+     */
+    String directProperty(String key) {
+        return key == null ? null : environment.getProperty(key);
+    }
+
+    /**
+     * 文本路径的单占位分发（不带 {@code ${}} 包裹）：与单表达式同构，但命中值不经
+     * {@link #expandValue(String)}——值中的占位符由 {@code StringValuePropertyResolver}
+     * 对替换值递归解析（parseStringValue），双重展开会绕过其循环检测。
+     *
+     * <p>顺序：函数/三元/数组（support，其底层 resolver 直连环境）→
+     * {@code key:default}（环境取值，缺失回落默认原文）→ 普通键直查环境。</p>
+     *
+     * @param inner 单占位内容（不含前缀后缀）
+     * @return 解析结果；无法解析返回 null（交 SVPR 按忽略/抛异常口径处理）
+     */
+    String resolveSingleInText(String inner) {
+        if (inner == null) {
+            return null;
+        }
+        String bySupport = support.resolvePlaceholder(inner);
+        if (bySupport != null) {
+            return bySupport;
+        }
+        String value = environment.getProperty(inner);
+        if (value != null) {
+            return value;
+        }
+        // key:default 结构（inner 已剥包裹）：用 parseExpression 的键优先口径
+        PlaceholderSupport.ParsedExpression parsed = PlaceholderSupport.parseExpression("${" + inner + "}");
+        if (parsed.defaultValue() != null) {
+            String keyValue = environment.getProperty(parsed.key());
+            return keyValue != null ? keyValue : parsed.defaultValue();
+        }
+        return null;
     }
 
     /**
@@ -172,9 +266,11 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
      * 对整段文本做占位符解析（多占位、嵌套、默认值、函数）。
      *
      * <p>复用 {@link StringValuePropertyResolver} 的嵌套与循环引用检测；
-     * 其单占位解析回指本门户，故函数/三元在文本中同样可用。
+     * 其单占位经 {@link #resolveSingleInText(String)} 回本门户统一逻辑
+     * （函数/三元/数组/默认值与单表达式同口径，命中值再由 SVPR 对值递归展开）。
      * {@code #{...}} 只在整串表达式入口（{@link #resolvePlaceholder(String)}）求值，
-     * 文本中不展开。</p>
+     * 文本中不展开。前缀/后缀/分隔符/忽略未解析等扫描配置取自本门户
+     * {@link #getSupport()}。</p>
      *
      * @param text 原始文本
      * @return 解析后的文本；text 为 null 返回 null
@@ -183,10 +279,29 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
         if (text == null) {
             return null;
         }
-        // StringValuePropertyResolver 在构造时取 support.getResolver()；
-        // 以本门户为其单占位解析器，函数/三元/默认值统一走门户第 2~4 步。
+        // carrier 只作 StringValuePropertyResolver 的扫描配置载体（前缀/后缀/分隔符/开关透传）；
+        // 单占位经下方匿名 resolver 回 resolveSingleInText —— 该方法内部的 support 求值
+        // 走 support 自身的直连环境 resolver，不回本门户 resolvePlaceholder，故不递归。
+        // 禁止把 support 自身 resolver 临时改指本门户（step2 互调无限递归，前轮已证伪）。
         PlaceholderSupport carrier = new PlaceholderSupport();
-        carrier.setResolver(this);
+        carrier.setResolver(new PlaceholderResolver() {
+            @Override
+            public String resolvePlaceholder(String placeholderName) {
+                return resolveSingleInText(placeholderName);
+            }
+
+            @Override
+            public String getProperty(String key) {
+                return directProperty(key);
+            }
+        });
+        carrier.setPlaceholderPrefix(support.getPlaceholderPrefix());
+        carrier.setPlaceholderSuffix(support.getPlaceholderSuffix());
+        carrier.setValueSeparator(support.getValueSeparator());
+        carrier.setIgnoreUnresolvablePlaceholders(support.isIgnoreUnresolvablePlaceholders());
+        carrier.setFunctionEnabled(support.isFunctionEnabled());
+        carrier.setTernaryEnabled(support.isTernaryEnabled());
+        carrier.setArrayAccessEnabled(support.isArrayAccessEnabled());
         return new StringValuePropertyResolver(carrier).resolvePlaceholders(text);
     }
 

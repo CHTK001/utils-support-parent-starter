@@ -9,12 +9,20 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * {@link EnvironmentPlaceholderResolver} 门户测试。
@@ -110,6 +118,177 @@ class EnvironmentPlaceholderPortalTest {
         assertEquals("9090", context.resolvePlaceholder("${server.port:8080}"),
                 "ObjectContext 默认方法必须经其 Environment 直达门户");
         assertEquals("name=demo", context.resolvePlaceholders("name=${app.name:demo}"));
+    }
+
+    @Test
+    void nestedDefaultAndChainedValuesResolve() {
+        Map<String, Object> props = new java.util.HashMap<>();
+        props.put("app.name", "demo");
+        props.put("greeting", "hello-${app.name}");
+        props.put("outer", "${inner}");
+        props.put("inner", "deep");
+        Environment env = new DefaultEnvironment(props);
+        EnvironmentPlaceholderResolver resolver = portal(env);
+        // 嵌套默认值：外层键缺失时默认值本身含占位符，须递归展开到环境真值
+        String nested = resolver.resolveText("val=${missing:${app.name}}");
+        assertEquals("val=demo", nested, "嵌套默认值的占位符必须递归解析到环境值");
+        // 值链：手动属性值含占位符——DefaultEnvironment 只展开配置源值、不展开手动属性，
+        // 裸键直查须经门户 expandValue 递归展开（收口缺口：此前返回原文 hello-${app.name}）
+        assertEquals("hello-demo", resolver.resolvePlaceholder("greeting"),
+                "手动属性值中的占位符须经门户递归展开，不得返回原文残片");
+        assertEquals("deep", resolver.resolvePlaceholder("outer"),
+                "两级值链必须展开到最终值");
+    }
+
+    @Test
+    void circularReferenceFailsLoudlyNotSilently() {
+        Map<String, Object> props = new java.util.HashMap<>();
+        props.put("a", "${b}");
+        props.put("b", "${a}");
+        EnvironmentPlaceholderResolver resolver = portal(new DefaultEnvironment(props));
+        try {
+            resolver.resolveText("x=${a}");
+            fail("循环引用必须抛 IllegalArgumentException（StringValuePropertyResolver 循环检测），不得静默返回");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage() != null && expected.getMessage().contains("Circular"),
+                    "循环引用异常文案必须指出 Circular，实际: " + expected.getMessage());
+        }
+    }
+
+    @Test
+    void textBoundariesAndUnresolvableHandling() {
+        EnvironmentPlaceholderResolver resolver = portal(env());
+        assertEquals("plain-text", resolver.resolveText("plain-text"), "无占位符文本必须原样返回");
+        assertEquals("", resolver.resolveText(""), "空文本必须原样返回");
+        // 整段文本中未闭合的 ${ 不得被误判为占位符（StringValuePropertyResolver 走直通）
+        assertEquals("a=${unclosed", resolver.resolveText("a=${unclosed"),
+                "未闭合占位符文本必须原样返回（findPlaceholderEndIndex 回 -1 直通）");
+        // 含 #{...} 的整段文本：门户 resolveText 只展开 ${}，#{...} 保持原样（仅整串入口求值）
+        String mixed = resolver.resolveText("name=${app.name},expr=#{1+1}");
+        assertEquals("name=demo,expr=#{1+1}", mixed,
+                "整段文本中 #{...} 不展开（仅整串表达式入口走表达式链），${} 必须展开");
+        // 未解析占位符在文本路径须响亮失败（默认 ignoreUnresolvable=false），不得静默变空串掩盖配置错误
+        assertThrows(IllegalArgumentException.class,
+                () -> resolver.resolveText("x=${totally.missing.key}"),
+                "文本中无默认值且缺失的占位符必须抛 IllegalArgumentException");
+    }
+
+    @Test
+    void typeConversionFallbackAndCustomFunction() {
+        EnvironmentPlaceholderResolver resolver = portal(env());
+        assertEquals(Double.valueOf(0.5), resolver.resolve("${ratio:1.5}", Double.class));
+        assertEquals(Boolean.TRUE, resolver.resolve("${feature.on:false}", Boolean.class));
+        // 不可转换目标类型：Converter 回 null（既有契约），不得伪造对象
+        assertNull(resolver.resolve("${server.port:8080}", UUID.class),
+                "不可转换类型必须回 null（Converter.convertIfNecessary 契约）");
+        assertNull(resolver.resolve("${missing}", Integer.class),
+                "无默认值且缺失、按类型取必须回 null");
+        assertNull(resolver.resolve("${server.port}", null), "null 目标类型必须回 null");
+        // 自定义函数经 getSupport 注册后须在单表达式与整段文本两条路径都生效
+        resolver.getSupport().registerFunction("rev", s -> new StringBuilder(s).reverse().toString());
+        assertEquals("fedcba", resolver.resolvePlaceholder("${rev(abcdef)}"),
+                "自定义函数在单表达式路径必须生效");
+        assertEquals("x=fedcba", resolver.resolveText("x=${rev(abcdef)}"),
+                "自定义函数在整段文本路径必须生效（单占位回本门户 step2，函数表同源）");
+    }
+
+    @Test
+    void concurrentReuseIsStable() throws Exception {
+        EnvironmentPlaceholderResolver resolver = portal(env());
+        int threads = 8;
+        int rounds = 50;
+        ExecutorService pool = new ThreadPoolExecutor(threads, threads, 0L, TimeUnit.MILLISECONDS,
+                new LinkedBlockingQueue<>());
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            java.util.List<Future<?>> futures = new java.util.ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    for (int i = 0; i < rounds; i++) {
+                        String v = resolver.resolvePlaceholder("${server.port:8080}");
+                        if (!"9090".equals(v)) {
+                            throw new AssertionError("并发解析漂移: " + v);
+                        }
+                        String text = resolver.resolveText("p=${server.port:8080},n=${app.name}");
+                        if (!"p=9090,n=demo".equals(text)) {
+                            throw new AssertionError("并发文本解析漂移: " + text);
+                        }
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> f : futures) {
+                f.get(60, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void builtInRandomTimeFunctionsHaveAssertableShape() {
+        EnvironmentPlaceholderResolver resolver = portal(env());
+        // random(1)：上界 1 时 nextInt(1) 恒为 0，可断言（不依赖种子）
+        assertEquals("0", resolver.resolvePlaceholder("${random(1)}"),
+                "random(1) 必须恒为 0（上界语义可断言）");
+        String rnd = resolver.resolvePlaceholder("${random(100)}");
+        int parsed = Integer.parseInt(rnd);
+        assertTrue(parsed >= 0 && parsed < 100, "random(100) 必须落在 [0,100)，实际 " + rnd);
+        // uuid 形状：标准 UUID 文本（8-4-4-4-12 十六进制）
+        String uuid = resolver.resolvePlaceholder("${uuid()}");
+        assertTrue(uuid != null && uuid.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"),
+                "uuid() 必须产出标准 UUID 形状，实际 " + uuid);
+        // now(yyyy)：四位年份数字（当日年份，形状断言不硬编码年份数值）
+        String year = resolver.resolvePlaceholder("${now(yyyy)}");
+        assertTrue(year != null && year.matches("\\d{4}"), "now(yyyy) 必须为四位年份，实际 " + year);
+        // 函数开关关闭：getSupport().functionDisable() 后单表达式与文本两路同口径失效
+        resolver.getSupport().functionDisable();
+        assertNull(resolver.resolvePlaceholder("${upper(demo)}"),
+                "函数禁用后 ${upper(...)} 不得求值（回落裸键直查无此键）");
+    }
+
+    @Test
+    void wholeStringValueSeparatorAndIgnoreUnresolvableAreAudited() {
+        EnvironmentPlaceholderResolver resolver = portal(env());
+        // 整串精确断言（白名单）：含表达式文本只展开 ${}，#{...} 原样保留
+        assertEquals("port=9090,name=demo,expr=#{1+1},tail=end",
+                resolver.resolveText("port=${server.port:8080},name=${app.name},expr=#{1+1},tail=end"),
+                "整串白名单：${} 展开、#{...} 原样、尾文本保留，逐字相等");
+        // ignoreUnresolvable 透传：开启后文本中未解析占位符保留原样而不是抛异常
+        resolver.getSupport().ignoreUnresolvable();
+        assertEquals("x=${totally.missing.key},y=demo",
+                resolver.resolveText("x=${totally.missing.key},y=${app.name}"),
+                "ignoreUnresolvable 开启后未解析占位符必须保留原样、已解析照常展开");
+        // 默认值分隔符为冒号：含冒号的默认值整段保留（jdbc url 场景）
+        EnvironmentPlaceholderResolver fresh = portal(env());
+        assertEquals("jdbc:mysql://127.0.0.1:3306/db",
+                fresh.resolvePlaceholder("${db.url:jdbc:mysql://127.0.0.1:3306/db}"),
+                "默认值含冒号时首个冒号后整段即默认值，不得截断");
+    }
+
+    @Test
+    void textAndSingleExpressionParityForFunctionsAndManualValues() {
+        EnvironmentPlaceholderResolver resolver = portal(env());
+        // 函数在文本中必须与单表达式同口径（upper/length 已锁，补 random/now 文本路径）
+        assertEquals("0", resolver.resolveText("r=${random(1)}").substring(2),
+                "random(1) 在文本路径必须恒为 0");
+        // 三元在文本中：条件变量经环境直查判真
+        assertEquals("v=success", resolver.resolveText("v=${feature.on ? 'success' : 'failed'}"),
+                "三元在文本路径必须与单表达式同口径");
+        // 数组/映射在文本中
+        assertEquals("i=b", resolver.resolveText("i=${items[1]}"), "数组下标在文本路径必须取值");
+        assertEquals("v=v2", resolver.resolveText("v=${props[k2]}"), "映射字段在文本路径必须取值");
+        // 手动属性值含占位符：文本路径经 SVPR 递归展开（parseStringValue 对值再解析）
+        Map<String, Object> props = new java.util.HashMap<>();
+        props.put("app.name", "demo");
+        props.put("greeting", "hello-${app.name}");
+        EnvironmentPlaceholderResolver chained = portal(new DefaultEnvironment(props));
+        assertEquals("g=hello-demo", chained.resolveText("g=${greeting}"),
+                "文本中命中手动属性值须递归展开占位符（与裸键 expandValue 同结论）");
+        assertEquals("hello-demo", chained.resolvePlaceholder("greeting"),
+                "裸键手动属性值须展开（前轮已锁，此处与文本路径对齐）");
     }
 
     @Test

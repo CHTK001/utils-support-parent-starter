@@ -1,6 +1,7 @@
 package com.chua.common.support.utils;
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.collection.ConcurrentReferenceHashMap;
+import java.util.WeakHashMap;
 import com.chua.common.support.constant.CommonConstant;
 import com.chua.common.support.converter.Converter;
 import com.chua.common.support.function.MethodFilter;
@@ -71,6 +72,78 @@ import static com.chua.common.support.converter.Converter.convertIfPrimitive;
 @Slf4j
 @SuppressWarnings("ALL")
 public class ClassUtils {
+
+    /**
+     * String -> Class 弱值表：值用 WeakReference 持有，类卸载后条目自动失效，
+     * 不再像强值表那样钉住 URLClassLoader（探针实测三张按名强值表）。
+     * <p>ConcurrentReferenceHashMap 整条 Entry 软引用时键值互钉，达不到弱值；
+     * 故这里用同步 HashMap[String, WeakReference] 并在读写时清理已清除条目。</p>
+     */
+    public static final class WeakClassValueMap extends java.util.AbstractMap<String, Class<?>> {
+        private final Map<String, java.lang.ref.WeakReference<Class<?>>> delegate = new java.util.HashMap<>();
+        private final java.lang.ref.ReferenceQueue<Class<?>> queue = new java.lang.ref.ReferenceQueue<>();
+
+        private void expunge() {
+            java.lang.ref.Reference<? extends Class<?>> ref;
+            while ((ref = queue.poll()) != null) {
+                final java.lang.ref.Reference<? extends Class<?>> cleared = ref;
+                delegate.values().removeIf(r -> r == cleared);
+            }
+        }
+
+        @Override public synchronized Class<?> get(Object key) {
+            expunge();
+            java.lang.ref.WeakReference<Class<?>> ref = delegate.get(key);
+            return ref == null ? null : ref.get();
+        }
+
+        @Override public synchronized Class<?> put(String key, Class<?> value) {
+            expunge();
+            java.lang.ref.WeakReference<Class<?>> ref = new java.lang.ref.WeakReference<>(value, queue);
+            java.lang.ref.WeakReference<Class<?>> old = delegate.put(key, ref);
+            return old == null ? null : old.get();
+        }
+
+        @Override public synchronized Class<?> computeIfAbsent(String key,
+                java.util.function.Function<? super String, ? extends Class<?>> mappingFunction) {
+            expunge();
+            java.lang.ref.WeakReference<Class<?>> ref = delegate.get(key);
+            Class<?> existing = ref == null ? null : ref.get();
+            if (existing != null) {
+                return existing;
+            }
+            Class<?> computed = mappingFunction.apply(key);
+            if (computed != null) {
+                delegate.put(key, new java.lang.ref.WeakReference<>(computed, queue));
+            }
+            return computed;
+        }
+
+        @Override public synchronized boolean containsKey(Object key) {
+            return get(key) != null;
+        }
+
+        @Override public synchronized void clear() {
+            delegate.clear();
+        }
+
+        @Override public synchronized int size() {
+            expunge();
+            return delegate.size();
+        }
+
+        @Override public synchronized Set<Map.Entry<String, Class<?>>> entrySet() {
+            expunge();
+            Set<Map.Entry<String, Class<?>>> out = new java.util.LinkedHashSet<>();
+            delegate.forEach((k, ref) -> {
+                Class<?> v = ref.get();
+                if (v != null) {
+                    out.add(new java.util.AbstractMap.SimpleEntry<>(k, v));
+                }
+            });
+            return out;
+        }
+    }
     /**
      * 类工具。
      */
@@ -83,11 +156,31 @@ public class ClassUtils {
      */
     private static final Map<String, Boolean> CACHE = new ConcurrentReferenceHashMap<>(512);
     /**
-     *             .
-     * 键                   值              方法
-     * 并发引用哈希映射                512
+     * 方法查找缓存：键为哈希整数，值为 Method 本体（弱值写法见 WeakClassValueMap 扩展示例：
+     * 这里用同步 HashMap + WeakReference 包装 Method，避免整条 Entry 软引用键值互钉）。
      */
-    private static final Map<Integer, Method> CACHE_METHOD = new ConcurrentReferenceHashMap<>(512);
+    private static final Map<Integer, java.lang.ref.WeakReference<Method>> CACHE_METHOD_REF =
+            Collections.synchronizedMap(new java.util.HashMap<>(64));
+
+    private static Method cacheMethodGet(Integer key) {
+        java.lang.ref.WeakReference<Method> ref = CACHE_METHOD_REF.get(key);
+        return ref == null ? null : ref.get();
+    }
+
+    private static Method cacheMethodPutIfAbsent(Integer key, Method value) {
+        if (value == null) {
+            return null;
+        }
+        synchronized (CACHE_METHOD_REF) {
+            java.lang.ref.WeakReference<Method> ref = CACHE_METHOD_REF.get(key);
+            Method existing = ref == null ? null : ref.get();
+            if (existing != null) {
+                return existing;
+            }
+            CACHE_METHOD_REF.put(key, new java.lang.ref.WeakReference<>(value));
+            return value;
+        }
+    }
     /**
      * 反射实例化彻底失败的原因摘要。
      *
@@ -142,7 +235,8 @@ public class ClassUtils {
      * 并发引用哈希映射          键             值
      *                 256
      */
-    private static final Map<Class<?>, Method[]> DECLARED_METHODS_CACHE = new ConcurrentReferenceHashMap<>(256);
+    private static final Map<Class<?>, Method[]> DECLARED_METHODS_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
     /**
      *                                           .
      * int.类                                        Integer.类
@@ -201,31 +295,36 @@ public class ClassUtils {
      * 键             值
      * 并发引用哈希映射                                                  256
      */
-    protected static final Map<Class<?>, Type[]> ACTUAL = new ConcurrentReferenceHashMap<>(256);
+    protected static final Map<Class<?>, Type[]> ACTUAL =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
     /**
      *                                                          .
      * 键             值
      * 并发引用哈希映射                256
      */
-    protected static final Map<Class<?>, List<Field>> CLASS_FIELD = new ConcurrentReferenceHashMap<>(256);
+    protected static final Map<Class<?>, List<Field>> CLASS_FIELD =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
     /**
      *                                                                         .
      * 键             值
      * 并发引用哈希映射                256
      */
-    protected static final Map<Class<?>, List<Field>> CLASS_FIELD_LOCAL = new ConcurrentReferenceHashMap<>(256);
+    protected static final Map<Class<?>, List<Field>> CLASS_FIELD_LOCAL =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
     /**
      *                                                                         .
      * 键             值
      * 并发引用哈希映射                256
      */
-    protected static final Map<Class<?>, List<Method>> CLASS_METHOD = new ConcurrentReferenceHashMap<>(256);
+    protected static final Map<Class<?>, List<Method>> CLASS_METHOD =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
     /**
      *                                                                         .
      * 键             值
      * 并发引用哈希映射                256
      */
-    protected static final Map<Class<?>, List<Method>> CLASS_METHOD_LOCAL = new ConcurrentReferenceHashMap<>(256);
+    protected static final Map<Class<?>, List<Method>> CLASS_METHOD_LOCAL =
+            Collections.synchronizedMap(new WeakHashMap<>(64));
     /**
      *                                     .
      * Integer.类                               int.类
@@ -243,19 +342,19 @@ public class ClassUtils {
      * "int"                                        int.类
      * 并发引用哈希映射                32
      */
-    private static final Map<String, Class<?>> PRIMITIVE_TYPE_NAME_MAP = new ConcurrentReferenceHashMap<>(32);
+    private static final Map<String, Class<?>> PRIMITIVE_TYPE_NAME_MAP = new WeakClassValueMap();
     /**
      * Java           类                .
      * Java           字符串   Integer   列表
      * 并发引用哈希映射                64
      */
-    private static final Map<String, Class<?>> COMMON_CLASS_CACHE = new ConcurrentReferenceHashMap<>(64);
+    private static final Map<String, Class<?>> COMMON_CLASS_CACHE = new WeakClassValueMap();
     /**
      * 类                      .
      * for名称
      * 并发引用哈希映射                1024
      */
-    private static final Map<String, Class<?>> CLASS_NAME_CACHE = new ConcurrentReferenceHashMap<>(1024);
+    private static final Map<String, Class<?>> CLASS_NAME_CACHE = new WeakClassValueMap();
     /**
      *                      : {@code "[]"}.
      * "字符串[]"     "int[]"
@@ -2216,23 +2315,18 @@ public class ClassUtils {
      * @since 1.0
      */
     public static Method findMethod(Class<?> clazz, String name, Class<?>... paramTypes) {
-        return CACHE_METHOD.computeIfAbsent(clazz.hashCode() + name.hashCode()
-                + paramTypes.hashCode(), new Function<Integer, Method>() {
-            /**
-             * 应用
-             * @param integer integer
-             */
-            @Override
-            public Method apply(Integer integer) {
-                Method[] allMethod = getAllMethod(clazz);
-                for (Method method : allMethod) {
-                    if (name.equals(method.getName()) && (paramTypes == null || hasSameParams(method, paramTypes))) {
-                        return method;
-                    }
-                }
-                return null;
+        Integer key = clazz.hashCode() + name.hashCode() + paramTypes.hashCode();
+        Method cached = cacheMethodGet(key);
+        if (cached != null) {
+            return cached;
+        }
+        Method[] allMethod = getAllMethod(clazz);
+        for (Method method : allMethod) {
+            if (name.equals(method.getName()) && (paramTypes == null || hasSameParams(method, paramTypes))) {
+                return cacheMethodPutIfAbsent(key, method);
             }
-        });
+        }
+        return null;
     }
     /**
      * 在类中查找指定名称与参数类型的已声明方法（仅本类，不含继承）。

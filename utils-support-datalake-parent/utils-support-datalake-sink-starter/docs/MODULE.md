@@ -5,8 +5,8 @@
 - 一句话定位：utils-support-datalake-sink-starter 模块（utils-support-parent-starter/utils-support-datalake-parent/utils-support-datalake-sink-starter，pom 构建）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：SPI 索引 META-INF/extensions 提供 3 个接口、17 条实现登记
-- 协作契约：提供 SPI：com.chua.datalake.support.spi.collection.ActiveCollector、com.chua.datalake.support.spi.sink.DataSink、com.chua.datalake.support.spi.stage.StageProcessor；消费 SPI：com.chua.datalake.support.spi.realtime.RealTimeChannel、com.chua.datalake.support.spi.stage.StageProcessor
+- 装配入口：SPI 索引 META-INF/extensions 提供 4 个接口、20 条实现登记（ActiveCollector/DataSink/StageProcessor/RowParser）
+- 协作契约：提供 SPI：com.chua.datalake.support.spi.collection.ActiveCollector、com.chua.datalake.support.spi.collection.RowParser、com.chua.datalake.support.spi.sink.DataSink、com.chua.datalake.support.spi.stage.StageProcessor；消费 SPI：com.chua.datalake.support.spi.realtime.RealTimeChannel、com.chua.datalake.support.spi.stage.StageProcessor
 - 协作契约（与相邻模块）：
 
 ## 2. 功能矩阵
@@ -16,6 +16,8 @@
 | SPI 实现组 com.chua.datalake.support.spi.collection.ActiveCollector（6 个实现） | 支持 | META-INF/extensions/com.chua.datalake.support.spi.collection.ActiveCollector 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.datalake.support.spi.sink.DataSink（4 个实现） | 支持 | META-INF/extensions/com.chua.datalake.support.spi.sink.DataSink 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.datalake.support.spi.stage.StageProcessor（7 个实现） | 支持 | META-INF/extensions/com.chua.datalake.support.spi.stage.StageProcessor 索引（实现明细见 §3） |
+| SPI 实现组 com.chua.datalake.support.spi.collection.RowParser（3 个实现） | 支持 | META-INF/extensions/com.chua.datalake.support.spi.collection.RowParser 索引（实现明细见 §3） |
+| 行解析收口（TCP 按行 / UDP 整包 / HTTP 整包统一过 RowParser） | 支持 | `AbstractPollingCollector` 统一注入；`DefaultCollectorsPortalTest` 缺省行为不变 + `ScriptParserPortalTest` 脚本两式真跑 |
 
 ## 3. SPI 支持矩阵
 
@@ -38,12 +40,17 @@
 | com.chua.datalake.support.spi.stage.StageProcessor | parser-json | com.chua.datalake.support.stage.parser.JsonParser | utils-support-datalake-sink-starter | 支持 | META-INF/extensions/com.chua.datalake.support.spi.stage.StageProcessor 索引登记；本模块源码含实现类 |
 | com.chua.datalake.support.spi.stage.StageProcessor | standardizer-lowercase-keys | com.chua.datalake.support.stage.standardizer.LowercaseKeysStandardizer | utils-support-datalake-sink-starter | 支持 | META-INF/extensions/com.chua.datalake.support.spi.stage.StageProcessor 索引登记；本模块源码含实现类 |
 | com.chua.datalake.support.spi.stage.StageProcessor | standardizer-rename | com.chua.datalake.support.stage.standardizer.RenameStandardizer | utils-support-datalake-sink-starter | 支持 | META-INF/extensions/com.chua.datalake.support.spi.stage.StageProcessor 索引登记；本模块源码含实现类 |
+| com.chua.datalake.support.spi.collection.RowParser | json | com.chua.datalake.support.collector.parser.JsonRowParser | utils-support-datalake-sink-starter | 支持 | 索引登记 + `@Spi("json")`；现行展开口径（像 JSON 才展开、否则包 value） |
+| com.chua.datalake.support.spi.collection.RowParser | text | com.chua.datalake.support.collector.parser.TextRowParser | utils-support-datalake-sink-starter | 支持 | 索引登记 + `@Spi("text")`；门户测试配 text 后 JSON 行保留原文断言 |
+| com.chua.datalake.support.spi.collection.RowParser | script | com.chua.datalake.support.collector.parser.ScriptRowParser | utils-support-datalake-sink-starter | 支持 | 索引登记 + `@Spi("script")`；`ScriptFlow` 纯脚本 + `ScriptMarker` bean 两式门户测试断言（引擎未装配时跳过标未实测） |
 | com.chua.datalake.support.spi.realtime.RealTimeChannel | - | -（消费） | utils-support-datalake-sink-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-datalake-parent/utils-support-datalake-sink-starter/src/main/java/com/chua/datalake/support/sink/RealTimeSink.java |
 | com.chua.datalake.support.spi.stage.StageProcessor | - | -（消费） | utils-support-datalake-sink-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-datalake-parent/utils-support-datalake-sink-starter/src/main/java/com/chua/datalake/support/engine/DefaultPipelineEngine.java |
 
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~行解析收口：新增 RowParser SPI（json/text/script）与基类统一注入，TCP/UDP/HTTP 三家改只搬运~~（2026-12-14，证据：`DefaultCollectorsPortalTest` 缺省行为不变 + `ScriptParserPortalTest` 纯脚本/bean 两式真跑，`Tests run: 15` 合跑全过）
+- ~~解析脚本模式：ScriptProvider 纯脚本 + ScriptMarker bean 两模式、三键配置与 SPI 集成~~（2026-12-14，证据：`ScriptParserPortalTest` 2 项真跑（groovy 引擎测试期装配）；脚本入参展开键口径与闭包 call 入口已钉）
 
 ## 5. 任务：进行中
 
@@ -55,7 +62,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：EngineActiveCollector、HttpActiveCollector、ScriptActiveCollector、TcpActiveCollector、UdpActiveCollector
-- 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 1 个内部模块
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 关键类/入口：EngineActiveCollector、HttpActiveCollector、ScriptActiveCollector、TcpActiveCollector、UdpActiveCollector、RowParser（Json/Text/Script 三实现）、AbstractPollingCollector（统一解析注入）
+- 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 1 个内部模块。解析归解析层（RowParser），采集器只搬运：TCP 按行 `parseLines`、UDP/HTTP 整包 `parseWhole`；配置键 `parser` 缺省现行行为、`parserScript/parserEngine/parserMode` 三键走脚本、配了 `parserScript` 优先于具名解析器。脚本执行归 ScriptProvider（ScriptFlow）、源码造对象归 ScriptMarker，bean 认 Supplier/Callable/collect|fetch|poll|rows|parse 与闭包 call。
+- 易踩坑：Groovy 脚本入参是展开的绑定变量（Map 键逐个暴露为变量）加 `context` 整表，脚本里裸写 `input.xxx` 必报 No such property，须用展开键或 `context.xxx`；内联闭包源码不能被当文件路径读（源码读取须容忍非法路径字符）；引擎是可选装配，未装配时脚本测试按守门跳过标未实测，不得把 skipped 当通过。
+- 最近一次大任务结论：2026-12-14 行解析收口三家 + 脚本两模式落地（证据：`DefaultCollectorsPortalTest`/`ScriptParserPortalTest` 合跑 15 项全过；此前 2026-12-14 批量扫描填充 §1/§2/§3/§7）。

@@ -28,6 +28,17 @@ public interface MethaneParser {
     String name();
 
     /**
+     * 注入配置（对应采集器 config 表里的 {@code parserScript/parserEngine/parserMode} 等键）。
+     *
+     * <p>需要脚本路径/引擎等构造参数的解析器（如脚本解析器）实现本方法，
+     * 由采集器在按名取到实例后、启动前统一调用。无需配置的实现可不覆盖。</p>
+     *
+     * @param config 配置表，可为 null（实现方应忽略空配置）
+     */
+    default void configure(java.util.Map<String, Object> config) {
+    }
+
+    /**
      * 是否走 Modbus 寄存器轮询通道（true 时采集器用 ModbusClient 读寄存器）。
      *
      * @return true 表示寄存器通道

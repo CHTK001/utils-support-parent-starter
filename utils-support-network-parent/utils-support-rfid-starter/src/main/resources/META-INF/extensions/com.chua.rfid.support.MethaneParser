@@ -1,3 +1,4 @@
 modbus=com.chua.rfid.support.parser.EthernetMethaneParser
 ethernet=com.chua.rfid.support.parser.EthernetMethaneParser
 methane=com.chua.rfid.support.parser.EthernetMethaneParser
+script=com.chua.rfid.support.parser.ScriptMethaneParser

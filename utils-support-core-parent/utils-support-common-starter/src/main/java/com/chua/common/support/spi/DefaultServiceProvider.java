@@ -848,6 +848,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
                                                 ServiceDefinition serviceDefinition) {
         if (StringUtils.isBlank(baseName)) {
             remove.computeIfAbsent(key, it -> Wraps.list()).add(serviceDefinition);
+            return;
         }
         if (baseName.equalsIgnoreCase(serviceDefinition.getName())) {
             remove.computeIfAbsent(key, it -> Wraps.list()).add(serviceDefinition);

@@ -35,5 +35,11 @@
             <artifactId>h2</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- 脚本解析/脚本采集门户测试：真实 groovy 引擎跑纯脚本与 bean 两式（仅测试期，不进运行时） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-groovy-starter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
