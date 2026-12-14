@@ -56,7 +56,7 @@
 
 - ~~Environment 占位符统一门户的 SpEL 落点（SpelPlaceholderResolver 收敛为委托 ExpressionResolvers 链，登记 PlaceholderResolver 索引 spel=com.chua.spring.support.lang.placeholder.SpelPlaceholderResolver）~~（2026-12-14，证据：spring-starter mvn -o compile BUILD SUCCESS；common EnvironmentPlaceholderPortalTest 7/7（独立无 Spring 路径）；真实 SpEL 实测见下一条）
 - ~~真实 SpEL 求值实测（SpelExpressionPortalTest：真 AnnotationConfigApplicationContext + @beanName 引用 + ExpressionResolvers 聚合链 + SpelPlaceholderResolver 委托 + EnvironmentPlaceholderResolver 在 Spring 类路径下求值；实测修退化表达式 #{} 在 SpEL 与默认实现里 substring 越界抛 StringIndexOutOfBoundsException，现两处 resolve 先经 isSupport 守卫再剥包裹）~~（2026-12-14，证据：SpelExpressionPortalTest 5/5；common ExpressionResolverTest+EnvironmentPlaceholderPortalTest 11/11；三文件 BOM=0/NOT_UTF8=0/U+FFFD=0）
-- ~~Environment 占位符门户生产级验收（SpEL 真链路复跑 + manual 属性递归展开回归）~~（2026-12-14，证据：SpelExpressionPortalTest+ConfigSourceProviderTest 8/8；common 回归 18/18；门户 14/14；@Test 5 与 surefire 一致）
+- ~~Environment 占位符门户生产级验收（SpEL 真链路复跑 + manual 属性递归展开回归）~~（2026-12-14，证据：SpelExpressionPortalTest+ConfigSourceProviderTest 8/8；common 回归 18/18；门户 15/15；@Test 5 与 surefire 一致）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中

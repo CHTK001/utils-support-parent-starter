@@ -52,11 +52,12 @@
 - ~~文件表本地多格式实测~~（2026-12-14，证据：`FileFormatsProbe` 六格式 tsv/json/json5/xlsx/xls/dbf 均 5 行读出 + 只读命中 1,3,4,5 + 写拒绝 + 不变；缺 excel/dbf 实现时显式拒绝已复现；8082 宿主侧同探针待后端恢复，见报告格式矩阵）
 - ~~FileEngine 支持 KvEngine~~（2026-12-14，证据：`FileKvEngineTest` 7/7，SPI `file` 经 `ServiceProvider.of(KvEngine.class)` 可取，重启回读与删除落盘均验证；续作补 CAS 原子比较更新与 8 线程并发递增不丢）
 - ~~MySQL 官方例子全 Engine 实测（本地探针）~~（2026-12-14，证据：`EmployeesFullProbe` 以官方 employees 最小子集为统一数据集，memory/file/h2/sqlite/duckdb/mariadb(200.200 Docker 3307)/postgresql(200.200 Docker 5432) 共 44/44 通过，`03-数据中心\文件表生产级验收\文件表生产级验收.md`「MySQL 官方例子全 Engine 实测」章节；8082/8848 管理台复验仍在 datapool 与前端包 §5）
+- ~~文件表多格式实测（8082 宿主侧）~~（2026-12-14，证据：8082 补 excel/dbf starter + javadbf 后六格式经五端点全通，id 90–95 均已删回读，`03-数据中心\文件表生产级验收\` 下 `formats-8082-output.txt` 与主报告格式矩阵；8848 后半程仍在前端包 §5）
 
 ## 5. 任务：进行中
 
 - 暂无
-- 文件表多格式实测（2026-12-14 开始；范围：`tsv/json/json5/xlsx/xls/dbf` 种子建源、探活、库表列、分页、只读/写拒绝 SQL、删源回读；阻塞：8082 间歇不可达）
+- MySQL 官方例子全 Engine 实测（管理台复验，2026-12-14 开始；范围：8082/8848 管理台对 employees 示例库的复验；本地探针已 44/44，管理台复验仍未实测）
 
 ## 6. 任务：未完成
 

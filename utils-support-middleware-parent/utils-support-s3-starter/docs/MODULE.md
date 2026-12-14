@@ -1,0 +1,40 @@
+模块：utils-support-s3-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-s3-starter｜构建：pom.xml｜最后更新：2026-12-14
+
+## 1. 模块说明
+
+- 一句话定位：S3 对象存储集成模块（官方 AWS SDK for Java S3，路径风格访问兼容 S3 协议端点），供需要对象存储的宿主按 SPI 名 `s3` 取用。
+- 依赖方向：上游依赖 `utils-support-common-starter`（FileStorage SPI 契约与存储抽象）、`com.amazonaws:aws-java-sdk-s3`（版本由根 POM dependencyManagement 单源托管）；下游为按需装配的宿主。
+- 边界：归属本模块的仅是 S3 客户端实现；存储契约、门面与其它存储实现（minio 等）不归本模块。
+- 装配入口：SPI 索引自动发现（`@Spi("s3")`，同包扫描）。
+- 协作契约（与相邻模块）：实现 `FileStorage` SPI（经 `AbstractFileStorage`），别名 `s3`；与 `utils-support-minio-starter` 独立共存，各注册各的 SPI 名。
+
+## 2. 功能矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| S3 对象存储（Put/Get/List/Exist/Delete） | 支持 | `com.chua.s3.support.storage.S3FileStorage`（本模块唯一实现类）；`mvn -o compile` 通过（2026-12-14） |
+
+## 3. SPI 支持矩阵
+
+| SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
+| --- | --- | --- | --- | --- | --- |
+| com.chua.common.support.storage.FileStorage | s3 | com.chua.s3.support.storage.S3FileStorage | utils-support-s3-starter | 支持 | `@Spi("s3")` 注解（S3FileStorage.java:56）；自身 SPI 索引缺失、同包扫描发现，待补索引并复跑探针后确认可达 |
+
+## 4. 任务：已完成
+
+- ~~恢复模块 POM 并通过编译与安装~~（2026-12-14，证据：`mvn -o -f utils-support-s3-starter/pom.xml install` BUILD SUCCESS，坐标 `com.chua:utils-support-s3-starter:4.0.0.51` 已入 `D:/maven-repo`）
+
+## 5. 任务：进行中
+
+- 暂无
+
+## 6. 任务：未完成
+
+- 补 `META-INF/extensions` SPI 索引并探针验证 `getExtension("s3")` 可取（原因：现仅靠同包扫描发现；前置：补索引文件后真连 S3 兼容端点冒烟）
+
+## 7. 上下文说明（大任务后必更新）
+
+- 关键类/入口：`S3FileStorage`（`@Spi("s3")`）
+- 当前有效口径：版本单源（aws-java-sdk-s3 由根 POM DM 托管，当前 1.12.797）；与 minio 实现完全独立不混用
+- 易踩坑：SPI 索引缺失时注册不保证可达，需补索引后以 `ServiceProvider.of(FileStorage.class).getExtension("s3")` 真实取用作判据，不能只看编译绿
+- 最近一次大任务结论：2026-12-14 恢复 POM（此前仅源码入库、无 pom 致 reactor 解析失败），编译与安装通过；真连端点未实测

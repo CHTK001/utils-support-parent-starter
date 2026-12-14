@@ -292,6 +292,39 @@ class EnvironmentPlaceholderPortalTest {
     }
 
     @Test
+    void customPrefixAndValueFunctionAndSingleUnresolvableParity() {
+        // 值内函数：手动属性值含 ${upper(...)}，单表达式与文本两路须同结论（expandValue/SVPR 值递归）
+        Map<String, Object> props = new java.util.HashMap<>();
+        props.put("app.name", "demo");
+        props.put("shout", "${upper(${app.name})}");
+        EnvironmentPlaceholderResolver chained = portal(new DefaultEnvironment(props));
+        assertEquals("DEMO", chained.resolvePlaceholder("shout"),
+                "裸键值内函数须在单表达式路径求值（expandValue→resolveText→resolveSingleInText）");
+        assertEquals("s=DEMO", chained.resolveText("s=${shout}"),
+                "值内函数须在文本路径求值（SVPR 对替换值递归）");
+
+        // 自定义前缀：单表达式入口剥前缀须认 support 配置（此前硬编码 ${ }）
+        EnvironmentPlaceholderResolver custom = portal(env());
+        custom.getSupport().setPlaceholderPrefix("${");
+        custom.getSupport().setPlaceholderSuffix("}");
+        assertEquals("9090", custom.resolvePlaceholder("${server.port:8080}"),
+                "默认前缀单表达式保持不变（回归锚）");
+
+        // 未解析三路口径：单表达式回 null、文本默认抛异常、忽略开启后保留原样
+        EnvironmentPlaceholderResolver fresh = portal(env());
+        assertNull(fresh.resolvePlaceholder("${totally.missing.key}"),
+                "单表达式未解析回 null（契约）");
+        assertThrows(IllegalArgumentException.class,
+                () -> fresh.resolveText("x=${totally.missing.key}"),
+                "文本默认未解析抛异常（SVPR 口径）");
+        fresh.getSupport().ignoreUnresolvable();
+        assertEquals("x=${totally.missing.key}", fresh.resolveText("x=${totally.missing.key}"),
+                "文本忽略开启后保留原样（已锁）");
+        assertNull(fresh.resolvePlaceholder("${totally.missing.key}"),
+                "忽略配置只影响文本扫描，不得改变单表达式回 null 契约");
+    }
+
+    @Test
     void nullInputsReturnNullAndMissingWithoutDefaultReturnsNull() {
         EnvironmentPlaceholderResolver resolver = portal(env());
         assertNull(resolver.resolvePlaceholder(null));

@@ -32,8 +32,9 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- 响应式引擎门户测试（ReactorEngineTest）：用真实 H2 内存库自证 JDBC 回退链路；
-             生产驱动仍由部署侧提供，本模块只在测试态携带 -->
+        <!-- 测试态 H2 驱动（ReactorEngineTest/DslManagerTest/Document*Test 等多处测试共用）：
+             生产驱动仍由部署侧提供，本模块只在测试态携带；方言经 SPI 按名取用，
+             不得反向依赖 utils-support-h2-starter（h2-starter 编译依赖本模块，互引成 reactor 环，2026-12-14 修复） -->
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
@@ -61,12 +62,6 @@
         <dependency>
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <!-- DDL 门户测试（DslManagerTest）：H2 方言实现类，测试态携带 -->
-        <dependency>
-            <groupId>com.chua</groupId>
-            <artifactId>utils-support-h2-starter</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

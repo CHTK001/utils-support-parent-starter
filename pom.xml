@@ -3270,7 +3270,6 @@
                                      用本地 reflect-config 补（见 native-metadata/） -->
                                 <configFiles combine.children="append">
                                     <configFile>${project.parent.basedir}/native-metadata</configFile>
-                                    <configFile>${project.parent.basedir}/native-metadata/validator-reflect-config.json</configFile>
                                 </configFiles>
                                 <!-- 元数据仓保持开启（Logback 等库靠它拿到 init 配置）；仓内无对应版本的库
                                      （hibernate-validator 9.1.5 只有 7.0.4 元数据）会错版套用并在分析期

@@ -16,9 +16,12 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
+        <!-- 编译期契约（Engine/Dialect 基类）：本模块源码直接引用，契约型依赖以 provided 声明（不传递给消费方）；
+             h2-starter 被 datasource-starter 测试直引时不得成环（2026-12-14 修复） -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasource-starter</artifactId>
+            <scope>provided</scope>
         </dependency>
         <!-- 正式嵌入式数据库适配：由具体应用选择并提供 H2 驱动版本 -->
         <dependency>
