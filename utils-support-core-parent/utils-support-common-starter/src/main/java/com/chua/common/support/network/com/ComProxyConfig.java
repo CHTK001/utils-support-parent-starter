@@ -49,6 +49,17 @@ public final class ComProxyConfig {
     public static final long CLIENT_TICKET_TTL_MS = 120_000L;
 
     /**
+     * 单 Client 出站队列帧数上限：慢客户端超限时丢弃最旧待发帧并计数，
+     * 不阻塞串口读泵与其他 Client（控制帧不进此队列）。
+     */
+    public static final int DEFAULT_CLIENT_QUEUE_FRAMES = 256;
+
+    /**
+     * 单 Client 出站队列字节上限（4 MiB）。
+     */
+    public static final int DEFAULT_CLIENT_QUEUE_BYTES = 4 * 1024 * 1024;
+
+    /**
      * Agent 接入路径前缀。
      */
     public static final String AGENT_PATH = "/agent";
@@ -82,6 +93,16 @@ public final class ComProxyConfig {
      * 节点标识（服务管理落库 id，票据签名用；独立构造时 0）。
      */
     private long nodeId = 0;
+
+    /**
+     * 单 Client 出站队列帧数上限（&lt;=0 回落默认）。
+     */
+    private int clientQueueFrames = DEFAULT_CLIENT_QUEUE_FRAMES;
+
+    /**
+     * 单 Client 出站队列字节上限（&lt;=0 回落默认）。
+     */
+    private int clientQueueBytes = DEFAULT_CLIENT_QUEUE_BYTES;
 
     /**
      * 创建配置构建器。
@@ -144,6 +165,24 @@ public final class ComProxyConfig {
      */
     public long getNodeId() {
         return nodeId;
+    }
+
+    /**
+     * 获取单 Client 出站队列帧数上限（已兜底）。
+     *
+     * @return 帧数上限
+     */
+    public int getClientQueueFrames() {
+        return clientQueueFrames > 0 ? clientQueueFrames : DEFAULT_CLIENT_QUEUE_FRAMES;
+    }
+
+    /**
+     * 获取单 Client 出站队列字节上限（已兜底）。
+     *
+     * @return 字节上限
+     */
+    public int getClientQueueBytes() {
+        return clientQueueBytes > 0 ? clientQueueBytes : DEFAULT_CLIENT_QUEUE_BYTES;
     }
 
     /**
@@ -245,6 +284,28 @@ public final class ComProxyConfig {
          */
         public Builder nodeId(long nodeId) {
             config.nodeId = nodeId;
+            return this;
+        }
+
+        /**
+         * 设置单 Client 出站队列帧数上限。
+         *
+         * @param clientQueueFrames 帧数上限
+         * @return 构建器
+         */
+        public Builder clientQueueFrames(int clientQueueFrames) {
+            config.clientQueueFrames = clientQueueFrames;
+            return this;
+        }
+
+        /**
+         * 设置单 Client 出站队列字节上限。
+         *
+         * @param clientQueueBytes 字节上限
+         * @return 构建器
+         */
+        public Builder clientQueueBytes(int clientQueueBytes) {
+            config.clientQueueBytes = clientQueueBytes;
             return this;
         }
 

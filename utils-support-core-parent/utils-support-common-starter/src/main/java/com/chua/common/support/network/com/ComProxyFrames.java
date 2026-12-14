@@ -452,6 +452,129 @@ public final class ComProxyFrames {
     }
 
     /**
+     * 有界出站队列（慢客户端背压，与 {@link HistoryRing} 同属串口帧缓冲）。
+     *
+     * <p>单连接一个写线程顺序落盘：读泵只入队不阻塞在 socket 上；队列超限时丢弃
+     * 最旧的二进制帧并计数，计数经 {@link #takeDropped()} 取走后由发送方补发
+     * {@code log missed}。文本控制帧走直写路径，不进队列丢弃。</p>
+     */
+    public static final class OutboundQueue {
+
+        /**
+         * 待发二进制帧（已拼好的完整 WS 帧）。
+         */
+        private final java.util.ArrayDeque<byte[]> frames = new java.util.ArrayDeque<>();
+
+        /**
+         * 队列内总字节。
+         */
+        private long queuedBytes;
+
+        /**
+         * 丢弃计数（清零后由发送方消费）。
+         */
+        private final AtomicLong dropped = new AtomicLong(0);
+
+        /**
+         * 帧数上限。
+         */
+        private final int maxFrames;
+
+        /**
+         * 字节上限。
+         */
+        private final int maxBytes;
+
+        /**
+         * 队列关闭标志。
+         */
+        private boolean closed;
+
+        /**
+         * 构造队列。
+         *
+         * @param maxFrames 帧数上限
+         * @param maxBytes 字节上限
+         */
+        public OutboundQueue(int maxFrames, int maxBytes) {
+            this.maxFrames = maxFrames > 0 ? maxFrames : ComProxyConfig.DEFAULT_CLIENT_QUEUE_FRAMES;
+            this.maxBytes = maxBytes > 0 ? maxBytes : ComProxyConfig.DEFAULT_CLIENT_QUEUE_BYTES;
+        }
+
+        /**
+         * 入队一帧二进制；超限丢最旧帧并计数，不阻塞调用方。
+         *
+         * @param frame 完整 WS 帧字节
+         * @return 入队返回 true；单帧本身超过字节上限直接丢弃返回 false
+         */
+        public synchronized boolean offer(byte[] frame) {
+            if (closed || frame == null || frame.length == 0) {
+                return false;
+            }
+            if (frame.length > maxBytes) {
+                dropped.incrementAndGet();
+                return false;
+            }
+            while (!frames.isEmpty()
+                    && (frames.size() + 1 > maxFrames || queuedBytes + frame.length > maxBytes)) {
+                byte[] oldest = frames.pollFirst();
+                queuedBytes -= oldest.length;
+                dropped.incrementAndGet();
+            }
+            frames.addLast(frame);
+            queuedBytes += frame.length;
+            notifyAll();
+            return true;
+        }
+
+        /**
+         * 取下一帧（阻塞到关闭或有帧）。
+         *
+         * @return 帧字节；队列已关且无帧时返回 null
+         * @throws InterruptedException 中断
+         */
+        public synchronized byte[] take() throws InterruptedException {
+            while (frames.isEmpty()) {
+                if (closed) {
+                    return null;
+                }
+                wait();
+            }
+            byte[] frame = frames.pollFirst();
+            queuedBytes -= frame.length;
+            return frame;
+        }
+
+        /**
+         * 取走并清零丢弃计数。
+         *
+         * @return 丢弃数
+         */
+        public long takeDropped() {
+            return dropped.getAndSet(0);
+        }
+
+        /**
+         * 当前队列帧数。
+         *
+         * @return 帧数
+         */
+        public synchronized int size() {
+            return frames.size();
+        }
+
+        /**
+         * 关闭队列（唤醒等待中的写线程）。
+         */
+        public synchronized void close() {
+            closed = true;
+            frames.clear();
+            queuedBytes = 0;
+            notifyAll();
+        }
+    }
+
+    /**
      * 出站 WebSocket 连接抽象：代理与 Agent 共用同一发送面。
      *
      * <p>服务端连接走原始帧写（见 {@code ComProxyServer.Conn}），
