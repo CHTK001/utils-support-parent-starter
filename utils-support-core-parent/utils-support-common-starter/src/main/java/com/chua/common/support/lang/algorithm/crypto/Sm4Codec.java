@@ -1,7 +1,7 @@
 // A20/A30/A31: 含算法名/提供者名等协议常量，属非业务魔法值场景。
 package com.chua.common.support.lang.algorithm.crypto;
 
-import com.chua.common.support.lang.algorithm.cipher.Sm4Cipher;
+import com.chua.common.support.lang.algorithm.cipher.Sm4SymmetricCipher;
 import com.chua.common.support.spi.annotations.Spi;
 
 import java.nio.charset.StandardCharsets;
@@ -75,8 +75,8 @@ public class Sm4Codec implements Codec {
      * @return SM4 实现
      * @throws IllegalStateException 缺少 BouncyCastle 提供者
      */
-    private Sm4Cipher sm4() {
-        Sm4Cipher cipher = Sm4Cipher.create(PROVIDER);
+    private Sm4SymmetricCipher sm4() {
+        Sm4SymmetricCipher cipher = Sm4SymmetricCipher.create(PROVIDER);
         if (cipher == null) {
             throw new IllegalStateException("SM4 需要 utils-support-jdk15on-starter 提供 "
                     + PROVIDER + " 实现");

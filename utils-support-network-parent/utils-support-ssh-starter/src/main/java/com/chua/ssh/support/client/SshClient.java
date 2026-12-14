@@ -87,6 +87,18 @@ public class SshClient implements AutoCloseable {
      * 已知主机密钥库路径
      */
     private final java.nio.file.Path knownHostsPath;
+    /**
+     * 认证类型（归一化大写；空表示连接时按凭据可用性推断，与既有行为一致）
+     */
+    private final String authType;
+    /**
+     * ssh-agent 套接字路径（仅 {@code SSH_AGENT} 用；空则读 {@code SSH_AUTH_SOCK}）
+     */
+    private final String agentSocket;
+    /**
+     * 本次连接实际使用的认证提供者（连接后供关闭收口用）
+     */
+    private SshAuthProvider appliedAuthProvider;
 
     /**
      * exec 通道打开超时（秒）
@@ -125,6 +137,8 @@ public class SshClient implements AutoCloseable {
         this.execTimeoutSeconds = b.execTimeoutSeconds;
         this.hostKeyPolicy = b.hostKeyPolicy;
         this.knownHostsPath = b.knownHostsPath;
+        this.authType = b.authType;
+        this.agentSocket = b.agentSocket;
     }
 
     // ==================== 工厂方法 ====================
@@ -169,53 +183,7 @@ public class SshClient implements AutoCloseable {
                     .verify(connectTimeout, TimeUnit.SECONDS)
                     .getSession();
 
-            if (password != null) {
-                session.addPasswordIdentity(password);
-            }
-            if (StringUtils.isNotEmpty(privateKeyPath)) {
-                var provider = new org.apache.sshd.common.keyprovider.FileKeyPairProvider(
-                        java.nio.file.Path.of(privateKeyPath));
-                int loaded = 0;
-                for (java.security.KeyPair kp : provider.loadKeys(session)) {
-                    session.addPublicKeyIdentity(kp);
-                    loaded++;
-                }
-                if (loaded == 0) {
-                    // 库层加载失败只打一条 WARN 便返回空集合，不显式抛错会退化成 "No more authentication methods available"
-                    throw new SshClientException("私钥无法加载: " + privateKeyPath
-                            + "（不支持的密钥类型、口令错误或缺少 eddsa 依赖）", null);
-                }
-            } else if (password == null) {
-                // 免密登录（NONE 认证）：未提供密码和私钥时，尝试加载默认身份文件走公钥认证。
-                // 目标主机 SSH 配置 PasswordAuthentication no 时，"none" 认证方法会被拒绝，
-                // 必须依赖 authorized_keys 中已配置的公钥授权。
-                String userHome = System.getProperty("user.home");
-                String[] defaultKeys = {".ssh/id_ed25519", ".ssh/id_rsa", ".ssh/id_ecdsa", ".ssh/id_dsa"};
-                boolean loadedAny = false;
-                for (String key : defaultKeys) {
-                    java.nio.file.Path keyPath = java.nio.file.Path.of(userHome, key);
-                    if (java.nio.file.Files.exists(keyPath)) {
-                        try {
-                            var provider = new org.apache.sshd.common.keyprovider.FileKeyPairProvider(keyPath);
-                            for (java.security.KeyPair kp : provider.loadKeys(session)) {
-                                session.addPublicKeyIdentity(kp);
-                                loadedAny = true;
-                                log.info("免密登录：加载默认身份文件 {}", keyPath);
-                                break;
-                            }
-                        } catch (Exception e) {
-                            // 跳过无法加载的密钥
-                        }
-                        if (loadedAny) {
-                            break;
-                        }
-                    }
-                }
-                if (!loadedAny) {
-                    log.warn("免密登录：未找到可用的默认 SSH 身份文件（{}），将尝试 none 认证",
-                            String.join(", ", defaultKeys));
-                }
-            }
+            applyAuthentication();
 
             session.auth().verify(sessionTimeout, TimeUnit.SECONDS);
             org.apache.sshd.core.CoreModuleProperties.HEARTBEAT_INTERVAL.set(session,
@@ -245,6 +213,71 @@ public class SshClient implements AutoCloseable {
     }
 
     /**
+     * 按认证类型经 SPI 挂载身份（门户 {@code SshAuthProvider}）。
+     *
+     * <p>类型显式给了就按名取实现（未命中明确报错，不静默回落）；类型为空时
+     * 按凭据可用性推断——有私钥走公钥、否则有口令走密码、都没有走免密。
+     * 公钥认证同时带口令时两个身份都挂（与 {@link SshSessions} 的落盘口径一致：
+     * 私钥口令在 {@code password} 字段、登录口令同传）。</p>
+     *
+     * @throws Exception SPI 取用/挂载失败
+     */
+    private void applyAuthentication() throws Exception {
+        SshAuthContext auth = new SshAuthContext(
+                authType, password, privateKeyPath, agentSocket);
+        String type = auth.normalizedType();
+        if (type.isEmpty()) {
+            type = StringUtils.isNotEmpty(privateKeyPath)
+                    ? SshAuthContext.TYPE_PUBLIC_KEY
+                    : password != null ? SshAuthContext.TYPE_PASSWORD : SshAuthContext.TYPE_NONE;
+            auth = auth.withType(type);
+        }
+        SshAuthProvider provider = resolveAuthProvider(type, auth);
+        appliedAuthProvider = provider;
+        provider.apply(session, auth);
+        if (SshAuthContext.TYPE_PUBLIC_KEY.equals(type) && password != null
+                && !sameAsKeyPassword(auth)) {
+            // 公钥 + 口令同传：口令身份一并挂上（历史双带口径）
+            session.addPasswordIdentity(password);
+        }
+    }
+
+    /**
+     * 判断口令是否就是私钥口令（{@link SshSessions} 落盘时二者同值传入，避免重复挂载）。
+     *
+     * @param auth 认证上下文
+     * @return 同值或无口令返回 true
+     */
+    private boolean sameAsKeyPassword(SshAuthContext auth) {
+        return password == null || password.equals(auth.password());
+    }
+
+    /**
+     * 按认证类型取 SPI 实现。
+     *
+     * @param type 归一化认证类型
+     * @param auth 认证上下文
+     * @return 认证提供者
+     * @throws SshClientException 未命中任何实现时抛出（不回落其它认证方式）
+     */
+    private SshAuthProvider resolveAuthProvider(String type, SshAuthContext auth) {
+        String spiName = switch (type) {
+            case SshAuthContext.TYPE_PASSWORD -> "password";
+            case SshAuthContext.TYPE_PUBLIC_KEY -> "public-key";
+            case SshAuthContext.TYPE_SSH_AGENT -> "ssh-agent";
+            case SshAuthContext.TYPE_NONE -> "none";
+            default -> type.toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+        };
+        SshAuthProvider provider = com.chua.common.support.spi.ServiceProvider
+                .of(SshAuthProvider.class).getExtension(spiName);
+        if (provider == null) {
+            throw new SshClientException("SSH 认证SPI未装配: " + spiName
+                    + "（认证类型 " + type + "；请确认已引入 utils-support-ssh-starter）", null);
+        }
+        return provider;
+    }
+
+    /**
      * 取异常链最内层的可读原因。
      *
      * <p>MINA 的认证失败逐层包装，最外层 message 往往为空或只有类名，可读信息在最里层。</p>
@@ -270,6 +303,14 @@ public class SshClient implements AutoCloseable {
     */
     public void disconnect() {
         try {
+            if (appliedAuthProvider != null && session != null) {
+                try {
+                    appliedAuthProvider.close(session);
+                } catch (Exception ignored) {
+                    // agent 句柄关闭失败不阻断断开收口
+                }
+                appliedAuthProvider = null;
+            }
             if (session != null) {
                 session.close();
             }
@@ -1403,6 +1444,14 @@ public class SshClient implements AutoCloseable {
          * 已知主机密钥库路径
          */
         private java.nio.file.Path knownHostsPath = HostKeyVerifiers.defaultKnownHostsPath();
+        /**
+         * 认证类型（PASSWORD / PUBLIC_KEY / SSH_AGENT / NONE；空则连接时推断）
+         */
+        private String authType;
+        /**
+         * ssh-agent 套接字路径（仅 SSH_AGENT 用）
+         */
+        private String agentSocket;
 
         /**
          * 设置主机密钥校验策略。
@@ -1469,6 +1518,24 @@ public class SshClient implements AutoCloseable {
         */
         public Builder privateKey(String path) {
             this.privateKeyPath = path;
+            return this;
+        }
+        /**
+         * AuthType（PASSWORD / PUBLIC_KEY / SSH_AGENT / NONE）
+         * @param t 字符串
+         * @return 返回值
+         */
+        public Builder authType(String t) {
+            this.authType = t;
+            return this;
+        }
+        /**
+         * AgentSocket（ssh-agent 套接字路径，空则读 SSH_AUTH_SOCK）
+         * @param p 路径
+         * @return 返回值
+         */
+        public Builder agentSocket(String p) {
+            this.agentSocket = p;
             return this;
         }
         /**

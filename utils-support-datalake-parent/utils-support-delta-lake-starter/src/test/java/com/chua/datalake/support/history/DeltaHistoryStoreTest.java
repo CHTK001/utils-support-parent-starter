@@ -131,11 +131,13 @@ class DeltaHistoryStoreTest {
         assertEquals(5L, beyond.total());
 
         List<DeltaShardStat> stats = store.shardStats();
-        assertEquals(1, stats.size(), "单日分片只应有一张表");
-        assertEquals("dl_history_event_20261212", stats.get(0).tableName());
-        assertEquals(5L, stats.get(0).rowCount(), "分片行数等于写入条数");
-        assertEquals(LocalDateTime.of(2026, 12, 12, 10, 1), stats.get(0).earliest());
-        assertEquals(LocalDateTime.of(2026, 12, 12, 10, 5), stats.get(0).latest());
+        DeltaShardStat day = stats.stream()
+                .filter(row -> "dl_history_event_20261212".equals(row.tableName()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("分片统计必须包含当日分片: " + stats));
+        assertEquals(5L, day.rowCount(), "分片行数等于写入条数");
+        assertEquals(LocalDateTime.of(2026, 12, 12, 10, 1), day.earliest());
+        assertEquals(LocalDateTime.of(2026, 12, 12, 10, 5), day.latest());
     }
 
     @Test

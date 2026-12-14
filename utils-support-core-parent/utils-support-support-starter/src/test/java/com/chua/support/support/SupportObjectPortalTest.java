@@ -283,7 +283,8 @@ class SupportObjectPortalTest {
         assertEquals(2, store.versions(OBJECT_ID).size());
         var rolled = store.rollback(OBJECT_ID, 1, 64);
         assertEquals(3, rolled.version());
-        assertEquals("hello-v1".length() > 0 ? rolled.sourceSha256() : "", rolled.sourceSha256());
+        assertEquals(store.manifest(OBJECT_ID, 1).sourceSha256(), rolled.sourceSha256());
+        assertEquals(sourceV1(), store.source(OBJECT_ID, 3));
         client.pollOnce();
         assertEquals("hello-v1", callGreet(client.get(OBJECT_ID)));
         assertEquals(3, client.currentVersion(OBJECT_ID));

@@ -1,7 +1,7 @@
 // A20/A30/A31: 含算法名等协议常量，属非业务魔法值场景。
 package com.chua.common.support.lang.algorithm.crypto;
 
-import com.chua.common.support.lang.algorithm.cipher.DesCipher;
+import com.chua.common.support.lang.algorithm.cipher.DesSymmetricCipher;
 import com.chua.common.support.spi.annotations.Spi;
 
 import java.nio.charset.StandardCharsets;
@@ -54,7 +54,7 @@ public class DesCodec implements Codec {
         if (data == null) {
             return null;
         }
-        byte[] cipherText = DesCipher.create(PROVIDER)
+        byte[] cipherText = DesSymmetricCipher.create(PROVIDER)
                 .encrypt(deriveKey(), data.getBytes(StandardCharsets.UTF_8));
         return Hex.encodeHexString(cipherText);
     }
@@ -64,7 +64,7 @@ public class DesCodec implements Codec {
         if (hex == null) {
             return null;
         }
-        byte[] plain = DesCipher.create(PROVIDER).decrypt(deriveKey(), Hex.decodeHex(hex));
+        byte[] plain = DesSymmetricCipher.create(PROVIDER).decrypt(deriveKey(), Hex.decodeHex(hex));
         return new String(plain, StandardCharsets.UTF_8);
     }
 

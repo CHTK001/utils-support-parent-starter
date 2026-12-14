@@ -758,7 +758,12 @@ public class ArmeriaHttpServer extends AbstractServer {
         }
 
         private static MultipartParser preferredParser() {
-            MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
+            MultipartParser parser = null;
+            try {
+                parser = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
+            } catch (Throwable ignored) {
+                // SPI 初始化缺类时不拖垮请求，走反射直构回退
+            }
             if (parser != null && !isFileUploadParser(parser)) {
                 return parser;
             }

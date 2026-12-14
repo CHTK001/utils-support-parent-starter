@@ -1,0 +1,4 @@
+password=com.chua.ssh.support.client.PasswordAuthProvider
+public-key=com.chua.ssh.support.client.PublicKeyAuthProvider
+ssh-agent=com.chua.ssh.support.client.SshAgentAuthProvider
+none=com.chua.ssh.support.client.NoneAuthProvider

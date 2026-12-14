@@ -26,7 +26,7 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- SSH 认证 SPI 与 ssh-agent 支持（2026-12-14 开始；下一步：新增 `SshAuthProvider` SPI 与 `SSH_AGENT` 门户调用、恢复 `SshSessions` 源码并接线后编译与探针复验）
 
 ## 6. 任务：未完成
 

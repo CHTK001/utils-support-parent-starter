@@ -1,0 +1,2 @@
+ed25519=com.chua.common.support.lang.algorithm.cipher.JdkEd25519KeySupport
+rsa=com.chua.common.support.lang.algorithm.cipher.JdkRsaKeySupport

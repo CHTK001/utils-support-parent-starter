@@ -22,12 +22,11 @@
 
 ## 4. 任务：已完成
 
-- 暂无
+- ~~Armeria 请求表单/文件不可变副本缓存与 multipart 解析回退~~（2026-12-14，证据：ArmeriaQuarkusFormFilesProbe armeria failed=0，cov-run-armeria.out.log: PASS form-cache/upload-cache/form-empty）。
 
 ## 5. 任务：进行中
 
-- P3C 单文件深度审查修复 ArmeriaHttpServer 裸构造器实例化改 ReflectUtils 门户（2026-12-14；下一步：模块编译 + 编码复核）
-- P3C 逐文件深度审查续跑（2026-12-14；基线 temp/p3c-deep.json，逐文件分类真违规并修复）
+- P3C 逐文件深度审查续跑（2026-12-14；基线 temp/p3c-deep.json：ArmeriaHttpServer 裸构造器实例化已改 ReflectUtils 门户（772 行，保留 catch 降级语义），待模块编译输出回填；其余按真违规逐文件分类后修复）
 
 ## 6. 任务：未完成
 

@@ -31,7 +31,7 @@ import java.util.Objects;
  *
  * @author CH
  * @since 4.0.0.42
- * @see HpkeCipher
+ * @see HpkeHybridCipher
  * @see CipherFlow
  */
 public final class HpkeFlow {
@@ -39,7 +39,7 @@ public final class HpkeFlow {
     /**
      * 底层 HPKE 原语实例
      */
-    private final HpkeCipher cipher;
+    private final HpkeHybridCipher cipher;
     /**
      * 接收方公钥（发送方路径）
      */
@@ -65,7 +65,7 @@ public final class HpkeFlow {
      * 构造函数，传入底层原语
      * @param cipher 方法入参 cipher
      */
-    private HpkeFlow(HpkeCipher cipher) {
+    private HpkeFlow(HpkeHybridCipher cipher) {
         this.cipher = cipher;
     }
 
@@ -85,7 +85,7 @@ public final class HpkeFlow {
      * @return 门面实例
      */
     public static HpkeFlow of(String provider) {
-        return new HpkeFlow(HpkeCipher.create(provider));
+        return new HpkeFlow(HpkeHybridCipher.create(provider));
     }
 
     /**
@@ -94,7 +94,7 @@ public final class HpkeFlow {
      * @param cipher 底层原语，不能为 null
      * @return 门面实例
      */
-    public static HpkeFlow of(HpkeCipher cipher) {
+    public static HpkeFlow of(HpkeHybridCipher cipher) {
         Objects.requireNonNull(cipher, "cipher 不能为 null");
         return new HpkeFlow(cipher);
     }
@@ -198,9 +198,9 @@ public final class HpkeFlow {
     /**
      * 获取底层原语实例。
      *
-     * @return 底层 {@link HpkeCipher}
+     * @return 底层 {@link HpkeHybridCipher}
      */
-    public HpkeCipher cipher() {
+    public HpkeHybridCipher cipher() {
         return cipher;
     }
 

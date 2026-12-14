@@ -19,7 +19,9 @@
 | 管线配置版本追加不覆盖 | 支持 | `DeltaHistoryStoreTest#configVersionsAppendWithoutOverwrite` |
 | 跨天分片开放区间读 | 支持 | `DeltaHistoryStoreTest#openRangeReadsAcrossDayShardsAfterRollover`；Engine `readShards` 开放端扫已存分片 |
 | HTTP 端点与前端历史页 | 降级 | 端点 `/v2/delta-history/**` 已上线 194；前端历史页已登录态激活并回读总览（2026-12-14 截图 `07-数据历史.png`），表格行渲染未实测（动态模块加载失败，见验收报告 §8.2） |
-| 分页/导出 | 不支持 | `readRange` 全量回内存再截断，无游标分页与导出接口（原因：首版只做正确性，未做规模化读） |
+| 分页区间读（`/range-page`） | 支持 | `DeltaHistoryStoreTest#rangePageAndShardStats`（2026-12-14，5/5）；Spring 控制器 `rangePage` 透传分页参数 |
+| 区间 CSV 导出（`/export`） | 支持 | `DeltaHistoryController#exportCsv`（与区间读同窗、BOM 头）；前端 `deltaExportCsvBlob` 带令牌取 blob |
+| 分片盘点（`/shards`） | 支持 | `DeltaHistoryStoreTest#rangePageAndShardStats` 校验当日分片行数与时刻跨度；控制器 `shards` 只读 |
 
 ## 3. SPI 支持矩阵
 
@@ -33,16 +35,16 @@
 
 - ~~deltaLake 四层落地（Engine 分片 + utils SPI 门户 + Spring 端点 + 数据湖集成）~~（2026-12-12，证据：194 18196 接口/回放实测；验收报告《数据湖四页面验收》§8）
 - ~~按时刻时间旅行恒空修复（Engine 开放区间扫已存分片）~~（2026-12-13，证据：`DeltaHistoryStoreTest` 4/4；194 `as-of-time` 回 seq 1）
+- ~~历史分页/导出 + 分片可观测（SPI `readRangePage`/`shardStats` + Spring `/range-page`、`/export`、`/shards`）~~（2026-12-14，证据：`DeltaHistoryStoreTest` 5/5；Spring delta/datalake 编译通过；前端历史页已接分页/导出/分片展示）
 
 ## 5. 任务：进行中
 
 - 数据历史页生产级浏览器验收（2026-12-13 开始，阻塞：8848 dev 页在 Obscura 下未完成挂载、表格动态模块加载失败；下一步：8082 就绪且模块稳定窗口复跑 `temp/dl-ui/history-prod4.mjs` 补行断言）
-- 增强：历史分页/导出 + 分片可观测（2026-12-14 开始，下一步：SPI 加分页与分片统计门户方法并回写矩阵，阻塞：无）
 
 ## 6. 任务：未完成
 
 - 历史页表格行浏览器断言（原因：动态模块 `ReTable.vue` 加载失败致行未渲染；前置：8848 稳定窗口或 preview 同命令起停后复跑）
-- 分页/游标与导出（原因：首版 `readRange` 全量内存收口；前置：Engine keyset 分页下推与导出端点）
+- 分页下推优化（原因：当前分页为门户内存截断，大区间仍全量读；前置：Engine keyset 分页下推与导出流式写）
 
 ## 7. 上下文说明（大任务后必更新）
 

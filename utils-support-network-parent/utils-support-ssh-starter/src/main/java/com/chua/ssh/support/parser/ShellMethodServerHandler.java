@@ -110,12 +110,12 @@ public class ShellMethodServerHandler implements HttpDefaultServerHandler {
 
         if (paramTypes.length == 1 && paramTypes[0] == String[].class) {
             result = ReflectUtils.invoke(bean, method.getName(), method.getReturnType(), new Class[]{String[].class},
-                    args);
+                    new Object[]{args});
         } else if (paramTypes.length == 0) {
             result = ReflectUtils.invoke(bean, method.getName(), method.getReturnType());
         } else {
             result = ReflectUtils.invoke(bean, method.getName(), method.getReturnType(), new Class[]{String[].class},
-                    args);
+                    new Object[]{args});
         }
 
         if (result != null) {

@@ -1,0 +1,2 @@
+jdk=com.chua.common.support.lang.algorithm.cipher.JdkEd25519SignatureCipher
+default=com.chua.common.support.lang.algorithm.cipher.JdkEd25519SignatureCipher

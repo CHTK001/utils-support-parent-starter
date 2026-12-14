@@ -2,6 +2,8 @@ package com.chua.modbus.support.server;
 
 import com.chua.common.support.network.server.ServerSetting;
 import com.chua.common.support.spi.annotations.Spi;
+import com.chua.common.support.spi.annotations.SpiDescribe;
+import com.chua.common.support.spi.annotations.SpiParam;
 import com.chua.modbus.support.ModbusSetting;
 import com.ghgande.j2mod.modbus.slave.ModbusSlave;
 import com.ghgande.j2mod.modbus.slave.ModbusSlaveFactory;
@@ -25,6 +27,11 @@ import java.net.InetAddress;
  * @since 4.0.0.50
  */
 @Spi({"modbus", "modbus-tcp"})
+@SpiDescribe(value = "Modbus TCP 从站", desc = "Modbus TCP 从站（标准端口 502）：从站地址 0-255，连接线程数需在启动前设置",
+        optional = {
+                @SpiParam(value = "unitId", defaultValue = "1", desc = "从站地址（0-255）", type = "number"),
+                @SpiParam(value = "poolSize", defaultValue = "8", desc = "连接处理线程数（最小 1）", type = "number")
+        })
 public class ModbusTcpServer extends AbstractModbusSlaveServer {
 
     /**

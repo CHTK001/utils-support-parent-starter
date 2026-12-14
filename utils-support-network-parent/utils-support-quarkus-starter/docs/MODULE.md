@@ -22,7 +22,7 @@
 
 ## 4. 任务：已完成
 
-- 暂无
+- ~~Quarkus 请求表单/文件不可变副本缓存~~（2026-12-14，证据：ArmeriaQuarkusFormFilesProbe quarkus failed=0，cov-run-quarkus.out.log: PASS form-cache/upload-cache/form-empty）。
 
 ## 5. 任务：进行中
 

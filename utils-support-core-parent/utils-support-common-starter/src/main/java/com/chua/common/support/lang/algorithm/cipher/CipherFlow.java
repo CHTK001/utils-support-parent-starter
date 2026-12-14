@@ -1,12 +1,15 @@
 package com.chua.common.support.lang.algorithm.cipher;
-import com.chua.common.support.utils.StringUtils;
 
+import com.chua.common.support.utils.StringUtils;
 
 /**
  * 加解密算法统一门面，支持链式调用。
  *
  * <p>遵循项目 {@code XxxFlow} 家风，作为<b>所有加解密算法的统一入口</b>：按算法名绑定，
- * 再按提供者经 SPI 解析实现（JDK 内置实现别名 {@code jdk}，BouncyCastle 别名 {@code bc}）。</p>
+ * 再按提供者经 SPI 解析实现（JDK 内置实现别名 {@code jdk}，BouncyCastle 别名 {@code bc}）。
+ * 本门面只做「算法名 → 三级接口」的解析与链式配置，不承载算法本身；
+ * 公私钥派生/导入导出/PEM 转换按算法名直接取对应二级接口
+ * （{@link PublicKeyDeriver#create(String)} 等），不在本门面里转发。</p>
  *
  * <h2>使用示例</h2>
  * <pre>{@code
@@ -16,6 +19,10 @@ import com.chua.common.support.utils.StringUtils;
  *
  * // 具体算法直接链式（按算法名解析出对应类型）
  * byte[] rsaCt = CipherFlow.of("rsa").rsa().encrypt(publicKey, data);
+ *
+ * // Ed25519 签名验签（仅签名，不能加解密）
+ * byte[] sig = CipherFlow.of("ed25519").ed25519().sign(privateKey, data);
+ * boolean ok = CipherFlow.of("ed25519").ed25519().verify(publicKey, data, sig);
  *
  * // HPKE 混合加密（委托 HpkeFlow 门面）
  * HpkeFlow hpke = CipherFlow.of("hpke").hpkeFlow();
@@ -39,9 +46,16 @@ public final class CipherFlow {
     private static final String JDK_PROVIDER = "jdk";
 
     /**
+     * ED25519 提供者：JDK 原生签名；BC 提供者经 {@link Ed25519SignatureCipher} 的
+     * {@code bc} 别名在 jdk15on 模块登记时可用，未登记则显式失败。
+     */
+    private static final String ED25519_PROVIDER = "jdk";
+
+    /**
      * 算法名
      */
     private String algorithm;
+
     /**
      * 提供者名称，默认 "bc"
      */
@@ -60,7 +74,7 @@ public final class CipherFlow {
     /**
      * 按算法名创建门面（默认提供者 "bc"）。
      *
-     * @param algorithm 算法名，如 "sm2"、"sm4"、"aes"、"hpke"
+     * @param algorithm 算法名，如 "sm2"、"sm4"、"aes"、"hpke"、"ed25519"
      * @return 门面实例
      */
     public static CipherFlow of(String algorithm) {
@@ -129,6 +143,10 @@ public final class CipherFlow {
     /**
      * 按绑定的算法名解析出对应 {@link Cipher} 实现（统一入口）。
      *
+     * <p>{@code ed25519} 在此解析为 {@link Ed25519SignatureCipher}；
+     * {@code sm2} / {@code rsa} 的解析结果同时实现 {@link AsymmetricCipher}
+     * 与 {@link SignatureCipher}，调用方按窄类型使用。</p>
+     *
      * @return 对应的 Cipher 实现
      * @throws IllegalArgumentException 未知算法名时
      */
@@ -142,6 +160,7 @@ public final class CipherFlow {
             case "sm4" -> sm4();
             case "ecies" -> ecies();
             case "hpke" -> hpke();
+            case "ed25519" -> ed25519();
             case "twofish" -> twofish();
             case "noekeon" -> noekeon();
             case "desede", "3des" -> desede();
@@ -151,82 +170,108 @@ public final class CipherFlow {
 
     /**
      * AES（JDK 内置实现，经 SPI 解析）
-     * @return AesCipher 对象
+     * @return AesSymmetricCipher 对象
      */
-    public AesCipher aes() {
-        return AesCipher.create(JDK_PROVIDER);
+    public AesSymmetricCipher aes() {
+        return AesSymmetricCipher.create(JDK_PROVIDER);
     }
 
     /**
      * DES（JDK 内置实现，经 SPI 解析）
-     * @return DesCipher 对象
+     * @return DesSymmetricCipher 对象
      */
-    public DesCipher des() {
-        return DesCipher.create(JDK_PROVIDER);
+    public DesSymmetricCipher des() {
+        return DesSymmetricCipher.create(JDK_PROVIDER);
     }
 
     /**
      * RSA 非对称加解密 / 签名验签
-     * @return RsaCipher 对象
+     * @return RsaAsymmetricCipher 对象
      */
-    public RsaCipher rsa() {
-        return RsaCipher.create(provider);
+    public RsaAsymmetricCipher rsa() {
+        return RsaAsymmetricCipher.create(provider);
     }
 
     /**
      * SM2 非对称加解密 / 签名验签
-     * @return Sm2Cipher 对象
+     * @return Sm2AsymmetricCipher 对象
      */
-    public Sm2Cipher sm2() {
-        return Sm2Cipher.create(provider);
+    public Sm2AsymmetricCipher sm2() {
+        return Sm2AsymmetricCipher.create(provider);
     }
 
     /**
      * SM4 对称加解密
-     * @return Sm4Cipher 对象
+     * @return Sm4SymmetricCipher 对象
      */
-    public Sm4Cipher sm4() {
-        return Sm4Cipher.create(provider);
+    public Sm4SymmetricCipher sm4() {
+        return Sm4SymmetricCipher.create(provider);
     }
 
     /**
      * ECIES 椭圆曲线集成加密
-     * @return EciesCipher 对象
+     * @return EciesHybridCipher 对象
      */
-    public EciesCipher ecies() {
-        return EciesCipher.create(provider);
+    public EciesHybridCipher ecies() {
+        return EciesHybridCipher.create(provider);
     }
 
     /**
      * HPKE（RFC 9180）混合公钥加密
-     * @return HpkeCipher 对象
+     * @return HpkeHybridCipher 对象
      */
-    public HpkeCipher hpke() {
-        return HpkeCipher.create(provider);
+    public HpkeHybridCipher hpke() {
+        return HpkeHybridCipher.create(provider);
+    }
+
+    /**
+     * Ed25519 签名验签（仅签名，不能加解密）
+     *
+     * <p>默认提供者优先取门面已绑定的 provider；未显式切换时门面默认
+     * provider 为 {@code bc}，而 Ed25519 的 BC 实现在 jdk15on 模块登记
+     * {@code bc} 别名后同样可用。未登记 BC 别名时请显式
+     * {@code .provider("jdk")}，取不到会显式失败，不静默回落别的算法。</p>
+     *
+     * @return Ed25519SignatureCipher 对象
+     */
+    public Ed25519SignatureCipher ed25519() {
+        // 门面默认 provider 是 bc；Ed25519 的 JDK 实现只登记 jdk/default。
+        // 若调用方未显式切换 provider 且 bc 别名未登记，create 会返回 null
+        // 或抛扩展未找到——此处保持显式失败语义，不猜测回落。
+        return Ed25519SignatureCipher.create(provider);
+    }
+
+    /**
+     * JDK Ed25519 签名验签（显式 JDK 提供者）。
+     *
+     * @return Ed25519SignatureCipher 对象
+     */
+    public Ed25519SignatureCipher ed25519Jdk() {
+        return Ed25519SignatureCipher.create(ED25519_PROVIDER);
     }
 
     /**
      * Twofish 对称加解密
-     * @return TwofishCipher 对象
+     * @return TwofishSymmetricCipher 对象
      */
-    public TwofishCipher twofish() {
-        return TwofishCipher.create(provider);
+    public TwofishSymmetricCipher twofish() {
+        return TwofishSymmetricCipher.create(provider);
     }
 
     /**
      * Noekeon 对称加解密
-     * @return NoekeonCipher 对象
+     * @return NoekeonSymmetricCipher 对象
      */
-    public NoekeonCipher noekeon() {
-        return NoekeonCipher.create(provider);
+    public NoekeonSymmetricCipher noekeon() {
+        return NoekeonSymmetricCipher.create(provider);
     }
 
     /**
      * 3DES 对称加解密
-     * @return DesedeCipher 对象
+     * @return DesedeSymmetricCipher 对象
      */
-    public DesedeCipher desede() {
-        return DesedeCipher.create(provider);
+    public DesedeSymmetricCipher desede() {
+        return DesedeSymmetricCipher.create(provider);
     }
 
     /**

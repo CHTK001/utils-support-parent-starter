@@ -2,6 +2,8 @@ package com.chua.modbus.support.server;
 
 import com.chua.common.support.network.server.ServerSetting;
 import com.chua.common.support.spi.annotations.Spi;
+import com.chua.common.support.spi.annotations.SpiDescribe;
+import com.chua.common.support.spi.annotations.SpiParam;
 import com.chua.modbus.support.ModbusSetting;
 import com.ghgande.j2mod.modbus.slave.ModbusSlave;
 import com.ghgande.j2mod.modbus.slave.ModbusSlaveFactory;
@@ -26,6 +28,10 @@ import java.net.InetAddress;
  * @since 4.0.0.50
  */
 @Spi({"modbus-udp", "udp"})
+@SpiDescribe(value = "Modbus UDP 从站", desc = "Modbus UDP 从站（标准端口 502）：单线程收发，适合局域网采集；从站地址 0-255",
+        optional = {
+                @SpiParam(value = "unitId", defaultValue = "1", desc = "从站地址（0-255）", type = "number")
+        })
 public class ModbusUdpServer extends AbstractModbusSlaveServer {
 
     /**

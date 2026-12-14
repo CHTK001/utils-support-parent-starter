@@ -21,6 +21,7 @@
 | 未注册分表规则回退单表、缺分片列拒绝、未实现引擎注册拒绝 | 支持 | `EngineShardAndMultiDataSourceTest#ensureShardTablesAndFallbacks` + `#unsupportedEngineDeclaresNoSharding` |
 | 多数据源下分表隔离（命名库互不可见） | 支持 | `EngineShardAndMultiDataSourceTest#shardingAcrossNamedDataSourcesIsolated` |
 | ShardingSphere 复合分库分表运行时 | 不支持 | 属 spring 层运行时管理（`ShardingRuleManager`），非本模块 `Engine` 契约 |
+| 真实数据库（MariaDB 11 @ 192.168.200.200 Docker）分表/命名隔离 | 支持 | `EngineRealDbProbeTest` 2/2（3307/3308 双容器、MySQL Connector）；并发探针 `ConcurrentProbe` 200 行无丢失、双库 8/8 不串库；验后容器已删（2026-12-14） |
 | 全仓引擎 SQL 能力电池 | 未实测 | `src/acceptance/harness` 历史探针，本次未复跑 |
 
 ## 3. SPI 支持矩阵
@@ -34,6 +35,8 @@
 ## 4. 任务：已完成
 
 - ~~Engine 分表/分库/多数据源验收~~（2026-12-14，证据：`EngineShardAndMultiDataSourceTest` 7/7 本机 H2 全过；修复负数片号 `num_event_-1` 非法物理名与未实现引擎注册放行）
+- ~~Engine 真实数据库复验（200.200 Docker MariaDB 11）~~（2026-12-14，证据：`EngineRealDbProbeTest` 2/2 双容器真实链路；并发探针 200 行分表写入 + 双库交叉读写无串库；全局/项目规则已改至 200.200 Docker）
+- ~~文件表生产级验收收口清理~~（2026-12-14，证据：后端链路 15/15 与浏览器 `20-`~`50-` 真点通过见 `03-数据中心\文件表生产级验收\文件表生产级验收.md`；本轮 `filetable-prod-users` id=82 已真实删除并回读不存在、台账 14→13）
 
 ## 5. 任务：进行中
 
