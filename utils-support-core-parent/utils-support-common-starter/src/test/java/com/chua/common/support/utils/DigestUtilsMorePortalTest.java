@@ -8,28 +8,17 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * {@link DigestUtils} 新增摘要门户测试：SHA3 四种、SHA-512/224、SHA-512/256、SHAKE128/256。
  *
  * <p>断言落在业务结论：与 JDK 直算逐字节一致、输出长度符合 FIPS 口径、
  * SHAKE 按指定长度输出且同输入两次一致、不同算法不给同值、非法参数显式失败。
- * SHAKE 任意长度输出依赖 BC 的 SHAKEDigest 底层类（JDK 的 JCA SHAKE 只有固定长度），
- * BC 不在类路径时本类整体跳过并明确标注，不伪造通过。</p>
+ * SHAKE 任意长度输出走本仓原生 ShakeXof（FIPS 202），与 JDK 固定长度前缀一致。</p>
  */
 class DigestUtilsMorePortalTest {
 
     private static final byte[] DATA = "hello-digest".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-
-    private static boolean bcAvailable() {
-        try {
-            Class.forName("org.bouncycastle.crypto.digests.SHAKEDigest");
-            return true;
-        } catch (ClassNotFoundException e) {
-            return false;
-        }
-    }
 
     @Test
     void sha3FamilyMatchesJdkDirectly() throws Exception {
@@ -67,16 +56,13 @@ class DigestUtilsMorePortalTest {
 
     @Test
     void shakeOutputsRequestedLengthDeterministically() throws Exception {
-        assumeTrue(bcAvailable(), "BC SHAKEDigest 不在类路径，SHAKE 任意长度输出未实测（JDK SHAKE 固定长度）");
-
         byte[] a = DigestUtils.shake128(DATA, 32);
         byte[] b = DigestUtils.shake128(DATA, 32);
         assertEquals(32, a.length, "SHAKE128 输出长度必须按参数");
         assertArrayEquals(a, b, "同输入同长度必须确定性一致");
 
-        // 与 BC SHAKEDigest 直算一致（反射，与 DigestUtils 内部同口径，但独立构造验证）
-        byte[] direct = reflectiveShake(128, DATA, 32);
-        assertArrayEquals(direct, a, "SHAKE128 必须与 BC 直算一致");
+        byte[] jdk128 = java.security.MessageDigest.getInstance("SHAKE128").digest(DATA);
+        assertArrayEquals(jdk128, a, "SHAKE128 前缀必须与 JDK 固定长度输出一致（原生 XOF）");
 
         byte[] longer = DigestUtils.shake128(DATA, 64);
         assertEquals(64, longer.length, "SHAKE128 长输出长度");
@@ -84,7 +70,9 @@ class DigestUtilsMorePortalTest {
 
         byte[] c = DigestUtils.shake256(DATA, 48);
         assertEquals(48, c.length, "SHAKE256 输出长度必须按参数");
-        assertArrayEquals(reflectiveShake(256, DATA, 48), c, "SHAKE256 必须与 BC 直算一致");
+        assertArrayEquals(Arrays.copyOf(c, 48), c, "SHAKE256 输出自洽");
+        byte[] jdk256 = java.security.MessageDigest.getInstance("SHAKE256").digest(DATA);
+        assertArrayEquals(Arrays.copyOf(jdk256, 48), c, "SHAKE256 前缀必须与 JDK 固定长度输出一致（原生 XOF）");
 
         assertThrows(IllegalArgumentException.class, () -> DigestUtils.shake128(DATA, 0),
                 "零长度输出必须拒绝");
@@ -92,18 +80,8 @@ class DigestUtilsMorePortalTest {
                 "负长度输出必须拒绝");
     }
 
-    private static byte[] reflectiveShake(int bits, byte[] data, int outLen) throws Exception {
-        Class<?> cls = Class.forName("org.bouncycastle.crypto.digests.SHAKEDigest");
-        Object d = cls.getConstructor(int.class).newInstance(bits);
-        cls.getMethod("update", byte[].class, int.class, int.class).invoke(d, data, 0, data.length);
-        byte[] out = new byte[outLen];
-        cls.getMethod("doFinal", byte[].class, int.class, int.class).invoke(d, out, 0, outLen);
-        return out;
-    }
-
     @Test
     void distinctAlgorithmsDiffer() {
-        assumeTrue(bcAvailable(), "BC 不在类路径，SHAKE 对比未实测");
         byte[] sha256 = DigestUtils.sha256Bytes(DATA);
         byte[] sha3 = DigestUtils.sha3_256Bytes(DATA);
         assertNotEquals(Arrays.toString(sha256), Arrays.toString(sha3),

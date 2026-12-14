@@ -182,19 +182,21 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
     }
 
     /**
-     * 对命中字符串值做递归 {@code ${}} 展开。
+     * 对命中字符串值做递归占位符展开（前缀取 support 配置，默认 {@code ${}}）。
      *
      * <p>手动属性值（如 {@code hello-${app.name}}）在 {@link DefaultEnvironment}
      * 里不展开（只展开配置源值），裸键查到的是含占位符的原文。此处逐轮展开：
      * 每轮把值当文本交 {@link #resolveText(String)}（函数/嵌套/循环检测齐全）；
      * 环引用时 {@code StringValuePropertyResolver} 抛
-     * {@code IllegalArgumentException} 并向外冒泡——响亮失败优于静默残留。</p>
+     * {@code IllegalArgumentException} 并向外冒泡——响亮失败优于静默残留。
+     * 自定义前后缀（如 {@code [[ ]]}) 时同样按配置前缀判定，不得硬编码 {@code ${}}。</p>
      *
      * @param value 环境命中值，可为 null
      * @return 展开后的值；无占位符原样返回
      */
     private String expandValue(String value) {
-        if (value == null || !value.contains("${")) {
+        String prefix = support.getPlaceholderPrefix();
+        if (value == null || prefix == null || prefix.isEmpty() || !value.contains(prefix)) {
             return value;
         }
         int depth = EXPANSION_DEPTH.get();
@@ -206,7 +208,7 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
             String current = value;
             for (int round = 0; round < MAX_VALUE_EXPANSION_DEPTH; round++) {
                 String next = resolveText(current);
-                if (next == null || next.equals(current) || !next.contains("${")) {
+                if (next == null || next.equals(current) || !next.contains(prefix)) {
                     return next;
                 }
                 current = next;

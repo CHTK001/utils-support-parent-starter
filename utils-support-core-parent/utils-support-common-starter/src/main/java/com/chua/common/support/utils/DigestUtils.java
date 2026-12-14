@@ -906,8 +906,8 @@ public class DigestUtils {
      * 计算字节数组的 SHAKE128 扩展输出（返回字节数组）。
      *
      * <p>SHAKE 是可扩展输出函数，输出长度调用时指定，与固定长度摘要不同：
-     * JDK/BC 的 JCA SHAKE 都只有固定长度，本方法经反射走 BC {@code SHAKEDigest}
-     * 的 {@code doFinal(out,off,len)} 取任意长度；BC 不在类路径时显式失败。</p>
+     * JDK 的 JCA SHAKE 只有固定长度，本方法走本仓原生
+     * {@code ShakeXof}（FIPS 202 Keccak-f1600）取任意长度，不依赖 BouncyCastle。</p>
      *
      * @param content      待计算的字节数组
      * @param outputLength 输出字节数，必须为正数
@@ -942,26 +942,11 @@ public class DigestUtils {
         if (outputLength <= 0) {
             throw new IllegalArgumentException("SHAKE 输出长度必须为正数");
         }
-        // JDK/BC 的 JCA SHAKE 只有固定长度（SHAKE128→32、SHAKE256→64）且无长度设置 API，
-        // 任意长度扩展输出只能走 BC SHAKEDigest 底层类（反射调用，不直依赖 bcprov）；
-        // BC 不在类路径时显式失败，不静默截断成固定长度冒充任意长度。
-        int bits = SHAKE_128.equals(algorithm) ? 128 : 256;
-        try {
-            Class<?> shakeClass = Class.forName("org.bouncycastle.crypto.digests.SHAKEDigest");
-            Object digest = shakeClass.getConstructor(int.class).newInstance(bits);
-            shakeClass.getMethod("update", byte[].class, int.class, int.class)
-                    .invoke(digest, content, 0, content.length);
-            byte[] out = new byte[outputLength];
-            shakeClass.getMethod("doFinal", byte[].class, int.class, int.class)
-                    .invoke(digest, out, 0, outputLength);
-            return out;
-        } catch (ClassNotFoundException e) {
-            throw new IllegalStateException(
-                    "SHAKE 任意长度输出需要 BouncyCastle 的 SHAKEDigest（JDK SHAKE 固定长度），"
-                            + "请引入 utils-support-jdk15on-starter 或 bcprov 依赖", e);
-        } catch (Exception e) {
-            throw new IllegalStateException("SHAKE 扩展输出失败（" + algorithm + "）", e);
+        if (content == null) {
+            throw new IllegalArgumentException("SHAKE 输入不能为空");
         }
+        int bits = SHAKE_128.equals(algorithm) ? 128 : 256;
+        return com.chua.common.support.lang.algorithm.cipher.ShakeXofAccess.shake(content, bits, outputLength);
     }
 
     // ==================== HMAC-SHA256 算法 ====================

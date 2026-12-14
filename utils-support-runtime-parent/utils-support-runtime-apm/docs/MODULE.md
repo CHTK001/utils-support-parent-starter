@@ -24,6 +24,7 @@
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~P3C 逐文件深度审查分类 APM 日志拼接命中~~（2026-12-14，证据：`ApmStorageClassLoader`/`StorageManager` 为 `lombok.extern.java.Log` 的 JUL 日志、`SqliteStorage` 注释明示用 `@Log` 而非 `@Slf4j`，字符串拼接属 JUL 口径非 slf4j 占位符误用，保持不改；见全仓 P3C 报告五次增量）
 
 ## 5. 任务：进行中
 

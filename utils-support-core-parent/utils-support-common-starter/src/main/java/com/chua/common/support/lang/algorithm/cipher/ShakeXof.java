@@ -1,7 +1,5 @@
 package com.chua.common.support.lang.algorithm.cipher;
 
-import java.util.Arrays;
-
 /**
  * SHAKE128/SHAKE256 可扩展输出的原生实现（FIPS 202，Keccak-f[1600]）。
  *
@@ -16,18 +14,13 @@ import java.util.Arrays;
  */
 final class ShakeXof {
 
-    private static final int[] ROUND_CONSTANTS_HI = {
-            0x00000001, 0x00008082, 0x0000808A, 0x80008000, 0x0000808B, 0x80000001,
-            0x80008081, 0x00008009, 0x0000008A, 0x00000088, 0x80008009, 0x8000000A,
-            0x8000808B, 0x0000008B, 0x00008089, 0x00008003, 0x00008002, 0x00000080,
-            0x0000800A, 0x8000000A, 0x80008081, 0x00008080, 0x80000001, 0x80008008
-    };
-
-    private static final int[] ROUND_CONSTANTS_LO = {
-            0x00000000, 0x00000000, 0x80000000, 0x00000000, 0x00000000, 0x00000000,
-            0x80000000, 0x80000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
-            0x00000000, 0x80000000, 0x80000000, 0x80000000, 0x80000000, 0x80000000,
-            0x00000000, 0x80000000, 0x80000000, 0x80000000, 0x00000000, 0x80000000
+    private static final long[] ROUND_CONSTANTS = {
+            0x0000000000000001L, 0x0000000000008082L, 0x800000000000808AL, 0x8000000080008000L,
+            0x000000000000808BL, 0x0000000080000001L, 0x8000000080008081L, 0x8000000000008009L,
+            0x000000000000008AL, 0x0000000000000088L, 0x0000000080008009L, 0x000000008000000AL,
+            0x000000008000808BL, 0x800000000000008BL, 0x8000000000008089L, 0x8000000000008003L,
+            0x8000000000008002L, 0x8000000000000080L, 0x000000000000800AL, 0x800000008000000AL,
+            0x8000000080008081L, 0x8000000000008080L, 0x0000000080000001L, 0x8000000080008008L
     };
 
     private static final int[] ROTATION_OFFSETS = {
@@ -138,7 +131,7 @@ final class ShakeXof {
             for (int i = 0; i < 24; i++) {
                 int j = PI_POSITIONS[i];
                 long tmp = state[j];
-                state[j] = rotateLeft(t, ROTATION_OFFSETS[j]);
+                state[j] = rotateLeft(t, ROTATION_OFFSETS[i]);
                 t = tmp;
             }
             for (int y = 0; y < 25; y += 5) {
@@ -149,15 +142,11 @@ final class ShakeXof {
                     state[y + x] ^= (~bc[(x + 1) % 5]) & bc[(x + 2) % 5];
                 }
             }
-            state[0] ^= ((long) ROUND_CONSTANTS_HI[round] << 32) | (ROUND_CONSTANTS_LO[round] & 0xFFFFFFFFL);
+            state[0] ^= ROUND_CONSTANTS[round];
         }
     }
 
     private static long rotateLeft(long value, int shift) {
         return shift == 0 ? value : (value << shift) | (value >>> (64 - shift));
-    }
-
-    static byte[] copyOf(byte[] data) {
-        return Arrays.copyOf(data, data.length);
     }
 }

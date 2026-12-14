@@ -333,6 +333,33 @@ class EnvironmentPlaceholderPortalTest {
     }
 
     @Test
+    void customPrefixManualValueExpansionAndTextHashBoundary() {
+        // 自定义前后缀下手动属性值含自定义占位符：单表达式与文本须同结论（expandValue 前缀感知）
+        Map<String, Object> props = new java.util.HashMap<>();
+        props.put("app.name", "demo");
+        props.put("greeting", "hello-[[app.name]]");
+        EnvironmentPlaceholderResolver bracket = portal(new DefaultEnvironment(props));
+        bracket.getSupport().setPlaceholderPrefix("[[");
+        bracket.getSupport().setPlaceholderSuffix("]]");
+        assertEquals("hello-demo", bracket.resolvePlaceholder("greeting"),
+                "自定义前缀下手动属性值须递归展开（expandValue 前缀感知）");
+        assertEquals("g=hello-demo", bracket.resolveText("g=[[greeting]]"),
+                "自定义前缀文本须展开手动值内占位符（SVPR 值递归同口径）");
+        // 默认前缀回归锚：手动值含 ${} 仍展开
+        Map<String, Object> props2 = new java.util.HashMap<>();
+        props2.put("app.name", "demo");
+        props2.put("greeting", "hello-${app.name}");
+        assertEquals("hello-demo", portal(new DefaultEnvironment(props2)).resolvePlaceholder("greeting"),
+                "默认前缀手动值展开保持不变");
+        // 文本路径 #{...} 边界：含未闭合 #{ 的文本不得被误当表达式拆分（SVPR 只认 ${ 前缀，直通）
+        EnvironmentPlaceholderResolver fresh = portal(env());
+        assertEquals("a=#{unclosed", fresh.resolveText("a=#{unclosed"),
+                "文本中未闭合 #{ 必须原样保留（不展开、不得抛）");
+        assertEquals("a=demo,b=#{1+1}", fresh.resolveText("a=${app.name},b=#{1+1}"),
+                "文本混排：${} 展开、#{} 原样（仅整串入口求值）");
+    }
+
+    @Test
     void nullInputsReturnNullAndMissingWithoutDefaultReturnsNull() {
         EnvironmentPlaceholderResolver resolver = portal(env());
         assertNull(resolver.resolvePlaceholder(null));

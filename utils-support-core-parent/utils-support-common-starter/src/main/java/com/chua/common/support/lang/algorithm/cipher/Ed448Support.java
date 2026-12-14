@@ -1,8 +1,6 @@
 package com.chua.common.support.lang.algorithm.cipher;
 
 import java.math.BigInteger;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 
 /**
@@ -53,79 +51,6 @@ final class Ed448Support {
             "3043300506032b6571033a00");
 
     private Ed448Support() {
-    }
-
-    /**
-     * 由 y 恢复基点 x（曲线方程 x² + y² = 1 + d·x²y² → x² = (1-y²) / (1-d·y²)，a = 1），
-     * 再开方并取偶数根（RFC 8032 第 5.2.5 节基点编码的最高位为 0，即 x 的 bit0 = 0）。
-     *
-     * @param y y 坐标
-     * @return 偶数根 x 坐标
-     */
-    private static BigInteger recoverBaseX(BigInteger y) {
-        BigInteger y2 = y.multiply(y).mod(P);
-        BigInteger xx = BigInteger.ONE.subtract(y2).mod(P)
-                .multiply(BigInteger.ONE.subtract(D.multiply(y2)).mod(P).modInverse(P)).mod(P);
-        BigInteger x = tonelli(xx, P);
-        if (x == null) {
-            throw new IllegalStateException("Ed448 基点 y 不在曲线上（x 无平方根）");
-        }
-        if (x.testBit(0)) {
-            x = P.subtract(x);
-        }
-        return x;
-    }
-
-    /**
-     * Tonelli-Shanks 平方根（p ≡ 1 mod 4 的一般情形，Ed448 素数即此形）。
-     *
-     * @param n 被开方数
-     * @param p 素数模
-     * @return 平方根，无解返回 null
-     */
-    private static BigInteger tonelli(BigInteger n, BigInteger p) {
-        BigInteger nMod = n.mod(p);
-        if (nMod.equals(BigInteger.ZERO)) {
-            return BigInteger.ZERO;
-        }
-        BigInteger pm1 = p.subtract(BigInteger.ONE);
-        if (!nMod.modPow(pm1.shiftRight(1), p).equals(BigInteger.ONE)) {
-            return null;
-        }
-        BigInteger q = pm1;
-        int s = 0;
-        while (!q.testBit(0)) {
-            q = q.shiftRight(1);
-            s++;
-        }
-        if (s == 1) {
-            return nMod.modPow(p.add(BigInteger.ONE).shiftRight(2), p);
-        }
-        BigInteger z = BigInteger.valueOf(2);
-        while (nMod.modPow(pm1.shiftRight(1), p).equals(BigInteger.ONE)) {
-            z = z.add(BigInteger.ONE);
-        }
-        BigInteger c = z.modPow(q, p);
-        BigInteger x = nMod.modPow(q.add(BigInteger.ONE).shiftRight(1), p);
-        BigInteger t = nMod.modPow(q, p);
-        int m = s;
-        while (!t.equals(BigInteger.ONE)) {
-            BigInteger t2 = t.multiply(t).mod(p);
-            int i = 1;
-            while (!t2.equals(BigInteger.ONE) && i < m) {
-                t2 = t2.multiply(t2).mod(p);
-                i++;
-            }
-            BigInteger b = c;
-            for (int j = 0; j < m - i - 1; j++) {
-                b = b.multiply(b).mod(p);
-            }
-            x = x.multiply(b).mod(p);
-            c = b.multiply(b).mod(p);
-            t = t.multiply(c).mod(p);
-            m = i;
-        }
-        return x;
     }
 
     /**
@@ -225,36 +150,15 @@ final class Ed448Support {
      *
      * <p>JDK 的 {@code MessageDigest("SHAKE256")} 只有固定 64 字节输出且没有长度
      * 设置 API（实测 {@code md.setParameter} 不存在），够不到 114 字节。
-     * 故经反射调 BouncyCastle 的 {@code SHAKEDigest(256).doFinal(out,0,len)}
-     * 取任意长度扩展输出；BC 不在类路径时显式抛 {@code IllegalStateException}，
-     * 不静默截断成 64 字节假装钳制正确。</p>
+     * 故走本包原生 {@link ShakeXof}（FIPS 202 Keccak-f1600）取任意长度扩展输出，
+     * 不再依赖 BouncyCastle 反射。</p>
      *
      * @param data         输入字节
      * @param outputLength 输出字节数
      * @return 扩展输出
      */
     private static byte[] shake256(byte[] data, int outputLength) {
-        return reflectiveShake256(data, outputLength);
-    }
-
-    private static byte[] reflectiveShake256(byte[] data, int outputLength) {
-        try {
-            Class<?> shakeClass = Class.forName("org.bouncycastle.crypto.digests.SHAKEDigest");
-            java.lang.reflect.Constructor<?> ctor = shakeClass.getConstructor(int.class);
-            Object digest = ctor.newInstance(256);
-            shakeClass.getMethod("update", byte[].class, int.class, int.class)
-                    .invoke(digest, data, 0, data.length);
-            byte[] out = new byte[outputLength];
-            shakeClass.getMethod("doFinal", byte[].class, int.class, int.class)
-                    .invoke(digest, out, 0, outputLength);
-            return out;
-        } catch (ClassNotFoundException e) {
-            throw new IllegalStateException(
-                    "Ed448 钳制需要 BouncyCastle 的 SHAKEDigest（JDK SHAKE256 固定 64 字节不够 114 字节），"
-                            + "请引入 utils-support-jdk15on-starter 或 bcprov 依赖", e);
-        } catch (Exception e) {
-            throw new IllegalStateException("SHAKE256 扩展输出失败", e);
-        }
+        return ShakeXof.shake256(data, outputLength);
     }
 
     /**
