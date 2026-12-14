@@ -128,7 +128,8 @@ class FileKvEngineTest {
         try {
             int threads = 8;
             int perThread = 50;
-            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+            java.util.concurrent.ExecutorService pool = new java.util.concurrent.ThreadPoolExecutor(threads, threads,
+                    0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.LinkedBlockingQueue<>());
             java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
             for (int t = 0; t < threads; t++) {
                 final int tid = t;

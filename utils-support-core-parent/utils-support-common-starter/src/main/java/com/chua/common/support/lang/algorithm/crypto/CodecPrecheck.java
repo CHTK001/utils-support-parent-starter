@@ -37,6 +37,21 @@ public final class CodecPrecheck {
      * @return 预检结论
      */
     public static CodecPrecheckResult check(String type, String key) {
+        return check(type, key, false);
+    }
+
+    /**
+     * 带指纹门禁预检（{@code key == null} 按 {@link Codec#build} 口径回落 aes）。
+     *
+     * <p>{@code requirePin=true} 时 keylog 的 {@code client:} 绑定强制要求 {@code #指纹} 段，
+     * 缺失直接判 {@link CodecErrorCode#PIN_REQUIRED}，不进入往返；其余算法忽略该参数。</p>
+     *
+     * @param type       类型名（大小写不敏感；空白按 {@link Codec#build} 口径回落 aes）
+     * @param key        密钥（按算法口径；hex 可为 null）
+     * @param requirePin keylog 客户端是否强制指纹钉死（生产门禁）
+     * @return 预检结论
+     */
+    public static CodecPrecheckResult check(String type, String key, boolean requirePin) {
         String name = StringUtils.isBlank(type) ? "aes" : type.trim().toLowerCase(Locale.ROOT);
         CodecCapability capability = CodecCapabilityRegistry.capability(name);
         long now = System.currentTimeMillis();
@@ -46,6 +61,16 @@ public final class CodecPrecheck {
                     CodecErrorCode.UNKNOWN_TYPE,
                     "类型未登记: " + type + "；已登记: " + CodecCapabilityRegistry.registeredNames(),
                     null, now);
+        }
+
+        if (requirePin && "keylog".equals(capability.type()) && "client".equals(keyRole(key))) {
+            String material = key.substring(key.indexOf(':') + 1).trim();
+            if (!material.contains("#")) {
+                return new CodecPrecheckResult(name, CodecPrecheckResult.Status.INVALID_KEY,
+                        CodecErrorCode.PIN_REQUIRED,
+                        "keylog 生产模式强制指纹钉死：client:<公钥hex> 必须带 #指纹 段，裸公钥仅测试配置可显式放行",
+                        capability, now);
+            }
         }
 
         Codec codec;
@@ -102,8 +127,24 @@ public final class CodecPrecheck {
      * @throws CodecException 预检不通过（携带 {@link CodecErrorCode}）
      */
     public static Codec buildChecked(String type, String key) {
-        CodecPrecheckResult result = check(type, key);
+        return buildChecked(type, key, false);
+    }
+
+    /**
+     * 带门禁预检构建（见 {@link #check(String, String, boolean)}）。
+     *
+     * @param type       类型名
+     * @param key        密钥
+     * @param requirePin keylog 客户端是否强制指纹钉死（生产门禁）
+     * @return 通过预检的编解码器
+     * @throws CodecException 预检不通过（携带 {@link CodecErrorCode}）
+     */
+    public static Codec buildChecked(String type, String key, boolean requirePin) {
+        CodecPrecheckResult result = check(type, key, requirePin);
         if (result.available()) {
+            if (requirePin && "keylog".equals(result.type()) && "client".equals(keyRole(key))) {
+                return new KeyLogCodec().requirePin().key(key);
+            }
             return Codec.build(result.type(), key);
         }
         CodecErrorCode code = result.errorCode() == null ? CodecErrorCode.INVALID_KEY : result.errorCode();

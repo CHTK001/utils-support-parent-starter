@@ -29,6 +29,7 @@
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~依赖瘦身：PassiveCollector 契约 optional→provided~~（2026-12-14，证据：全仓 optional-audit 只剩 account→email 正式 optional；`mvn -o -llr clean compile` EXIT=0）
+- ~~依赖瘦身：Oracle 连接器降为 provided，MySQL/PostgreSQL/SQLServer 改显式 runtime~~（2026-12-14，证据：源码仅以字符串类名引用 OracleConnector（DebeziumConnectorDefaults:248），其 compile 传递的 infinispan-component-annotations 与 protostream-processor 本地仓无 jar；重装后 datapool `mvn -o compile` BUILD SUCCESS 且 `dependency:tree -Dincludes=org.infinispan` 零命中；需要 Oracle CDC 的部署壳须以 runtime 显著式声明 debezium-connector-oracle 并补齐 Infinispan）
 
 ## 5. 任务：进行中
 

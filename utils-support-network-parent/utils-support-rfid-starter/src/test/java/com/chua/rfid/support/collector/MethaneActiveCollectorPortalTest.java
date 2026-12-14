@@ -200,6 +200,57 @@ class MethaneActiveCollectorPortalTest {
         assertEquals("AB4EA3250000", row.get("deviceId"));
     }
 
+    /**
+     * bean 脚本轮询投递：Groovy 脚本类经 ScriptMarker 造一次实例，自带 parse 方法归一寄存器。
+     */
+    @Test
+    void pollsRegistersWithBeanScriptParser() throws Exception {
+        assumeGroovyAvailable();
+        String beanSource = """
+                class BeanMethaneParser {
+                    def parse(Map input) {
+                        def regs = input.registers
+                        return [
+                            deviceId: input.deviceId,
+                            ch4Ppm: regs[6] * 0.1,
+                            tempC: regs[1] * 0.1,
+                            humidityRh: regs[0] * 0.1,
+                            via: 'bean'
+                        ]
+                    }
+                }
+                """;
+        ModbusServer server = startServer();
+        List<DataEnvelope> delivered = new CopyOnWriteArrayList<>();
+        MethaneActiveCollector collector = new MethaneActiveCollector();
+        try {
+            collector.configure(Map.of(
+                    "mode", "poll",
+                    "host", "127.0.0.1",
+                    "port", serverPort(server),
+                    "unitId", 1,
+                    "parserScript", beanSource,
+                    "parserEngine", "groovy",
+                    "parserMode", "bean",
+                    "interval", 200));
+            collector.registerMapping("methane-src", "p-methane");
+            collector.setHandler((pipelineId, envelope) -> delivered.add(envelope));
+            collector.start(0);
+            awaitDelivered(delivered, 1, 15_000);
+        } catch (AssertionError timeout) {
+            throw new AssertionError(timeout.getMessage() + "，status=" + collector.getStatus(), timeout);
+        } finally {
+            collector.stop();
+            server.close();
+        }
+        assertTrue(!delivered.isEmpty(), "bean 脚本轮询应至少投递一行");
+        Map<String, Object> row = delivered.get(0).getParsed();
+        assertEquals(18.9, ((Number) row.get("ch4Ppm")).doubleValue(), 0.001);
+        assertEquals(17.5, ((Number) row.get("tempC")).doubleValue(), 0.001);
+        assertEquals(25.4, ((Number) row.get("humidityRh")).doubleValue(), 0.001);
+        assertEquals("script", collector.getStatus().get("parser"));
+    }
+
     private static void assumeGroovyAvailable() {
         Set<String> engines = ServiceProvider.of(ScriptProvider.class).getExtensions();
         Assumptions.assumeTrue(engines.stream().anyMatch(n -> n.equalsIgnoreCase("groovy")),

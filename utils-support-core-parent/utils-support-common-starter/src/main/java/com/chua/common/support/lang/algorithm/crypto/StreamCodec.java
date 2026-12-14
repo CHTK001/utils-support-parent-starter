@@ -70,6 +70,22 @@ public interface StreamCodec extends Codec {
      * @throws IllegalArgumentException 类型不支持或实现加载失败
      */
     static StreamCodec buildStream(String type, String key) {
+        return buildStream(type, key, false);
+    }
+
+    /**
+     * 带门禁解析传输级实现并绑定参数。
+     *
+     * <p>{@code requirePin=true} 且类型为 keylog 时，客户端公钥必须带 {@code #指纹} 钉死段，
+     * 缺失抛 {@link CodecErrorCode#PIN_REQUIRED}；其余算法忽略该参数。</p>
+     *
+     * @param type       类型名，为空时默认 aes-gcm
+     * @param key        配置参数（aes-gcm：口令；keylog：{@code server:<私钥>} / {@code client:<公钥>[#指纹]}）
+     * @param requirePin keylog 客户端是否强制指纹钉死（生产门禁）
+     * @return 传输级编解码器
+     * @throws IllegalArgumentException 类型不支持、实现加载失败或门禁不满足
+     */
+    static StreamCodec buildStream(String type, String key, boolean requirePin) {
         String name = StringUtils.isBlank(type) ? "aes-gcm" : type.trim().toLowerCase(Locale.ROOT);
         ServiceProvider<StreamCodec> provider = ServiceProvider.of(StreamCodec.class);
         if (!provider.isSupport(name)) {
@@ -78,6 +94,9 @@ public interface StreamCodec extends Codec {
         StreamCodec codec = provider.getNewExtension(name);
         if (codec == null) {
             throw new CodecException(CodecErrorCode.UNKNOWN_TYPE, "传输加密实现加载失败: " + type);
+        }
+        if (requirePin && codec instanceof KeyLogStreamCodec gated) {
+            gated.requirePin();
         }
         return codec.key(key);
     }

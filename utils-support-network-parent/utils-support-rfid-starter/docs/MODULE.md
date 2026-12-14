@@ -45,7 +45,7 @@
 - ~~P3C 逐文件深度审查修复 MethaneActiveCollector 经典线程池工厂~~（2026-12-14，证据：`Executors.newCachedThreadPool` 改显式 `ThreadPoolExecutor(0, MAX, 60s, SynchronousQueue, datalake-methane-push 守护工厂)`，编码 BOM=0/UTF8=OK/FFFD=0；待模块编译输出回填）
 - ~~依赖瘦身：modbus/datalake 契约 optional→provided~~（2026-12-14，证据：`mvn -o -llr clean compile` EXIT=0；两契约本模块源码直接引用，转 provided 不传递）
 - ~~甲烷内置解析器（EthernetMethaneParser）与 MethaneParser SPI、MethaneActiveCollector 双通道接入~~（2026-12-14，证据：门户测试 `MethaneActiveCollectorPortalTest` 真 Modbus 从站 + 真 socket 示例帧，5 项含脚本两式全过）
-- ~~解析脚本模式：RowParser/MethaneParser 同走 ScriptProvider+ScriptMarker 两模式与三键配置~~（2026-12-14，证据：sink `ScriptParserPortalTest` 2 项真跑、rfid 甲烷脚本轮询/上报 2 项真跑）
+- ~~解析脚本模式：RowParser/MethaneParser 同走 ScriptProvider+ScriptMarker 两模式与三键配置~~（2026-12-14，证据：sink `ScriptParserPortalTest` 2 项真跑、rfid 甲烷脚本轮询/上报/bean 三路真跑，`MethaneActiveCollectorPortalTest` 6 项全过）
 
 ## 5. 任务：进行中
 

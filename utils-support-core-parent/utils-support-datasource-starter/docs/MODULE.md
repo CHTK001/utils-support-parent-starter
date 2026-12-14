@@ -54,6 +54,7 @@
 - ~~MySQL 官方例子全 Engine 实测（本地探针）~~（2026-12-14，证据：`EmployeesFullProbe` 以官方 employees 最小子集为统一数据集，memory/file/h2/sqlite/duckdb/mariadb(200.200 Docker 3307)/postgresql(200.200 Docker 5432) 共 44/44 通过，`03-数据中心\文件表生产级验收\文件表生产级验收.md`「MySQL 官方例子全 Engine 实测」章节；8082/8848 管理台复验仍在 datapool 与前端包 §5）
 - ~~全仓引擎 SQL 电池 harness 复跑（阶段性）~~（2026-12-14，证据：MariaDB 真实探针复跑 2/2、8082 只读核查 200；harness 23 阶段全量需 700+ jar classpath，本轮未全量复跑，矩阵仍标未实测见 §2）
 - ~~文件表多格式实测（8082 宿主侧）~~（2026-12-14，证据：8082 补 excel/dbf starter + javadbf 后六格式经五端点全通，id 90–95 均已删回读，`03-数据中心\文件表生产级验收\` 下 `formats-8082-output.txt` 与主报告格式矩阵；8848 后半程仍在前端包 §5）
+- ~~P3C 逐文件深度审查修复 FileKvEngineTest 经典池工厂~~（2026-12-14，证据：`Executors.newFixedThreadPool(threads)` 改显式 `ThreadPoolExecutor(threads, threads, LinkedBlockingQueue)`，8 线程并发递增断言不变；编码 BOM=0/UTF8=OK/FFFD=0；待模块编译输出回填）
 
 ## 5. 任务：进行中
 

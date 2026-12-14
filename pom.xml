@@ -2630,6 +2630,8 @@
             <dependency>
                 <groupId>io.debezium</groupId>
                 <artifactId>debezium-connector-oracle</artifactId>
+                <!-- 版本单源：Oracle CDC 连接器在 debezium-starter 中为 provided（仅字符串类名引用）；
+                     需要 Oracle CDC 的部署壳须以 runtime 显著式声明本坐标并补齐 Infinispan 运行时 -->
                 <version>3.6.3.Final</version>
             </dependency>
             <dependency>

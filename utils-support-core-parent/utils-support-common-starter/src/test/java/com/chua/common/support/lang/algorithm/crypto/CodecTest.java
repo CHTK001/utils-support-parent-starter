@@ -326,4 +326,34 @@ class CodecTest {
         assertEquals("pinned-ok", Codec.build("keylog", "server:" + pair[1])
                 .decodeHex(pinned.encodeHex("pinned-ok")));
     }
+
+    /**
+     * 指纹门禁门户入口：普通调用方经 {@link CodecPrecheck#buildChecked(String, String, boolean)}
+     * 与 {@link StreamCodec#buildStream(String, String, boolean)} 开门禁，不必 new 实现类。
+     */
+    @Test
+    void keylogPinGateIsReachableFromPortalEntries() {
+        String[] pair = KeyLogCodec.generateKeyPair();
+        String pin = KeyLogCodec.fingerprint(pair[0]);
+
+        // 预检门禁：裸公钥判 PIN_REQUIRED，带针判 OK
+        CodecPrecheckResult bare = CodecPrecheck.check("keylog", "client:" + pair[0], true);
+        assertEquals(CodecPrecheckResult.Status.INVALID_KEY, bare.status());
+        assertEquals(CodecErrorCode.PIN_REQUIRED, bare.errorCode());
+        assertTrue(CodecPrecheck.check("keylog", "client:" + pair[0] + "#" + pin, true).available(),
+                "带针 client 预检必须通过");
+
+        // 门户构建门禁：裸公钥抛带码异常，带针可往返
+        CodecException portalRequired = assertThrows(CodecException.class,
+                () -> CodecPrecheck.buildChecked("keylog", "client:" + pair[0], true));
+        assertEquals(CodecErrorCode.PIN_REQUIRED, portalRequired.errorCode());
+        Codec gated = CodecPrecheck.buildChecked("keylog", "client:" + pair[0] + "#" + pin, true);
+        assertEquals("portal-ok", Codec.build("keylog", "server:" + pair[1])
+                .decodeHex(gated.encodeHex("portal-ok")));
+
+        // 流式门户同样受门禁：裸公钥拒绝、带针放行握手
+        assertThrows(CodecException.class,
+                () -> StreamCodec.buildStream("keylog", "client:" + pair[0], true));
+        assertNotNull(StreamCodec.buildStream("keylog", "client:" + pair[0] + "#" + pin, true));
+    }
 }

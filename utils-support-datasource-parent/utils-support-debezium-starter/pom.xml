@@ -32,23 +32,32 @@
             <groupId>io.debezium</groupId>
             <artifactId>debezium-embedded</artifactId>
         </dependency>
-        <!-- 原生 CDC 连接器实现：MySQL / PostgreSQL / Oracle / SQL Server；
-             按源库类型选择，未用到的 connector 由 Maven 依赖收敛 -->
+        <!-- 原生 CDC 连接器实现：按源库类型在运行时由 Debezium Engine 按 connector.class 加载。
+             MySQL/PostgreSQL/SQLServer 为默认内置连接器（runtime，随本模块交付）；
+             Oracle 连接器传递 Infinispan 全家桶且本地仓缺 infinispan-component-annotations 与
+             protostream-processor 两个 jar，源码仅以字符串类名引用（DebeziumConnectorDefaults），
+             故降为 provided：编译期可见、不传递给消费方；需要 Oracle CDC 的部署壳必须以 runtime
+             显著式声明 debezium-connector-oracle（并补齐 Infinispan 运行时），缺失时仅 Oracle 源采集不可用，
+             不影响 MySQL/PostgreSQL/SQLServer 采集。 -->
         <dependency>
             <groupId>io.debezium</groupId>
             <artifactId>debezium-connector-mysql</artifactId>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>io.debezium</groupId>
             <artifactId>debezium-connector-postgres</artifactId>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>io.debezium</groupId>
             <artifactId>debezium-connector-oracle</artifactId>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>io.debezium</groupId>
             <artifactId>debezium-connector-sqlserver</artifactId>
+            <scope>runtime</scope>
         </dependency>
     </dependencies>
 </project>

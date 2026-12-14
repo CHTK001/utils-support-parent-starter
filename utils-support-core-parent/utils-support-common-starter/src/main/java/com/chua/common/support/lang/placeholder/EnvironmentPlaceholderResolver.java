@@ -124,12 +124,19 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
             return ExpressionResolvers.resolve(expression, null, Map.of());
         }
         // 2) 去掉包裹后交 PlaceholderSupport：函数/三元/数组与普通键
-        //    前后缀取 support 配置（自定义前缀场景与 resolveText 同口径，不再硬编码 ${ }）
+        //    前后缀取 support 配置（自定义前缀场景与 resolveText 同口径，不再硬编码 ${ }）；
+        //    空前缀守卫：前缀为空串时 startsWith("") 恒真会把整串当 inner，
+        //    故空前缀回落默认 ${ } 剥包裹（长度守卫同时防空包裹越界）。
         String prefix = support.getPlaceholderPrefix();
         String suffix = support.getPlaceholderSuffix();
+        if (prefix == null || prefix.isEmpty()) {
+            prefix = PlaceholderSupport.DEFAULT_PLACEHOLDER_PREFIX;
+        }
+        if (suffix == null || suffix.isEmpty()) {
+            suffix = PlaceholderSupport.DEFAULT_PLACEHOLDER_SUFFIX;
+        }
         String inner = expression;
-        if (prefix != null && suffix != null
-                && expression.startsWith(prefix) && expression.endsWith(suffix)
+        if (expression.startsWith(prefix) && expression.endsWith(suffix)
                 && expression.length() >= prefix.length() + suffix.length()) {
             inner = expression.substring(prefix.length(), expression.length() - suffix.length());
         }
@@ -195,8 +202,13 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
      * @return 展开后的值；无占位符原样返回
      */
     private String expandValue(String value) {
+        // 前缀空值回落默认 ${（与步2 剥包裹守卫同口径）：空串 contains 恒真不可作门槛，
+        // 且手动值中的默认占位符须仍展开，不得因配置清空而静默留残片。
         String prefix = support.getPlaceholderPrefix();
-        if (value == null || prefix == null || prefix.isEmpty() || !value.contains(prefix)) {
+        if (prefix == null || prefix.isEmpty()) {
+            prefix = PlaceholderSupport.DEFAULT_PLACEHOLDER_PREFIX;
+        }
+        if (value == null || !value.contains(prefix)) {
             return value;
         }
         int depth = EXPANSION_DEPTH.get();
@@ -319,8 +331,18 @@ public class EnvironmentPlaceholderResolver implements PlaceholderResolver {
                 return directProperty(key);
             }
         });
-        carrier.setPlaceholderPrefix(support.getPlaceholderPrefix());
-        carrier.setPlaceholderSuffix(support.getPlaceholderSuffix());
+        // 前后缀空值回落默认（与单表达式步2/expandValue 同口径）：
+        // 空前缀透传给 SVPR 会 indexOf("") 恒 0 误判占位符起点，必须归一。
+        String carrierPrefix = support.getPlaceholderPrefix();
+        if (carrierPrefix == null || carrierPrefix.isEmpty()) {
+            carrierPrefix = PlaceholderSupport.DEFAULT_PLACEHOLDER_PREFIX;
+        }
+        String carrierSuffix = support.getPlaceholderSuffix();
+        if (carrierSuffix == null || carrierSuffix.isEmpty()) {
+            carrierSuffix = PlaceholderSupport.DEFAULT_PLACEHOLDER_SUFFIX;
+        }
+        carrier.setPlaceholderPrefix(carrierPrefix);
+        carrier.setPlaceholderSuffix(carrierSuffix);
         carrier.setValueSeparator(support.getValueSeparator());
         carrier.setIgnoreUnresolvablePlaceholders(support.isIgnoreUnresolvablePlaceholders());
         carrier.setFunctionEnabled(support.isFunctionEnabled());

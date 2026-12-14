@@ -360,6 +360,70 @@ class EnvironmentPlaceholderPortalTest {
     }
 
     @Test
+    void emptyPrefixGuardAndValueTernaryParity() {
+        // 空前缀守卫：support 前缀被清空时 expandValue 不得进循环（空串 contains 恒真）
+        // 且单表达式剥包裹的长度守卫不得越界；两路须回直查结论而非挂起/抛错
+        Map<String, Object> props = new java.util.HashMap<>();
+        props.put("greeting", "hello");
+        props.put("app.name", "demo");
+        EnvironmentPlaceholderResolver emptyPrefix = portal(new DefaultEnvironment(props));
+        emptyPrefix.getSupport().setPlaceholderPrefix("");
+        assertEquals("hello", emptyPrefix.resolvePlaceholder("greeting"),
+                "空前缀下裸键须直查返回（expandValue 空前缀守卫）");
+        assertEquals("hello", emptyPrefix.resolvePlaceholder("${greeting}"),
+                "空前缀下 ${} 包裹在步2不剥（长度守卫），步3/4 仍须命中环境值");
+        // 值内三元：手动属性值含三元表达式，两路同结论
+        Map<String, Object> props2 = new java.util.HashMap<>();
+        props2.put("feature.on", "true");
+        props2.put("status", "${feature.on ? 'success' : 'failed'}");
+        EnvironmentPlaceholderResolver chained = portal(new DefaultEnvironment(props2));
+        assertEquals("success", chained.resolvePlaceholder("status"),
+                "值内三元在单表达式路径须求值（expandValue→文本→resolveSingleInText）");
+        assertEquals("s=success", chained.resolveText("s=${status}"),
+                "值内三元在文本路径须求值（SVPR 值递归）");
+        // 自定义前缀文本中含 #{}：仍原样保留（文本不展开 #{} 的口径不受前缀配置影响）
+        EnvironmentPlaceholderResolver bracket = portal(env());
+        bracket.getSupport().setPlaceholderPrefix("[[");
+        bracket.getSupport().setPlaceholderSuffix("]]");
+        assertEquals("p=9090,e=#{1+1}", bracket.resolveText("p=[[server.port:8080]],e=#{1+1}"),
+                "自定义前缀文本：[[ ]] 展开、#{} 原样");
+    }
+
+    @Test
+    void emptyAffixAndSelfReferenceConvergence() {
+        // 空前后缀：support 前后缀同时清空时，单表达式须回落默认 ${ } 剥包裹才命中环境值；
+        // 文本路径配置透传空前缀后 SVPR indexOf("") 恒 0，须与单表达式同收口（直查或直通不得挂起）
+        Map<String, Object> props = new java.util.HashMap<>();
+        props.put("app.name", "demo");
+        props.put("greeting", "hello-${app.name}");
+        EnvironmentPlaceholderResolver bare = portal(new DefaultEnvironment(props));
+        bare.getSupport().setPlaceholderPrefix("");
+        bare.getSupport().setPlaceholderSuffix("");
+        assertEquals("hello-demo", bare.resolvePlaceholder("greeting"),
+                "空前后缀下裸键手动值须仍展开 ${} 默认占位符（前缀回落默认）");
+        assertEquals("hello-demo", bare.resolvePlaceholder("${greeting}"),
+                "空前后缀下 ${} 包裹单表达式须命中（步2 回落默认剥包裹）");
+        String text = bare.resolveText("g=${greeting}");
+        assertTrue("g=hello-demo".equals(text) || "g=${greeting}".equals(text),
+                "空前后缀文本须收敛为展开或直通原文，不得抛/挂起，实际: " + text);
+        // 自引用字面量值：值恰为 ${self} 属环引用，SVPR 循环检测响亮抛 Circular（与 a↔b 环同口径，
+        // 不得以同值收敛静默返回原文掩盖配置环）；此处只锁响亮失败，不断言收敛返回。
+        Map<String, Object> selfProps = new java.util.HashMap<>();
+        selfProps.put("self", "${self}");
+        EnvironmentPlaceholderResolver selfRef = portal(new DefaultEnvironment(selfProps));
+        IllegalArgumentException selfSingle = assertThrows(IllegalArgumentException.class,
+                () -> selfRef.resolvePlaceholder("self"),
+                "自引用单表达式须响亮抛环（不得以同值收敛静默返回）");
+        assertTrue(selfSingle.getMessage() != null && selfSingle.getMessage().contains("Circular"),
+                "自引用异常须指出 Circular，实际: " + selfSingle.getMessage());
+        IllegalArgumentException selfTextEx = assertThrows(IllegalArgumentException.class,
+                () -> selfRef.resolveText("x=${self}"),
+                "自引用文本须响亮抛环（SVPR 递归值展开触发循环检测）");
+        assertTrue(selfTextEx.getMessage() != null && selfTextEx.getMessage().contains("Circular"),
+                "自引用文本异常须指出 Circular，实际: " + selfTextEx.getMessage());
+    }
+
+    @Test
     void nullInputsReturnNullAndMissingWithoutDefaultReturnsNull() {
         EnvironmentPlaceholderResolver resolver = portal(env());
         assertNull(resolver.resolvePlaceholder(null));
