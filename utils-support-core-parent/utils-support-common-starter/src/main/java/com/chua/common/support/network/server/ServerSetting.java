@@ -1214,6 +1214,29 @@ public class ServerSetting {
     private int soRcvBuf = 0;
 
     /**
+     * 解析接收缓冲（字节）：显式 {@code soRcvBuf>0} 优先，否则回落到协议下限。
+     *
+     * <p>供 Vert.x/Netty 等框架实现统一取内核接收缓冲，避免各实现各写
+     * {@code Math.max(bufferSize, 16384)} 而忽略自动配置的 socket 缓冲。</p>
+     *
+     * @param floor 协议侧下限（字节）
+     * @return 实际接收缓冲，恒大于 0
+     */
+    public int resolveSoRcvBuf(int floor) {
+        return soRcvBuf > 0 ? soRcvBuf : Math.max(floor, 1);
+    }
+
+    /**
+     * 解析发送缓冲（字节）：显式 {@code soSndBuf>0} 优先，否则回落到协议下限。
+     *
+     * @param floor 协议侧下限（字节）
+     * @return 实际发送缓冲，恒大于 0
+     */
+    public int resolveSoSndBuf(int floor) {
+        return soSndBuf > 0 ? soSndBuf : Math.max(floor, 1);
+    }
+
+    /**
      * 单次事件循环最多 accept 的连接数。
      *
      * <p>突发建连（负载均衡摘挂、客户端重连风暴）时 accept 队列会瞬间积压，

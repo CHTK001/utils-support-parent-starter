@@ -14,7 +14,6 @@ import com.chua.common.support.objects.scanner.ObjectContextScanner;
 
 import java.lang.annotation.Annotation;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import com.chua.common.support.utils.CollectionUtils;
 
 /**
@@ -58,16 +57,20 @@ public interface ObjectContext {
     /**
      * 存储 对象上下文 实例对应的配置。
      * <p>用于 default 方法持有一个状态副本。</p>
+     * <p>弱键：容器实例无强引用后可被 GC，配置与注册表随之回收，不再靠 close 兜底。
+     * 同实例存活期间表项稳定；{@link DefaultObjectContext} 另有实例字段，不依赖本表。</p>
      */
-    Map<ObjectContext, ObjectContextConfig> CONFIG_HOLDER = new ConcurrentHashMap<>();
+    Map<ObjectContext, ObjectContextConfig> CONFIG_HOLDER =
+            Collections.synchronizedMap(new WeakHashMap<>(4));
 
     /**
-     * 每个 对象上下文 实例持有的唯一 Beandefinitionregistry。
+     * 每个 对象上下文 实例持有的唯一 BeanDefinitionRegistry。
      * <p>解决 registerBean()/getBean() 数据不互通的问题。</p>
-     * <p>使用 {@link ConcurrentHashMap} 的强引用持有，容器关闭时（{@link #close()}）显式移除，
-     * 避免 weak哈希映射 在实例暂时无强引用时被 GC 后丢失所有 Beandefinition。</p>
+     * <p>弱键持有：容器死亡后表项自动消失，避免已关闭却未摘表的容器永久钉住注册表。
+     * close() 仍显式 remove，保证语义与历史一致。</p>
      */
-    Map<ObjectContext, BeanDefinitionRegistry> REGISTRY_HOLDER = new ConcurrentHashMap<>();
+    Map<ObjectContext, BeanDefinitionRegistry> REGISTRY_HOLDER =
+            Collections.synchronizedMap(new WeakHashMap<>(4));
 
     // ==================== Bean 获取 ====================
 

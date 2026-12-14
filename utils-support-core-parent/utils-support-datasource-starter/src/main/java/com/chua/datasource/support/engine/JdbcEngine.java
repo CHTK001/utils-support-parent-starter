@@ -878,23 +878,18 @@ public abstract class JdbcEngine extends AbstractEngine {
             if (suffix == null) {
                 continue;
             }
-            try {
-                long idx = Long.parseLong(suffix);
-                long from = idx * rule.shardSize();
-                byIndex.putIfAbsent(idx, table);
-                // 下方重建区间时统一按片号计算，避免保存中间对象。
-                byIndex.put(idx, table);
-                if (from == Long.MIN_VALUE) {
-                    break;
-                }
-            } catch (NumberFormatException ignored) {
-                // 非数值后缀不是数值分片表，跳过。
+            // 后缀经 ShardRule.numberSuffix 编码：负片为 n+绝对值，不能按裸数字解析，
+            // 否则 num_event_n1 会被当成非数值表跳过、负数行读不到。
+            Long idx = ShardRule.parseNumberSuffix(suffix);
+            if (idx == null) {
+                continue;
             }
+            byIndex.put(idx, table);
         }
         List<ShardTable> shards = Wraps.list();
         for (Map.Entry<Long, String> e : byIndex.entrySet()) {
             long from = e.getKey() * rule.shardSize();
-            shards.add(new ShardTable(e.getValue(), String.valueOf(e.getKey()), null, null, from, from + rule.shardSize()));
+            shards.add(new ShardTable(e.getValue(), ShardRule.numberSuffix(e.getKey()), null, null, from, from + rule.shardSize()));
         }
         return shards;
     }

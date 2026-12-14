@@ -114,9 +114,9 @@ public class VertxTcpProxyServer extends AbstractServer {
                     .setTcpNoDelay(setting.isTcpNoDelay())
                     .setAcceptBacklog(Math.max(setting.getBacklog(), 2048))
                     .setReuseAddress(setting.isSoReuseAddr())
-                    // 吞吐优化:收发缓冲放大 + QUICKACK/FastOpen/KeepAlive(不用 TCP_CORK,理由同上)
-                    .setReceiveBufferSize(Math.max(setting.getBufferSize(), 16384))
-                    .setSendBufferSize(Math.max(setting.getBufferSize(), 16384))
+                    // 收发缓冲：显式 so*Buf 优先，未显式回落协议下限
+                    .setReceiveBufferSize(setting.resolveSoRcvBuf(Math.max(setting.getBufferSize(), 16384)))
+                    .setSendBufferSize(setting.resolveSoSndBuf(Math.max(setting.getBufferSize(), 16384)))
                     .setTcpQuickAck(true)
                     .setTcpFastOpen(true)
                     .setTcpKeepAlive(true);

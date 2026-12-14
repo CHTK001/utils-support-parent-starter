@@ -1,0 +1,52 @@
+# utils-support-datasource-starter
+
+模块：utils-support-datasource-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-core-parent/utils-support-datasource-starter｜构建：pom.xml｜最后更新：2026-12-14
+
+## 1. 模块说明
+
+- 一句话定位：数据源核心引擎层，提供 `Engine` 基类（AbstractEngine/JdbcEngine/InMemoryEngine/FileEngine）、Lambda 与 SQL 包装器、执行器与方言路由；给各数据库 starter 与上层业务提供统一数据访问门户。
+- 依赖方向：上游依赖 `utils-support-common-starter`（契约、Dialect、SPI 基础）与 `reactor-core`/`r2dbc-spi`；下游为各数据库引擎 starter（h2/mysql/postgresql/sqlite 等）及 `spring-support-datasource-starter`。
+- 边界：本模块归引擎基类与分表（逻辑表→物理表扇出）逻辑、命名执行器绑定；不归数据库驱动实现（各数据库 starter）、不归 ShardingSphere 复合分片运行时（spring 层 `spring-support-datasource-starter` 的运行时管理）。
+- 装配入口：`Engine` SPI 索引 `META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine`（memory/file 等内置实现在本模块）；各数据库 starter 各自登记实现。
+- 协作契约：`Engine.create(String)` / `ServiceProvider` 取实现；`addDataSource(name, EngineDataSource)` 注册命名数据源；`getExecutor(name)` 绑定命名执行器；分表走 `ShardRule` + `shardedQuery/shardedCount/shardedInsert/ensureShardTables`。
+
+## 2. 功能矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| 内存/文件引擎 CRUD + SQL 视图 | 支持 | `EngineTest`（memory/file 冒烟） |
+| JDBC 引擎命名执行器绑定与默认切换 | 支持 | `EngineShardAndMultiDataSourceTest#multiDataSourceIsolationAndDefaultSwitch`，2026-12-14 本机 H2 7/7 |
+| 时间分表（DAY/MONTH/HOUR）写入/区间查询/计数/建表 | 支持 | `EngineShardAndMultiDataSourceTest`，2026-12-14 本机 H2 7/7 |
+| 数值分表（NUMBER）写入/查询/计数（含负数片 n1 编码） | 支持 | `EngineShardAndMultiDataSourceTest#numberShardingInsertQueryCount`；`ShardRule.numberSuffix/parseNumberSuffix`（common 模块） |
+| 未注册分表规则回退单表、缺分片列拒绝、未实现引擎注册拒绝 | 支持 | `EngineShardAndMultiDataSourceTest#ensureShardTablesAndFallbacks` + `#unsupportedEngineDeclaresNoSharding` |
+| 多数据源下分表隔离（命名库互不可见） | 支持 | `EngineShardAndMultiDataSourceTest#shardingAcrossNamedDataSourcesIsolated` |
+| ShardingSphere 复合分库分表运行时 | 不支持 | 属 spring 层运行时管理（`ShardingRuleManager`），非本模块 `Engine` 契约 |
+| 全仓引擎 SQL 能力电池 | 未实测 | `src/acceptance/harness` 历史探针，本次未复跑 |
+
+## 3. SPI 支持矩阵
+
+| SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
+| --- | --- | --- | --- | --- | --- |
+| `com.chua.common.support.lang.datasource.engine.Engine` | memory | `InMemoryEngine` | 本模块 | 支持 | `META-INF/extensions/...Engine` 索引；`EngineTest#createResolvesLocalEngines` |
+| 同上 | file | `FileEngine` | 本模块 | 支持 | 同上 |
+| 同上 | h2（消费登记于 h2-starter） | `H2Engine` | utils-support-h2-starter | 支持 | h2-starter 索引；本模块测试经 JdbcEngine 子类走同一 JDBC 通道 |
+
+## 4. 任务：已完成
+
+- ~~Engine 分表/分库/多数据源验收~~（2026-12-14，证据：`EngineShardAndMultiDataSourceTest` 7/7 本机 H2 全过；修复负数片号 `num_event_-1` 非法物理名与未实现引擎注册放行）
+
+## 5. 任务：进行中
+
+- 暂无
+
+## 6. 任务：未完成
+
+- 功能矩阵与 SPI 矩阵待随全仓引擎电池复跑逐行更新依据（原因：`src/acceptance/harness` 历史探针本次未复跑；前置：各数据库 starter 编译与外部服务可用性）
+- ShardingSphere 复合分库分表（MOD/INTERVAL 多库）运行时验收待 spring 层模块覆盖（原因：归 `spring-support-datasource-starter` 运行时管理，非本模块契约）
+
+## 7. 上下文说明（大任务后必更新）
+
+- 关键类/入口：`Engine`（契约）、`AbstractEngine`（数据源注册/分表规则表，含 `supportsSharding` 注册闸门）、`JdbcEngine`（命名执行器、连接获取、分表扇出实现）、`JdbcSqlExecutor`（按名取连接）、`ShardRule/ShardKey/ShardTable`（纯值对象，common 模块）。
+- 当前有效口径：命名执行器必须传数据源名，否则走默认；分表未注册规则退化单表；缺分片列整批拒绝不猜片；`supportsSharding()` 仅 JdbcEngine 为 true，未实现引擎 `registerShardRule` 抛 `UnsupportedOperationException`。
+- 易踩坑：根 reactor 若子模块 pom 缺失整仓构建失败，单模块须用 `-f <模块>/pom.xml` 且 `-D` 参数加引号（PowerShell 拆词）；H2 未加引号标识符折叠大写，物理表名与数值后缀（`n1`）比对须大小写不敏感；数值负片号编码为 `n+绝对值`（`num_event_n1`），裸 `_-1` 不是合法标识符。
+- 最近一次大任务结论：分表（DAY/MONTH/HOUR/NUMBER）与多数据源（命名隔离、默认切换、分表跨库隔离）门户验收 7/7 全过（2026-12-14，本机 H2 内存库；真实 MySQL 多库未测）。修复两真缺陷：① 数值负片号拼名 `logic_-1` 被 `SqlName.check` 拒绝 → `ShardRule.numberSuffix` 编码为 `n1` 并双向解析、区间枚举与已存扫描同步；② `AbstractEngine.registerShardRule` 未判能力位，未实现分表的引擎登记后静默走单表 → 加 `supportsSharding` 闸门显式拒绝。

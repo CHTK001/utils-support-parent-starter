@@ -709,6 +709,14 @@ public class QuarkusHttpServer extends AbstractServer {
          */
         private byte[] bodyBytes;
         /**
+         * 表单字段缓存（null 表示未解析；与 request 同生命周期，不可变副本）
+         */
+        private Map<String, String> formDataCache;
+        /**
+         * 上传文件缓存（null 表示未读取；首次读取后不再重复读盘）
+         */
+        private List<FormFile> filesCache;
+        /**
          * attributes
          */
         private final Map<String, Object> attributes = new ConcurrentHashMap<>();
@@ -873,12 +881,18 @@ public class QuarkusHttpServer extends AbstractServer {
         */
         @Override
         public Map<String, String> getFormData() {
+            Map<String, String> cached = formDataCache;
+            if (cached != null) {
+                return cached;
+            }
             Map<String, String> form = Wraps.linkedMap();
             var req = ctx.request();
             if (req.formAttributes() != null) {
                 req.formAttributes().forEach(e -> form.put(e.getKey(), e.getValue()));
             }
-            return form;
+            Map<String, String> resolved = Map.copyOf(form);
+            formDataCache = resolved;
+            return resolved;
         }
 
         /**
@@ -886,6 +900,16 @@ public class QuarkusHttpServer extends AbstractServer {
         */
         @Override
         public List<FormFile> getFiles() {
+            List<FormFile> cached = filesCache;
+            if (cached != null) {
+                return cached;
+            }
+            List<FormFile> resolved = resolveFiles();
+            filesCache = resolved;
+            return resolved;
+        }
+
+        private List<FormFile> resolveFiles() {
             List<io.vertx.ext.web.FileUpload> uploads = ctx.fileUploads();
             if (CollectionUtils.isEmpty(uploads)) {
                 return java.util.Collections.emptyList();
@@ -903,7 +927,7 @@ public class QuarkusHttpServer extends AbstractServer {
                 }
                 files.add(new FormFile(fu.name(), fu.fileName(), fu.contentType(), data));
             }
-            return files;
+            return java.util.List.copyOf(files);
         }
     }
 }

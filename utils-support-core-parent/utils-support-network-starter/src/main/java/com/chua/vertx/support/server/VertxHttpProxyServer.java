@@ -149,8 +149,8 @@ public class VertxHttpProxyServer extends AbstractServer {
                     .setAcceptBacklog(Math.max(setting.getBacklog(), 2048))
                     .setReuseAddress(setting.isSoReuseAddr())
                     .setTcpNoDelay(setting.isTcpNoDelay())
-                    .setReceiveBufferSize(Math.max(setting.getBufferSize(), 16384))
-                    .setSendBufferSize(Math.max(setting.getBufferSize(), 16384))
+                    .setReceiveBufferSize(setting.resolveSoRcvBuf(Math.max(setting.getBufferSize(), 16384)))
+                    .setSendBufferSize(setting.resolveSoSndBuf(Math.max(setting.getBufferSize(), 16384)))
                     .setTcpQuickAck(true)
                     .setTcpFastOpen(true)
                     .setTcpKeepAlive(true);

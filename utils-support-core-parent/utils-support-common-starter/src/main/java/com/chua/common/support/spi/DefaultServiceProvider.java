@@ -249,6 +249,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public Set<String> getExtensions() {
+        ensureInitialized();
         return Collections.unmodifiableSet(new LinkedHashSet<>(currentNamedDefinitions().keySet()));
     }
 
@@ -257,6 +258,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public List<T> getNewExtensions(String name, Object... args) {
+        ensureInitialized();
         SortedList<ServiceDefinition> serviceDefinitions = getDefinitions(name);
         List<T> result = Wraps.list();
         for (ServiceDefinition serviceDefinition : serviceDefinitions) {
@@ -309,6 +311,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      * @return 唯一扩展名中优先级最高的定义，不唯一时返回 null
      */
     private ServiceDefinition singleDefinition() {
+        ensureInitialized();
         SortedList<ServiceDefinition> current = getDefinitions(null);
         if (current.isEmpty()) {
             return null;
@@ -328,6 +331,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      * @return 当前名称到定义的有序快照
      */
     private Map<String, ServiceDefinition> currentNamedDefinitions() {
+        ensureInitialized();
         Map<String, ServiceDefinition> current = new LinkedHashMap<>();
         for (ServiceDefinition definition : getDefinitions(null)) {
             current.putIfAbsent(definition.getName(), definition);
@@ -340,6 +344,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public T getExtension(String name) {
+        ensureInitialized();
         if (StringUtils.isEmpty(name)) {
             ServiceDefinition single = singleDefinition();
             T instance = single == null ? getDefaultImpl() : single.getObj(serviceAutowire);
@@ -394,6 +399,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public T getExtension(String... name) {
+        ensureInitialized();
         for (String s : name) {
             ServiceDefinition definition = definitionFinder.getServiceDefinition(s);
             if (null != definition) {
@@ -409,6 +415,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public T getNewExtension(String name, Object... args) {
+        ensureInitialized();
         if (StringUtils.isEmpty(name)) {
             ServiceDefinition single = singleDefinition();
             return single == null ? getDefaultImpl(args) : withFallback(single, newExtension(single, args));
@@ -440,6 +447,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public T getNewExtension(Class<?> type, Object... args) {
+        ensureInitialized();
         if (ClassUtils.isVoid(type)) {
             return null;
         }
@@ -454,6 +462,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public T getDeepNewExtension(String name, Object... args) {
+        ensureInitialized();
         if (null == name) {
             return getDefaultImpl(args);
         }
@@ -554,6 +563,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public T getValidProvider(Object... args) {
+        ensureInitialized();
         return ProxyUtils.newProxy(type, classLoader, new DelegateMethodIntercept<>(type, proxyMethod -> {
             for (ServiceDefinition serviceDefinition : currentNamedDefinitions().values()) {
                 Object t = newExtension(serviceDefinition, args);
@@ -581,6 +591,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public Optional<T> getIfPresent(String name) {
+        ensureInitialized();
         if (null == name) {
             ServiceDefinition single = singleDefinition();
             return single == null ? Optional.empty() : Optional.ofNullable(single.getObj(serviceAutowire));
@@ -603,6 +614,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public List<T> collect() {
+        ensureInitialized();
         Collection<T> values = list().values();
         if (CollectionUtils.isEmpty(values)) {
             return Collections.emptyList();
@@ -639,6 +651,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public List<T> collect(Object... args) {
+        ensureInitialized();
         List<T> result = new ArrayList<>();
         for (ServiceDefinition definition : currentNamedDefinitions().values()) {
             T instance = newExtension(definition, args);
@@ -654,6 +667,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public Map<String, T> list() {
+        ensureInitialized();
         Map<String, T> result = new LinkedHashMap<>();
         for (ServiceDefinition definition : currentNamedDefinitions().values()) {
             T object = definition.getObj(serviceAutowire);
@@ -671,6 +685,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public Map<String, T> list(Object... args) {
+        ensureInitialized();
         Map<String, T> result = new LinkedHashMap<>();
         for (ServiceDefinition definition : currentNamedDefinitions().values()) {
             Object object = newExtension(definition, args);
@@ -716,6 +731,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public boolean isSupport(String name) {
+        ensureInitialized();
         return null != name && !getDefinitions(name).isEmpty();
     }
 
@@ -724,6 +740,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public void forEach(BiConsumer<String, T> consumer, Object... args) {
+        ensureInitialized();
         list(args).forEach(consumer);
     }
 
@@ -732,6 +749,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public void forDefinitionEach(Consumer<ServiceDefinition> consumer) {
+        ensureInitialized();
         currentNamedDefinitions().values().forEach(consumer);
     }
 
@@ -740,6 +758,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public void forAnyDefinitionEach(Consumer<ServiceDefinition> consumer) {
+        ensureInitialized();
         getDefinitions(null).forEach(consumer);
     }
 
@@ -748,6 +767,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public void moreEach(BiConsumer<String, T> consumer) {
+        ensureInitialized();
         Set<String> visited = new HashSet<>();
         for (ServiceDefinition definition : getDefinitions(null)) {
             String name = definition.getName();
@@ -767,6 +787,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public void unregister(String baseName, Class<? extends ServiceResolver> resolverType) {
+        ensureInitialized();
         Map<String, List<ServiceDefinition>> remove = Wraps.map(DEFAULT_SIZE);
         for (Map.Entry<String, SortedList<ServiceDefinition>> entry : definitions.entrySet()) {
             SortedList<ServiceDefinition> value = entry.getValue();
@@ -838,6 +859,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public void register(ServiceDefinition... definitions) {
+        ensureInitialized();
         registerDefinition(List.of(definitions));
     }
 
@@ -846,9 +868,11 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public void register(ServiceResolver resolver) {
+        ensureInitialized();
         List<ServiceDefinition> resolve = resolver.resolve(type, classLoader);
-        //
-        registerDefinition(resolve);
+        if (resolve != null) {
+            registerDefinition(resolve);
+        }
     }
 
 
@@ -857,6 +881,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public void register(String name, Object ref) {
+        ensureInitialized();
         name = name.toUpperCase();
         ServiceDefinition serviceDefinition = new ServiceDefinition();
         serviceDefinition.setName(name);
@@ -876,6 +901,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public void register(String name, Class<T> ref) {
+        ensureInitialized();
         name = name.toUpperCase();
         ServiceDefinition serviceDefinition = new ServiceDefinition();
         serviceDefinition.setName(name);
@@ -894,6 +920,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public T getObjectProvider(String names, Object... args) {
+        ensureInitialized();
         List<String> requestedNames = new ArrayList<>();
         for (String name : Splitter.on(',').omitEmptyStrings().trimResults().splitToList(names)) {
             requestedNames.add(name);
@@ -935,6 +962,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public SortedList<ServiceDefinition> getDefinitions(String name) {
+        ensureInitialized();
         return definitionFinder.getDefinitions(name, (Object[]) null);
     }
 
@@ -954,6 +982,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      * @return 获取definitions的结果
      */
     public SortedList<ServiceDefinition> getDefinitions(String name, Object... args) {
+        ensureInitialized();
         return definitionFinder.getDefinitions(name, args);
     }
 
@@ -965,7 +994,17 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public void check() {
-        keepAlive.cleanUp();
+        java.util.Map<String, Object[]> table = this.keepAlive;
+        if (table == null || table.isEmpty()) {
+            return;
+        }
+        long now = System.nanoTime();
+        long ttlNanos = TimeUnit.MINUTES.toNanos(10);
+        table.forEach((uid, entry) -> {
+            if (entry == null || now - (Long) entry[1] > ttlNanos) {
+                table.remove(uid, entry);
+            }
+        });
     }
 
     /**
@@ -973,6 +1012,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public List<T> collectNew() {
+        ensureInitialized();
         List<T> result = new ArrayList<>();
         for (ServiceDefinition noneObject : currentNamedDefinitions().values()) {
             if (!isFrameworkManaged(noneObject)) {
@@ -1001,6 +1041,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public boolean isEmpty() {
+        ensureInitialized();
         return getDefinitions(null).isEmpty();
     }
 
@@ -1009,6 +1050,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public T getIfAvailable(String name, Object... args) {
+        ensureInitialized();
         SortedList<ServiceDefinition> temp = definitionFinder.getDefinitions(name, args);
         for (ServiceDefinition serviceDefinition : temp) {
             Object object = newExtension(serviceDefinition, args);
@@ -1056,6 +1098,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public T getDefault() {
+        ensureInitialized();
         return defaultImpl;
     }
 
@@ -1064,6 +1107,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public ServiceDefinition getPriorityServiceDefinition() {
+        ensureInitialized();
         return CollectionUtils.findFirst(getPriorityServiceDefinitions());
     }
 
@@ -1081,9 +1125,13 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      */
     @Override
     public List<ServiceDefinition> getPriorityServiceDefinitions() {
+        ensureInitialized();
         SortedList<ServiceDefinition> tempList = new SortedArrayList<>(COMPARATOR);
         tempList.addAll(getDefinitions(null));
-        tempList.addAll(defaultDefinitions);
+        ServiceDefinition failed = this.failedDefaultDefinition;
+        if (failed != null) {
+            tempList.add(failed);
+        }
         return tempList;
     }
 
@@ -1107,41 +1155,16 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
 
 
     /**
-     * 之后属性设置
+     * 之后属性设置（兼容入口，委托惰性初始化）。
+     * <p>历史实现每次被调用都会追加一轮解析器并重复 resolve；现统一走
+     * {@link #ensureInitialized()}，重复调用直接返回，不再重复扫描 classpath。</p>
      */
     @Override
     public void afterPropertiesSet() {
         if (Void.class == type) {
             return;
         }
-        defaultResolvers.add(new ServiceLoaderServiceResolver());
-        defaultResolvers.add(new CustomServiceResolver());
-        defaultResolvers.add(new SamePackageServiceResolver());
-        /**
-         * 动态加载扩展解析器：script加载服务解析器 (utils-support-extension-starter)
-         */
-        ClassUtils.isPresent("com.chua.extension.support.spi.resolver.ScriptLoaderServiceResolver",
-                             ServiceResolver.class, defaultResolvers::add);
-
-        /**
-         * 动态加载 Spring 解析器：spring服务解析器 (utils-support-spring-starter)
-         */
-        ClassUtils.isPresent("com.chua.spring.support.configuration.spi.SpringServiceResolver", ServiceResolver.class,
-                             defaultResolvers::add);
-
-        /**
-         * 动态加载 OSGI 解析器：osgi服务解析器 (utils-support-osgi-starter)
-         */
-        ClassUtils.isPresent("com.chua.common.support.spi.resolver.OsgiServiceResolver", ServiceResolver.class,
-                             defaultResolvers::add);
-
-        for (ServiceResolver defaultResolver : Collections.unmodifiableList(defaultResolvers)) {
-            if (defaultResolver.isDynamic()) {
-                continue;
-            }
-            List<ServiceDefinition> resolve = defaultResolver.resolve(type, classLoader);
-            registerDefinition(resolve);
-        }
+        ensureInitialized();
     }
     /**
      * 注册服务定义列表。
@@ -1161,7 +1184,7 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
             }
 
             // 评估服务定义的条件是否满足（如类存在性、属性配置等）
-            if (!conditionEvaluator.evaluate(serviceDefinition)) {
+            if (!SHARED_EVALUATOR.evaluate(serviceDefinition)) {
                 continue;
             }
 
@@ -1196,15 +1219,18 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
         if (isFrameworkManaged(serviceDefinition)) {
             return;
         }
-        if (hasDefaultAndLoaded.get()) {
+        if (defaultImpl != null) {
             return;
         }
-        this.defaultImpl = serviceDefinition.getObj(serviceAutowire);
-        if (null != this.defaultImpl) {
-            hasDefaultAndLoaded.set(true);
+        T impl = (T) serviceDefinition.getObj(serviceAutowire);
+        if (null != impl) {
+            this.defaultImpl = impl;
+            this.failedDefaultDefinition = null;
             return;
         }
-        defaultDefinitions.add(serviceDefinition);
+        if (this.failedDefaultDefinition == null) {
+            this.failedDefaultDefinition = serviceDefinition;
+        }
     }
 
 
@@ -1257,17 +1283,15 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
      * @return 默认实现实例，若未找到则返回 空
      */
     private T getDefaultImpl(Object... args) {
+        ensureInitialized();
         // 如果已经存在默认的实例对象，直接返回
         if (null != defaultImpl) {
             return defaultImpl;
         }
 
-        // 遍历默认定义列表，尝试创建实例
-        for (ServiceDefinition defaultDefinition : defaultDefinitions) {
-            // 使用单例自动装配器创建新实例
-            Object object = defaultDefinition.newInstance(AutoServiceAutowire.INSTANCE, args);
-
-            // 如果实例创建成功，返回该实例
+        ServiceDefinition failed = this.failedDefaultDefinition;
+        if (failed != null) {
+            Object object = failed.newInstance(AutoServiceAutowire.INSTANCE, args);
             if (null != object) {
                 return (T) object;
             }

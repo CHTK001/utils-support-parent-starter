@@ -114,9 +114,9 @@ public class VertxTcpServer extends AbstractServer implements com.chua.common.su
                     // backlog 下限 65536:万级并发连接突发下避免内核 accept 队列溢出
                     .setAcceptBacklog(Math.max(setting.getBacklog(), 65536))
                     .setReuseAddress(setting.isSoReuseAddr())
-                    // 收发缓冲放大:与内核窗口对齐,减少小包分片与 ACK 往返,提升高并发吞吐
-                    .setReceiveBufferSize(Math.max(setting.getBufferSize(), 16384))
-                    .setSendBufferSize(Math.max(setting.getBufferSize(), 16384))
+                    // 收发缓冲：显式 so*Buf 优先，未显式回落协议下限（与 autoConfig 的内核自适应口径一致）
+                    .setReceiveBufferSize(setting.resolveSoRcvBuf(Math.max(setting.getBufferSize(), 16384)))
+                    .setSendBufferSize(setting.resolveSoSndBuf(Math.max(setting.getBufferSize(), 16384)))
  // 吞吐优化:TCP_QUICKACK 减少 ACK 延迟,fast打开 加速握手
  // 注意:不使用 TCP_CORK——它延迟发送最多 200ms 合并小包,对 HTTP 合并 头部/主体 有利,
                     // 但对小报文 echo/流式协议每个响应都要等 200ms 才发出,吞吐暴跌(实测 QPS 从 4.9 万掉到 1.2 千)

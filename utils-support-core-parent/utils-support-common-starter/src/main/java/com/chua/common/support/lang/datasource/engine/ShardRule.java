@@ -57,9 +57,41 @@ public record ShardRule(String logicTable, ShardKey key, String column, long sha
     public String tableNameOf(Object value) {
         if (key == ShardKey.NUMBER) {
             long idx = ShardKey.shardIndex(ShardKey.toNumberKey(value), shardSize);
-            return logicTable + "_" + idx;
+            return logicTable + "_" + numberSuffix(idx);
         }
         return logicTable + "_" + key.suffix(value);
+    }
+
+    /**
+     * 数值片号到物理表后缀的映射：非负片直接用十进制，负片用 n+绝对值。
+     * 物理表名必须是合法标识符，{@code logic_-1} 会被 {@code SqlName.check} 拒绝；
+     * 负片号因此编码为 {@code n1} 等形式，与非负片一一对应、可逆。
+     *
+     * @param idx 片号（负数键向下取整得到）
+     * @return 合法标识符后缀
+     */
+    public static String numberSuffix(long idx) {
+        return idx < 0 ? "n" + (-idx) : Long.toString(idx);
+    }
+
+    /**
+     * 物理表后缀反解数值片号；非数值分片后缀返回 null。
+     *
+     * @param suffix 物理表后缀（如 {@code 3} 或 {@code n1}）
+     * @return 片号，后缀不合法时返回 null
+     */
+    public static Long parseNumberSuffix(String suffix) {
+        if (suffix == null || suffix.isBlank()) {
+            return null;
+        }
+        try {
+            if ((suffix.charAt(0) == 'n' || suffix.charAt(0) == 'N') && suffix.length() > 1) {
+                return -Long.parseLong(suffix.substring(1));
+            }
+            return Long.parseLong(suffix);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /**
@@ -94,7 +126,7 @@ public record ShardRule(String logicTable, ShardKey key, String column, long sha
         if (key != ShardKey.NUMBER) {
             throw new IllegalStateException("时间型分片请用 tablesBetween");
         }
-        long lo = from == null ? 0L : ShardKey.shardIndex(from, shardSize);
+        long lo = from == null ? Long.MIN_VALUE / Math.max(1L, shardSize) : ShardKey.shardIndex(from, shardSize);
         long hi;
         if (to == null) {
             hi = lo;
@@ -107,7 +139,7 @@ public record ShardRule(String logicTable, ShardKey key, String column, long sha
         for (long idx = lo; idx <= hi; idx++) {
             long numFrom = idx * shardSize;
             long numTo = numFrom + shardSize;
-            out.add(new ShardTable(logicTable + "_" + idx, String.valueOf(idx), null, null, numFrom, numTo));
+            out.add(new ShardTable(logicTable + "_" + numberSuffix(idx), numberSuffix(idx), null, null, numFrom, numTo));
         }
         return List.copyOf(out);
     }

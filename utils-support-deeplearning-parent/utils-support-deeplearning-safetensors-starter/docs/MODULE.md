@@ -1,0 +1,52 @@
+模块：utils-support-deeplearning-safetensors-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-safetensors-starter｜构建：pom.xml｜最后更新：2026-12-14
+
+## 1. 模块说明
+
+- 一句话定位：本地 safetensors 模型运行时，提供模型注册、下载、翻译器与 Python 服务分发，以及 `ChatClient`/`EmbeddingClient` 等本地推理客户端实现。
+- 依赖方向：上游为 `utils-support-common-starter` 的 AI 契约（`com.chua.common.support.ai.*`）与 deeplearning 抽象；下游为 AI 业务宿主（如 `spring-api-support-common-ai-starter` 等消费方经 SPI 取实现）。
+- 边界：归属本模块的是 safetensors 模型目录、下载与 Runner 分发、输出净化（如 SVG）；不归属渠道业务、账号凭据或页面渲染。见规则.md R1/R2：模型能力通过契约与 SPI 暴露，宿主不得穿透到本模块的持久层。
+- 装配入口：`ServiceProvider` SPI 索引 `META-INF/extensions/*` + `@Spi("safetensors")` 实现类；模型清单目录由 `SafeTensorModelRegistry` / `SafeTensorModelRegistrar` 提供。
+- 协作契约（与相邻模块）：与前端 `ReSvgPreview` 通过净化后的 SVG 字符串契约协作；服务端净化器是第一道闸门，前端 sandbox 是第二道。
+
+## 2. 功能矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| qwen_svg 文本输出接入骨架（注册、参数、Python Runner 分发） | 降级 | `SafeTensorModelRegistry`、`SafeTensorModelTranslator`、`python_service/safetensor_models.py`；官方权重未发布，端到端生成未测 |
+| SVG 服务端净化（脚本/事件/外链整块删除，危险 URL 整属性删除） | 支持 | `SvgSanitizer.java`；`SvgSanitizerTest` 10/10（2026-12-14 复跑） |
+| qwen-svg 模型清单与参数契约 | 支持 | `QwenSvgModelCatalogTest` 2/2（2026-12-14 复跑） |
+| safetensors 模型注册与下载管理 | 未实测 | `SafeTensorModelRegistrar`、`download/SafeTensorModelDownloadManager.java`；本轮未做全量下载验收 |
+| 多模态本地 Client（chat/embedding/feature/audio/image/text-to-audio） | 未实测 | `@Spi("safetensors")` 实现类；本轮只验 qwen-svg 净化链路 |
+
+## 3. SPI 支持矩阵
+
+| SPI 接口 | 状态 | 实现类 | 所在模块 | 别名 | 依据 |
+| --- | --- | --- | --- | --- | --- |
+| `com.chua.common.support.ai.chat.ChatClient` | 未实测 | `SafeTensorChatClient` | utils-support-deeplearning-safetensors-starter | `safetensors` | `@Spi("safetensors")` + `META-INF/extensions/com.chua.common.support.ai.chat.ChatClient` |
+| `com.chua.common.support.ai.embedding.EmbeddingClient` | 未实测 | `SafeTensorEmbeddingClient` | utils-support-deeplearning-safetensors-starter | `safetensors` | `@Spi("safetensors")` + `META-INF/extensions/com.chua.common.support.ai.embedding.EmbeddingClient` |
+| `com.chua.common.support.ai.feature.FeatureClient` | 未实测 | `SafeTensorFeatureClient` | utils-support-deeplearning-safetensors-starter | `safetensors` | `@Spi("safetensors")` + `META-INF/extensions/com.chua.common.support.ai.feature.FeatureClient` |
+| `com.chua.common.support.ai.audio.AudioClient` | 未实测 | `SafeTensorAudioClient` | utils-support-deeplearning-safetensors-starter | `safetensors` | `@Spi("safetensors")` + `META-INF/extensions/com.chua.common.support.ai.audio.AudioClient`；另含 `VirtualClient` 索引 |
+| `com.chua.common.support.ai.audio.TextToAudioClient` | 未实测 | `SafeTensorTextToAudioClient` | utils-support-deeplearning-safetensors-starter | `safetensors` | `@Spi("safetensors")` + `META-INF/extensions/com.chua.common.support.ai.audio.TextToAudioClient` |
+| `com.chua.common.support.ai.image.ImageClient` | 未实测 | `SafeTensorImageClient` | utils-support-deeplearning-safetensors-starter | `safetensors` | `@Spi("safetensors")` + `META-INF/extensions/com.chua.common.support.ai.image.ImageClient` |
+| `com.chua.deeplearning.support.engine.ModelRegistrar` | 未实测 | `SafeTensorModelRegistrar` | utils-support-deeplearning-safetensors-starter | - | `META-INF/extensions/com.chua.deeplearning.support.engine.ModelRegistrar` |
+
+## 4. 任务：已完成
+
+- ~~qwen_svg 接入骨架与 SVG 净化（注册/参数/Python Runner/前端净化同口径）~~（2026-12-13，证据：`SvgSanitizerTest` 10/10、`QwenSvgModelCatalogTest` 2、前端探针 17/17；验收报告 `01-AI控制台/Qwen-SVG生产级验收`）
+- ~~危险 URL 改整属性删除（避免残留惰性脚本字符串）~~（2026-12-14，证据：`SvgSanitizerTest` 10/10 复跑、前端探针 17/17、隔离宿主 DOM `hasHref=false`）
+
+## 5. 任务：进行中
+
+- Qwen-SVG 真实生成验收（2026-12-14 开始）：阻塞为官方权重未发布；下一步为权重可用后真调 `/infer`、截断/超限路径与真浏览器 sandbox 复验。
+
+## 6. 任务：未完成
+
+- qwen_svg 端到端生成未测（原因：官方权重未发布；前置：权重发布后真调 `/infer` 并截图归档）
+- 多模态 safetensors Client 全量矩阵未扫描填充（原因：本轮只验 qwen-svg 净化链路；前置：逐 Client 真实推理验收）
+
+## 7. 上下文说明（大任务后必更新）
+
+- 关键类/入口：`SafeTensorModelRegistry`（注册表）、`SafeTensorModelTranslator`（参数与输出分支）、`SvgSanitizer`（服务端净化第一道闸门）、`python_service/safetensor_models.py`（Runner 分发）。
+- 当前有效口径：净化必须整属性删除 `javascript:`/外链 `href/src`，不能只剥协议残留 `href="window..."`；前端仍走 sandbox iframe，两层同口径。
+- 易踩坑：`ServiceProvider` 名称规范化为大写；SPI 索引缺失会让实现不可见；PowerShell 里 `-Dtest=A,B` 逗号会被拆参，必须整体加引号；聚合构建缺子模块 POM 时改用模块 POM 直跑单测。
+- 最近一次大任务结论：qwen-svg 接入骨架已可发布，端到端生成仍未测（无权重），证据见验收报告 `01-AI控制台/Qwen-SVG生产级验收`。

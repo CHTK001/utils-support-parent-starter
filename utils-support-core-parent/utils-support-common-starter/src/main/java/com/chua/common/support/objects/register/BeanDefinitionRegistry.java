@@ -13,7 +13,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.concurrent.atomic.AtomicReference;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.common.support.utils.CollectionUtils;
 
@@ -48,9 +48,11 @@ public class BeanDefinitionRegistry {
     private final Map<String, Set<String>> typeToBeanNames = new ConcurrentHashMap<>();
 
     /**
-     * 类型缓存读写锁，用于保护 {@link #typeToBeanNames} 的复合读写操作。
+     * 类型缓存读写锁已移除：值集为 ConcurrentHashMap.newKeySet，单次 add/remove 无需复合保护；
+     * 移除空集条目用 computeIfPresent 原子判断，避免读到刚建空集的中间态。
+     * <p>排序后注册器快照：support() 热路径不再每次拷贝+排序 registers。</p>
      */
-    private final ReentrantReadWriteLock typeCacheLock = new ReentrantReadWriteLock();
+    private volatile BeanDefinitionRegister[] sortedRegisters = new BeanDefinitionRegister[0];
 
     /**
      * 标记注册中心是否已完成初始化状态。
@@ -99,6 +101,7 @@ public class BeanDefinitionRegistry {
                     }
                 }
             }
+            rebuildSortedRegisters();
             initialized = true;
         }
     }
@@ -132,6 +135,7 @@ public class BeanDefinitionRegistry {
             }
             registers.add(register);
             registerMap.put(name, register);
+            rebuildSortedRegisters();
             return true;
         }
     }
@@ -328,16 +332,11 @@ public class BeanDefinitionRegistry {
         if (typeName == null) {
             return Collections.emptyList();
         }
-        typeCacheLock.readLock().lock();
-        try {
-            Set<BeanDefinition> definitions = Wraps.linkedSet();
-            for (BeanDefinitionRegister reg : registers) {
-                definitions.addAll(reg.getBeanDefinitionOfType(typeName));
-            }
-            return definitions;
-        } finally {
-            typeCacheLock.readLock().unlock();
+        Set<BeanDefinition> definitions = Wraps.linkedSet();
+        for (BeanDefinitionRegister reg : registers) {
+            definitions.addAll(reg.getBeanDefinitionOfType(typeName));
         }
+        return definitions;
     }
 
     /**
@@ -354,21 +353,16 @@ public class BeanDefinitionRegistry {
         String typeName = type.getName();
         Set<String> beanNames = typeToBeanNames.get(typeName);
         if (CollectionUtils.isNotEmpty(beanNames)) {
-            typeCacheLock.readLock().lock();
-            try {
-                List<BeanDefinition> result = Wraps.list();
-                for (String name : beanNames) {
-                    if (name != null) {
-                        BeanDefinition def = getBeanDefinition(name);
-                        if (def != null) {
-                            result.add(def);
-                        }
+            List<BeanDefinition> result = Wraps.list(beanNames.size());
+            for (String name : beanNames) {
+                if (name != null) {
+                    BeanDefinition def = getBeanDefinition(name);
+                    if (def != null) {
+                        result.add(def);
                     }
                 }
-                return result;
-            } finally {
-                typeCacheLock.readLock().unlock();
             }
+            return result;
         }
         return getBeanDefinitionOfType(typeName);
     }
@@ -642,7 +636,9 @@ public class BeanDefinitionRegistry {
         registerMap.clear();
         beanNameCache.clear();
         typeToBeanNames.clear();
+        this.sortedRegisters = new BeanDefinitionRegister[0];
         beanDefinitionCount.set(0);
+        initialized = false;
     }
 
     /**
@@ -666,6 +662,7 @@ public class BeanDefinitionRegistry {
         beanNameCache.clear();
         typeToBeanNames.clear();
         beanDefinitionCount.set(0);
+        // clear 保留 registers，故 sortedRegisters 不变；initialized 保持不变
     }
 
     /**
@@ -690,15 +687,21 @@ public class BeanDefinitionRegistry {
         if (beanDefinition == null) {
             return null;
         }
-        BeanDefinitionRegister[] snapshot = registers.toArray(new BeanDefinitionRegister[0]);
-        // 按优先级排序：数值越小越靠前
-        Arrays.sort(snapshot, Comparator.comparingInt(BeanDefinitionRegister::getPriority));
-        for (BeanDefinitionRegister register : snapshot) {
+        for (BeanDefinitionRegister register : sortedRegisters) {
             if (register.isSupport(beanDefinition) && register.isWritable()) {
                 return register;
             }
         }
         return registerMap.get("default");
+    }
+
+    /**
+     * 重建排序快照（注册器集合变更时调用）。数值越小优先级越高。
+     */
+    private void rebuildSortedRegisters() {
+        BeanDefinitionRegister[] snapshot = registers.toArray(new BeanDefinitionRegister[0]);
+        Arrays.sort(snapshot, Comparator.comparingInt(BeanDefinitionRegister::getPriority));
+        this.sortedRegisters = snapshot;
     }
 
     /**
@@ -712,21 +715,16 @@ public class BeanDefinitionRegistry {
         if (beanClass == null || beanName == null) {
             return;
         }
-        typeCacheLock.writeLock().lock();
-        try {
-            typeToBeanNames.computeIfAbsent(beanClass.getName(), k -> ConcurrentHashMap.newKeySet()).add(beanName);
-            Class<?> superClass = beanClass.getSuperclass();
-            while (superClass != null && superClass != Object.class) {
-                typeToBeanNames.computeIfAbsent(superClass.getName(), k -> ConcurrentHashMap.newKeySet()).add(beanName);
-                superClass = superClass.getSuperclass();
+        typeToBeanNames.computeIfAbsent(beanClass.getName(), k -> ConcurrentHashMap.newKeySet()).add(beanName);
+        Class<?> superClass = beanClass.getSuperclass();
+        while (superClass != null && superClass != Object.class) {
+            typeToBeanNames.computeIfAbsent(superClass.getName(), k -> ConcurrentHashMap.newKeySet()).add(beanName);
+            superClass = superClass.getSuperclass();
+        }
+        for (Class<?> iface : beanClass.getInterfaces()) {
+            if (iface != null) {
+                typeToBeanNames.computeIfAbsent(iface.getName(), k -> ConcurrentHashMap.newKeySet()).add(beanName);
             }
-            for (Class<?> iface : beanClass.getInterfaces()) {
-                if (iface != null) {
-                    typeToBeanNames.computeIfAbsent(iface.getName(), k -> ConcurrentHashMap.newKeySet()).add(beanName);
-                }
-            }
-        } finally {
-            typeCacheLock.writeLock().unlock();
         }
     }
 
@@ -741,30 +739,26 @@ public class BeanDefinitionRegistry {
         if (beanClass == null || beanName == null) {
             return;
         }
-        typeCacheLock.writeLock().lock();
-        try {
-            typeToBeanNames.computeIfPresent(beanClass.getName(), (k, names) -> {
-                names.remove(beanName);
-                return names;
-            });
-            Class<?> superClass = beanClass.getSuperclass();
-            while (superClass != null && superClass != Object.class) {
-                typeToBeanNames.computeIfPresent(superClass.getName(), (k, names) -> {
-                    names.remove(beanName);
-                    return names;
-                });
-                superClass = superClass.getSuperclass();
-            }
-            for (Class<?> iface : beanClass.getInterfaces()) {
-                if (iface != null) {
-                    typeToBeanNames.computeIfPresent(iface.getName(), (k, names) -> {
-                        names.remove(beanName);
-                        return names;
-                    });
-                }
-            }
-        } finally {
-            typeCacheLock.writeLock().unlock();
+        removeFromTypeCacheKey(beanClass.getName(), beanName);
+        Class<?> superClass = beanClass.getSuperclass();
+        while (superClass != null && superClass != Object.class) {
+            removeFromTypeCacheKey(superClass.getName(), beanName);
+            superClass = superClass.getSuperclass();
         }
+        for (Class<?> iface : beanClass.getInterfaces()) {
+            if (iface != null) {
+                removeFromTypeCacheKey(iface.getName(), beanName);
+            }
+        }
+    }
+
+    /**
+     * 从单个类型键移除并在空时原子摘除键，避免长期残留空集。
+     */
+    private void removeFromTypeCacheKey(String typeName, String beanName) {
+        typeToBeanNames.computeIfPresent(typeName, (k, names) -> {
+            names.remove(beanName);
+            return names.isEmpty() ? null : names;
+        });
     }
 }

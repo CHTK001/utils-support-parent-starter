@@ -73,6 +73,10 @@ public class NettyHttpServer extends AbstractServer {
                 .option(ChannelOption.SO_REUSEADDR, setting.isSoReuseAddr())
                 .childOption(ChannelOption.TCP_NODELAY, setting.isTcpNoDelay())
                 .childOption(ChannelOption.SO_KEEPALIVE, true)
+                .childOption(ChannelOption.SO_RCVBUF, setting.resolveSoRcvBuf(
+                        Math.max(setting.getBufferSize(), 16384)))
+                .childOption(ChannelOption.SO_SNDBUF, setting.resolveSoSndBuf(
+                        Math.max(setting.getBufferSize(), 16384)))
                 .childHandler(new ChannelInitializer<SocketChannel>() {
                     @Override
                     protected void initChannel(SocketChannel channel) {

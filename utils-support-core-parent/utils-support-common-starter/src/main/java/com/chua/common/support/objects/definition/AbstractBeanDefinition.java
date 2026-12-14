@@ -26,6 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -135,19 +136,12 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
     private volatile BeanDefinitionRegister register;
 
     /**
-     * 缓存的 Bean 类，用于判断缓存是否有效
+     * 类级类型层次缓存（Class -> 类型名集合）。
+     * <p>原实现每实例各持三字段并各自复制一份集合；同类多 Bean 时重复占用且每次查都要同步。
+     * 改静态共享后同类只建一份，弱键随类加载器回收。集合为不可变快照，查时无锁。</p>
      */
-    private volatile Class<?> cachedBeanClass;
-
-    /**
-     * 类型层次缓存（类名 -> 是否存在），用于快速判断 是否可赋值从
-     */
-    private volatile Set<String> typeHierarchyNames = Collections.emptySet();
-
-    /**
-     * 注解类型名缓存（注解类名 -> 是否存在），用于快速判断 是否存在注解
-     */
-    private volatile Set<String> annotationTypeNames = Collections.emptySet();
+    private static final ConcurrentHashMap<Class<?>, Set<String>> TYPE_HIERARCHY_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Class<?>, Set<String>> ANNOTATION_CACHE = new ConcurrentHashMap<>();
 
     /**
      * 当前环境配置，注入时需要

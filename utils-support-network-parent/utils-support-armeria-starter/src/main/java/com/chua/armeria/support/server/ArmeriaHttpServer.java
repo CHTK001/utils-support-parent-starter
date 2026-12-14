@@ -494,6 +494,16 @@ public class ArmeriaHttpServer extends AbstractServer {
         private byte[] bodyBytes;
 
         /**
+         * 表单字段缓存（null 表示未解析；与 request 同生命周期，不可变副本）
+         */
+        private Map<String, String> formDataCache;
+
+        /**
+         * 上传文件缓存（null 表示未读取；首次读取后不再重复解析）
+         */
+        private List<FormFile> filesCache;
+
+        /**
          * 请求属性映射
          */
         private final Map<String, Object> attributes = new ConcurrentHashMap<>();
@@ -665,6 +675,16 @@ public class ArmeriaHttpServer extends AbstractServer {
         */
         @Override
         public Map<String, String> getFormData() {
+            Map<String, String> cached = formDataCache;
+            if (cached != null) {
+                return cached;
+            }
+            Map<String, String> resolved = resolveFormData();
+            formDataCache = resolved;
+            return resolved;
+        }
+
+        private Map<String, String> resolveFormData() {
             String ct = getContentType();
             if (ct == null) {
                 return Map.of();
@@ -690,12 +710,25 @@ public class ArmeriaHttpServer extends AbstractServer {
                         }
                     }
                 }
-                return form;
+                return Map.copyOf(form);
             }
             if (lower.startsWith("multipart/form-data")) {
                 MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
+                if (parser == null) {
+                    parser = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
+                }
                 if (parser != null) {
-                    return parser.parseFormFields(bodyBytes, ct);
+                    Map<String, String> parsed = parser.parseFormFields(bodyBytes, ct);
+                    if ((parsed == null || parsed.isEmpty()) && "fileupload".equals(parserName(parser))) {
+                        MultipartParser fallback = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
+                        if (fallback != null && fallback != parser) {
+                            Map<String, String> fb = fallback.parseFormFields(bodyBytes, ct);
+                            if (fb != null && !fb.isEmpty()) {
+                                return Map.copyOf(fb);
+                            }
+                        }
+                    }
+                    return parsed == null ? Map.of() : Map.copyOf(parsed);
                 }
             }
             return Map.of();
@@ -706,14 +739,45 @@ public class ArmeriaHttpServer extends AbstractServer {
         */
         @Override
         public List<FormFile> getFiles() {
+            List<FormFile> cached = filesCache;
+            if (cached != null) {
+                return cached;
+            }
+            List<FormFile> resolved = resolveFiles();
+            filesCache = resolved;
+            return resolved;
+        }
+
+        private List<FormFile> resolveFiles() {
             String ct = getContentType();
             if (ct == null || !ct.toLowerCase().startsWith("multipart/form-data")) {
                 return List.of();
             }
             MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
             if (parser == null) {
+                parser = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
+            }
+            if (parser == null) {
                 return List.of();
             }
-            return parser.parse(bodyBytes, ct);
+            List<FormFile> parsed = parser.parse(bodyBytes, ct);
+            if ((parsed == null || parsed.isEmpty()) && isFileUploadParser(parser)) {
+                MultipartParser fallback = ServiceProvider.of(MultipartParser.class).getExtension("jdk");
+                if (fallback != null && fallback != parser) {
+                    List<FormFile> fb = fallback.parse(bodyBytes, ct);
+                    if (fb != null && !fb.isEmpty()) {
+                        return List.copyOf(fb);
+                    }
+                }
+            }
+            return parsed == null ? List.of() : List.copyOf(parsed);
+        }
+
+        private static boolean isFileUploadParser(MultipartParser parser) {
+            return parser != null && parser.getClass().getName().contains("ApacheMultipartParser");
+        }
+
+        private static String parserName(MultipartParser parser) {
+            return isFileUploadParser(parser) ? "fileupload" : "jdk";
         }
     }}

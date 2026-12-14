@@ -91,7 +91,15 @@ public class ServiceDefinitionFinder {
     }
 
     /**
+     * 动态解析器列表（构造期写入后只读；volatile 仅为跨线程可见性兜底）。
+     */
+    private volatile List<ServiceResolver> dynamicResolversSnapshot;
+
+    /**
      * 设置动态解析器（仅保留 {@link ServiceResolver#isDynamic()} 返回 true 的解析器）。
+     * <p>同时保留全量解析器快照供 Provider 惰性初始化按序消费非动态解析器，
+     * 避免 Provider 构造后再持有第二份列表。动态标记以构造期快照为准，
+     * 与原实现「以 setDynamicResolvers 时刻的 isDynamic 为准」一致。</p>
      *
      * @param resolvers 解析器列表
      * @param type 服务类型
@@ -106,8 +114,18 @@ public class ServiceDefinitionFinder {
         }
         this.dynamic = !dynamic.isEmpty();
         this.dynamicResolvers = dynamic;
+        this.dynamicResolversSnapshot = resolvers;
         this.dynamicType = type;
         this.dynamicClassLoader = classLoader;
+    }
+
+    /**
+     * 全量解析器快照（构造期登记的非动态解析器同样包含在内）。
+     *
+     * @return 解析器列表，未登记时返回 {@code null}
+     */
+    public List<ServiceResolver> dynamicResolversSnapshot() {
+        return dynamicResolversSnapshot;
     }
 
     /**

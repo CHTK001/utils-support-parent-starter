@@ -1262,6 +1262,11 @@ public abstract class AbstractEngine implements Engine {
         if (rule == null) {
             throw new IllegalArgumentException("分表规则不能为空");
         }
+        // 能力位闸门：未实现分表的引擎必须显式拒绝注册，不能登记后在查询时静默走单表，
+        // 否则「已注册」与「实际分片」不一致会让调用方误判数据已按片路由。
+        if (!supportsSharding()) {
+            throw new UnsupportedOperationException("当前引擎不支持分表注册: " + getClass().getName());
+        }
         shardRules.put(rule.logicTable(), rule);
     }
 
