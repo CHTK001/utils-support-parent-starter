@@ -30,6 +30,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：契约方法表、配置载体、门户用法与扩展索引~~（2026-12-15，证据：README.md 与 `PaymentChannel`/`PaymentChannels`/`WalletPaymentChannel` 源码逐项核对；编码 BOM=0/FFFD=0）
+
 - ~~MODULE.md 建架并回填支付 SPI 结论~~（2026-12-15，证据：真探针 11 项 EXT 全集含 ALI/ALIPAY；七模块 compile+install EXIT=0；spring payment compile EXIT=0）
 
 ## 5. 任务：进行中

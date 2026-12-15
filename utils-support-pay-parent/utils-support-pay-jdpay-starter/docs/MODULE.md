@@ -23,6 +23,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：元金额口径、RSA/DES 凭据与 queryRefund 近似实现说明~~（2026-12-15，证据：README.md 与 `JdPayPaymentChannel` 源码逐项核对；编码 BOM=0/FFFD=0）
+
 - ~~MODULE.md 建架并回填~~（2026-12-15，证据：compile+install EXIT=0；门户探针命中）
 
 ## 5. 任务：进行中

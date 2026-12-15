@@ -23,6 +23,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：v2/v3 协议选择、子类型到接口映射与凭据项~~（2026-12-15，证据：README.md 与 `WechatPaymentChannel` 源码逐项核对；编码 BOM=0/FFFD=0）
+
 - ~~MODULE.md 建架并回填~~（2026-12-15，证据：compile+install EXIT=0；门户探针命中）
 
 ## 5. 任务：进行中

@@ -23,6 +23,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：四类支付分派、凭据项与网关口径~~（2026-12-15，证据：README.md 与 `AlipayPaymentChannel` 源码逐项核对；编码 BOM=0/FFFD=0）
+
 - ~~MODULE.md 建架并回填~~（2026-12-15，证据：compile+install EXIT=0；定位缺 SDK 静默跳过根因）
 
 ## 5. 任务：进行中

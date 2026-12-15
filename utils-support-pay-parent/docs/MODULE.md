@@ -22,6 +22,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：7 模块清单、别名矩阵与 spring 分工~~（2026-12-15，证据：README.md 的模块/别名/索引按 pom.xml 与六份 `META-INF/extensions` 逐项核对；根 README 索引同步；编码 BOM=0/FFFD=0）
+
 - 暂无
 
 ## 5. 任务：进行中
