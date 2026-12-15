@@ -2,7 +2,7 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **236 个 Maven 模块：本根模块、13 个分组父模块、222 个叶子模块**（含 `utils-support-affinity-starter`：亲和模块自 core 迁入 extra 后总数不变；支付渠道分组为本次新增的 7 个模块）。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
+当前源码目录包含 **248 个 reactor 模块：本根模块、13 个分组父模块、234 个叶子模块**（含 `utils-support-affinity-starter`：亲和模块自 core 迁入 extra 后总数不变；支付渠道分组为后加入的第 13 个分组）。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
 ## 安装与选择
 
@@ -80,19 +80,20 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-word-starter](utils-support-filesystem-parent/utils-support-word-starter/README.md)：Word 文件操作与导出。
 - [utils-support-zxing-starter](utils-support-filesystem-parent/utils-support-zxing-starter/README.md)：二维码、条码识别与生成。
 
-### 数据任务与检索（7）
+### 数据任务与检索（8）
 
 父模块：[utils-support-datatask-parent](utils-support-datatask-parent/README.md)。
 
 - [utils-support-collapse-starter](utils-support-datatask-parent/utils-support-collapse-starter/README.md)：请求合并与虚拟线程批量执行。
 - [utils-support-datasearch-starter](utils-support-datatask-parent/utils-support-datasearch-starter/README.md)：视频/音乐搜索、用量与会话解析、技能/插件/MCP、模型目录，以及天气和地理等查询适配。
+- [utils-support-datasearch-sms-jiemahao-starter](utils-support-datatask-parent/utils-support-datasearch-sms-jiemahao-starter/README.md)：接码号虚拟号码接码（Playwright 过 Turnstile + 号码变化轮询）。
 - [utils-support-datasync-agent-starter](utils-support-datatask-parent/utils-support-datasync-agent-starter/README.md)：同步 Agent 的 Source/Sink 与传输协议。
 - [utils-support-datasync-starter](utils-support-datatask-parent/utils-support-datasync-starter/README.md)：同步映射、调度、执行器与 Agent 管理。
 - [utils-support-quartz-starter](utils-support-datatask-parent/utils-support-quartz-starter/README.md)：Quartz 调度实现。
 - [utils-support-retry-starter](utils-support-datatask-parent/utils-support-retry-starter/README.md)：重试 SPI 实现。
 - [utils-support-ueba-starter](utils-support-datatask-parent/utils-support-ueba-starter/README.md)：异常流量、行为序列分析与语义解释。
 
-### 数据库与查询引擎（29）
+### 数据库与查询引擎（30）
 
 父模块：[utils-support-datasource-parent](utils-support-datasource-parent/README.md)。
 
@@ -105,6 +106,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-h2-starter](utils-support-datasource-parent/utils-support-h2-starter/README.md)：H2 引擎、元数据与 LIKE 检索门面。
 - [utils-support-hbase-starter](utils-support-datasource-parent/utils-support-hbase-starter/README.md)：HBase 引擎与操作封装。
 - [utils-support-hibernate-starter](utils-support-datasource-parent/utils-support-hibernate-starter/README.md)：Hibernate DDL 生成适配。
+- [utils-support-http-starter](utils-support-datasource-parent/utils-support-http-starter/README.md)：HTTP 数据源（SQL-over-HTTP 协议、Engine 与 JDBC Driver 双形态）。
 - [utils-support-influxdb-starter](utils-support-datasource-parent/utils-support-influxdb-starter/README.md)：InfluxDB 时序数据操作。
 - [utils-support-jvector-starter](utils-support-datasource-parent/utils-support-jvector-starter/README.md)：JVector 嵌入式向量检索。
 - [utils-support-lucene-starter](utils-support-datasource-parent/utils-support-lucene-starter/README.md)：Lucene 全文索引与检索。
@@ -121,7 +123,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-solr-starter](utils-support-datasource-parent/utils-support-solr-starter/README.md)：Solr 搜索引擎适配。
 - [utils-support-sqlite-starter](utils-support-datasource-parent/utils-support-sqlite-starter/README.md)：SQLite 方言、目录轮询与响应式引擎。
 - [utils-support-sqlserver-starter](utils-support-datasource-parent/utils-support-sqlserver-starter/README.md)：SQL Server JDBC/R2DBC 适配。
-- [utils-support-supabase-starter](utils-support-datasource-parent/utils-support-supabase-starter/README.md)：Supabase 表数据访问（经 PostgREST）。
+- [utils-support-supabase-starter](utils-support-datasource-parent/utils-support-supabase-starter/README.md)：Supabase 表数据访问（经 PostgREST）；**源码缺失、未在 reactor，仅剩旧 jar 产物**。
 - [utils-support-tablesaw-starter](utils-support-datasource-parent/utils-support-tablesaw-starter/README.md)：CSV/Tablesaw 内存数据表与 Engine 查询。
 - [utils-support-vector-starter](utils-support-datasource-parent/utils-support-vector-starter/README.md)：cuVS GPU 向量检索与 JVector CPU 回退。
 - [utils-support-zvec-starter](utils-support-datasource-parent/utils-support-zvec-starter/README.md)：Zvec JNI 嵌入式向量数据库。
@@ -131,7 +133,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 父模块：[utils-support-network-parent](utils-support-network-parent/README.md)。
 
 - [utils-support-acme-starter](utils-support-network-parent/utils-support-acme-starter/README.md)：ACME 证书申请、验证与管理。
-- [utils-support-agnes-starter](utils-support-network-parent/utils-support-agnes-starter/README.md)：Agnes AI 自动注册（CDP 取票据 + 目录轮询收码）。
+- [utils-support-agnes-starter](utils-support-network-parent/utils-support-agnes-starter/README.md)：Agnes AI 自动注册（**仅 pom、无源码**，pom 描述的能力未落地）。
 - [utils-support-armeria-starter](utils-support-network-parent/utils-support-armeria-starter/README.md)：Armeria HTTP 服务实现。
 - [utils-support-cdp-starter](utils-support-network-parent/utils-support-cdp-starter/README.md)：JDK CDP 浏览器抓取与截图适配。
 - [utils-support-cloudflared-starter](utils-support-network-parent/utils-support-cloudflared-starter/README.md)：cloudflared Quick Tunnel / 命名隧道进程管理。
@@ -229,17 +231,18 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-zai-starter](utils-support-cloud-parent/utils-support-zai-starter/README.md)：Z.AI 对话与图像生成。
 - [utils-support-zhipu-starter](utils-support-cloud-parent/utils-support-zhipu-starter/README.md)：智谱对话、图像与视频生成。
 
-### 数据湖与入站适配（5）
+### 数据湖与入站适配（6）
 
 父模块：[utils-support-datalake-parent](utils-support-datalake-parent/README.md)。
 
+- [utils-support-delta-lake-starter](utils-support-datalake-parent/utils-support-delta-lake-starter/README.md)：数据历史版本与时间旅行（append-only 事件日志 + 配置版本）。
 - [utils-support-datalake-query-starter](utils-support-datalake-parent/utils-support-datalake-query-starter/README.md)：数据湖查询实现。
 - [utils-support-datalake-sink-starter](utils-support-datalake-parent/utils-support-datalake-sink-starter/README.md)：数据输出端与持久化适配。
 - [utils-support-datalake-starter](utils-support-datalake-parent/utils-support-datalake-starter/README.md)：数据湖运行时与公共模型。
 - [utils-support-datalake-subscribe-starter](utils-support-datalake-parent/utils-support-datalake-subscribe-starter/README.md)：数据订阅与推送处理。
 - [utils-support-datalake-webhook-starter](utils-support-datalake-parent/utils-support-datalake-webhook-starter/README.md)：HTTP Webhook 事件入站。
 
-### 中间件与可观测性（21）
+### 中间件与可观测性（22）
 
 父模块：[utils-support-middleware-parent](utils-support-middleware-parent/README.md)。
 
@@ -263,6 +266,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-skywalking-starter](utils-support-middleware-parent/utils-support-skywalking-starter/README.md)：SkyWalking OAP GraphQL 与 APM 查询。
 - [utils-support-tomcat-starter](utils-support-middleware-parent/utils-support-tomcat-starter/README.md)：嵌入式 Tomcat 容器。
 - [utils-support-undertow-starter](utils-support-middleware-parent/utils-support-undertow-starter/README.md)：嵌入式 Undertow 容器。
+- [utils-support-valkey-starter](utils-support-middleware-parent/utils-support-valkey-starter/README.md)：Valkey 引擎与客户端（复用 Redis 协议实现，SPI `valkey`）。
 - [utils-support-zookeeper-starter](utils-support-middleware-parent/utils-support-zookeeper-starter/README.md)：ZooKeeper 服务发现。
 
 ### 扩展工具（24）

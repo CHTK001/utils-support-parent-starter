@@ -22,6 +22,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：如实标注「仅 pom、无源码、pom 描述能力未落地」与处置建议~~（2026-12-15，证据：`src/main/java/com/chua/agnes/support` 与 common `.../support/register` 均空目录、无 SPI 索引；根 README 描述同步改为「仅 pom、无源码」；编码 BOM=0/FFFD=0）
+
 - ~~恢复模块 POM~~（2026-12-14，证据：POM 按已构建 jar 内嵌 POM 恢复；`mvn -o compile` 通过；坐标 `com.chua:utils-support-agnes-starter:4.0.0.51` 本地仓制品存在）
 
 ## 5. 任务：进行中

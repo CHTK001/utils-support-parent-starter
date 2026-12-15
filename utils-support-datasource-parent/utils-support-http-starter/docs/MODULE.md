@@ -31,6 +31,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：线缆协议/地址形态/五层分工/JDBC 事务口径/11 项门户测试逐项说明~~（2026-12-15，证据：README.md 与 `HttpEngine`/`HttpDataTransfer`/`HttpDataParser`/`HttpConnection`/`HttpEnginePortalTest` 源码逐项核对；编码 BOM=0/FFFD=0）
+
 - ~~新增 HTTP driver 全功能实现（五层分工 + HttpEngine 门面 + java.sql.Driver 双形态）并完成三引擎同电池对照~~（2026-12-15，证据：`mvn -o clean compile` EXIT=0；门户测试 `HttpEnginePortalTest` 11 run / 0 fail / 0 error / 0 skipped，`@Test` 11 个三者相等；编码 FILES=21 BOM=0 NOT_UTF8=0 REPLACEMENT_CHAR=0；跨模块持久层引用 grep=0）
 - ~~P3C 逐文件深度审查修复 http-starter 大括号与反射门户~~（2026-12-15，证据：HttpDataConverter 25 处、HttpDataParamterParser/HttpDataParser 各 1 处单语句补大括号，字段 `setAccessible(true)` 改 `ReflectUtils.setAccessibleAccessible`，编码 BOM=0/UTF8=OK/FFFD=0；三个文件 class 均已落盘（08:54:13–08:54:14）且新于源码，退出码以命令回传为准）
 - ~~P3C 逐文件深度审查修复 HttpTestGateway 经典池工厂~~（2026-12-15，证据：`Executors.newFixedThreadPool(4, ...)` 改显式 `ThreadPoolExecutor(4, 4, 0L, LinkedBlockingQueue, 同一 http-test-gateway 工厂)`，编码 BOM=0/UTF8=OK/FFFD=0；`mvn -o -q test-compile -DskipTests` EXIT=0）

@@ -31,6 +31,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：三 SPI 别名/能力边界/门户与真实链路测试跑法说明~~（2026-12-15，证据：README.md 与 `ValkeyEngine`/`ValkeyClient`/`ValkeyCdcEngine`、三个索引及两份测试逐项核对；编码 BOM=0/FFFD=0）
+
 - ~~模块说明/功能矩阵/SPI 矩阵扫描填充~~（2026-12-14，证据：源码 `ValkeyEngine`/`ValkeyClient` javadoc、两份 SPI 索引、`ValkeyPortalTest`/`ValkeyRealProbeTest`；`ops/gen-module-docs.ps1 -Verify`）
 - ~~KvEngine CAS 真实链路（继承 Lua 脚本）~~（2026-12-15，证据：`ValkeyRealProbeTest.kvEngineCompareAndSet` 真跑过（200.200 Docker valkey:8 16381），双类合计 Tests run: 7 全过 BUILD SUCCESS（日志 `temp/kv-round3-probe/valkey-run.log`），探针容器已删）
 - ~~真实链路读写复验（200.200 Docker valkey:8）~~（2026-12-15，证据：mvn test 双类 6/6、BUILD SUCCESS，日志 `temp/valkey-probe-run.log`；探针容器 valkey-probe 已停删）

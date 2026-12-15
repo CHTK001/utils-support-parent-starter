@@ -22,6 +22,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：Turnstile 流程/轮询事件/系统属性/同包发现/OSGi 打包与限制逐项说明~~（2026-12-15，证据：README.md 与 `JieMaHaoSmsCodeProvider`/`JieMaHaoPlaywrightFetcher`/pom 逐项核对；jar 内含 `.../sms/spi/` 目录项证明同包递归扫描可见；编码 BOM=0/FFFD=0）
+
 - ~~恢复模块 POM 并通过编译~~（2026-12-14，证据：POM 按已构建 jar 内嵌 POM 恢复；`mvn -o compile` BUILD SUCCESS）
 
 ## 5. 任务：进行中

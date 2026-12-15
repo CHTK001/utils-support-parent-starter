@@ -33,6 +33,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：表结构/时间旅行语义/HistorySink/门户测试逐项说明~~（2026-12-15，证据：README.md 与 `DeltaHistoryStore`/`JdbcDeltaHistoryStore`/`HistorySink`/`DeltaHistoryStoreTest` 源码逐项核对；编码 BOM=0/FFFD=0）
+
 - ~~deltaLake 四层落地（Engine 分片 + utils SPI 门户 + Spring 端点 + 数据湖集成）~~（2026-12-12，证据：194 18196 接口/回放实测；验收报告《数据湖四页面验收》§8）
 - ~~按时刻时间旅行恒空修复（Engine 开放区间扫已存分片）~~（2026-12-13，证据：`DeltaHistoryStoreTest` 4/4；194 `as-of-time` 回 seq 1）
 - ~~MariaDB 引擎别名兜底（`engineFor` 对 mariadb/mysql 产品名走 `Engine.create("mysql")`）~~（2026-12-15，证据：`DeltaHistoryStoreTest` 5/5；200.200 MariaDB 实际链路切换后 `overview maxSeq=35 total=35`，见验收报告 §8.7）

@@ -22,6 +22,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：补齐 FileStorage SPI 索引（原缺失，`createStorage("s3")` 恒 null）并按源码说明能力~~（2026-12-15，证据：新增 `META-INF/extensions/com.chua.common.support.storage.FileStorage`；探针 `EXTENSIONS=[S3]`/`INSTANCE=com.chua.s3.support.storage.S3FileStorage`/`PROBE_OK`；编译 EXIT=0；真实端点读写未实测；编码 BOM=0/FFFD=0）
+
 - ~~恢复模块 POM 并通过编译与安装~~（2026-12-14，证据：`mvn -o -f utils-support-s3-starter/pom.xml install` BUILD SUCCESS，坐标 `com.chua:utils-support-s3-starter:4.0.0.51` 已入 `D:/maven-repo`）
 
 ## 5. 任务：进行中
