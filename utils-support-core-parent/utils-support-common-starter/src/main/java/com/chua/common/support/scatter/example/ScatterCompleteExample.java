@@ -11,9 +11,10 @@ import java.util.Map;
  * scatter 完整示例：双节点经种子入网，登记业务端点、读池、选路、订阅变更、优雅离网。
  *
  * <p>节点 A 为引导节点（组网端口 19901，autoDiscovery=false）；节点 B 经
- * {@code seeds("127.0.0.1:19901")} 指向 A 的组网端口入网。组网 self 条目
- * {@code serverId=nodeId}（tcp，组网端口）与业务端点条目
- * {@code serverId=nodeId+":http"}（http，业务端口）分开登记，互不覆盖。</p>
+ * {@code seeds("127.0.0.1:19901")} 指向 A 的组网端口入网。组网控制面条目由各节点
+ * {@code start()} 内部 {@code registerSelf()} 自注册（{@code serverId=nodeId}，tcp，组网端口），
+ * 本例只额外登记业务端点条目 {@code serverId=nodeId+":http"}（http，业务端口），两组条目分开、互不覆盖；
+ * 双节点经种子互见的前提是两组条目都经同一服务表同步。</p>
  */
 public final class ScatterCompleteExample {
 

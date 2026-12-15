@@ -46,6 +46,24 @@ class ScatterPortalTest {
     }
 
     @Test
+    void zeroConfigStartSelfRegistersControlPlane() throws Exception {
+        // 零配置：groupId/host/port/servicePath/autoDiscovery/persistenceEnabled/nodeId 全走缺省，
+        // start() 内部 registerSelf() 自注册控制面条目，不由调用方额外登记
+        Scatter scatter = ScatterBuilder.tcp().build();
+        try {
+            scatter.start();
+            Collection<Discovery> all = scatter.discovery().getServiceAll("/scatter");
+            assertFalse(all.isEmpty(), "零配置启动后应能读回内部自注册的控制面条目");
+            assertTrue(scatter.getPort() > 0, "系统分配端口应回写");
+            assertTrue(all.stream().anyMatch(d -> "tcp".equalsIgnoreCase(d.getProtocol())),
+                    "自注册条目应为 tcp 控制面");
+        } finally {
+            scatter.discovery().leave();
+            scatter.close();
+        }
+    }
+
+    @Test
     void dualNodeConvergesAndPicksPeer() throws Exception {
         Scatter a = ScatterBuilder.tcp()
                 .nodeId("portal-a@127.0.0.1:19911")
@@ -74,6 +92,7 @@ class ScatterPortalTest {
                     .build();
             b.start();
 
+            // 控制面条目由 start() 内部 registerSelf() 自注册；此处只登记业务 HTTP 端点
             a.discovery().registerService("/portal-service", business(
                     "portal-a@127.0.0.1:19911", 18090));
             b.discovery().registerService("/portal-service", business(

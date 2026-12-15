@@ -301,6 +301,12 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
         }
         started = true;
         startedAtMillis.set(System.currentTimeMillis());
+        // 零配置补齐节点标识：未配置 nodeId 时按宣告地址+组网端口生成唯一标识，
+        // 避免自注册条目 serverId 为空导致离网剔除 NPE 与成员表无法去重
+        if (StringUtils.isBlank(setting.getNodeId())) {
+            int selfPort = setting.getScatterPort() > 0 ? setting.getScatterPort() : setting.getPort();
+            setting.setNodeId(advertiseHost() + ":" + selfPort + "-" + java.util.UUID.randomUUID());
+        }
         // 帧鉴权开启时，同步设置本进程客户端侧（ScatterSyncHelper）共享密钥；
         // 同 JVM 多节点按约定共用同一集群密钥（与 customClient 的进程级注入同口径）
         String authToken = setting.getAuthToken();

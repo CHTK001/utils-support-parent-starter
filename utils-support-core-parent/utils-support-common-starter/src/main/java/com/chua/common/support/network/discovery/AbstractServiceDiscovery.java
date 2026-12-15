@@ -102,6 +102,9 @@ public abstract class AbstractServiceDiscovery implements ServiceDiscovery {
      * @param serverId 服务器唯一标识
      */
     protected void removeFromCache(String path, String serverId) {
+        if (serverId == null) {
+            return;
+        }
         path = StringUtils.startWithAppend(path, "/");
         localCache.computeIfPresent(path, (k, list) -> {
             list.removeIf(d -> serverId.equals(d.getServerId()));
