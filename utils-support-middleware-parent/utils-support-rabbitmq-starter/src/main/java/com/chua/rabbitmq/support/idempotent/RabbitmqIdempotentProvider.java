@@ -88,23 +88,25 @@ public class RabbitmqIdempotentProvider implements IdempotentProvider {
         Channel ch = channel();
         String queue = queueName(key);
         synchronized (lockFor(key)) {
-            Status existing = readStatus(ch, queue);
+            StatusOrChannel probed = readStatus(ch, queue);
+            Channel use = probed.channel();
+            Status existing = probed.status();
             if (existing != null && !existing.isExpired()) {
                 return false;
             }
             if (existing != null) {
                 // 已过期：删旧队列重建（抢占窗口单 JVM 内由锁串行，跨连接见类注释）
-                deleteQuietly(ch, queue);
+                deleteQuietly(use, queue);
             }
             try {
                 Map<String, Object> args = new HashMap<>();
                 args.put("x-expires", QUEUE_EXPIRES_MS);
                 args.put("x-queue-type", "quorum");
-                ch.queueDeclare(queue, true, false, false, args);
+                use.queueDeclare(queue, true, false, false, args);
             } catch (IOException e) {
                 throw new IllegalStateException("声明幂等队列失败: " + queue, e);
             }
-            publish(ch, queue, PROCESSING, ttl);
+            publish(use, queue, PROCESSING, ttl);
             return true;
         }
     }
@@ -132,7 +134,7 @@ public class RabbitmqIdempotentProvider implements IdempotentProvider {
         Channel ch = channel();
         String queue = queueName(key);
         synchronized (lockFor(key)) {
-            Status s = readStatus(ch, queue);
+            Status s = readStatus(ch, queue).status();
             return s != null && DONE.equals(s.state()) && !s.isExpired();
         }
     }
@@ -178,24 +180,44 @@ public class RabbitmqIdempotentProvider implements IdempotentProvider {
         }
     }
 
-    /** 读队列内状态：passive 探测不存在返回 null；存在时取队首消息判读（不消费）。 */
-    private Status readStatus(Channel ch, String queue) {
+    /** 取一个新开的 Channel（passive 404 会关闭旧 Channel，必须重取）。 */
+    private Channel freshChannel() {
+        try {
+            Channel ch = client.getChannel();
+            if (ch == null || !ch.isOpen()) {
+                throw new IllegalStateException("RabbitMQ Channel 不可用（连接未就绪）");
+            }
+            return ch;
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("RabbitMQ 连接不可用: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 读队列内状态：passive 探测不存在返回 null；存在时用新 Channel 取队首消息判读（不消费）。
+     * passive 探测失败（404）会关闭传入的 Channel，声明与发布必须改用 freshChannel。
+     */
+    private StatusOrChannel readStatus(Channel ch, String queue) {
         try {
             ch.queueDeclarePassive(queue);
         } catch (IOException e) {
-            // 队列不存在（PRECONDITION_FAILED 关闭 channel，需重取）
-            return null;
+            // 队列不存在：404 已关闭 ch，后续同步换新 Channel 继续
+            return new StatusOrChannel(null, freshChannel());
         }
         try {
             GetResponse resp = ch.basicGet(queue, true);
             if (resp == null) {
-                return null;
+                return new StatusOrChannel(null, ch);
             }
             String body = new String(resp.getBody(), StandardCharsets.UTF_8);
-            return parse(body);
+            return new StatusOrChannel(parse(body), ch);
         } catch (IOException e) {
             throw new IllegalStateException("读取幂等队列失败: " + queue, e);
         }
+    }
+
+    /** 读探测结果：状态（可能 null）+ 后续操作应使用的 Channel。 */
+    private record StatusOrChannel(Status status, Channel channel) {
     }
 
     private void publish(Channel ch, String queue, String state, Duration ttl) {

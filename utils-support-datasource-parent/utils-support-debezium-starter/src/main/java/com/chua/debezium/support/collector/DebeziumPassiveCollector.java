@@ -361,7 +361,12 @@ public class DebeziumPassiveCollector implements PassiveCollector {
         if (exact != null) {
             return exact;
         }
-        int dot = table == null ? -1 : table.indexOf('.');
+        if (table == null) {
+            return null;
+        }
+        // PG 为 库.schema.表 或 schema.表 三段式时回退到最后一段裸表名，
+        // 与 subscribe 侧只注册裸表名的口径对齐（旧实现只拆第一段会错位）
+        int dot = table.lastIndexOf('.');
         return dot > 0 ? mappings.get(table.substring(dot + 1)) : mappings.get(table);
     }
 
@@ -389,8 +394,19 @@ public class DebeziumPassiveCollector implements PassiveCollector {
         data.put("_cdc_ts", ts);
         JsonNode source = node.path("source");
         if (source.isObject()) {
-            data.put("_cdc_db", source.path("db").asText(""));
-            data.put("_cdc_table", source.path("table").asText(""));
+            // MySQL 系的库在 source.db；PostgreSQL 的 source 里库名在 name（topic 前缀同源），
+            // 只取 db 会让 PG 的 _cdc_db 恒空、上层按库名过滤时静默丢弃全部事件
+            String db = source.path("db").asText("");
+            if (db.isBlank()) {
+                db = source.path("name").asText("");
+            }
+            data.put("_cdc_db", db);
+            String schema = source.path("schema").asText("");
+            String table = source.path("table").asText("");
+            // PG 的逻辑复制事件里表名多为 schema.table；保留全名供映射精确命中，
+            // 同时把 schema 单独落下，裸表名映射仍可通过 resolvePipeline 的最后一段回退命中
+            data.put("_cdc_schema", schema);
+            data.put("_cdc_table", schema.isBlank() || table.contains(".") ? table : schema + "." + table);
         }
         if (node.hasNonNull("before")) {
             data.put("before", MAPPER.convertValue(node.get("before"), Map.class));

@@ -509,6 +509,12 @@ public class ArmeriaHttpServer extends AbstractServer {
          */
         private Map<String, Object> attributes;
 
+        /**
+         * 方法缓存（ctx.method().name() 每调用生成字符串再 valueOf 哈希查找；
+         * 方法在请求生命周期内不变，解析一次后复用，与 Vert.x 侧同口径）
+         */
+        private HttpMethod methodCache;
+
         ArmeriaServerRequest(
                 com.linecorp.armeria.server.ServiceRequestContext ctx,
                 com.linecorp.armeria.common.AggregatedHttpRequest aggReq) {
@@ -776,6 +782,25 @@ public class ArmeriaHttpServer extends AbstractServer {
             }
             List<FormFile> parsed = parser.parse(bodyBytes, ct);
             return parsed == null ? List.of() : List.copyOf(parsed);
+        }
+
+        /**
+         * ASCII 大小写不敏感前缀判定（零分配；与 {@code s.toLowerCase().startsWith(prefix)} 等价，prefix 须为小写 ASCII）。
+         */
+        private static boolean startsWithIgnoreCase(String s, String prefixLower) {
+            if (s == null || prefixLower == null || prefixLower.length() > s.length()) {
+                return false;
+            }
+            for (int i = 0; i < prefixLower.length(); i++) {
+                char c = s.charAt(i);
+                if (c >= 'A' && c <= 'Z') {
+                    c = (char) (c + 32);
+                }
+                if (c != prefixLower.charAt(i)) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private static MultipartParser preferredParser() {

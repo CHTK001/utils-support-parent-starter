@@ -210,6 +210,32 @@ class ThreadFlowPortalTest {
     }
 
     @Test
+    void legacyStructuredProvidersDelegateToScope() throws Exception {
+        // 旧三实现统一委托 ThreadScope：submit 同步取结果、join 收口、close 后拒绝新提交
+        com.chua.common.support.concurrent.structured.StructuredConcurrencyProvider provider =
+                new com.chua.common.support.concurrent.structured.provider.ShutdownOnFailureStructuredConcurrencyProvider();
+        try {
+            assertEquals("legacy-ok", provider.submit(() -> "legacy-ok"), "旧入口应透传任务真实结果");
+            provider.join();
+            provider.close();
+            IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                    () -> provider.submit(() -> "late"), "关闭后提交应被拒绝");
+            assertEquals("结构化并发已关闭", thrown.getMessage(), "应保持旧拒绝文案");
+        } finally {
+            provider.close();
+        }
+
+        com.chua.common.support.concurrent.structured.StructuredConcurrencyProvider successProvider =
+                new com.chua.common.support.concurrent.structured.provider.ShutdownOnSuccessStructuredConcurrencyProvider();
+        try {
+            assertEquals("first-win", successProvider.submit(() -> "first-win"), "ShutdownOnSuccess 应透传首个成功");
+            successProvider.join();
+        } finally {
+            successProvider.close();
+        }
+    }
+
+    @Test
     void syspropCpusDrivePlatformFlowWithoutExplicitCpus() throws Exception {
         System.setProperty(CpuAffinityProvider.PROPERTY_NAME, "0");
         AtomicInteger ran = new AtomicInteger();

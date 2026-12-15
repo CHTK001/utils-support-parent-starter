@@ -274,6 +274,15 @@ public class RabbitmqClient implements AutoCloseable {
      * @return 获取通道的结果
      */
     public Channel getChannel(String name) {
+        Channel cached = channelCache.get(name);
+        if (cached != null && cached.isOpen()) {
+            return cached;
+        }
+        // 缓存 Channel 已关闭（如 passive declare 404 关闭 channel）时淘汰重建，
+        // 否则调用方永远拿到已关闭的死 Channel（幂等 passive 探测的真实踩坑）。
+        if (cached != null) {
+            channelCache.remove(name, cached);
+        }
         return channelCache.computeIfAbsent(name, k -> {
             try {
                 Channel ch = connection.createChannel();

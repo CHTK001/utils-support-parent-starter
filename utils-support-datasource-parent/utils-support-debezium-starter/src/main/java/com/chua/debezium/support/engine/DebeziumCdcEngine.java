@@ -229,10 +229,14 @@ public class DebeziumCdcEngine implements CdcEngine {
             public void handle(String pipelineId, DataEnvelope envelope) {
                 Map<String, Object> data = envelope.getParsed();
                 String table = String.valueOf(data.getOrDefault("_cdc_table", ""));
-                if (!wanted.isEmpty() && !wanted.contains(table)
-                        && !wanted.contains(parsed.database() + "." + table)) {
+                // PG 表名带 schema 前缀时与 wanted 的裸表名比对需取最后一段，
+                // 且表名本身只保留裸名对外暴露（与 MySQL 口径一致）
+                String bareTable = table.contains(".") ? table.substring(table.lastIndexOf('.') + 1) : table;
+                if (!wanted.isEmpty() && !wanted.contains(table) && !wanted.contains(bareTable)
+                        && !wanted.contains(parsed.database() + "." + bareTable)) {
                     return;
                 }
+                table = bareTable;
                 @SuppressWarnings("unchecked")
                 Map<String, Object> before = data.get("before") instanceof Map ? (Map<String, Object>) data.get("before") : Map.of();
                 @SuppressWarnings("unchecked")

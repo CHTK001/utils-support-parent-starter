@@ -126,6 +126,11 @@ public class ThreadFlow {
     private String scopeType;
 
     /**
+     * 显式注入的任务执行器（作用域/兼容层用）；{@code null} 表示按模型自建并由作用域关闭。
+     */
+    private ExecutorService executor;
+
+    /**
      * Runnable 任务列表
      */
     private final List<Runnable> runnableTasks = Wraps.list();
@@ -162,6 +167,17 @@ public class ThreadFlow {
     public ThreadFlow executorType(ThreadExecutorType type) {
         this.executorType = type;
         return this;
+    }
+
+    /**
+     * 注入外部任务执行器（兼容层专用，见 {@link #executor(ExecutorService)}）。
+     * 位置紧邻 executorType 便于链式阅读；重复注入以最后一次为准。
+     *
+     * @param executor 外部执行器，不可为 {@code null}
+     * @return this
+     */
+    public ThreadFlow executorService(ExecutorService executor) {
+        return executor(executor);
     }
 
     /**
@@ -593,15 +609,30 @@ public class ThreadFlow {
      *
      * @return 已打开的作用域（调用方负责 {@code close()}）
      */
+    /**
+     * 注入外部任务执行器（兼容层用）：作用域不再自建池，外部池不归作用域关闭。
+     *
+     * @param executor 外部执行器，不可为 {@code null}
+     * @return this
+     */
+    public ThreadFlow executor(ExecutorService executor) {
+        if (executor == null) {
+            throw new IllegalArgumentException("执行器不能为空");
+        }
+        this.executor = executor;
+        return this;
+    }
+
     public ThreadScope openScope() {
         ThreadScopeProvider provider = resolveScopeProvider();
-        ExecutorService executor = null;
-        if (executorType == ThreadExecutorType.PLATFORM) {
+        ExecutorService effectiveExecutor = executor;
+        if (effectiveExecutor == null && executorType == ThreadExecutorType.PLATFORM) {
             // 平台作用域：自建绑核池并注入（作用域 close 时一并关闭）
-            executor = buildPool();
+            effectiveExecutor = buildPool();
         }
-        ThreadFactory factory = executorType == ThreadExecutorType.PLATFORM ? null : threadFactory();
-        return provider.open(name, executor, factory, strategy, threshold, listener);
+        ThreadFactory factory = executorType == ThreadExecutorType.PLATFORM || effectiveExecutor != null
+                ? null : threadFactory();
+        return provider.open(name, effectiveExecutor, factory, strategy, threshold, listener);
     }
 
     /**
