@@ -171,7 +171,7 @@ class HttpDataConverterTest {
     @Test
     void toEntityWithEmptyRowReturnsInstance() {
         Row entity = HttpDataConverter.toEntity(Map.of(), Row.class);
-        assertEquals(null, entity.getName());
+        assertNull(entity.getName());
         assertNull(HttpDataConverter.toEntity(null, Row.class).getName());
     }
 }
