@@ -12,7 +12,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| Mirage 端侧视觉（Python Runner + Java 注册/类型解析/结构化输出透传） | 支持 | `SafeTensorModelRegistry`（`mirage`/`vlm`）、`SafeTensorModelTranslator` vlm 结构透传分支、`python_service/safetensor_models.py` `MirageRunner`；`cactus-compute` 4.3.1 真推理：合成图 describe（scene/objects/text/relations/reasoning）+ 本仓 Runner describe/extract 两路均 PASS（`temp/svg-accept/mirage-probe-out.json`）；`/infer` 轻量路由/校验四判 PASS（非法类型与缺图均 500、健康仍通），整图 HTTP 在共享机重压下 900 秒读超时未通过；中文合成图复验：默认语言对象正确但中文 OCR 读成 `TE`/`super`，`language=zh` 亦然（非中文支持），7 种欧洲语言见上游说明 |
+| Mirage 端侧视觉（Python Runner + Java 注册/类型解析/结构化输出透传） | 支持 | `SafeTensorModelRegistry`（`mirage`/`vlm`）、`SafeTensorModelTranslator` vlm 结构透传分支、`python_service/safetensor_models.py` `MirageRunner`；`cactus-compute` 4.3.1 真推理：合成图 describe（scene/objects/text/relations/reasoning）+ 本仓 Runner describe/extract 两路均 PASS（`temp/svg-accept/mirage-probe-out.json`）；`/infer` 轻量路由/校验四判 PASS（非法类型与缺图均 500、健康仍通），整图 HTTP 复测 PASS（299.9s，`objects/text` 命中 `MIRAGE TEST 42`，`temp/svg-accept/mirage-infer-retest.txt`；此前 900 秒读超时为共享机重压）；中文合成图复验：默认语言对象正确但中文 OCR 读成 `TE`/`super`，`language=zh` 亦然（非中文支持），7 种欧洲语言见上游说明 |
 | qwen_svg 文本输出接入骨架（注册、参数、Python Runner 分发） | 降级 | `SafeTensorModelRegistry`、`SafeTensorModelTranslator`、`python_service/safetensor_models.py`；2026-12-14 复查 HF：`Qwen/Qwen-SVG` 与 `Qwen/Qwen-SVG-8B` 均 404、组织搜索为空，官方权重仍未发布，端到端生成未测 |
 | SVG 服务端净化（脚本/事件/外链整块删除，危险 URL 整属性删除） | 支持 | `SvgSanitizer.java`；`SvgSanitizerTest` 10/10（2026-12-14 复跑） |
 | qwen-svg 模型清单与参数契约 | 支持 | `QwenSvgModelCatalogTest` 2/2（2026-12-14 复跑） |
