@@ -40,7 +40,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：ChronicleActiveCollector、ChronicleDispatcherProvider
-- 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 2 个内部模块
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 关键类/入口：ChronicleActiveCollector、ChronicleDispatcherProvider、ChronicleMapKv（KvEngine SPI `chronicle`）
+- 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 2 个内部模块。`ChronicleMapKv` 的 TTL 用值内嵌尾段 `\u0001<expiresAtMillis>\u0001<value>`（旧裸值兼容读），CAS 走 `ChronicleMap.compute` 条目级原子
+- 易踩坑：**Chronicle 在 JDK 17+ 强封装下初始化必须有 `--add-opens`（`java.base/java.lang`、`java.base/java.lang.reflect`、`java.base/java.util`、`java.base/java.util.concurrent`、`java.base/java.io`）+ `--add-exports java.base/jdk.internal.ref`、`java.base/sun.nio.ch` 等（见 pom 的 surefire argLine）**。缺这些参数时 `net.openhft.chronicle.core.Jvm` 类初始化抛 `ExceptionInInitializerError`，而 SPI 取用会**静默返回 null**（不是抛异常）——表象是「chronicle 引擎没注册」，实际是 JVM 参数缺失；2026-12-15 端到端核对实测：无 add-opens 时 `EXTENSIONS` 列出 CHRONICLE 但 `getExtension("chronicle")` 为 null、4/5 解析；补齐后 5/5 且 cas=true/ttl=true。部署宿主用 chronicle 时必须在启动参数里带同一组 `--add-opens/--add-exports`
+- 最近一次大任务结论：2026-12-15 补 KvEngine CAS+TTL 并登记索引（`ChronicleMapKvTest` 3/3）；同日端到端 SPI 目录核对 5/5（含 add-opens 依赖验证）
