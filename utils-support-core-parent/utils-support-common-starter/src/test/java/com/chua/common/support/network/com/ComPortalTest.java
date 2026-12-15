@@ -385,8 +385,8 @@ class ComPortalTest {
                 + "\"ri\":0,\"cd\":0,\"rtsManual\":true}", true).join();
         Thread.sleep(300);
         assertTrue(server.isAgentOnline(), "Agent 上报后必须在线");
-        assertEquals("agent", server.getAgentId() == null ? "agent" : server.getAgentId(),
-                "Agent 标识必须登记");
+        assertNotNull(server.getAgentId(), "Agent 标识必须登记");
+        assertFalse(server.getAgentId().isBlank(), "Agent 标识必须非空可辨: " + server.getAgentId());
 
         Recv client = new Recv();
         WebSocket clientWs = connect(base + "/client?nodeId=" + NODE_ID + "&ticket=" + ticket(), client);
@@ -491,8 +491,8 @@ class ComPortalTest {
      * WS 收帧记录（文本队列 + 二进制队列 + 分片重组）。
      */
     private static final class Recv {
-        private final Queue<Object> texts = new java.util.concurrent.LinkedBlockingQueue<>();
-        private final Queue<byte[]> binaries = new java.util.concurrent.LinkedBlockingQueue<>();
+        private final java.util.concurrent.BlockingQueue<Object> texts = new java.util.concurrent.LinkedBlockingQueue<>();
+        private final java.util.concurrent.BlockingQueue<byte[]> binaries = new java.util.concurrent.LinkedBlockingQueue<>();
         private final StringBuilder textBuf = new StringBuilder();
         private final java.io.ByteArrayOutputStream binBuf = new java.io.ByteArrayOutputStream();
     }

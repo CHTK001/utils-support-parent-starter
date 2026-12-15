@@ -61,6 +61,15 @@ public class HttpServerRequest implements ServerRequest {
      */
     private String cachedPath;
     /**
+     * 缓存的 Content-Type（getFirst 每次走大小写不敏感的规范化查找；表单/文件链路每请求多次调用）
+     */
+    private String cachedContentType;
+    private boolean contentTypeResolved;
+    /**
+     * 缓存的 Content-Length 解析结果（Long.MIN_VALUE 表示未解析；避免每次重复 getFirst + parseLong）
+     */
+    private long cachedContentLength = Long.MIN_VALUE;
+    /**
      * 缓存的请求方法(枚举解析结果,避免每次调用重复 valueOf)
      */
     private HttpMethod cachedMethod;
@@ -269,7 +278,11 @@ public class HttpServerRequest implements ServerRequest {
      */
     @Override
     public String getContentType() {
-        return exchange.getRequestHeaders().getFirst("Content-Type");
+        if (!contentTypeResolved) {
+            cachedContentType = exchange.getRequestHeaders().getFirst("Content-Type");
+            contentTypeResolved = true;
+        }
+        return cachedContentType;
     }
 
     /**
@@ -277,15 +290,21 @@ public class HttpServerRequest implements ServerRequest {
      */
     @Override
     public long getContentLength() {
-        String len = exchange.getRequestHeaders().getFirst("Content-Length");
-        if (len == null) {
-            return -1;
+        long len = cachedContentLength;
+        if (len == Long.MIN_VALUE) {
+            String raw = exchange.getRequestHeaders().getFirst("Content-Length");
+            if (raw == null) {
+                len = -1;
+            } else {
+                try {
+                    len = Long.parseLong(raw);
+                } catch (NumberFormatException e) {
+                    len = -1;
+                }
+            }
+            cachedContentLength = len;
         }
-        try {
-            return Long.parseLong(len);
-        } catch (NumberFormatException e) {
-            return -1;
-        }
+        return len;
     }
 
     /**
