@@ -861,6 +861,8 @@ public final class ComProxyFrames {
                         case "approved" -> listener.onApproved(text);
                         case "control" -> listener.onControl(
                                 ComProxyFrames.readBoolean(text, "controller", false), text);
+                        case "params" -> listener.onParams(text);
+                        case "ports" -> listener.onPorts(text);
                         default -> listener.onData(text.getBytes(StandardCharsets.UTF_8));
                     }
                 } catch (Throwable ignored) {

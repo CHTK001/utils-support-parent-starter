@@ -79,4 +79,20 @@ public interface DataListener {
      */
     default void onControl(boolean controller, String raw) {
     }
+
+    /**
+     * 收到参数回读帧（{@code c:"params"}，setParams 成功后服务端回读生效值）。
+     *
+     * @param raw 原始帧文本
+     */
+    default void onParams(String raw) {
+    }
+
+    /**
+     * 收到端口清单帧（{@code c:"ports"}，含 current 与 items 真实枚举）。
+     *
+     * @param raw 原始帧文本
+     */
+    default void onPorts(String raw) {
+    }
 }

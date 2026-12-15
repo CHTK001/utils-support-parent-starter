@@ -421,14 +421,15 @@
 - ~~P3C 逐文件深度审查修复 ClassUtils 方法缓存大括号缺失~~（2026-12-14，证据：`cacheMethodPutIfAbsent` 两处卫语句补大括号，返回语义不变；编码 BOM=0/UTF8=OK/FFFD=0；待模块编译输出回填）
 - ~~串口底层门户 JUnit（ComPortalTest 11 例：SPI 带参取用/配置兜底/令牌比对/帧编解码/最小 JSON/票据生命周期/历史环淘汰/背压队列/无 Agent 与无票据拒绝/真实 WS 双向转发信号审批/单控制者只读拒绝与接管）~~（2026-12-15，证据：`mvn -o test -Dtest=ComPortalTest` 11 run/0 fail/0 error/0 skipped 与 @Test 11 一致；编码 BOM=0/UTF8=OK/FFFD=0）
 - ~~串口 Client 切换 COM 与回调/reactor 门户（ConnectorListener/DataListener + Java ComClient(Mono/Flux) + TextPump 回调桥接；ComPortalTest 扩至 14 例含回调五事件/reactor 同帧/switchPort 透传/失败回调）~~（2026-12-15，证据：utils/server 双模块 `mvn -o -q compile` EXIT=0；`ComPortalTest` 14 run/0 fail/0 error/0 skipped 与 @Test 14 一致；八文件 BOM=0/UTF8=OK/FFFD=0；契约 §1.11）
-- ~~P3C 逐文件深度审查修复 ComClient 经典调度池工厂~~（2026-12-15，证据：`Executors.newSingleThreadScheduledExecutor(factory)` 改显式 `ScheduledThreadPoolExecutor(1, factory)`，com-client-reconnect 守护线程名不变；编码 BOM=0/UTF8=OK/FFFD=0；class 09:14:18 已落盘且新于源码，Maven EXIT 未单独捕获）
+- ~~串口参数与枚举门户（setParams 关口重开+回滚、listPorts 真实枚举广播/定向、onParams/onPorts 回调、批量开窗补窗；ComPortalTest 扩至 15 例）~~（2026-12-15，证据：utils/server 双模块 compile EXIT=0；ComPortalTest 15 run/0 fail/0 error/0 skipped 与 @Test 15 一致；契约 §1.12）
+- ~~P3C 逐文件深度审查修复 ComClient 经典调度池工厂~~（2026-12-15，证据：`Executors.newSingleThreadScheduledExecutor(factory)` 改显式 `ScheduledThreadPoolExecutor(1, factory)`，com-client-reconnect 守护线程名不变；编码 BOM=0/UTF8=OK/FFFD=0；`mvn -o -q compile -DskipTests` EXIT=0）
 - ~~P3C 逐文件定性 BooleanBranch/ExceptionBranch/ValueBranch 无参 print() 系统输出~~（2026-12-15，证据：无参 `print()` 与 `print(PrintStream)` 成对提供默认/指定出口，改 logger 会改变显式调试 API 语义；全仓 `.print()` 仅 Precondition Javadoc 示例引用，无生产调用方；保留不改）
 
 ## 5. 任务：进行中
 
 - 暂无（CharsetConstant 惰性委派已完成，见 §4）
 - Codec 算法侧 UI/功能增强（后端部分完成，2026-12-14；已落：CodecErrorCode/CodecException/CodecStateException、CodecCapability+CodecCapabilityRegistry、CodecPrecheck（含 buildChecked 三参门禁重载与 keylog 三角色分工）、KeyLogCodec/KeyLogStreamCodec.requirePin() 门禁（StreamCodec.buildStream 三参重载可达，无需 new 实现类）；证据：CodecTest 14 + StreamCodecTest 8 + CodecNegativeTest 6 + Sm4CodecTest 3 跳过 = 31 run/0 fail/0 error，spring-common 编译 EXIT=0，临时宿主真链路 /v2/codec/capabilities 200；pages/system 算法页已落但浏览器双主题截图未过（8096 冷启/看门狗回收，未实测，见报告 §增强复跑））
-- 暂无（串口底层门户 JUnit 已完成，见 §4；串口切换 COM 与回调/reactor 门户已完成，见 §4）
+- 暂无（串口底层门户 JUnit 已完成，见 §4；串口切换 COM 与回调/reactor 门户已完成，见 §4；串口参数与枚举门户已完成，见 §4）
 - 暂无（P3C 逐文件定性已收口，见 §4；BooleanBranch/ExceptionBranch/ValueBranch 无参 `print()` 保留默认出口不改语义）
 
 ## 6. 任务：未完成

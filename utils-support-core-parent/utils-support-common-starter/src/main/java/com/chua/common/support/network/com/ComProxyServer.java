@@ -781,7 +781,7 @@ public class ComProxyServer extends AbstractServer {
                 agentSignalsFrame = text;
                 broadcastClients(text);
             }
-            case "error", "log" -> broadcastClients(text);
+            case "error", "log", "params", "ports" -> broadcastClients(text);
             case "approval" -> {
                 long id = approvalSeq.incrementAndGet();
                 approvals.put(id, new Approval(id, conn, System.currentTimeMillis()
@@ -860,6 +860,26 @@ public class ComProxyServer extends AbstractServer {
         }
         if ("approve".equals(c)) {
             settleApproval(text);
+            return false;
+        }
+        if ("listPorts".equals(c)) {
+            // 只读枚举豁免控制门禁：任意已认证 Client 都可查清单，写控制仍受门禁
+            Conn a = agentConn;
+            if (!agentOnline() || a == null) {
+                try {
+                    conn.sendText("{\"c\":\"error\",\"code\":\"agent_offline\","
+                            + "\"msg\":\"串口设备未接入（ComAgent 离线）\"}");
+                } catch (IOException ignored) {
+                    // 发送失败由读循环收口
+                }
+                return false;
+            }
+            try {
+                a.sendText(text);
+            } catch (IOException e) {
+                log.warn("[com-proxy] 转发 listPorts 到 Agent 失败: {}", e.getMessage());
+                handleAgentDown("write-failed");
+            }
             return false;
         }
         if (rejectReadOnly(conn)) {

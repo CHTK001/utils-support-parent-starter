@@ -342,6 +342,43 @@ public final class ComClient implements AutoCloseable {
     }
 
     /**
+     * 设置串口参数（服务端关口重开并回读 params 帧；任一字段为 -1 表示保持现值）。
+     *
+     * @param baudRate    波特率（&lt;=0 不改）
+     * @param dataBits    数据位 5..8（&lt;=0 不改）
+     * @param stopBits    停止位 0/1/2（负数不改）
+     * @param parity      校验位 0..4（负数不改）
+     * @param flowControl 流控掩码（负数不改）
+     */
+    public void setParams(int baudRate, int dataBits, int stopBits, int parity, int flowControl) {
+        StringBuilder json = new StringBuilder("{\"c\":\"setParams\"");
+        if (baudRate > 0) {
+            json.append(",\"baud\":").append(baudRate);
+        }
+        if (dataBits > 0) {
+            json.append(",\"dataBits\":").append(dataBits);
+        }
+        if (stopBits >= 0) {
+            json.append(",\"stopBits\":").append(stopBits);
+        }
+        if (parity >= 0) {
+            json.append(",\"parity\":").append(parity);
+        }
+        if (flowControl >= 0) {
+            json.append(",\"flowControl\":").append(flowControl);
+        }
+        json.append('}');
+        sendOrThrowText(json.toString());
+    }
+
+    /**
+     * 请求真实端口清单（服务端回 ports 帧；只读 Client 亦可调用）。
+     */
+    public void listPorts() {
+        sendOrThrowText("{\"c\":\"listPorts\"}");
+    }
+
+    /**
      * 审批裁决。
      *
      * @param id       代理改写序号
@@ -557,7 +594,8 @@ public final class ComClient implements AutoCloseable {
 
         @Override
         public void onOpen(WebSocket webSocket) {
-            webSocket.request(1);
+            // 按需批量开窗：一次请求一批，dispatchBinary 后续帧再补窗，避免单帧 request(1) 停滞
+            webSocket.request(64);
         }
 
         @Override
@@ -597,6 +635,8 @@ public final class ComClient implements AutoCloseable {
             case "approved" -> safeData(listener -> listener.onApproved(text));
             case "control" -> safeData(listener -> listener.onControl(
                     ComProxyFrames.readBoolean(text, "controller", false), text));
+            case "params" -> safeData(listener -> listener.onParams(text));
+            case "ports" -> safeData(listener -> listener.onPorts(text));
             default -> {
                 // 未知控制帧仍进数据面字节流兜底，避免静默丢弃
                 dispatchBinary(text.getBytes(StandardCharsets.UTF_8));
@@ -613,6 +653,14 @@ public final class ComClient implements AutoCloseable {
         byte[] copy = data.clone();
         safeData(listener -> listener.onData(copy));
         dataSink.tryEmitNext(copy);
+        WebSocket socket = socketRef.get();
+        if (socket != null && !socket.isInputClosed()) {
+            try {
+                socket.request(1);
+            } catch (RuntimeException ignored) {
+                // 窗口耗尽由对端停推，补窗失败在关闭时收口
+            }
+        }
     }
 
     /**

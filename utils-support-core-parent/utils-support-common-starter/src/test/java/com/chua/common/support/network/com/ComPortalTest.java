@@ -598,6 +598,63 @@ class ComPortalTest {
     }
 
     /**
+     * setParams/listPorts 透传：参数帧原样到达 Agent，端口清单回读触发 onPorts。</p>
+     */
+    @Test
+    void setParamsAndListPortsForwardAndCallback() throws Exception {
+        String base = startServer();
+        Recv agent = new Recv();
+        WebSocket agentWs = connect(base + "/agent?token=" + TOKEN, agent);
+        agentWs.sendText("{\"c\":\"state\",\"state\":\"open\",\"error\":null}", true).join();
+        Thread.sleep(300);
+
+        ComClient client = new ComClient(base + "/client?nodeId=" + NODE_ID + "&ticket=" + ticket());
+        java.util.concurrent.atomic.AtomicReference<String> portsRaw =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<String> paramsRaw =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        client.addDataListener(new DataListener() {
+            @Override
+            public void onPorts(String raw) {
+                portsRaw.set(raw);
+            }
+
+            @Override
+            public void onParams(String raw) {
+                paramsRaw.set(raw);
+            }
+        });
+        try {
+            client.connectNow();
+            assertTrue(waitOpen(client, 8000), "客户端必须建链");
+
+            client.setParams(9600, 8, 1, 0, 0);
+            String paramsForwarded = waitText(agent, t -> t.contains("\"setParams\"")
+                    && t.contains("\"baud\":9600"), 5000);
+            assertNotNull(paramsForwarded, "setParams 必须透传 Agent: " + paramsForwarded);
+
+            agentWs.sendText("{\"c\":\"params\",\"baud\":9600,\"dataBits\":8,"
+                    + "\"stopBits\":1,\"parity\":0,\"flowControl\":0}", true).join();
+            assertTrue(waitRef(paramsRaw, "{\"c\":\"params\",\"baud\":9600,\"dataBits\":8,"
+                    + "\"stopBits\":1,\"parity\":0,\"flowControl\":0}", 5000),
+                    "onParams 必须收到回读帧: " + paramsRaw.get());
+
+            client.listPorts();
+            String listForwarded = waitText(agent, t -> t.contains("\"listPorts\""), 5000);
+            assertNotNull(listForwarded, "listPorts 必须透传 Agent: " + listForwarded);
+
+            agentWs.sendText("{\"c\":\"ports\",\"current\":\"COM1\",\"items\":["
+                    + "{\"name\":\"COM1\",\"desc\":\"probe\",\"opened\":true}],\"count\":1}", true).join();
+            assertTrue(waitRef(portsRaw, "{\"c\":\"ports\",\"current\":\"COM1\",\"items\":["
+                    + "{\"name\":\"COM1\",\"desc\":\"probe\",\"opened\":true}],\"count\":1}", 5000),
+                    "onPorts 必须收到清单帧: " + portsRaw.get());
+        } finally {
+            client.close();
+            agentWs.abort();
+        }
+    }
+
+    /**
      * 有界等待布尔标记。</p>
      */
     private boolean waitFlag(java.util.concurrent.atomic.AtomicBoolean flag, long timeoutMs) {
