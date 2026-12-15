@@ -40,9 +40,9 @@ public class SshCommandRequest implements ServerRequest {
     private final String[] args;
 
     /**
-     * 请求属性映射
+     * 请求属性映射（惰性创建：首次写入才分配，与 NIO/JDK 同口径）
      */
-    private final Map<String, Object> attributes = Wraps.map();
+    private Map<String, Object> attributes;
 
     /**
      * 构造 SSH 命令请求。
@@ -230,7 +230,12 @@ public class SshCommandRequest implements ServerRequest {
     */
     @Override
     public Map<String, Object> getAttributes() {
-        return attributes;
+        Map<String, Object> attrs = attributes;
+        if (attrs == null) {
+            attrs = Wraps.map();
+            attributes = attrs;
+        }
+        return attrs;
     }
 
     /**
@@ -238,7 +243,8 @@ public class SshCommandRequest implements ServerRequest {
     */
     @Override
     public Object getAttribute(String name) {
-        return attributes.get(name);
+        Map<String, Object> attrs = attributes;
+        return attrs == null ? null : attrs.get(name);
     }
 
     /**
@@ -246,7 +252,7 @@ public class SshCommandRequest implements ServerRequest {
     */
     @Override
     public void setAttribute(String name, Object value) {
-        attributes.put(name, value);
+        getAttributes().put(name, value);
     }
 
     /**

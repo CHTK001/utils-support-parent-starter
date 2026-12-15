@@ -1294,7 +1294,13 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public long getContentLength() {
-            return bodyBytes().length;
+            // 未物化时直接取缓冲长度，避免仅查长度就触发整份 body 拷贝
+            byte[] bytes = bodyBytes;
+            if (bytes != null) {
+                return bytes.length;
+            }
+            io.vertx.core.buffer.Buffer buf = bodyBuffer;
+            return buf != null ? buf.length() : 0;
         }
 
         /**

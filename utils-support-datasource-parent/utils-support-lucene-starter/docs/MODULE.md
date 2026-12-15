@@ -28,7 +28,7 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- Lucene 无提交索引删除/更新缺口修复（2026-12-15 开始；范围：`searchDocuments` 在内存目录无 `segments*` 时返回空，不再抛 `IndexNotFoundException`，删除/更新无命中返回 0；证据回写本节与 datasource §4）
 
 ## 6. 任务：未完成
 
