@@ -3,6 +3,8 @@ package com.chua.common.support.concurrent.dispatcher.message;
 import com.chua.common.support.concurrent.dispatcher.DispatchAcknowledgment;
 import com.chua.common.support.concurrent.dispatcher.DispatcherDefinition;
 import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
+import com.chua.common.support.concurrent.threadflow.ThreadExecutorType;
+import com.chua.common.support.concurrent.threadflow.ThreadFlow;
 import lombok.extern.slf4j.Slf4j;
 
 import java.lang.reflect.Method;
@@ -72,8 +74,9 @@ public class DispatcherTemplate implements MessageQueueTemplate {
 
     private final Map<String, CopyOnWriteArrayList<Subscription>> subscriptions = new ConcurrentHashMap<>();
 
-    private final ExecutorService asyncExecutor = Executors.newThreadPerTaskExecutor(
-            Thread.ofVirtual().name("queue-async-", 0).factory());
+    private final ExecutorService asyncExecutor = ThreadFlow.of("queue-async")
+            .executorType(ThreadExecutorType.VIRTUAL)
+            .buildVirtualPool();
 
     private final ScheduledExecutorService delayScheduler;
 
@@ -92,8 +95,10 @@ public class DispatcherTemplate implements MessageQueueTemplate {
         this.type = type;
         this.ownsProvider = ownsProvider;
         this.delayThreads = Math.max(1, delayThreads);
-        ThreadFactory factory = Thread.ofVirtual().name("queue-delay-", 0).factory();
-        this.delayScheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(this.delayThreads, factory);
+        this.delayScheduler = ThreadFlow.of("queue-delay")
+                .executorType(ThreadExecutorType.PLATFORM)
+                .poolSize(this.delayThreads)
+                .buildScheduledPool();
         if (ownsProvider) {
             provider.start();
         }

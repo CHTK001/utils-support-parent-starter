@@ -3,6 +3,7 @@ package com.chua.common.support.concurrent.dispatcher.provider;
 import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
 import com.chua.common.support.concurrent.dispatcher.DispatcherDefinition;
 import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
+import com.chua.common.support.concurrent.threadflow.ThreadFlow;
 import com.chua.common.support.concurrent.queue.LockFreeQueue;
 import com.chua.common.support.concurrent.queue.LockFreeQueueFlow;
 import com.chua.common.support.concurrent.queue.QueueType;
@@ -68,11 +69,12 @@ public class WalDispatcherProvider extends AbstractDispatcherProvider implements
     private final Map<String, LockFreeQueue<byte[]>> fastQueues = new ConcurrentHashMap<>();
 
     /**
-     * 消费者线程池（虚拟线程）
+     * 消费者线程池（虚拟线程，经 ThreadFlow 统一创建）
      */
     // 虚拟线程执行器，由 JVM 调度，不存在平台线程/任务队列堆积导致 OOM 的风险
-    private final ExecutorService consumerExecutor = java.util.concurrent.Executors.newThreadPerTaskExecutor(
-            Thread.ofVirtual().name("wal-consumer-", 0).factory());
+    private final ExecutorService consumerExecutor = ThreadFlow.of("wal-consumer")
+            .executorType(com.chua.common.support.concurrent.threadflow.ThreadExecutorType.VIRTUAL)
+            .buildVirtualPool();
 
     /**
      * WAL 日志文件存储目录

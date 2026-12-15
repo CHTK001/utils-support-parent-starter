@@ -1,6 +1,7 @@
 package com.chua.common.support.concurrent.queue.persistent;
 
 import com.chua.common.support.concurrent.queue.LockFreeQueue;
+import com.chua.common.support.concurrent.threadflow.ThreadFlow;
 import com.chua.common.support.utils.ThreadUtils;
 import com.chua.common.support.concurrent.queue.LockFreeQueueFlow;
 import com.chua.common.support.concurrent.queue.QueueType;
@@ -484,8 +485,10 @@ public class PersistentLockFreeQueue<E> implements LockFreeQueue<E>, Closeable {
      * 启动异步刷盘后台线程。
      */
     private void startFlushThread() {
-// 守护/后台线程：有独立生命周期，不适合交给通用执行器
-        flushThread = new Thread(() -> {
+        // 守护/后台线程：经 ThreadFlow 统一链式创建（独立生命周期，不入通用执行器）
+        flushThread = ThreadFlow.of("wal-flush")
+                .daemon(true)
+                .buildThread(() -> {
             while (running) {
                 try {
                     // ThreadUtils.sleep(long) 内部吞掉 InterruptedException，不抛 checked 异常
@@ -504,8 +507,7 @@ public class PersistentLockFreeQueue<E> implements LockFreeQueue<E>, Closeable {
                     log.warn("异步刷盘异常", e);
                 }
             }
-        }, "wal-flush");
-        flushThread.setDaemon(true);
+        });
         flushThread.start();
     }
 

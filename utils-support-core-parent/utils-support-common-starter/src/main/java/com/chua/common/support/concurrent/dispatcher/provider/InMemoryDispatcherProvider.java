@@ -3,6 +3,8 @@ package com.chua.common.support.concurrent.dispatcher.provider;
 import com.chua.common.support.concurrent.dispatcher.DispatcherConfig;
 import com.chua.common.support.concurrent.dispatcher.DispatcherDefinition;
 import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
+import com.chua.common.support.concurrent.threadflow.ThreadExecutorType;
+import com.chua.common.support.concurrent.threadflow.ThreadFlow;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.List;
@@ -36,9 +38,10 @@ public class InMemoryDispatcherProvider extends AbstractDispatcherProvider imple
     /**
      * 线程池执行器
      */
-    // 虚拟线程执行器，由 JVM 调度，不存在平台线程/任务队列堆积导致 OOM 的风险
-    private final ExecutorService executor = java.util.concurrent.Executors.newThreadPerTaskExecutor(
-            Thread.ofVirtual().name("inmem-dispatcher-", 0).factory());
+    // 虚拟线程执行器，由 JVM 调度，不存在平台线程/任务队列堆积导致 OOM 的风险（经 ThreadFlow 统一创建）
+    private final ExecutorService executor = ThreadFlow.of("inmem-dispatcher")
+            .executorType(ThreadExecutorType.VIRTUAL)
+            .buildVirtualPool();
     /**
      * 是否已关闭
      */

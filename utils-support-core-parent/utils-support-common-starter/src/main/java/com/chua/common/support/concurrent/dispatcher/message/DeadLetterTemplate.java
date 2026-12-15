@@ -1,5 +1,7 @@
 package com.chua.common.support.concurrent.dispatcher.message;
 
+import com.chua.common.support.concurrent.threadflow.ThreadExecutorType;
+import com.chua.common.support.concurrent.threadflow.ThreadFlow;
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.Duration;
@@ -155,11 +157,11 @@ public class DeadLetterTemplate implements MessageQueueTemplate {
         this.messageTemplate = messageTemplate;
         this.dlqMessageTemplate = dlqMessageTemplate;
         this.config = config;
-        this.scheduler = new java.util.concurrent.ScheduledThreadPoolExecutor(2, r -> {
-            Thread t = new Thread(r, "dlq-scheduler");
-            t.setDaemon(true);
-            return t;
-        });
+        this.scheduler = ThreadFlow.of("dlq-scheduler")
+                .executorType(ThreadExecutorType.PLATFORM)
+                .poolSize(2)
+                .daemon(true)
+                .buildScheduledPool();
         log.info("[Queue] 死信队列初始化完成, 最大重试: {}, 重试延迟: {}ms, 类型: {}",
                 config.getMaxRetries(), config.getRetryDelay().toMillis(), dlqMessageTemplate.getType());
     }

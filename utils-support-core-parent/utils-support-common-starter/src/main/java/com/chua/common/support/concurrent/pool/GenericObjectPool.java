@@ -1,6 +1,7 @@
 package com.chua.common.support.concurrent.pool;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.concurrent.threadflow.ThreadFlow;
 import com.chua.common.support.utils.ThreadUtils;
 import java.util.Deque;
 import java.util.Iterator;
@@ -495,13 +496,14 @@ public class GenericObjectPool<T> implements ObjectPool<T> {
      * 启动空闲检测线程
      */
     private void startEvictionThread() {
-        evictionThread = ThreadUtils.newThread(() -> {
-            while (!closed && !Thread.currentThread().isInterrupted()) {
-                ThreadUtils.sleep(config.getIdleEvictionIntervalMillis());
-                evictIdleObjects();
-            }
-        }, "object-pool-eviction");
-        evictionThread.setDaemon(true);
+        evictionThread = ThreadFlow.of("object-pool-eviction")
+                .daemon(true)
+                .buildThread(() -> {
+                    while (!closed && !Thread.currentThread().isInterrupted()) {
+                        ThreadUtils.sleep(config.getIdleEvictionIntervalMillis());
+                        evictIdleObjects();
+                    }
+                });
         evictionThread.start();
     }
 
