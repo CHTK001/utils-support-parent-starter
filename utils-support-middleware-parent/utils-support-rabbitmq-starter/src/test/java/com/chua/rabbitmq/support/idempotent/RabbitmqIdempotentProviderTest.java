@@ -32,6 +32,8 @@ class RabbitmqIdempotentProviderTest {
                 com.chua.rabbitmq.support.client.RabbitmqClient.builder()
                         .host(System.getProperty("kit.rabbitmq.host"))
                         .port(Integer.parseInt(System.getProperty("kit.rabbitmq.port", "5672")))
+                        .username(System.getProperty("kit.rabbitmq.username", "guest"))
+                        .password(System.getProperty("kit.rabbitmq.password", "guest"))
                         .build().start();
         String scene = "rabbit-idem-" + System.nanoTime();
         IdempotentFlow flow = IdempotentFlow.of(scene)

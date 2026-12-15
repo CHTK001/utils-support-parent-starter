@@ -6,6 +6,7 @@
 
 | 模块 README | 主要能力 |
 |---|---|
+| [affinity](utils-support-affinity-starter/README.md) | CPU 亲和绑定（三方 OpenHFT/JNA 跨平台，ThreadAffinityProvider 实现） |
 | [asm](utils-support-asm-starter/README.md) | ASM/Javassist 代理与字节码操作 |
 | [ast](utils-support-ast-starter/README.md) | javac 编译期注解处理；需要配置处理器与 JDK exports |
 | [captcha](utils-support-captcha-starter/README.md) | 第三方打码平台客户端：提交、查询与轮询解析结果 |

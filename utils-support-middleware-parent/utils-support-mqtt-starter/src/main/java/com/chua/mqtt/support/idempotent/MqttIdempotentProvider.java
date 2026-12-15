@@ -47,12 +47,16 @@ public class MqttIdempotentProvider implements IdempotentProvider {
     /** 已订阅过的 topic（避免重复订阅；订阅一次后 retained 值经 handler 持续刷新）。 */
     private final ConcurrentHashMap<String, String> retainedCache = new ConcurrentHashMap<>();
 
-    /** 无参构造：新建并启动默认连接的客户端（供 SPI 按名取用）。 */
+    /**
+     * 无参构造：只组装默认客户端不连接（供 SPI 按名取用，取用永不因 broker 不可达失败；
+     * 首次使用时懒连接，连不上在使用点显式抛 {@code IllegalStateException}）。
+     * 默认 broker 可经系统属性 {@code kit.mqtt.broker} 覆盖。
+     */
     public MqttIdempotentProvider() {
         this(MqttClientWrapper.builder()
-                .broker("tcp://127.0.0.1:1883")
+                .broker(System.getProperty("kit.mqtt.broker", "tcp://127.0.0.1:1883"))
                 .clientId("mqtt-idempotent-" + System.nanoTime())
-                .build().start(), true);
+                .build(), true);
     }
 
     /**
@@ -136,7 +140,14 @@ public class MqttIdempotentProvider implements IdempotentProvider {
 
     private void ensureConnected() {
         if (!client.isConnected()) {
-            throw new IllegalStateException("MQTT 客户端未连接（broker 不可达或未 start）");
+            try {
+                client.start();
+            } catch (RuntimeException e) {
+                throw new IllegalStateException("MQTT 客户端连接失败（broker 不可达）: " + e.getMessage(), e);
+            }
+            if (!client.isConnected()) {
+                throw new IllegalStateException("MQTT 客户端未连接（broker 不可达或启动未完成）");
+            }
         }
     }
 

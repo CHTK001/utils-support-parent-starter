@@ -547,7 +547,12 @@ public class ArmeriaHttpServer extends AbstractServer {
         */
         @Override
         public HttpMethod getMethod() {
-            return HttpMethod.valueOf(ctx.method().name());
+            HttpMethod cached = methodCache;
+            if (cached == null) {
+                cached = HttpMethod.valueOf(ctx.method().name());
+                methodCache = cached;
+            }
+            return cached;
         }
 
         /**
@@ -762,7 +767,7 @@ public class ArmeriaHttpServer extends AbstractServer {
 
         private List<FormFile> resolveFiles() {
             String ct = getContentType();
-            if (ct == null || !ct.toLowerCase().startsWith("multipart/form-data")) {
+            if (ct == null || !startsWithIgnoreCase(ct, "multipart/form-data")) {
                 return List.of();
             }
             MultipartParser parser = preferredParser();

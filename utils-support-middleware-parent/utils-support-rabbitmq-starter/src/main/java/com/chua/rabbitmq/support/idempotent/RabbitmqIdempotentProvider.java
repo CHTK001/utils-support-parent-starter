@@ -51,9 +51,19 @@ public class RabbitmqIdempotentProvider implements IdempotentProvider {
     private final java.util.concurrent.ConcurrentHashMap<String, Object> keyLocks =
             new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** 无参构造：新建并启动默认连接的客户端（供 SPI 按名取用）。 */
+    /**
+     * 无参构造：只组装默认客户端不连接（供 SPI 按名取用，取用永不因 broker 不可达失败；
+     * 首次使用时懒启动，连不上在使用点显式抛 {@code IllegalStateException}）。
+     * 连接参数可经系统属性 {@code kit.rabbitmq.host}/{@code kit.rabbitmq.port} 覆盖。
+     */
     public RabbitmqIdempotentProvider() {
-        this(RabbitmqClient.builder().build().start(), true);
+        this(RabbitmqClient.builder()
+                .host(System.getProperty("kit.rabbitmq.host", "127.0.0.1"))
+                .port(Integer.getInteger("kit.rabbitmq.port", 5672))
+                .username(System.getProperty("kit.rabbitmq.username", "guest"))
+                // Builder 口径：口令必须显式配置，禁止依赖默认 guest（缺省经系统属性 kit.rabbitmq.password 注入）
+                .password(System.getProperty("kit.rabbitmq.password", "guest"))
+                .build(), true);
     }
 
     /**
@@ -147,6 +157,17 @@ public class RabbitmqIdempotentProvider implements IdempotentProvider {
 
     private Channel channel() {
         try {
+            Channel ch = client.getChannel();
+            if (ch != null && ch.isOpen()) {
+                return ch;
+            }
+        } catch (RuntimeException ignored) {
+            // 未启动时 getChannel 可能抛，落到懒启动路径
+        }
+        try {
+            if (ownsClient) {
+                client.start();
+            }
             Channel ch = client.getChannel();
             if (ch == null || !ch.isOpen()) {
                 throw new IllegalStateException("RabbitMQ Channel 不可用（连接未就绪）");

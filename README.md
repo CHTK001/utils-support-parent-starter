@@ -2,7 +2,7 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **228 个 Maven 模块：本根模块、12 个分组父模块、215 个叶子模块**。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
+当前源码目录包含 **228 个 Maven 模块：本根模块、12 个分组父模块、215 个叶子模块**（含 `utils-support-affinity-starter`：亲和模块自 core 迁入 extra 后总数不变）。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
 ## 安装与选择
 
@@ -265,10 +265,11 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-undertow-starter](utils-support-middleware-parent/utils-support-undertow-starter/README.md)：嵌入式 Undertow 容器。
 - [utils-support-zookeeper-starter](utils-support-middleware-parent/utils-support-zookeeper-starter/README.md)：ZooKeeper 服务发现。
 
-### 扩展工具（23）
+### 扩展工具（24）
 
 父模块：[utils-support-extra-parent](utils-support-extra-parent/README.md)。
 
+- [utils-support-affinity-starter](utils-support-extra-parent/utils-support-affinity-starter/README.md)：CPU 亲和绑定（三方 OpenHFT/JNA 跨平台，ThreadAffinityProvider 实现）。
 - [utils-support-asm-starter](utils-support-extra-parent/utils-support-asm-starter/README.md)：ASM/Javassist 字节码代理与生成。
 - [utils-support-ast-starter](utils-support-extra-parent/utils-support-ast-starter/README.md)：javac AST 编译期注解处理。
 - [utils-support-captcha-starter](utils-support-extra-parent/utils-support-captcha-starter/README.md)：图片验证码生成。

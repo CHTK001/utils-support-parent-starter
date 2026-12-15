@@ -37,7 +37,26 @@ public class ApacheMultipartParser implements MultipartParser {
     */
     @Override
     public boolean support(String contentType) {
-        return contentType != null && contentType.toLowerCase().startsWith("multipart/form-data");
+        return contentType != null && startsWithIgnoreCase(contentType, "multipart/form-data");
+    }
+
+    /**
+     * ASCII 大小写不敏感前缀判定（零分配；与 {@code s.toLowerCase().startsWith(prefix)} 等价，prefix 须为小写 ASCII）。
+     */
+    private static boolean startsWithIgnoreCase(String s, String prefixLower) {
+        if (s == null || prefixLower == null || prefixLower.length() > s.length()) {
+            return false;
+        }
+        for (int i = 0; i < prefixLower.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= 'A' && c <= 'Z') {
+                c = (char) (c + 32);
+            }
+            if (c != prefixLower.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
