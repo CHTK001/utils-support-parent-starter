@@ -705,9 +705,13 @@ public class QuarkusHttpServer extends AbstractServer {
          */
         private final RoutingContext ctx;
         /**
-         * 内容 Bytes
+         * 内容 Bytes（惰性物化：只有调用 getBody 等读取方法才拷贝；null 表示尚未物化）
          */
         private byte[] bodyBytes;
+        /**
+         * Vert.x 内部缓冲（惰性物化的来源；GET/HEAD 为 null）
+         */
+        private io.vertx.core.buffer.Buffer bodyBuffer;
         /**
          * 表单字段缓存（null 表示未解析；与 request 同生命周期，不可变副本）
          */
@@ -728,12 +732,31 @@ public class QuarkusHttpServer extends AbstractServer {
         */
         QuarkusServerRequest(RoutingContext ctx) {
             this.ctx = ctx;
- // 预缓存 主体
-            if (ctx.body() != null && ctx.body().buffer() != null) {
-                this.bodyBytes = ctx.body().buffer().getBytes();
+            // 不在构造期拷贝 body：只读头的处理链不再为 body 付一次内存拷贝；
+            // GET/HEAD 无主体直接给空数组，其余首次读取时才物化（与 Vert.x 侧同口径）
+            String method = ctx.request().method().name();
+            if ("GET".equals(method) || "HEAD".equals(method)) {
+                this.bodyBytes = new byte[0];
+            } else if (ctx.body() != null && ctx.body().buffer() != null) {
+                this.bodyBuffer = ctx.body().buffer();
             } else {
                 this.bodyBytes = new byte[0];
             }
+        }
+
+        /**
+         * 物化请求体字节（幂等）。
+         */
+        private byte[] bodyBytes() {
+            byte[] bytes = bodyBytes;
+            if (bytes != null) {
+                return bytes;
+            }
+            io.vertx.core.buffer.Buffer buf = bodyBuffer;
+            bytes = buf == null ? new byte[0] : buf.getBytes();
+            bodyBytes = bytes;
+            bodyBuffer = null;
+            return bytes;
         }
 
         /**
@@ -809,7 +832,13 @@ public class QuarkusHttpServer extends AbstractServer {
         */
         @Override
         public long getContentLength() {
-            return bodyBytes != null ? bodyBytes.length : 0;
+            // 未物化时直接取缓冲长度，避免仅查长度就触发整份 body 拷贝
+            byte[] bytes = bodyBytes;
+            if (bytes != null) {
+                return bytes.length;
+            }
+            io.vertx.core.buffer.Buffer buf = bodyBuffer;
+            return buf != null ? buf.length() : 0;
         }
 
         /**
@@ -817,7 +846,7 @@ public class QuarkusHttpServer extends AbstractServer {
         */
         @Override
         public byte[] getBody() {
-            return bodyBytes;
+            return bodyBytes();
         }
 
         /**
@@ -825,7 +854,8 @@ public class QuarkusHttpServer extends AbstractServer {
         */
         @Override
         public String getBodyString() {
-            return bodyBytes != null ? new String(bodyBytes, StandardCharsets.UTF_8) : "";
+            byte[] bytes = bodyBytes();
+            return bytes.length == 0 ? "" : new String(bytes, StandardCharsets.UTF_8);
         }
 
         /**

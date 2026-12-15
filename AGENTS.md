@@ -42,7 +42,7 @@
 
 渠道管理业务属于 `spring-support-account-starter`；本层只提供**契约与工具**，不持有渠道表、不实现渠道规则。
 
-**支付不在本层（2026-12-02 定版）**：通用支付渠道 SPI（`com.chua.payment.spi.PaymentChannel` 与 alipay / tenpay 实现）以及原 `utils-support-payment-starter`、`utils-support-tencent-starter` 已整块并入 `spring-api-support-common-payment-starter`；支付宝 SDK 由该模块经 `spring-support-aliyun-starter` 取得，WxJava 由该模块直接声明。本层不得再新增支付契约、支付实现或支付 SDK 依赖。
+**支付 SPI 归本层（2026-12-15 用户最新定版，覆盖 2026-12-02 旧口径）**：通用支付渠道 SPI（`com.chua.payment.spi.PaymentChannel`、`PaymentChannels` 门户与请求/结果 record）落在 `utils-support-pay-parent/utils-support-pay-starter`；微信/支付宝/银联/京东/PayPal/QQ 六个 IJPay 实现各成一个 starter 只依赖契约。spring 侧（`spring-api-support-common-payment-starter`）不再持有渠道实现，只经 `PaymentChannelBridge` 把商户渠道台账转成 SPI 配置并保留订单编排、状态机与钱包余额业务。钱包默认实现是 utils 的形状适配器，真实余额变动仍由 spring 钱包业务执行。真实资金需各渠道生产凭据到位后小额验证，未验证不得标为支持。
 
 ## 模型资产归属（2026-12-02 用户定版）
 

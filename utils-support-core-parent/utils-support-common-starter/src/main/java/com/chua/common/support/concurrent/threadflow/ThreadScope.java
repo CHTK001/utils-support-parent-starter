@@ -18,7 +18,7 @@ import java.util.concurrent.Future;
  *
  * <p>典型用法（try-with-resources）：</p>
  * <pre>{@code
- * try (ThreadScope scope = ThreadFlow.of("batch").scopeType(ThreadStrategy.ALL_SUCCESS).openScope()) {
+ * try (ThreadScope scope = ThreadFlow.of("batch").strategy(ThreadStrategy.ALL_SUCCESS).openScope()) {
  *     Future<String> f1 = scope.fork(() -> callApi1());
  *     scope.fork(() -> callApi2());
  *     scope.join();

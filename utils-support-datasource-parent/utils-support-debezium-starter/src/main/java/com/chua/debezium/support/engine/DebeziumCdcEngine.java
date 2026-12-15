@@ -207,6 +207,23 @@ public class DebeziumCdcEngine implements CdcEngine {
         // PG 默认走 pgoutput（PG10+ 内置插件，官方镜像自带）；decoderbufs 已不在默认镜像且需白名单
         if ("postgresql".equals(protocol)) {
             props.putIfAbsent("plugin.name", "pgoutput");
+            // PG 连接器按 table.include.list 过滤表：只给 database.include.list 时
+            // publication 虽为 FOR ALL TABLES，探针也可能因表名全限定形态对不上而零事件；
+            // 调用方给了表名时显式下发 public.<表>（裸表名补默认 schema）与原名两份
+            if (tables != null && !tables.isEmpty()) {
+                java.util.LinkedHashSet<String> include = new java.util.LinkedHashSet<>();
+                for (String t : tables) {
+                    include.add(t);
+                    if (!t.contains(".")) {
+                        include.add("public." + t);
+                    }
+                    if (!t.contains(".") && parsed.database() != null && !parsed.database().isBlank()) {
+                        include.add(parsed.database() + ".public." + t);
+                    }
+                }
+                props.setProperty("table.include.list", String.join(",", include));
+                props.setProperty("schema.include.list", "public");
+            }
         }
         String listen = (parsed.database() == null || parsed.database().isBlank()
                 ? protocol : parsed.database()) + "-cdc";

@@ -6,7 +6,7 @@ package com.chua.common.support.concurrent.threadflow;
  * <p>定义「把当前线程绑定到指定 CPU 集合」的系统调用契约：实现方负责
  * {@code sched_setaffinity}（Linux）/ {@code SetThreadAffinityMask}（Windows）
  * 等原生调用，上层（{@link ThreadFlow} 的线程工厂 / 任务包装）只负责在任务开始前
- * 调用 {@link #bind(int[])}、结束时调用 {@link #unbind()} 恢复原掩码。</p>
+ * 调用 {@link #bindCurrent(int[])}、结束时调用 {@link #unbindCurrent()} 恢复原掩码。</p>
  *
  * <p>本接口只在「线程帧内」调用：{@link #bindCurrent(int[])} 以当前调用线程为对象，
  * 因此不需要传 {@code Thread} 引用，绑核与解绑都在同一个线程上成对出现。

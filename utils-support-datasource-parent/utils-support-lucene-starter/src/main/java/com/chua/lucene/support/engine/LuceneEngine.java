@@ -31,6 +31,7 @@ import org.apache.lucene.document.TextField;
 import org.apache.lucene.document.StoredField;
 import org.apache.lucene.document.StringField;
 import org.apache.lucene.index.DirectoryReader;
+import org.apache.lucene.index.IndexNotFoundException;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.index.Term;
@@ -288,7 +289,7 @@ import com.chua.common.support.utils.StringUtils;
     public <T> List<T> search(Class<T> entityClass, String queryString) {
         String tableName = getTableName(entityClass);
         Directory directory = indexDirectories.get(tableName);
-        if (directory == null) {
+        if (directory == null || !hasCommittedIndex(directory)) {
             return Collections.emptyList();
         }
         try (DirectoryReader reader = DirectoryReader.open(directory)) {
@@ -315,7 +316,7 @@ import com.chua.common.support.utils.StringUtils;
     @SuppressWarnings("unchecked")
     public <T> List<T> search(String tableName, Query luceneQuery, Class<T> entityClass) {
         Directory directory = indexDirectories.get(tableName);
-        if (directory == null) {
+        if (directory == null || !hasCommittedIndex(directory)) {
             return Collections.emptyList();
         }
         try (DirectoryReader reader = DirectoryReader.open(directory)) {
@@ -418,7 +419,7 @@ import com.chua.common.support.utils.StringUtils;
     public <T> Page<T> searchPage(String tableName, Query luceneQuery,
                                   int pageNum, int pageSize, Class<T> entityClass) {
         Directory directory = indexDirectories.get(tableName);
-        if (directory == null) {
+        if (directory == null || !hasCommittedIndex(directory)) {
             return new Page<>(pageNum, pageSize, 0, Collections.emptyList());
         }
         try (DirectoryReader reader = DirectoryReader.open(directory)) {
@@ -743,7 +744,7 @@ import com.chua.common.support.utils.StringUtils;
 
         String tableName = getTableName(entityClass);
         Directory directory = indexDirectories.get(tableName);
-        if (directory == null) {
+        if (directory == null || !hasCommittedIndex(directory)) {
             return Collections.emptyList();
         }
         int from = Math.max(offset, 0);
@@ -1321,6 +1322,29 @@ import com.chua.common.support.utils.StringUtils;
     }
 
     /**
+     * 判断目录内是否存在已提交索引段。
+     * <p>内存目录（{@code ByteBuffersDirectory}）或新建文件目录在写入提交前没有任何
+     * {@code segments*} 文件，此时 {@code DirectoryReader.open} 会抛
+     * {@link IndexNotFoundException}；这类「空索引」在读路径上等价于无数据，
+     * 在删/改路径上等价于无命中，应返回空而不是把未提交状态暴露成异常。</p>
+     *
+     * @param directory 索引目录
+     * @return 有已提交段返回 true；目录为空（无 {@code segments*}）返回 false
+     */
+    static boolean hasCommittedIndex(Directory directory) {
+        try {
+            for (String name : directory.listAll()) {
+                if (name.startsWith("segments")) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
      * 执行更新
     */
     @Override
@@ -1480,6 +1504,11 @@ import com.chua.common.support.utils.StringUtils;
     private <T> List<Document> searchDocuments(String where, Object[] params, Class<T> entityClass) throws IOException {
         Query query = buildQueryFromWhere(where, params, entityClass);
         Directory directory = getOrCreateDirectory(getTableName(entityClass));
+        if (!hasCommittedIndex(directory)) {
+            // 未提交任何文档（含从未写入、刚建空目录两种情形）：删/改均无命中，
+            // 与「索引存在但查无此行」同口径返回空，不把空目录状态升级成异常
+            return Collections.emptyList();
+        }
         try (DirectoryReader reader = DirectoryReader.open(directory)) {
             IndexSearcher searcher = new IndexSearcher(reader);
             TopDocs topDocs = searcher.search(query, 10000);
