@@ -17,6 +17,7 @@
            <module>utils-support-middleware-parent</module>
              <module>utils-support-extra-parent</module>
               <module>utils-support-runtime-parent</module>
+              <module>utils-support-pay-parent</module>
 	        </modules>
     <properties>
         <maven.test.skip>true</maven.test.skip>
@@ -1434,6 +1435,12 @@
                 <version>5.27ea5</version>
             </dependency>
             <dependency>
+                <groupId>net.openhft</groupId>
+                <artifactId>affinity</artifactId>
+                <!-- 版本单源：utils-support-affinity-starter 的跨平台绑核实现（JNA） -->
+                <version>2026.2</version>
+            </dependency>
+            <dependency>
                 <groupId>ai.djl.mxnet</groupId>
                 <artifactId>mxnet-native-auto</artifactId>
                 <version>1.8.0</version>
@@ -2503,6 +2510,12 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-kcp-starter</artifactId>
+                <!-- 本仓制品版本单源：供数据湖 KCP 主动采集器桥接 KcpClient -->
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>com.github.kokorin.jaffree</groupId>
                 <artifactId>jaffree</artifactId>
                 <!-- 版本单源：原 utils-support-ffmpeg-starter 内联声明 -->
@@ -3249,6 +3262,13 @@
              激活时随之继承同一组配置。默认构建不受影响。 -->
         <profile>
             <id>native</id>
+            <!-- 通用守卫（2026-12-15）：仅当本模块声明了 chua.native.mainClass 时才激活本 profile。
+                 utils 层目前无 Spring Boot 宿主，未声明的模块随同一条 -Pnative 命令自动跳过。 -->
+            <activation>
+                <property>
+                    <name>chua.native.mainClass</name>
+                </property>
+            </activation>
             <properties>
                 <native.maven.plugin.version>1.1.1</native.maven.plugin.version>
                 <native.image.name>${project.artifactId}</native.image.name>

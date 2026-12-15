@@ -123,7 +123,10 @@ public class DefaultIdempotentProvider implements IdempotentProvider {
             return tryAcquireWithLock(key, ttl);
         }
         if (engine != null && engine.supportsCompareAndSet()) {
-            return engine.compareAndSet(key, null, PROCESSING, ttl);
+            // 无 TTL 的后端（如 FileKvEngine）契约要求 ttl 为 null，传非空会直接抛异常；
+            // 有 TTL 的后端才把幂等有效期下推。判读能力位而不是捕获异常做流程判断。
+            return engine.compareAndSet(key, null, PROCESSING,
+                    engine.supportsTtl() ? ttl : null);
         }
         // 无 CAS 的 KV 只能做非严格判断；跨实例原子性请用 lock 模式
         String state = getState(key);
@@ -136,7 +139,13 @@ public class DefaultIdempotentProvider implements IdempotentProvider {
 
     @Override
     public void complete(String key, Duration ttl) {
-        setState(key, DONE, ttl);
+        // CAS 后端 complete 时同步续期：否则抢占记录先过期、DONE 还没来得及写，窗口内可重复执行。
+        // 无 CAS 的 KV 仍走 setState 的非严格路径（先查后写），TTL 由 setState 统一处理。
+        if (engine != null && engine.supportsCompareAndSet() && !isLocked()) {
+            engine.compareAndSet(key, PROCESSING, DONE, engine.supportsTtl() ? ttl : null);
+        } else {
+            setState(key, DONE, ttl);
+        }
         unlock(key);
     }
 
@@ -153,6 +162,9 @@ public class DefaultIdempotentProvider implements IdempotentProvider {
 
     @Override
     public String getType() {
+        if ("file".equalsIgnoreCase(name)) {
+            return engine != null ? "file" : "memory";
+        }
         if (engine != null && !isLocked()) {
             return "kv";
         }

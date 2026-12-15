@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-pay-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-pay-alipay-starter</artifactId>
+    <name>utils-support-pay-alipay-starter</name>
+    <description>支付宝 IJPay 实现：电脑网站、手机网站、APP 与当面付</description>
+    <dependencies>
+        <!-- 支付 SPI 契约：本实现只依赖契约，不依赖 spring 业务模块。 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-pay-starter</artifactId>
+            <version>${utils.version}</version>
+        </dependency>
+        <!-- IJPay 支付宝：表单支付、查单、关单与退款接口。 -->
+        <dependency>
+            <groupId>com.github.javen205</groupId>
+            <artifactId>IJPay-AliPay</artifactId>
+        </dependency>
+    </dependencies>
+</project>

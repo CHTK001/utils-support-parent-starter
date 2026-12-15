@@ -14,6 +14,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -46,6 +47,31 @@ class ValkeyRealProbeTest {
             assertFalse(kv.containsKey("probe:k1"));
             kv.delete("probe:k2");
             kv.delete("probe:cnt");
+        }
+    }
+
+    @Test
+    void kvEngineCompareAndSet() {
+        // CAS 继承自 RedisClient 的 Lua 脚本（Valkey 服务端同源 EVAL），真链路断言业务结论
+        try (ValkeyClient kv = client()) {
+            String key = "probe:cas";
+            kv.delete(key);
+            assertTrue(kv.supportsCompareAndSet());
+            assertThrows(IllegalArgumentException.class,
+                    () -> kv.compareAndSet(key, null, "v1", null));
+            assertTrue(kv.compareAndSet(key, null, "v1", Duration.ofHours(1)));
+            assertEquals("v1", kv.get(key));
+            assertFalse(kv.compareAndSet(key, null, "v2", Duration.ofHours(1)));
+            assertEquals("v1", kv.get(key));
+            assertFalse(kv.compareAndSet(key, "wrong", "v2", null));
+            assertTrue(kv.compareAndSet(key, "v1", "v2", null));
+            assertEquals("v2", kv.get(key));
+            long remain = kv.ttl(key);
+            assertTrue(remain > 3500 && remain <= 3600,
+                    "ttl=null 更新应保留原过期（KEEPTTL），实际 " + remain);
+            assertFalse(kv.compareAndSet(key, "wrong", null, null));
+            assertTrue(kv.compareAndSet(key, "v2", null, null));
+            assertFalse(kv.containsKey(key));
         }
     }
 

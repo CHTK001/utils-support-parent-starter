@@ -1,3 +1,4 @@
 json=com.chua.datalake.support.collector.parser.JsonRowParser
 text=com.chua.datalake.support.collector.parser.TextRowParser
 script=com.chua.datalake.support.collector.parser.ScriptRowParser
+eip=com.chua.datalake.support.collector.parser.EipRowParser

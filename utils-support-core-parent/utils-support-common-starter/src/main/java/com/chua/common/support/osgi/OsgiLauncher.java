@@ -6,7 +6,11 @@ import java.util.Map;
 /**
  * OSGI 启动器接口，负责启动、停止和管理 OSGI 框架实例。
  * <p>
- * OSGI 框架有且只能启动一个全局实例，通过 {@link OsgiLauncherHolder} 持有。
+ * OSGI 支持按 {@code id} 多实例：每个实例以 {@link #getId()} 为身份键，
+ * 通过 {@link OsgiLauncherHolder} 按 id 存储；同一个 id 只允许创建一个实例
+ * （首个认领者生效，重复认领响亮失败），不同 id 互不干扰。
+ * 缺省 id 为 {@code default}，无参取用的旧入口全部回落该实例，
+ * {@code ServiceProvider} 的动态解析也只集成默认实例。
  * </p>
  * <p>
  * 本接口同时继承 {@link BundleStateQuery}，使任何经由 {@link OsgiLauncherHolder}
@@ -17,6 +21,37 @@ import java.util.Map;
  * @since 4.0.0.42
  */
 public interface OsgiLauncher extends BundleStateQuery {
+
+    /**
+     * 缺省实例 id：未显式指定 id 的启动器全部归入该实例，
+     * 旧无参入口（全局取用、{@code ServiceProvider} 集成）只认领该实例。
+     */
+    String DEFAULT_ID = "default";
+
+    /**
+     * 归一化实例 id：空或纯空白回落 {@link #DEFAULT_ID}，其余原样返回
+     * （不修剪、不改大小写，id 本身大小写敏感）。
+     *
+     * @param id 原始 id，可为 {@code null}
+     * @return 归一化后的实例 id
+     */
+    static String normalizeId(String id) {
+        return id == null || id.isBlank() ? DEFAULT_ID : id;
+    }
+
+    /**
+     * 本启动器的实例 id。
+     * <p>
+     * 默认返回 {@link #DEFAULT_ID}，使既有实现（测试替身、历史实现）零改动即归入默认实例；
+     * 需要多实例时由实现覆写为构造时固定的 id。同一 id 全局只允许一个实例，
+     * 存储与认领语义见 {@link OsgiLauncherHolder}。
+     * </p>
+     *
+     * @return 实例 id，恒不为 {@code null}
+     */
+    default String getId() {
+        return DEFAULT_ID;
+    }
 
     /**
      * 启动 OSGI 框架。

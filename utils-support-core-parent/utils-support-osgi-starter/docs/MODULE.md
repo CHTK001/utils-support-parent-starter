@@ -1,4 +1,4 @@
-模块：utils-support-osgi-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-core-parent/utils-support-osgi-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-osgi-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-core-parent/utils-support-osgi-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -30,7 +30,9 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- ~~OSGi 按 id 多实例~~（2026-12-15，证据：真实 Felix 双实例探针 11/11（不同 id 并存、同 id 第二实例启动被拒且既有实例不间断、stop 只清本 id、resolver 只读 default）；compile/install EXIT=0）。结论：`FelixOsgiLauncher` 新增 `id` 字段（无参默认 `default`、`FelixOsgiLauncher(String)`、`setId` 仅框架创建前可改）；`start()` 认领改走 `OsgiLauncherHolder.register(id, this)`，认领失败走 `stopQuietlyAfterClaimFailure()` 停框架并原样上抛冲突（不覆盖既有实例）；`stop()` 按实例身份 `clear(id, this)` 释放；`getFrameworkStats()` 增 `id`。非 `default` 实例不进 `ServiceProvider` 动态视图（契约在 common-starter）。
+- ~~无缝示例 bundle~~（2026-12-15，证据：真启探针 6/6）。结论：`src/acceptance/examples/` 落纯注解两件套——接口 `Greeter`（宿主侧）+ 实现 `HelloGreeter`（`@Spi("hello")`，无 Activator、无框架代码、零索引），`bundle-a/MANIFEST.MF` 只含符号名/版本/`Import-Package`/`DynamicImport-Package`；示例 README 写齐宿主侧装配（含 `system.packages.extra` 必须同时导出接口包与注解包）。打包坑：标准 `jar --create` 会重写 manifest 丢掉 Bundle 头，必须手写 manifest 以 `--no-manifest` 打包或解包替换。
+- ~~纯 Java 无缝下沉~~（2026-12-15，证据：纯 Java 探针 8/8（只 `new+start+install` 无 Spring）；关闭开关探针 PASS（`chua.osgi.spi.auto-publish=false` 时不发布、不进 `ServiceProvider`）；Spring 路径回归 6/6 无双挂）。结论：发现/发布/桥接主体下沉本模块 `com.chua.osgi.support.publish`（`BundleSpiAutoPublisher`/`HostSpiRegistryBridge`/`FelixServicePublisher` 纯 Java）；`FelixOsgiLauncher.start()` 内置同实例自动发布（字段 `autoPublisher/servicePublisher`，配置键 `chua.osgi.spi.auto-publish`/`chua.osgi.spi.max-scan-classes`，`setAutoPublishSpi` 启动后动态生效，`stop()` 统一销毁），Spring 侧只同步配置不另挂第二套。
 
 ## 6. 任务：未完成
 
@@ -40,5 +42,5 @@
 
 - 关键类/入口：com.chua.osgi.support、com.chua.osgi.support.proxy、com.chua.osgi.support.source
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 1 个内部模块
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 易踩坑：OSGi 按 id 多实例（2026-12-15）：`OsgiLauncherHolder` 是 `Map<id,启动器>` 不是单例槽，同 id 第二次 `register/start` 响亮失败不覆盖；旧无参入口全回落 `default`；`ServiceProvider` 只集成 `default`，非默认框架的服务不进全局 SPI 表（显式构造 `OsgiServiceResolver(id)` 才读）；`FelixOsgiLauncher.setId` 仅框架创建前可改。Spring 装配当前仍单实例（`plugin.osgi.id` 缺省 `default`），多框架宿主需自行按 Bean 取用并显式装配。
+- 最近一次大任务结论：2026-12-15 发布链下沉 + 按 id 多实例（证据：纯 Java 探针 8/8、Spring 回归 6/6、双实例 11/11、门户 9/9；契约细节见 common-starter §4、Spring 委托见 spring-osgi §5）；此前 2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）

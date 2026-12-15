@@ -1,0 +1,3 @@
+mysql=com.chua.debezium.support.engine.DebeziumCdcEngine
+postgresql=com.chua.debezium.support.engine.DebeziumCdcEngine
+sqlserver=com.chua.debezium.support.engine.DebeziumCdcEngine

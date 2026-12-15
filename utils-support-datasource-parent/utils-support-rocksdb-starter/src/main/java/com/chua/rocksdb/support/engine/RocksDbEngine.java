@@ -402,7 +402,11 @@ public class RocksDbEngine extends AbstractEngine implements KvEngine, DocumentS
         }
         try {
             byte[] value = db.get(kvKey(key));
-            return value == null ? null : new String(value, StandardCharsets.UTF_8);
+            if (value == null) {
+                return null;
+            }
+            Decoded d = decodeTtl(new String(value, StandardCharsets.UTF_8));
+            return expired(d) ? null : d.value();
         } catch (RocksDBException e) {
             throw new IllegalStateException("RocksDB 字符串 KV 读取 失败: " + key, e);
         }
@@ -421,7 +425,7 @@ public class RocksDbEngine extends AbstractEngine implements KvEngine, DocumentS
             if (value == null) {
                 db.delete(kvKey(key));
             } else {
-                db.put(kvKey(key), value.getBytes(StandardCharsets.UTF_8));
+                db.put(kvKey(key), encodeTtl(value, 0L));
             }
         } catch (RocksDBException e) {
             throw new IllegalStateException("RocksDB 字符串 KV 写入 失败: " + key, e);
@@ -469,15 +473,20 @@ public class RocksDbEngine extends AbstractEngine implements KvEngine, DocumentS
             try {
                 byte[] raw = db.get(kvKey(key));
                 long newValue = 1L;
+                long keep = 0L;
                 if (raw != null) {
-                    try {
-                        newValue = Long.parseLong(new String(raw, StandardCharsets.UTF_8)) + 1;
-                    } catch (NumberFormatException e) {
-                        throw new IllegalStateException(
-                                "RocksDB 键值非数值，无法递增: " + key, e);
+                    Decoded d = decodeTtl(new String(raw, StandardCharsets.UTF_8));
+                    if (!expired(d)) {
+                        keep = d.expiresAt();
+                        try {
+                            newValue = Long.parseLong(d.value().isEmpty() ? "0" : d.value()) + 1;
+                        } catch (NumberFormatException e) {
+                            throw new IllegalStateException(
+                                    "RocksDB 键值非数值，无法递增: " + key, e);
+                        }
                     }
                 }
-                db.put(kvKey(key), String.valueOf(newValue).getBytes(StandardCharsets.UTF_8));
+                db.put(kvKey(key), encodeTtl(String.valueOf(newValue), keep));
                 return newValue;
             } catch (RocksDBException e) {
                 throw new IllegalStateException("RocksDB 字符串 KV 递增 失败: " + key, e);
@@ -501,7 +510,10 @@ public class RocksDbEngine extends AbstractEngine implements KvEngine, DocumentS
                 byte[] rawKey = iter.key();
                 String fullKey = new String(rawKey, StandardCharsets.UTF_8);
                 String bizKey = fullKey.substring(STR_KV_PREFIX.length());
-                result.put(bizKey, new String(iter.value(), StandardCharsets.UTF_8));
+                Decoded d = decodeTtl(new String(iter.value(), StandardCharsets.UTF_8));
+                if (!expired(d)) {
+                    result.put(bizKey, d.value());
+                }
             }
         }
         return result;
@@ -525,6 +537,164 @@ public class RocksDbEngine extends AbstractEngine implements KvEngine, DocumentS
      */
     private Object kvKeyLock(String key) {
         return kvKeyLocks.computeIfAbsent(key, k -> new Object());
+    }
+
+    /** TTL 解码条目：纯值 + 绝对过期毫秒（0 表示不过期）。 */
+    private record Decoded(String value, long expiresAt) {
+    }
+
+    /** 值尾段编码（与 FileKvEngine 同口径）：{@code value\t<expiresAtMillis>}，无 TTL 时裸值。 */
+    private static byte[] encodeTtl(String value, long expiresAt) {
+        String raw = expiresAt > 0L ? value + '\t' + expiresAt : value;
+        return raw.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static Decoded decodeTtl(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        int tab = raw.lastIndexOf('\t');
+        if (tab > 0) {
+            try {
+                long expiresAt = Long.parseLong(raw.substring(tab + 1));
+                if (expiresAt > 0L) {
+                    return new Decoded(raw.substring(0, tab), expiresAt);
+                }
+            } catch (NumberFormatException ignored) {
+                // 非数字尾段：按裸值处理
+            }
+        }
+        return new Decoded(raw, 0L);
+    }
+
+    private static boolean expired(Decoded d) {
+        return d != null && d.expiresAt() > 0L && d.expiresAt() <= System.currentTimeMillis();
+    }
+
+    @Override
+    public boolean supportsCompareAndSet() {
+        return true;
+    }
+
+    /**
+     * 原子比较更新：既有键级锁串行读-改-写（与 incr 同口径，进程内原子）。
+     * 已过期键视为不存在；{@code ttl} 非空设新过期，为空保留原过期；条件创建必须带 TTL。
+     */
+    @Override
+    public boolean compareAndSet(String key, String expectedValue, String newValue, java.time.Duration ttl) {
+        if (key == null || key.isBlank()) {
+            throw new IllegalArgumentException("键不能为空");
+        }
+        if (ttl != null && (ttl.isNegative() || ttl.isZero())) {
+            throw new IllegalArgumentException("过期时长必须为正时长: " + ttl);
+        }
+        if (expectedValue == null && newValue != null && ttl == null) {
+            throw new IllegalArgumentException("条件创建必须指定过期时长");
+        }
+        RocksDB db = currentDB();
+        if (db == null) {
+            throw new IllegalStateException("RocksDB 数据源未连接");
+        }
+        synchronized (kvKeyLock(key)) {
+            try {
+                byte[] raw = db.get(kvKey(key));
+                Decoded current = raw == null ? null : decodeTtl(new String(raw, StandardCharsets.UTF_8));
+                if (expired(current)) {
+                    current = null;
+                }
+                String currentValue = current == null ? null : current.value();
+                boolean matched = expectedValue == null ? currentValue == null
+                        : expectedValue.equals(currentValue);
+                if (!matched) {
+                    return false;
+                }
+                if (newValue == null) {
+                    db.delete(kvKey(key));
+                } else {
+                    long expiresAt = ttl != null
+                            ? System.currentTimeMillis() + ttl.toMillis()
+                            : (current == null ? 0L : current.expiresAt());
+                    db.put(kvKey(key), encodeTtl(newValue, expiresAt));
+                }
+                return true;
+            } catch (RocksDBException e) {
+                throw new IllegalStateException("RocksDB 字符串 KV 比较更新失败: " + key, e);
+            }
+        }
+    }
+
+    @Override
+    public boolean supportsTtl() {
+        return true;
+    }
+
+    @Override
+    public void put(String key, String value, java.time.Duration ttl) {
+        if (ttl == null || ttl.isNegative() || ttl.isZero()) {
+            throw new IllegalArgumentException("TTL 必须为正时长: " + ttl);
+        }
+        RocksDB db = currentDB();
+        if (db == null) {
+            throw new IllegalStateException("RocksDB 数据源未连接");
+        }
+        try {
+            if (value == null) {
+                db.delete(kvKey(key));
+            } else {
+                db.put(kvKey(key), encodeTtl(value, System.currentTimeMillis() + ttl.toMillis()));
+            }
+        } catch (RocksDBException e) {
+            throw new IllegalStateException("RocksDB 字符串 KV 写入(TTL)失败: " + key, e);
+        }
+    }
+
+    @Override
+    public long ttl(String key) {
+        RocksDB db = currentDB();
+        if (db == null) {
+            return -2L;
+        }
+        try {
+            byte[] raw = db.get(kvKey(key));
+            if (raw == null) {
+                return -2L;
+            }
+            Decoded d = decodeTtl(new String(raw, StandardCharsets.UTF_8));
+            if (d == null || expired(d)) {
+                return -2L;
+            }
+            if (d.expiresAt() <= 0L) {
+                return -1L;
+            }
+            long remainingMs = d.expiresAt() - System.currentTimeMillis();
+            return remainingMs <= 0L ? -2L : (remainingMs + 999L) / 1000L;
+        } catch (RocksDBException e) {
+            throw new IllegalStateException("RocksDB 字符串 KV ttl 读取失败: " + key, e);
+        }
+    }
+
+    @Override
+    public void expire(String key, long seconds) {
+        if (seconds <= 0L) {
+            throw new IllegalArgumentException("过期秒数必须大于 0: " + seconds);
+        }
+        RocksDB db = currentDB();
+        if (db == null) {
+            throw new IllegalStateException("RocksDB 数据源未连接");
+        }
+        synchronized (kvKeyLock(key)) {
+            try {
+                byte[] raw = db.get(kvKey(key));
+                Decoded current = raw == null ? null : decodeTtl(new String(raw, StandardCharsets.UTF_8));
+                if (current == null || expired(current)) {
+                    throw new IllegalStateException("键不存在或已过期: " + key);
+                }
+                db.put(kvKey(key), encodeTtl(current.value(),
+                        System.currentTimeMillis() + seconds * 1000L));
+            } catch (RocksDBException e) {
+                throw new IllegalStateException("RocksDB 字符串 KV expire 失败: " + key, e);
+            }
+        }
     }
 
     // ==================== DocumentStore 文档实现 ====================

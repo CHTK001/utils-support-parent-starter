@@ -10,8 +10,10 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -55,5 +57,46 @@ class KvEngineTest {
         assertNull(kv.get("user:1"), "删除后读不到");
         assertEquals(false, kv.delete("user:1"), "删除不存在的键必须返回 false");
         engine.close();
+    }
+
+    @Test
+    void ttlAndCasSemantics(@TempDir Path dir) throws Exception {
+        RocksDbEngine engine = new RocksDbEngine();
+        engine.addDataSource("default", dir.toString());
+        KvEngine kv = engine;
+        try {
+            assertTrue(kv.supportsTtl());
+            assertTrue(kv.supportsCompareAndSet());
+
+            kv.put("nottl", "hello");
+            assertEquals(-1L, kv.ttl("nottl"), "永不过期键回 -1");
+            assertEquals(-2L, kv.ttl("missing"), "不存在键回 -2");
+
+            kv.put("short", "v", java.time.Duration.ofMillis(80));
+            Thread.sleep(160);
+            assertNull(kv.get("short"), "过期键读不到");
+            assertEquals(-2L, kv.ttl("short"));
+
+            kv.expire("nottl", 3600);
+            long remain = kv.ttl("nottl");
+            assertTrue(remain > 3500 && remain <= 3600, "expire 后剩余应近 3600，实际 " + remain);
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> kv.compareAndSet("cas", null, "v1", null));
+            assertTrue(kv.compareAndSet("cas", null, "v1", java.time.Duration.ofHours(1)));
+            assertFalse(kv.compareAndSet("cas", null, "v2", java.time.Duration.ofHours(1)));
+            assertEquals("v1", kv.get("cas"));
+            assertTrue(kv.compareAndSet("cas", "v1", "v2", null));
+            assertTrue(kv.ttl("cas") > 3500, "ttl=null 更新应保留过期");
+            assertFalse(kv.compareAndSet("cas", "wrong", null, null));
+            assertTrue(kv.compareAndSet("cas", "v2", null, null));
+            assertNull(kv.get("cas"));
+
+            kv.put("cnt", "10", java.time.Duration.ofHours(1));
+            assertEquals(11L, kv.incr("cnt"));
+            assertTrue(kv.ttl("cnt") > 3500, "incr 应保留既有 TTL");
+        } finally {
+            engine.close();
+        }
     }
 }

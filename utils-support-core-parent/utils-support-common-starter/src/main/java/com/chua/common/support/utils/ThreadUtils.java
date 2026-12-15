@@ -1095,6 +1095,20 @@ public class ThreadUtils {
         return newThreadPerTaskExecutor(Thread.ofVirtual().factory());
     }
 
+    /**
+     * 使用指定线程工厂创建虚拟线程执行器。
+     * <p>
+     * 传入的工厂须产出虚拟线程（如 {@code Thread.ofVirtual().name(...).factory()}），
+     * 否则退化为平台线程语义；本仓 {@code ThreadFlow} 链式创建统一走此重载。
+     * </p>
+     *
+     * @param threadFactory 线程工厂
+     * @return 虚拟线程执行器
+     */
+    public static ExecutorService newVirtualThreadPerTaskExecutor(ThreadFactory threadFactory) {
+        return newThreadPerTaskExecutor(threadFactory);
+    }
+
 
 
 

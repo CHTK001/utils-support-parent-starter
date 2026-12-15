@@ -22,6 +22,12 @@
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
 
+        <!-- KCP 主动采集器桥接：KcpClient 一问一答长连接复用（协议实现矩阵，随 sink starter 分发） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-kcp-starter</artifactId>
+        </dependency>
+
 
         <!-- 门户单元测试：只验证 DefaultPipelineEngine 这一对外执行入口，不针对内部实现类 -->
         <dependency>

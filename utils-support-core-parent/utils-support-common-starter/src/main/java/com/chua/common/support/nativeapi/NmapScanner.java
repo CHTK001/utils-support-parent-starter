@@ -350,6 +350,10 @@ public interface NmapScanner {
         */
         private String protocol;
         /**
+         * 应用层协议（端口惯例推断，未显式设置时由 {@link PortProtocol#forPort(int)} 派生）
+         */
+        private PortProtocol serviceProtocol;
+        /**
          * 状态
         */
         private PortState state;
@@ -397,6 +401,21 @@ public interface NmapScanner {
          */
         public void setProtocol(String protocol) {
             this.protocol = protocol;
+        }
+        /**
+         * 获取应用层协议。
+         *
+         * @return 应用层协议；未显式设置时按端口惯例推断
+         */
+        public PortProtocol getServiceProtocol() {
+            return serviceProtocol == null ? PortProtocol.forPort(port) : serviceProtocol;
+        }
+        /**
+         * 设置应用层协议。
+         * @param serviceProtocol 应用层协议
+         */
+        public void setServiceProtocol(PortProtocol serviceProtocol) {
+            this.serviceProtocol = serviceProtocol;
         }
         /**
          * 获取状态。
@@ -673,6 +692,10 @@ public interface NmapScanner {
          * 置信度（0-100）
         */
         private int confidence;
+        /**
+         * 应用层协议（端口惯例推断，未显式设置时由 {@link PortProtocol#forPort(int)} 派生）
+         */
+        private PortProtocol serviceProtocol;
 
         /**
          * 获取端口。
@@ -771,6 +794,21 @@ public interface NmapScanner {
          */
         public void setConfidence(int confidence) {
             this.confidence = confidence;
+        }
+        /**
+         * 获取应用层协议。
+         *
+         * @return 应用层协议；未显式设置时按端口惯例推断
+         */
+        public PortProtocol getServiceProtocol() {
+            return serviceProtocol == null ? PortProtocol.forPort(port) : serviceProtocol;
+        }
+        /**
+         * 设置应用层协议。
+         * @param serviceProtocol 应用层协议
+         */
+        public void setServiceProtocol(PortProtocol serviceProtocol) {
+            this.serviceProtocol = serviceProtocol;
         }
     }
 

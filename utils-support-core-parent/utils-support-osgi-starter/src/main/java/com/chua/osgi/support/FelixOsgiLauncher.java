@@ -28,11 +28,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 import com.chua.common.support.utils.StringUtils;
+import com.chua.osgi.support.publish.BundleSpiAutoPublisher;
+import com.chua.osgi.support.publish.FelixServicePublisher;
 
 /**
  * Felix OSGI 启动器实现。
  * <p>
- * 启动后将自身注册到 {@link OsgiLauncherHolder} 作为全局唯一实例，
+ * 启动后按自身 {@code id} 注册到 {@link OsgiLauncherHolder}（缺省 {@code default}）：
+ * 同一个 id 只允许一个实例，重复认领时启动响亮失败；不同 id 各持一套框架，互不干扰。
+ * {@code ServiceProvider} 的动态解析只集成 {@code default} 实例，非默认实例保持隔离。
  * 并发现所有 {@link BundleApplication} SPI 实现，回调传入 Bundle 上下文。
  * </p>
  *
@@ -68,6 +72,49 @@ public class FelixOsgiLauncher implements OsgiLauncher, BundleStateQuery {
     private static final Class<?> ALL_SERVICES_KEY = OsgiLauncherHolder.class;
 
     /**
+     * 本实例的 id（启动后固定）。缺省 {@link OsgiLauncher#DEFAULT_ID}，
+     * 归一化在构造/设置时完成，空或纯空白回落默认 id。
+     */
+    private volatile String id = OsgiLauncher.DEFAULT_ID;
+
+    /**
+     * 创建默认 id（{@code default}）的启动器。
+     */
+    public FelixOsgiLauncher() {
+    }
+
+    /**
+     * 创建指定 id 的启动器。
+     *
+     * @param id 实例 id，空或纯空白回落 {@link OsgiLauncher#DEFAULT_ID}
+     */
+    public FelixOsgiLauncher(String id) {
+        this.id = OsgiLauncher.normalizeId(id);
+    }
+
+    /**
+     * 本启动器的实例 id，恒不为 {@code null}。
+     */
+    @Override
+    public String getId() {
+        return id;
+    }
+
+    /**
+     * 设置实例 id。仅在框架启动前允许：启动后改 id 会与
+     * {@link OsgiLauncherHolder} 中已认领的键脱节，故响亮拒绝。
+     *
+     * @param id 实例 id，空或纯空白回落 {@link OsgiLauncher#DEFAULT_ID}
+     * @throws IllegalStateException 框架已创建（启动过）时抛出
+     */
+    public void setId(String id) {
+        if (framework != null) {
+            throw new IllegalStateException("OSGI 框架已启动，id 不可再改（当前 id=" + this.id + "）");
+        }
+        this.id = OsgiLauncher.normalizeId(id);
+    }
+
+    /**
      * 框架。
      */
     private volatile Framework framework;
@@ -96,6 +143,70 @@ public class FelixOsgiLauncher implements OsgiLauncher, BundleStateQuery {
      * 是否自动启动已安装的 bundle。
      */
     private volatile boolean autoStartInstalledBundles = true;
+
+    /**
+     * 内置 bundle SPI 自动发布器（纯 Java 无缝接入）与对应框架内发布门面。
+     * <p>
+     * {@link #start(Map)} 时在认领之后装配：后续 bundle 的 STARTED 事件会自动
+     * 扫描 {@code @Spi} 实现、发布进注册表并登记进宿主 {@code ServiceProvider}；
+     * {@link #stop()} 时销毁并摘除全部桥接登记。同一启动器同时只有一个内置
+     * 发布器（重复 {@code start} 幂等返回不重复装配）；Spring 侧自动配置
+     * 检测到内置发布器已存在时不再另挂第二套。
+     * </p>
+     */
+    private volatile FelixServicePublisher servicePublisher;
+
+    /**
+     * 内置 SPI 自动发布器，框架未启动时为 {@code null}。
+     */
+    private volatile BundleSpiAutoPublisher autoPublisher;
+
+    /**
+     * 是否启用内置 SPI 自动发布（缺省 true；框架配置
+     * {@code chua.osgi spi.auto-publish=false} 或启动前 {@link #setAutoPublishSpi(boolean)}
+     * 可关闭，此时 bundle 只进注册表、不自动桥接）。
+     */
+    private volatile boolean autoPublishSpi = true;
+
+    /**
+     * 内置发布器单 bundle 扫描上限（缺省 2000；框架配置
+     * {@code chua.osgi.spi.max-scan-classes} 可覆盖）。
+     */
+    private volatile int spiMaxScanClasses = BundleSpiAutoPublisher.DEFAULT_MAX_SCAN_CLASSES;
+
+    /**
+     * 设置是否启用内置 SPI 自动发布。框架启动后动态生效（同步给已装配的发布器）。
+     *
+     * @param enabled 启用返回 {@code true}
+     */
+    public void setAutoPublishSpi(boolean enabled) {
+        this.autoPublishSpi = enabled;
+        BundleSpiAutoPublisher publisher = autoPublisher;
+        if (publisher != null) {
+            publisher.setEnabled(enabled);
+        }
+    }
+
+    /**
+     * 是否启用内置 SPI 自动发布。
+     */
+    public boolean isAutoPublishSpi() {
+        return autoPublishSpi;
+    }
+
+    /**
+     * 返回内置框架内发布门面（未启动时为 {@code null}）。
+     */
+    public FelixServicePublisher getServicePublisher() {
+        return servicePublisher;
+    }
+
+    /**
+     * 返回内置 SPI 自动发布器（未启动时为 {@code null}）。
+     */
+    public BundleSpiAutoPublisher getAutoPublisher() {
+        return autoPublisher;
+    }
 
     /**
      * bundle 编号 → 状态快照，供状态变更事件推导旧状态。
@@ -208,12 +319,19 @@ public class FelixOsgiLauncher implements OsgiLauncher, BundleStateQuery {
             frameworkContext = target.getBundleContext();
             registerFrameworkListener(target.getBundleContext());
             target.start();
-            OsgiLauncherHolder.setInstance(this);
+            OsgiLauncherHolder.register(id, this);
+            resolveAutoPublishConfig(felixConfig);
+            startAutoPublisher();
             notifyApplications();
-            log.info("[osgi] OSGI framework started successfully");
+            log.info("[osgi] OSGI framework started successfully (id={})", id);
+        } catch (IllegalStateException e) {
+            // 同 id 已有实例：认领失败，框架已起但无人认领，立即停干净再把冲突原样上抛
+            log.error("[osgi] OSGI framework start rejected (id={}): {}", id, e.getMessage());
+            stopQuietlyAfterClaimFailure();
+            throw e;
         } catch (Exception e) {
-            log.error("[osgi] Failed to start OSGI framework", e);
-            throw new RuntimeException("Failed to start OSGI framework", e);
+            log.error("[osgi] Failed to start OSGI framework (id={})", id, e);
+            throw new RuntimeException("Failed to start OSGI framework (id=" + id + ")", e);
         }
     }
 
@@ -247,15 +365,122 @@ public class FelixOsgiLauncher implements OsgiLauncher, BundleStateQuery {
             current.waitForStop(5000L);
             log.info("[osgi] OSGI framework stopped");
         } catch (Exception e) {
-            log.error("[osgi] Failed to stop OSGI framework", e);
+            log.error("[osgi] Failed to stop OSGI framework (id={})", id, e);
         } finally {
-            OsgiLauncherHolder.clear();
+            stopAutoPublisher();
+            OsgiLauncherHolder.clear(id, this);
             frameworkContext = null;
             framework = null;
             stateSnapshots.clear();
             bundlesById.clear();
             referenceOwners.clear();
             lastAutoStartFailure.set(null);
+        }
+    }
+
+    /**
+     * 认领失败后把已启动的框架停干净并清缓存。
+     * <p>
+     * 本方法不走 {@link #stop()}：认领失败的实例没有登记进持有者，
+     * 不能让它顺带清掉同 id 的既有实例（{@code clear(id, this)} 条件释放天然不命中，
+     * 但语义上更应把「停框架」与「释放登记」分开）。只注销监听器并停框架、清本地缓存。
+     * </p>
+     */
+    private void stopQuietlyAfterClaimFailure() {
+        Framework current = framework;
+        if (current == null) {
+            return;
+        }
+        try {
+            unregisterFrameworkListener();
+            releaseAllServices();
+            current.stop();
+            current.waitForStop(5000L);
+        } catch (Exception e) {
+            log.warn("[osgi] 认领失败后停止框架失败 (id={}): {}", id, e.getMessage());
+        } finally {
+            stopAutoPublisher();
+            frameworkContext = null;
+            framework = null;
+            stateSnapshots.clear();
+            bundlesById.clear();
+            referenceOwners.clear();
+            lastAutoStartFailure.set(null);
+        }
+    }
+
+    /**
+     * 从框架配置解析内置自动发布开关与扫描上限：
+     * {@code chua.osgi.spi.auto-publish}（true/false，缺省 true）、
+     * {@code chua.osgi.spi.max-scan-classes}（正整数，缺省 2000）。
+     */
+    private void resolveAutoPublishConfig(Map<String, String> felixConfig) {
+        String autoPublish = felixConfig.get("chua.osgi.spi.auto-publish");
+        if (autoPublish != null && !autoPublish.isBlank()) {
+            autoPublishSpi = Boolean.parseBoolean(autoPublish.trim());
+        }
+        String maxScan = felixConfig.get("chua.osgi.spi.max-scan-classes");
+        if (maxScan != null && !maxScan.isBlank()) {
+            try {
+                int parsed = Integer.parseInt(maxScan.trim());
+                if (parsed > 0) {
+                    spiMaxScanClasses = parsed;
+                }
+            } catch (NumberFormatException e) {
+                log.warn("[osgi] chua.osgi.spi.max-scan-classes 非法值 {}，沿用默认 {}", maxScan, spiMaxScanClasses);
+            }
+        }
+    }
+
+    /**
+     * 装配并启动内置 SPI 自动发布器（幂等：已装配则直接返回）。
+     * 发布失败不阻断框架启动——bundle 仍可经注册表手动取用。
+     */
+    private void startAutoPublisher() {
+        if (autoPublisher != null) {
+            return;
+        }
+        try {
+            FelixServicePublisher publisher = new FelixServicePublisher(this);
+            BundleSpiAutoPublisher auto = new BundleSpiAutoPublisher(this, publisher);
+            auto.setEnabled(autoPublishSpi);
+            auto.setMaxScanClasses(spiMaxScanClasses);
+            servicePublisher = publisher;
+            autoPublisher = auto;
+            auto.init();
+            if (autoPublishSpi) {
+                log.info("[osgi] 内置 SPI 自动发布已启用 (id={}, maxScanClasses={})", id, spiMaxScanClasses);
+            } else {
+                log.info("[osgi] 内置 SPI 自动发布已关闭 (id={})", id);
+            }
+        } catch (Throwable ex) {
+            log.warn("[osgi] 内置 SPI 自动发布装配失败 (id={}): {}", id, ex.getMessage());
+            servicePublisher = null;
+            autoPublisher = null;
+        }
+    }
+
+    /**
+     * 销毁内置 SPI 自动发布器并注销其框架内发布（幂等）。
+     */
+    private void stopAutoPublisher() {
+        BundleSpiAutoPublisher auto = autoPublisher;
+        FelixServicePublisher publisher = servicePublisher;
+        autoPublisher = null;
+        servicePublisher = null;
+        if (auto != null) {
+            try {
+                auto.destroy();
+            } catch (Throwable ex) {
+                log.debug("[osgi] 内置 SPI 自动发布销毁失败 (id={}): {}", id, ex.getMessage());
+            }
+        }
+        if (publisher != null) {
+            try {
+                publisher.destroy();
+            } catch (Throwable ex) {
+                log.debug("[osgi] 框架内服务发布销毁失败 (id={}): {}", id, ex.getMessage());
+            }
         }
     }
 
@@ -1024,6 +1249,7 @@ public class FelixOsgiLauncher implements OsgiLauncher, BundleStateQuery {
     public Map<String, Object> getFrameworkStats() {
         Map<String, Object> stats = Wraps.map();
         Framework current = framework;
+        stats.put("id", id);
         stats.put("active", current != null && current.getState() == Bundle.ACTIVE);
         stats.put("frameworkState", current == null ? "NONE" : stateName(current.getState()));
         stats.put("totalBundles", getBundleCount());

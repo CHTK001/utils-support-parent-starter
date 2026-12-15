@@ -684,6 +684,34 @@ public final class ReflectUtils {
     }
 
     /**
+     * 调用实例方法（目标对象 + 方法名，自动推断参数类型，失败返回 {@code null}）。
+     *
+     * <p>反射桥接内置/预览 API 时的便捷入口；与带 {@code returnType} 的重载同语义，
+     * 只是省去调用方逐个写返回类型。宿主桥（OSGi/SPI）跨类加载器调用时亦用此形。</p>
+     *
+     * @param target     目标对象
+     * @param methodName 方法名
+     * @param args       参数值
+     * @return 方法返回值，未找到方法或调用异常时返回 {@code null}
+     */
+    public static Object invoke(Object target, String methodName, Object... args) {
+        // 空实参时走无参路径，避免把 methodName 误作 returnType 的重载歧义由编译期自然排除（这里只转发 count>=0 的实参形）
+        return invoke(target, methodName, Object.class, args);
+    }
+
+    /**
+     * 调用静态方法（目标类 + 方法名，自动推断参数类型，失败返回 {@code null}）。
+     *
+     * @param clazz      目标类
+     * @param methodName 方法名
+     * @param args       参数值
+     * @return 方法返回值，未找到方法或调用异常时返回 {@code null}
+     */
+    public static Object invokeStatic(Class<?> clazz, String methodName, Object... args) {
+        return invokeStatic(clazz, methodName, Object.class, inferArgTypes(args), args);
+    }
+
+    /**
      * 通过类名字符串调用静态方法。
      *
      * @param className  全限定类名，不存在时返回 null
@@ -1624,6 +1652,88 @@ public final class ReflectUtils {
             target.setAccessible(true);
         }
         return accessLookup(target.getDeclaringClass()).unreflect(target).invokeWithArguments(args == null ? new Object[0] : args);
+    }
+
+    /**
+     * 严格调用实例方法：找不到方法直接抛异常，方法自身抛出的异常原样透出。
+     *
+     * @param target     目标对象，不可为 {@code null}
+     * @param methodName 方法名
+     * @param args       实参数组，为 null 时按空参调用
+     * @return 方法返回值
+     * @throws Throwable 被调方法自身抛出的异常，或方法不可访问
+     */
+    public static Object invokeStrict(Object target, String methodName, Object... args) throws Throwable {
+        if (target == null) {
+            throw new IllegalArgumentException("实例方法调用缺少目标对象: " + methodName);
+        }
+        java.lang.reflect.Method method = findMethod(target.getClass(), methodName, args);
+        if (method == null) {
+            throw new NoSuchMethodException(target.getClass().getName() + "." + methodName);
+        }
+        if (!method.canAccess(target)) {
+            method.setAccessible(true);
+        }
+        return accessLookup(method.getDeclaringClass()).unreflect(method).invokeWithArguments(args == null ? new Object[0] : args);
+    }
+
+    /**
+     * 按方法名与实参定位实例方法（先精确形参，再按名取首个同名可调用方法）。
+     */
+    private static java.lang.reflect.Method findMethod(Class<?> clazz, String methodName, Object[] args) {
+        int argCount = args == null ? 0 : args.length;
+        for (java.lang.reflect.Method method : clazz.getMethods()) {
+            if (!method.getName().equals(methodName) || method.isSynthetic()) {
+                continue;
+            }
+            if (method.getParameterCount() == argCount) {
+                return method;
+            }
+        }
+        for (java.lang.reflect.Method method : clazz.getDeclaredMethods()) {
+            if (!method.getName().equals(methodName) || method.isSynthetic()) {
+                continue;
+            }
+            if (method.getParameterCount() == argCount) {
+                return method;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 严格调用接口方法（经接口的 MethodHandle 查找，不触碰实现类的可达性）。
+     *
+     * <p>当目标方法声明在公开接口上、运行时实现却是包私有类（如 JDK 内置
+     * {@code StructuredTaskScope.Configuration} 的实现）时，普通反射
+     * {@code setAccessible} 会被模块封装拒绝（{@code InaccessibleObjectException}）；
+     * 本方法改用 {@link MethodHandles} 按接口查找句柄并绑定到实现实例，
+     * 既保留严格抛错语义，又不要求宿主 {@code --add-opens}。</p>
+     *
+     * @param iface      声明目标方法的接口类型
+     * @param target     实现该接口的对象，不可为 {@code null}
+     * @param methodName 方法名
+     * @param returnType 返回类型（句柄精确签名用；未知时传 {@code Object.class} 走实际返回类型容错）
+     * @param args       实参数组，为 null 时按空参调用
+     * @return 方法返回值
+     * @throws Throwable 被调方法自身抛出的异常，或方法不可访问
+     */
+    public static Object invokeInterfaceStrict(Class<?> iface, Object target, String methodName,
+                                               Class<?> returnType, Object... args) throws Throwable {
+        if (iface == null || target == null || methodName == null) {
+            throw new IllegalArgumentException("接口方法调用缺少接口、目标或方法名: " + methodName);
+        }
+        Class<?>[] argTypes = inferArgTypes(args);
+        Object[] effectiveArgs = args == null ? new Object[0] : args;
+        MethodHandle handle = findMethodHandle(iface, methodName, returnType, argTypes);
+        if (handle == null) {
+            // 返回类型容错：按接口上实际声明签名再找一次
+            handle = findMethodHandle(iface, methodName, Object.class, argTypes);
+        }
+        if (handle == null) {
+            throw new NoSuchMethodException(iface.getName() + "." + methodName + formatTypes(argTypes));
+        }
+        return handle.bindTo(target).invokeWithArguments(effectiveArgs);
     }
 
     /**

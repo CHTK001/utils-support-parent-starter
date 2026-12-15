@@ -4,3 +4,5 @@ tcp=com.chua.datalake.support.collector.TcpActiveCollector
 udp=com.chua.datalake.support.collector.UdpActiveCollector
 http-active=com.chua.datalake.support.collector.HttpActiveCollector
 engine=com.chua.datalake.support.collector.EngineActiveCollector
+kcp=com.chua.datalake.support.collector.KcpActiveCollector
+eip=com.chua.datalake.support.collector.EipActiveCollector

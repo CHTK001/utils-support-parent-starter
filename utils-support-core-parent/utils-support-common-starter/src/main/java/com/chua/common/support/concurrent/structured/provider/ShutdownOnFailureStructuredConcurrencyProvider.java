@@ -1,7 +1,8 @@
 package com.chua.common.support.concurrent.structured.provider;
 
 import com.chua.common.support.concurrent.structured.StructuredConcurrencyProvider;
-import com.chua.common.support.utils.ThreadUtils;
+import com.chua.common.support.concurrent.threadflow.ThreadExecutorType;
+import com.chua.common.support.concurrent.threadflow.ThreadFlow;
 
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -33,7 +34,7 @@ public class ShutdownOnFailureStructuredConcurrencyProvider implements Structure
      * 创建 ShutdownOnFailureStructuredConcurrencyProvider 实例
      */
     public ShutdownOnFailureStructuredConcurrencyProvider() {
-        this.executor = ThreadUtils.newVirtualThreadPerTaskExecutor();
+        this.executor = ThreadFlow.of("structured-shutdown-failure").executorType(ThreadExecutorType.VIRTUAL).buildVirtualPool();
     }
 
     /**

@@ -6,7 +6,11 @@ import com.chua.common.support.concurrent.backoff.provider.ExponentialBackoffPro
 import com.chua.common.support.concurrent.structured.provider.ShutdownOnFailureStructuredConcurrencyProvider;
 import com.chua.common.support.concurrent.structured.provider.ShutdownOnSuccessStructuredConcurrencyProvider;
 import com.chua.common.support.concurrent.structured.provider.VirtualThreadStructuredConcurrencyProvider;
-import com.chua.common.support.utils.ThreadUtils;
+import com.chua.common.support.concurrent.threadflow.ThreadExecutorType;
+import com.chua.common.support.concurrent.threadflow.ThreadFlow;
+import com.chua.common.support.concurrent.threadflow.ThreadFlowListener;
+import com.chua.common.support.concurrent.threadflow.ThreadFlowResult;
+import com.chua.common.support.concurrent.threadflow.ThreadStrategy;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -136,6 +140,11 @@ public final class StructuredConcurrencyFlow {
     private Supplier<Object> fallback;
 
     /**
+     * 生命周期回调（桥接到 {@link ThreadFlowListener}，与 {@code ThreadFlow} 同口径）。
+     */
+    private ThreadFlowListener listener;
+
+    /**
      * 任务列表
      */
     private final List<Callable<?>> tasks = Wraps.list();
@@ -226,6 +235,17 @@ public final class StructuredConcurrencyFlow {
      */
     public StructuredConcurrencyFlow fallback(Supplier<Object> fallback) {
         this.fallback = fallback;
+        return this;
+    }
+
+    /**
+     * 注册生命周期回调（与 {@code ThreadFlow} 同口径，见 {@link ThreadFlowListener}）。
+     *
+     * @param listener 回调，可为 {@code null}（不注册）
+     * @return StructuredConcurrencyFlow 对象
+     */
+    public StructuredConcurrencyFlow listener(ThreadFlowListener listener) {
+        this.listener = listener;
         return this;
     }
 
@@ -542,11 +562,58 @@ public final class StructuredConcurrencyFlow {
     }
 
     /**
-     * 解析Executor
+     * 解析Executor（统一经 {@code ThreadFlow} 链式创建）。
      * @return Executor服务 对象
      */
     private ExecutorService resolveExecutor() {
-        return ThreadUtils.newVirtualThreadPerTaskExecutor();
+        ThreadFlow flow = ThreadFlow.of(name).executorType(ThreadExecutorType.VIRTUAL);
+        if (listener != null) {
+            flow.listener(listener);
+        }
+        return flow.buildVirtualPool();
+    }
+
+    /**
+     * 把旧失败策略映射为统一 {@link ThreadStrategy}（供 {@code ThreadFlow} 作用域复用）。
+     *
+     * @param failureStrategy 旧失败策略
+     * @return 统一策略
+     */
+    static ThreadStrategy toThreadStrategy(FailureStrategy failureStrategy) {
+        return switch (failureStrategy) {
+            case FAIL_FAST -> ThreadStrategy.ALL_SUCCESS;
+            case COLLECT_BEST -> ThreadStrategy.ANY_SUCCESS;
+            case SUCCESS_COUNT -> ThreadStrategy.N_SUCCESS;
+            case FAILURE_COUNT -> ThreadStrategy.N_FAIL;
+            case RETRY_ON_FAILURE -> ThreadStrategy.ALL_SUCCESS;
+        };
+    }
+
+    /**
+     * 以统一作用域执行本 Flow 的任务（策略 + 回调与 {@code ThreadFlow} 同口径）。
+     *
+     * <p>旧 {@link #executeAll()} 五分支保留为内部实现；本方法供需要统一口径的
+     * 调用方从新作用域入口进入，结果形状仍是 {@link ThreadFlowResult}。</p>
+     *
+     * @return 聚合结果
+     * @throws Exception 执行异常
+     */
+    public ThreadFlowResult<Object> executeScoped() throws Exception {
+        ThreadFlow flow = ThreadFlow.of(name)
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .strategy(toThreadStrategy(failureStrategy))
+                .threshold(failureStrategy == FailureStrategy.SUCCESS_COUNT ? successCount
+                        : failureStrategy == FailureStrategy.FAILURE_COUNT ? failureCount : 1);
+        if (timeout > 0 && timeUnit != null) {
+            flow.timeout(timeout, timeUnit);
+        }
+        if (listener != null) {
+            flow.listener(listener);
+        }
+        for (Callable<?> task : tasks) {
+            flow.addCallable(task);
+        }
+        return flow.execute();
     }
 
     /**

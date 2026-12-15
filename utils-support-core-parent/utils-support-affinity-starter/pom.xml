@@ -1,0 +1,50 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-core-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-affinity-starter</artifactId>
+    <name>Utils Support Affinity Starter</name>
+    <description>CPU 亲和绑定实现：ThreadAffinityProvider 的 OpenHFT affinity（JNA 跨平台）实现</description>
+
+    <dependencies>
+        <!--
+            契约与门面：ThreadAffinityProvider / CpuAffinityProvider / ThreadFlow / ServiceProvider + @Spi。
+            本模块只实现 ThreadAffinityProvider（别名 openhft），不依赖任何上层业务模块。
+        -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!--
+            跨平台系统调用下沉三方：net.openhft:affinity（自带 Windows/Linux/OSX/Solaris 实现）。
+            JNA/JNA-platform + JetBrains annotations 由其 POM 传递，本模块不重复声明。
+            版本由根 POM dependencyManagement 单源托管（2026.2）。
+        -->
+        <dependency>
+            <groupId>net.openhft</groupId>
+            <artifactId>affinity</artifactId>
+        </dependency>
+        <!--
+            日志：实现记录绑核诊断（平台探测、系统调用失败原因），只用门面 API。
+        -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <!--
+            单元测试：JUnit 5。版本由根 POM 导入的 spring-boot-dependencies BOM 托管，不写 inline 版本。
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

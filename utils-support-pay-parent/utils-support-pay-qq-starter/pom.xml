@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-pay-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-pay-qq-starter</artifactId>
+    <name>utils-support-pay-qq-starter</name>
+    <description>QQ 钱包支付 IJPay 实现：统一下单、查单、关单、退款与退款查询</description>
+    <dependencies>
+        <!-- 支付 SPI 契约：本实现只依赖契约，不依赖 spring 业务模块。 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-pay-starter</artifactId>
+            <version>${utils.version}</version>
+        </dependency>
+        <!-- IJPay QQ 钱包：统一下单、查单、关单与退款接口（真实坐标 IJPay-QQ）。 -->
+        <dependency>
+            <groupId>com.github.javen205</groupId>
+            <artifactId>IJPay-QQ</artifactId>
+        </dependency>
+    </dependencies>
+</project>

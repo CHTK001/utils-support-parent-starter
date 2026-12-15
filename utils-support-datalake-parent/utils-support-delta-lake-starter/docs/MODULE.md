@@ -1,4 +1,4 @@
-模块：utils-support-delta-lake-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datalake-parent/utils-support-delta-lake-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-delta-lake-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datalake-parent/utils-support-delta-lake-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -36,11 +36,12 @@
 - ~~deltaLake 四层落地（Engine 分片 + utils SPI 门户 + Spring 端点 + 数据湖集成）~~（2026-12-12，证据：194 18196 接口/回放实测；验收报告《数据湖四页面验收》§8）
 - ~~按时刻时间旅行恒空修复（Engine 开放区间扫已存分片）~~（2026-12-13，证据：`DeltaHistoryStoreTest` 4/4；194 `as-of-time` 回 seq 1）
 - ~~MariaDB 引擎别名兜底（`engineFor` 对 mariadb/mysql 产品名走 `Engine.create("mysql")`）~~（2026-12-15，证据：`DeltaHistoryStoreTest` 5/5；200.200 MariaDB 实际链路切换后 `overview maxSeq=35 total=35`，见验收报告 §8.7）
+- ~~三口径分页端点与导出模式收窄（Spring 层）~~（2026-12-15，证据：`DeltaHistoryController` `as-of-*/page` 与 `/export?mode=`；18196 实测分页 total 与导出行数一致，验收报告 §8.8）
 - ~~数据湖数据源迁往 192.168.200.200 MariaDB~~（2026-12-15，证据：`datalake-mysql` 六表与源库逐表对账 1/1/30/1/9/26；194 配置切换后 18196 就绪）
 
 ## 5. 任务：进行中
 
-- 历史页表格行浏览器断言（2026-12-13 开始，阻塞：动态模块加载失败曾致行未渲染；下一步：数据源切换后稳定窗口复跑行断言）
+- 数据湖 UI 与功能增强浏览器页面级复验（2026-12-15 开始）：后端分页/导出已部署 18196 且接口探针 15/15（`temp/dl-socket-accept/enhance-accept.mjs`）；阻塞：8848 属主轮换且内置浏览器整页刷新后停在加载动画，页面级逐控件真点未完成。下一步：通道稳定后在共享 8848 复跑五页关键控件并留截图（见验收报告 §8.8）。
 
 ## 6. 任务：未完成
 

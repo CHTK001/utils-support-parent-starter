@@ -15,7 +15,9 @@
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 内存/文件引擎 CRUD + SQL 视图 | 支持 | `EngineTest`（memory/file 冒烟） |
-| 文件 KV（FileKvEngine 落盘 TSV） | 支持 | `FileKvEngineTest` 7/7（SPI `file`、重启回读、删除落盘、CAS 原子比较更新、8 线程并发递增不丢、TTL 显式拒绝、键校验） |
+| 文件 KV（FileKvEngine 落盘 TSV） | 支持 | `FileKvEngineTest` 8/8（SPI `file`、重启回读、删除落盘、CAS 原子比较更新、8 线程并发递增不丢、TTL 落盘尾段+旧两段兼容、键校验） |
+| JDBC KV CAS（JdbcKvEngine 原子比较更新） | 支持 | `JdbcKvEngineTest` 4/4（H2 MySQL 模式真表：条件创建只一赢家 8 并发、条件更新/删除值相等守卫、过期键可重建、ttl 保留/改写） |
+| 幂等文件模式（FileIdempotentProvider，SPI `file`） | 支持 | `FileIdempotentProviderTest` 4/4（SPI 取用、重放拦截、失败释放、重启回读 DONE）；本模块索引 `META-INF/extensions/...IdempotentProvider` 登记 `file=` |
 | JDBC 引擎命名执行器绑定与默认切换 | 支持 | `EngineShardAndMultiDataSourceTest#multiDataSourceIsolationAndDefaultSwitch`，2026-12-14 本机 H2 7/7 |
 | 时间分表（DAY/MONTH/HOUR）写入/区间查询/计数/建表 | 支持 | `EngineShardAndMultiDataSourceTest`，2026-12-14 本机 H2 7/7 |
 | 数值分表（NUMBER）写入/查询/计数（含负数片 n1 编码） | 支持 | `EngineShardAndMultiDataSourceTest#numberShardingInsertQueryCount`；`ShardRule.numberSuffix/parseNumberSuffix`（common 模块） |
@@ -28,7 +30,8 @@
 | 真实数据库（SQLite 双文件库）分表/命名隔离 | 支持 | `EngineSqliteProbeTest` 2/2（双 .db 文件、busy_timeout）；验后文件已删（2026-12-14） |
 | 达梦 DM8（核心方言 DmDialect + 任意 JdbcEngine 子类） | 支持 | 核心包 `DmDialect`/`dm.env` + Dialect 索引 `dm`（既有）；达梦只是 JDBC 方言差异，不建独立引擎模块；DmJdbcDriver 由部署侧提供，真实 DM8 库未测 |
 | Valkey（Redis 协议薄子类：Engine + KvEngine/Client） | 支持 | `utils-support-valkey-starter`（ValkeyEngine/ValkeyClient extends Redis 同源实现 + 双 SPI 登记）；`ValkeyPortalTest` 3/3 + `ValkeyRealProbeTest` 3/3（200.200 valkey:8 真实同步/响应式/Engine 读写），验后容器已删（2026-12-14） |
-| 全仓引擎 SQL 能力电池 | 未实测 | `src/acceptance/harness` 历史探针，本次未复跑 |
+| 全仓引擎 SQL 能力电池 | 支持 | `src/acceptance/harness` 已复跑阶段 1/2/4/6/7/8/9/10/11/12/13/14/15/17/18/19/20/21 + 3/5（远端代验后源码还原）；阶段 16/22/23/24 需外部实例未跑 |
+| CDC（CdcEngine 契约 + 支持能力位） | 支持 | common `engine.cdc`（CdcEngine/Capability/Event/Handler）+ `Engine.supportsCdc()/cdcEngine()`；`CdcCapabilityPortalTest` 4/4；Debezium 三协议实现（debezium-starter）、Redis/Valkey 键空间实现（redis/valkey-starter）均编译通过；真实订阅未跑（需 binlog/notify 开启的实例） |
 
 ## 3. SPI 支持矩阵
 
@@ -37,6 +40,9 @@
 | `com.chua.common.support.lang.datasource.engine.Engine` | memory | `InMemoryEngine` | 本模块 | 支持 | `META-INF/extensions/...Engine` 索引；`EngineTest#createResolvesLocalEngines` |
 | 同上 | file | `FileEngine` | 本模块 | 支持 | 同上 |
 | 同上 | h2（消费登记于 h2-starter） | `H2Engine` | utils-support-h2-starter | 支持 | h2-starter 索引；本模块测试经 JdbcEngine 子类走同一 JDBC 通道 |
+| `com.chua.common.support.lang.datasource.engine.cdc.CdcEngine` | mysql/postgresql/sqlserver | `DebeziumCdcEngine` | utils-support-debezium-starter | 支持 | debezium-starter 索引三行；探针查变量、订阅复用 PassiveCollector 归一化；真实订阅未跑 |
+| 同上 | redis | `RedisCdcEngine` | utils-support-redis-starter | 支持 | redis-starter 索引；键空间通知探针 + psubscribe 订阅 |
+| 同上 | valkey | `ValkeyCdcEngine` | utils-support-valkey-starter | 支持 | valkey-starter 索引；整类复用 RedisCdcEngine |
 
 ## 4. 任务：已完成
 
@@ -50,21 +56,31 @@
 - ~~Valkey 深度实现（KvEngine + Client + JUnit）~~（2026-12-14，证据：`ValkeyPortalTest` 3/3 + `ValkeyRealProbeTest` 3/3 全过，200.200 valkey:8 真实链路，容器验后已删）
 - ~~文件表生产级验收收口清理~~（2026-12-14，证据：后端链路 15/15 与浏览器 `20-`~`50-` 真点通过见 `03-数据中心\文件表生产级验收\文件表生产级验收.md`；`filetable-prod-users` id=82 与复验 `filetable-prod2-users` id=83 均已真实删除并回读不存在、台账 14→13；复验后半程（表数据/SQL 查看器）未稳定水合，标未实测）
 - ~~文件表本地多格式实测~~（2026-12-14，证据：`FileFormatsProbe` 六格式 tsv/json/json5/xlsx/xls/dbf 均 5 行读出 + 只读命中 1,3,4,5 + 写拒绝 + 不变；缺 excel/dbf 实现时显式拒绝已复现；8082 宿主侧同探针待后端恢复，见报告格式矩阵）
+- ~~幂等文件模式 FileIdempotentProvider（SPI `file`）~~（2026-12-15，证据：`FileIdempotentProviderTest` 扩展后 5/5（含过期重抢）；影子编译+JUnit launcher isolated classpath 实跑（整模块 testCompile 被无关 `DslManagerTest` 的 h2-starter 依赖缺失阻断，未冒充整模块绿）；common 侧 TTL 判读回归 `IdempotentProviderTest+IdempotentFlowTest` 9/9；本模块索引登记 `file=`）
+- ~~KvEngine 能力补齐：FileKvEngine 补 TTL + JdbcKvEngine 补 CAS + 幂等侧 complete 同步 TTL~~（2026-12-15，证据：`FileKvEngineTest` 8/8、`JdbcKvEngineTest` 4/4（H2 真表；条件创建两步原子写法——`ON DUPLICATE KEY ... WHERE` 在 H2 不支持已实测改裸 INSERT+接管 UPDATE）、`FileIdempotentProviderTest` 5/5、common 幂等回归 9/9，合计 26 例 started=succeeded；编码 BOM=0/UTF8=OK/FFFD=0 六文件；整模块 `mvn test` 仍被无关 scatter 示例类与 DslManagerTest 阻断未冒充绿）
 - ~~FileEngine 支持 KvEngine~~（2026-12-14，证据：`FileKvEngineTest` 7/7，SPI `file` 经 `ServiceProvider.of(KvEngine.class)` 可取，重启回读与删除落盘均验证；续作补 CAS 原子比较更新与 8 线程并发递增不丢）
 - ~~MySQL 官方例子全 Engine 实测（本地探针）~~（2026-12-14，证据：`EmployeesFullProbe` 以官方 employees 最小子集为统一数据集，memory/file/h2/sqlite/duckdb/mariadb(200.200 Docker 3307)/postgresql(200.200 Docker 5432) 共 44/44 通过，`03-数据中心\文件表生产级验收\文件表生产级验收.md`「MySQL 官方例子全 Engine 实测」章节；8082/8848 管理台复验仍在 datapool 与前端包 §5）
+- ~~MySQL 官方例子全 Engine 子类实测~~（2026-12-15，证据：`EmployeesSubclassProbe` 经 `Engine.create(alias)` 取真实子类，h2/sqlite/duckdb/mysql(MariaDB 3308)/postgresql(5433) 子类 SQL 面各 7/7、memory/nitrite 对象面 5/5、file 只读 4/4、tablesaw `store` 读路径 3/3、lucene 读路径 4/4（删除段失败 1 项如实保留）；19 个外部实例别名 SKIP；自有容器验后已删。证据 `employees-subclass-output.txt` 与主报告「全 Engine 子类实测」节）
 - ~~全仓引擎 SQL 电池 harness 复跑（阶段性）~~（2026-12-14，证据：MariaDB 真实探针复跑 2/2、8082 只读核查 200；harness 23 阶段全量需 700+ jar classpath，本轮未全量复跑，矩阵仍标未实测见 §2）
+- ~~harness 子集复跑 1/2/4/6/7/13/21~~（2026-12-15，证据：`EngineFunctional` 132/132（修 file 播种三分支与种子隔离、`JdbcUtils` 编入 lib）、`EngineRemaining` 45/45、其余四阶段全 PASS，`ACCEPTANCE_RESULT=PASS`；prepare-classpath 离线解析失败改复用现成 lib，阶段三/五需本机 MySQL/Redis、22/23/24 需外部实例按 SKIP 语义未跑）
+- ~~harness 剩余可跑阶段 8/9/10/11/12/14/15/17/18/19/20 + 管理台只读面~~（2026-12-15，证据：Prometheus 35/35、Influxdb 26/26、Datalake 21/21、RocksdbSeries 17/17、Questdb 30/30、ExternalConfig 45/45、Solr 28/28、Elasticsearch 21/21、Neo4j 25/25、GreptimeDb 30/30、HBase 23/23，`ACCEPTANCE_RESULT=PASS`；8082 `/v1/db` 与 `/v1/db/monitordb/tables` 只读回 200；阶段 3/5/16/22/23/24 需外部实例未跑，管理台 employees 页面级复验仍在前端包 §5）
 - ~~文件表多格式实测（8082 宿主侧）~~（2026-12-14，证据：8082 补 excel/dbf starter + javadbf 后六格式经五端点全通，id 90–95 均已删回读，`03-数据中心\文件表生产级验收\` 下 `formats-8082-output.txt` 与主报告格式矩阵；8848 后半程仍在前端包 §5）
 - ~~P3C 逐文件深度审查修复 FileKvEngineTest 经典池工厂~~（2026-12-14，证据：`Executors.newFixedThreadPool(threads)` 改显式 `ThreadPoolExecutor(threads, threads, LinkedBlockingQueue)`，8 线程并发递增断言不变；编码 BOM=0/UTF8=OK/FFFD=0；单文件影子编译 `javac` EXIT=0、class 7985 字节已产出，整模块 `mvn test-compile` 的 test-classes class 仍为旧时间，未冒充 EXIT=0）
+- ~~harness 阶段 3/5 外部依赖补齐复跑~~（2026-12-15，证据：200.200 MariaDB 3306+Redis 6379 临时容器地址代验，`EngineSeriesKv`/`EngineGaps` 均 `ACCEPTANCE_RESULT=PASS`（阶段五 39/39），harness 地址源码已还原、容器已删；8082 三次 000，管理台页面级复验顺延）
 
 ## 5. 任务：进行中
 
-- 暂无
-- MySQL 官方例子全 Engine 实测（管理台复验，2026-12-14 开始；范围：8082/8848 管理台对 employees 示例库的复验；本地探针已 44/44，管理台复验仍未实测）
-- 暂无
+
+
+- MySQL 官方例子全 Engine 实测（管理台复验，2026-12-14 开始；范围：8082/8848 管理台对 employees 示例库的复验；本地基类探针 44/44 与子类实测已落，管理台复验仍未实测）
+- CDC 真实订阅复验（2026-12-15 开始；范围：200.200 开 binlog MariaDB 上 DebeziumCdcEngine 探针+订阅、Redis 键空间探针；无条件时如实 SKIP）
+- 本地子类补测（2026-12-15 开始；范围：parquet/rocksdb/http 三个本地可跑子类的 employees 对象门户真实读写；其余外部实例别名维持 SKIP 口径）
 
 ## 6. 任务：未完成
 
 - 功能矩阵与 SPI 矩阵待随全仓引擎电池复跑逐行更新依据（原因：`src/acceptance/harness` 历史探针本次未复跑；前置：各数据库 starter 编译与外部服务可用性）
+- Lucene 子类无提交索引删除缺口（原因：内存目录无 `segments*` 时删除直接打开索引抛 `IndexNotFoundException`，读路径已通；前置：该子类实现在删除前判空/提交语义后复测）
+- Tablesaw 子类门户对齐（原因：其真实门户为 `store/load` + `query(Class)`，通用 `insert` 抛 `UnsupportedOperationException`；前置：子类探针按其门户口径复测，不强套通用对象面）
 - ShardingSphere 复合分库分表（MOD/INTERVAL 多库）运行时验收待 spring 层模块覆盖（原因：归 `spring-support-datasource-starter` 运行时管理，非本模块契约）
 
 ## 7. 上下文说明（大任务后必更新）

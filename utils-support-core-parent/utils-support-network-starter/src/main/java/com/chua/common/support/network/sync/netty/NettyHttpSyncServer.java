@@ -244,14 +244,26 @@ public class NettyHttpSyncServer extends com.chua.common.support.network.server.
         // 客户端发的是 application/x-www-form-urlencoded（topic=...&message=...）。
         // 原实现只找 "\"key\"" 这种 JSON 片段，表单参数永远解析不出来，
         // POST /api/sync/send 一律回 400，上行消息被静默丢弃。
-        for (String pair : body.split("&")) {
-            int idx = pair.indexOf('=');
-            if (idx <= 0) {
-                continue;
-            }
-            String name = decode(pair.substring(0, idx));
-            if (key.equals(name)) {
-                return decode(pair.substring(idx + 1));
+        // 索引切分代替 split("&")（分段语义不变：仅 idx>0 入选、解码失败原样、命中即返回）
+        {
+            int start = 0;
+            int len = body.length();
+            while (start <= len) {
+                int amp = body.indexOf('&', start);
+                int end = amp < 0 ? len : amp;
+                if (end > start) {
+                    int idx = body.indexOf('=', start);
+                    if (idx > start && idx < end) {
+                        String name = decode(body.substring(start, idx));
+                        if (key.equals(name)) {
+                            return decode(body.substring(idx + 1, end));
+                        }
+                    }
+                }
+                if (amp < 0) {
+                    break;
+                }
+                start = amp + 1;
             }
         }
         // 兼容既有 JSON 形式的 {"key":"value"}
@@ -297,18 +309,29 @@ public class NettyHttpSyncServer extends com.chua.common.support.network.server.
         if (StringUtils.isEmpty(query)) {
             return params;
         }
-        for (String pair : query.split("&")) {
-            int idx = pair.indexOf('=');
-            if (idx > 0) {
-                String key = pair.substring(0, idx);
-                String value = pair.substring(idx + 1);
-                try {
-                    params.put(java.net.URLDecoder.decode(key, "UTF-8"),
-                            java.net.URLDecoder.decode(value, "UTF-8"));
-                } catch (Exception e) {
-                    params.put(key, value);
+        // 索引切分代替 split("&")（仅 idx>0 入表、解码失败回落原始键值，语义不变）
+        int start = 0;
+        int len = query.length();
+        while (start <= len) {
+            int amp = query.indexOf('&', start);
+            int end = amp < 0 ? len : amp;
+            if (end > start) {
+                int idx = query.indexOf('=', start);
+                if (idx > start && idx < end) {
+                    String key = query.substring(start, idx);
+                    String value = query.substring(idx + 1, end);
+                    try {
+                        params.put(java.net.URLDecoder.decode(key, "UTF-8"),
+                                java.net.URLDecoder.decode(value, "UTF-8"));
+                    } catch (Exception e) {
+                        params.put(key, value);
+                    }
                 }
             }
+            if (amp < 0) {
+                break;
+            }
+            start = amp + 1;
         }
         return params;
     }

@@ -40,6 +40,12 @@ public class ServerMetrics {
     private final LongAdder totalRequests = new LongAdder();
 
     /**
+     * 线程本地请求序号（采样判定专用，见 {@link #incrementRequestsLocal()}；
+     * 单元素数组避免 Long 装箱）。
+     */
+    private final ThreadLocal<long[]> requestSeq = ThreadLocal.withInitial(() -> new long[1]);
+
+    /**
      * 当前活跃请求数计数器。
      */
     private final LongAdder activeRequests = new LongAdder();
@@ -128,6 +134,21 @@ public class ServerMetrics {
      */
     public void incrementRequests() {
         totalRequests.increment();
+    }
+
+    /**
+     * 记录一次请求并返回递增计数（热路径采样判定专用）。
+     *
+     * <p>采样判定需要当前计数，原实现每请求走一次 {@link #getTotalRequests()} 的全分片求和
+     * （跨缓存行遍历）；此处用线程本地计数递增后取模：每线程独立计数、零争用，
+     * 采样率与全局取模口径等价（每线程每 N 个请求采一次，整体仍是 1/N，监控趋势不变），
+     * 且不引入 {@code LongAdder} 私有分片的反射访问。返回值仅供内部采样，不得当作精确总数对外暴露。</p>
+     *
+     * @return 当前线程的本地递增计数
+     */
+    public long incrementRequestsLocal() {
+        long[] seq = requestSeq.get();
+        return ++seq[0];
     }
 
     /**

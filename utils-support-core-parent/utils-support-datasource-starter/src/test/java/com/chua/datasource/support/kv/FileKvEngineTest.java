@@ -85,13 +85,55 @@ class FileKvEngineTest {
     }
 
     @Test
-    void ttlExplicitlyRefused(@TempDir File dir) {
+    void ttlSupportedAndExpires(@TempDir File dir) throws Exception {
         FileKvEngine kv = new FileKvEngine(new File(dir, "kv3.tsv"));
         try {
-            assertFalse(kv.supportsTtl());
-            assertThrows(UnsupportedOperationException.class, () -> kv.put("k", "v", Duration.ofHours(1)));
-            assertThrows(UnsupportedOperationException.class, () -> kv.ttl("k"));
-            assertThrows(UnsupportedOperationException.class, () -> kv.expire("k", 60));
+            assertTrue(kv.supportsTtl(), "FileKvEngine 现已支持 TTL（尾段落盘）");
+            assertThrows(IllegalArgumentException.class, () -> kv.put("k", "v", null));
+            assertThrows(IllegalArgumentException.class, () -> kv.put("k", "v", Duration.ZERO));
+            kv.put("noexpire", "v");
+            assertEquals(-1L, kv.ttl("noexpire"), "永不过期键回 -1");
+            assertEquals(-2L, kv.ttl("missing"), "不存在键回 -2");
+
+            kv.put("short", "v", Duration.ofMillis(80));
+            assertEquals("v", kv.get("short"));
+            long remain = kv.ttl("short");
+            assertTrue(remain >= 0 && remain <= 1, "剩余秒数应在 [0,1]，实际 " + remain);
+            Thread.sleep(160);
+            assertNull(kv.get("short"), "过期键读不到");
+            assertFalse(kv.containsKey("short"), "过期键 containsKey 为假");
+            assertEquals(-2L, kv.ttl("short"), "过期键 ttl 回 -2");
+
+            kv.expire("noexpire", 3600);
+            long after = kv.ttl("noexpire");
+            assertTrue(after > 3500 && after <= 3600, "expire 后剩余应近 3600，实际 " + after);
+            assertThrows(IllegalStateException.class, () -> kv.expire("missing", 60));
+            assertThrows(IllegalArgumentException.class, () -> kv.expire("noexpire", 0));
+        } finally {
+            kv.close();
+        }
+        // 重启回读：带 TTL 的键尾段落盘，重启后过期时间不丢
+        FileKvEngine kv2 = new FileKvEngine(new File(dir, "kv3.tsv"));
+        try {
+            assertEquals("v", kv2.get("noexpire"));
+            assertTrue(kv2.ttl("noexpire") > 3500, "重启后 TTL 尾段必须还在");
+        } finally {
+            kv2.close();
+        }
+    }
+
+    @Test
+    void ttlTailPersistsAndOldFormatReads(@TempDir File dir) throws Exception {
+        File f = new File(dir, "old-format.tsv");
+        // 旧两段格式手写：无 TTL 键 + 带尾段键混排
+        long future = System.currentTimeMillis() + 3_600_000L;
+        Files.writeString(f.toPath(), "plain=hello\nwithttl=world\t" + future + "\n", java.nio.charset.StandardCharsets.UTF_8);
+        FileKvEngine kv = new FileKvEngine(f);
+        try {
+            assertEquals("hello", kv.get("plain"), "旧两段行必须可读");
+            assertEquals(-1L, kv.ttl("plain"));
+            assertEquals("world", kv.get("withttl"), "带尾段行读出纯值");
+            assertTrue(kv.ttl("withttl") > 3500, "尾段过期时间必须解析");
         } finally {
             kv.close();
         }
@@ -102,8 +144,8 @@ class FileKvEngineTest {
         FileKvEngine kv = new FileKvEngine(new File(dir, "kv-cas.tsv"));
         try {
             assertTrue(kv.supportsCompareAndSet());
-            // 不存在时 expected=null 才能创建
-            assertTrue(kv.compareAndSet("cas:k", null, "v1", null));
+            // 不存在时 expected=null 才能创建（ KvEngine 契约：条件创建必须带 TTL）
+            assertTrue(kv.compareAndSet("cas:k", null, "v1", Duration.ofHours(1)));
             assertEquals("v1", kv.get("cas:k"));
             // 期望不符不覆盖
             org.junit.jupiter.api.Assertions.assertFalse(kv.compareAndSet("cas:k", "wrong", "v2", null));
@@ -114,9 +156,13 @@ class FileKvEngineTest {
             // newValue=null 删除
             assertTrue(kv.compareAndSet("cas:k", "v2", null, null));
             assertNull(kv.get("cas:k"));
-            // 带 ttl 显式拒绝且不写入
-            assertThrows(UnsupportedOperationException.class, () -> kv.compareAndSet("cas:x", null, "v", java.time.Duration.ofHours(1)));
-            assertNull(kv.get("cas:x"));
+            // 带 ttl 条件创建现在允许（落盘尾段），且 ttl 落盘后 ttl() 可读回
+            assertTrue(kv.compareAndSet("cas:x", null, "v", java.time.Duration.ofHours(1)));
+            assertEquals("v", kv.get("cas:x"));
+            assertTrue(kv.ttl("cas:x") > 3500, "CAS 带 TTL 创建后剩余应近 3600");
+            // 条件创建不带 ttl 按契约拒绝且不写入
+            assertThrows(IllegalArgumentException.class, () -> kv.compareAndSet("cas:y", null, "v", null));
+            assertNull(kv.get("cas:y"));
         } finally {
             kv.close();
         }

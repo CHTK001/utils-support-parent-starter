@@ -36,7 +36,7 @@ public class GreetingApplication implements BundleApplication {
 }
 ```
 
-宿主负责发现应用并调用生命周期。宿主侧通过 `OsgiLauncherHolder` 取全局启动器，再安装、启动、查询或卸载 bundle：
+宿主负责发现应用并调用生命周期。宿主侧通过 `OsgiLauncherHolder` 按 id 取启动器（缺省 `default`），再安装、启动、查询或卸载 bundle：
 
 ```java
 import com.chua.common.support.osgi.OsgiBundle;
@@ -57,7 +57,7 @@ launcher.releaseServices(Runnable.class);
 launcher.uninstallBundle("com.example.greeting");
 ```
 
-`installBundle(url, autoStart)` 的第二个参数表示安装后是否立即启动；默认实现的 `installBundle(url)` 是否自动启动由实现决定。`updateBundle(name, null)` 尽量原位置热升级，失败抛异常而不是静默回退。`OsgiLauncherHolder` 只持有全局实例，未注册时 `requireInstance()` 抛 `IllegalStateException`。
+`installBundle(url, autoStart)` 的第二个参数表示安装后是否立即启动；默认实现的 `installBundle(url)` 是否自动启动由实现决定。`updateBundle(name, null)` 尽量原位置热升级，失败抛异常而不是静默回退。`OsgiLauncherHolder` 按 id 持有实例（缺省 `default`），同一个 id 只允许创建一个实例，未注册时 `requireInstance()` 抛 `IllegalStateException`。
 
 具体发现和打包方式见 [OSGi 实现模块](../utils-support-osgi-starter/README.md)，仅创建上述类不会自行启动框架。
 
@@ -68,7 +68,7 @@ launcher.uninstallBundle("com.example.greeting");
 - `unregisterService(type, service)` 按实例身份注销，应传回注册时的同一对象；返回值表示是否实际注销。
 - `OsgiLauncher` / `OsgiBundle`：框架操作与 bundle 状态视图；`BundleLifecycleListener`、`ServiceChangeListener`、`ServiceChangeEvent` 提供变更通知。
 - `OsgiServiceDescriptor`：服务注册表单项（`typeName`、`pid`、`instance`、只读属性），`ranking()` 读 `service.ranking`（越大越优先），`osgiServiceId()` 读 `service.id`；`OsgiLauncher.getServiceDescriptors()` 可枚举完整注册表而不是按类型过滤。
-- `OsgiLauncherHolder`：全局单例持有者，`setInstance` / `getInstance` / `requireInstance` / `isActive` / `clear`。
+- `OsgiLauncherHolder`：按 id 持有启动器（`register` / `get(id)` / `require(id)` / `isActive(id)` / `clear(id)`，无参版本回落 `default`；`ids()` / `getAll()` 枚举全部实例）。
 - `DynamicSpiResolver`：动态 SPI 解析契约，供宿主桥接框架当前服务视图。
 
 宿主必须导出 `com.chua.common.support.osgi`，业务服务接口也必须由共享 API bundle 导出。服务可能随插件卸载而消失，消费端应处理查询为空和生命周期变化。

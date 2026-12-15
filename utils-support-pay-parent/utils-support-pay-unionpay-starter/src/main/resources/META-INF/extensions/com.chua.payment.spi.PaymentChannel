@@ -1,0 +1,2 @@
+unionpay=com.chua.pay.unionpay.support.UnionPayPaymentChannel
+union=com.chua.pay.unionpay.support.UnionPayPaymentChannel

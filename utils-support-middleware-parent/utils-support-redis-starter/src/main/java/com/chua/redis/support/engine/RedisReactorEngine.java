@@ -762,6 +762,25 @@ public class RedisReactorEngine implements ReactorEngine {
     }
 
     /**
+     * 在单个键上响应式执行 Lua 脚本（EVAL），返回脚本整数结果。
+     * <p>走结构化 {@code conn.eval(script, ScriptOutputType.INTEGER, keys, args)}，
+     * 不经 {@code execCommand} 的空格切分——脚本含空白/引号时后者必然切错。</p>
+     *
+     * @param key    键（脚本 KEYS[1]）
+     * @param script Lua 脚本
+     * @param args   脚本 ARGV（null 按空串传递，与 Lettuce 既有约定一致）
+     * @return 脚本整数结果；脚本返回非整数时回 0
+     */
+    public Mono<Long> evalScript(String key, String script, String... args) {
+        return Mono.fromCallable(() -> {
+            Object result = commands(defaultDataSourceName).eval(script,
+                    io.lettuce.core.ScriptOutputType.INTEGER,
+                    new String[]{key}, args == null ? new String[0] : args);
+            return result instanceof Number num ? num.longValue() : 0L;
+        }).subscribeOn(Schedulers.boundedElastic());
+    }
+
+    /**
      * 响应式原子递减。
      *
      * @param key 键

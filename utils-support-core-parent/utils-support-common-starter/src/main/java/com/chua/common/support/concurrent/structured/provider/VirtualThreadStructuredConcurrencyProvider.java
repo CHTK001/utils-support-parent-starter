@@ -1,7 +1,8 @@
 package com.chua.common.support.concurrent.structured.provider;
 
 import com.chua.common.support.concurrent.structured.StructuredConcurrencyProvider;
-import com.chua.common.support.utils.ThreadUtils;
+import com.chua.common.support.concurrent.threadflow.ThreadFlow;
+import com.chua.common.support.concurrent.threadflow.ThreadExecutorType;
 
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -32,7 +33,8 @@ public class VirtualThreadStructuredConcurrencyProvider implements StructuredCon
      * 创建默认虚拟线程结构化并发器。
      */
     public VirtualThreadStructuredConcurrencyProvider() {
-        this.executor = ThreadUtils.newVirtualThreadPerTaskExecutor();
+        // 统一经 ThreadFlow 链式创建（与全仓创建口径一致），不再直调 ThreadUtils
+        this.executor = ThreadFlow.of("structured-virtual").executorType(ThreadExecutorType.VIRTUAL).buildVirtualPool();
     }
 
     /**

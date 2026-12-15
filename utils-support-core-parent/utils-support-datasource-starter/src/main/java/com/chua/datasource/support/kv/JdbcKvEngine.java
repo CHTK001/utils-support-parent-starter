@@ -280,6 +280,108 @@ public class JdbcKvEngine implements KvEngine {
     }
 
     @Override
+    public boolean supportsCompareAndSet() {
+        return true;
+    }
+
+    /**
+     * 原子比较更新：单条条件语句完成比较与写入，不读后写。
+     * <ul>
+     *   <li>条件创建（expected=null）：{@code INSERT ... ON DUPLICATE KEY UPDATE} 的
+     *       {@code WHERE} 守卫要求「不存在或已过期」，且必须带 TTL（KvEngine 契约）；</li>
+     *   <li>条件更新/删除（expected 非 null）：{@code UPDATE/DELETE ... WHERE kv_value = ?}
+     *       且未过期——已过期行视为不存在，比较必然不命中，返回 false 不动数据；</li>
+     *   <li>{@code ttl} 为空保留原过期时间（更新/删除路径）；创建路径 ttl 为空拒绝。</li>
+     * </ul>
+     * MySQL 的 {@code ON DUPLICATE KEY} 与 H2 MySQL 模式均支持本写法（与 {@link #incr} 同口径）。
+     */
+    @Override
+    public boolean compareAndSet(String key, String expectedValue, String newValue, Duration ttl) {
+        if (key == null || key.isBlank()) {
+            throw new IllegalArgumentException("键不能为空");
+        }
+        if (ttl != null && (ttl.isNegative() || ttl.isZero())) {
+            throw new IllegalArgumentException("过期时长必须为正时长: " + ttl);
+        }
+        if (expectedValue == null && newValue != null && ttl == null) {
+            throw new IllegalArgumentException("条件创建必须指定过期时长");
+        }
+        ensureTable();
+        long now = System.currentTimeMillis();
+        if (expectedValue == null) {
+            // 条件创建：先试裸 INSERT，撞主键（SQLState 23xxx）再走「已过期才接管」的条件 UPDATE。
+            // 两步在各自语句内原子：裸 INSERT 由主键唯一性保证只一者成功；
+            // 接管 UPDATE 的 WHERE 守卫（expires_at < now）在并发下只一者命中（命中者把过期改成未来时间）。
+            // 不用 ON DUPLICATE KEY ... WHERE：H2 MySQL 模式不支持该子句语法（已实测），两步写法两库通用，
+            // 与 incr 避开 IF() 同一教训。
+            if (newValue == null) {
+                return false;
+            }
+            long newExpires = now + ttl.toMillis();
+            try (Connection connection = dataSource.getConnection();
+                 PreparedStatement ps = connection.prepareStatement(
+                         "INSERT INTO " + TABLE + " (kv_key, kv_value, expires_at) VALUES (?, ?, ?)")) {
+                ps.setString(1, key);
+                ps.setString(2, newValue);
+                ps.setLong(3, newExpires);
+                ps.executeUpdate();
+                return true;
+            } catch (SQLException e) {
+                String state = e.getSQLState();
+                if (state == null || !state.startsWith("23")) {
+                    throw new IllegalStateException("JdbcKvEngine compareAndSet(创建) 失败: " + key, e);
+                }
+            }
+            String takeover = "UPDATE " + TABLE + " SET kv_value = ?, expires_at = ? "
+                    + "WHERE kv_key = ? AND expires_at IS NOT NULL AND expires_at < ?";
+            try (Connection connection = dataSource.getConnection();
+                 PreparedStatement ps = connection.prepareStatement(takeover)) {
+                ps.setString(1, newValue);
+                ps.setLong(2, newExpires);
+                ps.setString(3, key);
+                ps.setLong(4, now);
+                return ps.executeUpdate() > 0;
+            } catch (SQLException e) {
+                throw new IllegalStateException("JdbcKvEngine compareAndSet(接管) 失败: " + key, e);
+            }
+        }
+        if (newValue == null) {
+            // 条件删除：值相等且未过期才删
+            String sql = "DELETE FROM " + TABLE + " WHERE kv_key = ? AND kv_value = ? "
+                    + "AND (expires_at IS NULL OR expires_at >= ?)";
+            try (Connection connection = dataSource.getConnection();
+                 PreparedStatement ps = connection.prepareStatement(sql)) {
+                ps.setString(1, key);
+                ps.setString(2, expectedValue);
+                ps.setLong(3, now);
+                return ps.executeUpdate() > 0;
+            } catch (SQLException e) {
+                throw new IllegalStateException("JdbcKvEngine compareAndSet(删除) 失败: " + key, e);
+            }
+        }
+        // 条件更新：值相等且未过期才更新；ttl 为空保留原过期
+        String sql = ttl == null
+                ? "UPDATE " + TABLE + " SET kv_value = ? WHERE kv_key = ? AND kv_value = ? "
+                        + "AND (expires_at IS NULL OR expires_at >= ?)"
+                : "UPDATE " + TABLE + " SET kv_value = ?, expires_at = ? WHERE kv_key = ? AND kv_value = ? "
+                        + "AND (expires_at IS NULL OR expires_at >= ?)";
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement ps = connection.prepareStatement(sql)) {
+            int i = 1;
+            ps.setString(i++, newValue);
+            if (ttl != null) {
+                ps.setLong(i++, now + ttl.toMillis());
+            }
+            ps.setString(i++, key);
+            ps.setString(i++, expectedValue);
+            ps.setLong(i, now);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new IllegalStateException("JdbcKvEngine compareAndSet(更新) 失败: " + key, e);
+        }
+    }
+
+    @Override
     public void expire(String key, long seconds) {
         ensureTable();
         String sql = "UPDATE " + TABLE + " SET expires_at = ? WHERE kv_key = ? "

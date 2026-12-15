@@ -228,6 +228,52 @@ public class RedisClient implements KvEngine, java.lang.AutoCloseable {
     }
 
     /**
+     * 单键比较更新脚本；与 spring 侧 {@code RedisKvEngine} 同语义：
+     * ARGV[1] 为期望存在性标记，ARGV[5] 非空时以 PX 新过期，为空时保留（KEEPTTL）。
+     */
+    private static final String COMPARE_AND_SET_SCRIPT = """
+            local old = redis.call('GET', KEYS[1])
+            if ARGV[1] == '0' then
+                if old then return 0 end
+            elseif not old or old ~= ARGV[2] then
+                return 0
+            end
+            if ARGV[3] == '0' then
+                redis.call('DEL', KEYS[1])
+            elseif ARGV[5] ~= '' then
+                redis.call('SET', KEYS[1], ARGV[4], 'PX', ARGV[5])
+            else
+                redis.call('SET', KEYS[1], ARGV[4], 'KEEPTTL')
+            end
+            return 1
+            """;
+
+    @Override
+    public boolean supportsCompareAndSet() {
+        return true;
+    }
+
+    @Override
+    public boolean compareAndSet(String key, String expectedValue, String newValue, Duration ttl) {
+        if (key == null || key.isEmpty()) {
+            throw new IllegalArgumentException("键不能为空");
+        }
+        if (ttl != null && (ttl.isNegative() || ttl.isZero())) {
+            throw new IllegalArgumentException("过期时长必须为正时长: " + ttl);
+        }
+        if (expectedValue == null && newValue != null && ttl == null) {
+            throw new IllegalArgumentException("条件创建必须指定过期时长");
+        }
+        Long result = engine.evalScript(key, COMPARE_AND_SET_SCRIPT,
+                expectedValue == null ? "0" : "1",
+                expectedValue == null ? "" : expectedValue,
+                newValue == null ? "0" : "1",
+                newValue == null ? "" : newValue,
+                ttl == null ? "" : Long.toString(ttl.toMillis())).block();
+        return result != null && result == 1L;
+    }
+
+    /**
      * 同步前缀扫描，返回匹配键值对的 映射。
      *
      * @param prefix 键前缀

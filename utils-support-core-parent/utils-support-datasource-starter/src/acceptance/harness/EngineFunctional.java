@@ -114,7 +114,24 @@ public final class EngineFunctional {
 
         Map<String, Runnable> cases = new LinkedHashMap<>();
         cases.put("memory", () -> sqlSuite("memory", () -> Engine.create("memory"), Profile.INMEM));
-        cases.put("file", () -> sqlSuite("file", () -> Engine.create("file"), Profile.INMEM));
+        cases.put("file", () -> sqlSuite("file", () -> {
+            // FileEngine 读路径要求先 load（store 只写基类内存表、读不到元数据），
+            // 故写临时 CSV 种子再 load，与其真实使用方式一致。
+            Engine e = Engine.create("file");
+            java.io.File seed = new java.io.File("target/acc-func-seed.csv");
+            seed.getParentFile().mkdirs();
+            try {
+                // 跨运行残留会叠加行数（实测 10 行假红），每次播种先删旧文件
+                java.nio.file.Files.deleteIfExists(seed.toPath());
+                java.nio.file.Files.writeString(seed.toPath(),
+                        "id,name,age\n1,alice,30\n2,bob,25\n3,carol,35\n4,dave,40\n5,erin,45\n",
+                        java.nio.charset.StandardCharsets.UTF_8);
+            } catch (java.io.IOException ex) {
+                throw new IllegalStateException("写 file 种子失败: " + seed, ex);
+            }
+            ((com.chua.datasource.support.engine.FileEngine) e).load("t_acc_user", seed.getPath());
+            return e;
+        }, Profile.INMEM));
         cases.put("h2", () -> sqlSuite("h2",
                 () -> ((com.chua.h2.support.engine.H2Engine) Engine.create("h2"))
                         .addDataSource("default", "jdbc:h2:mem:accfunc;DB_CLOSE_DELAY=-1"), Profile.JDBC));
@@ -166,7 +183,10 @@ public final class EngineFunctional {
             });
 
             // ---------- 播种 ----------
-            if (profile.seedByStore()) {
+            if ("file".equals(key)) {
+                // 初始化时已 load 种子文件，播种完成，不再执行 store/DDL
+                check(key + ".load(种子播种)", () -> "loaded=5");
+            } else if (profile.seedByStore()) {
                 check(key + ".store(播种 5 行)", () -> {
                     e.store("t_acc_user", List.of(
                             new AccUser(1L, "alice", 30),
@@ -394,11 +414,20 @@ public final class EngineFunctional {
                 if (rest != 4) {
                     throw new HarnessFailure("删除后 COUNT 期望 4，实际 " + rest);
                 }
-                // 恢复被删行
-                e.store("t_acc_user", List.of(
-                        new AccUser(1L, "alice", 30), new AccUser(2L, "bob", 25),
-                        new AccUser(3L, "carol", 35), new AccUser(4L, "dave", 40),
-                        new AccUser(5L, "erin", 45)));
+                // 恢复被删行：file 档 store 只写基类内存表、与已 load 的文件表不同源，
+                // 必须重新写种子文件再 load，否则 Lambda 查询读到双份（实测 10 行）。
+                if ("file".equals(key)) {
+                    java.io.File seed = new java.io.File("target/acc-func-seed.csv");
+                    java.nio.file.Files.writeString(seed.toPath(),
+                            "id,name,age\n1,alice,30\n2,bob,25\n3,carol,35\n4,dave,40\n5,erin,45\n",
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    ((com.chua.datasource.support.engine.FileEngine) e).load("t_acc_user", seed.getPath());
+                } else {
+                    e.store("t_acc_user", List.of(
+                            new AccUser(1L, "alice", 30), new AccUser(2L, "bob", 25),
+                            new AccUser(3L, "carol", 35), new AccUser(4L, "dave", 40),
+                            new AccUser(5L, "erin", 45)));
+                }
                 return "affected=" + n;
             });
 

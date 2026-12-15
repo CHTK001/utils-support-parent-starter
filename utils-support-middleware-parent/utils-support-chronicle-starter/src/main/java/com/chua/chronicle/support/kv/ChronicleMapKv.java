@@ -16,11 +16,12 @@ import java.util.Set;
  * 基于 chronicle映射 的键值对（KV）操作实现，作为 {@link KvEngine} 的 SPI 后端。
  * <p>
  * 本实现覆盖 {@code get / put / containsKey / delete / incr} 等核心字符串型 KV 能力，
- * 以及 {@link KvEngine#findAllByPrefix(String)} 前缀查询能力。
- * 当前所选 chronicle-映射 版本（3.27ea2）未提供条目级过期时间（TTL）API，
- * 因此 {@code put(key, value, ttl)}、{@code ttl(key)}、{@code expire(key, seconds)}
- * 沿用 {@link KvEngine} 接口的默认实现并抛出 {@link UnsupportedOperationException}，
- * 与不支持 TTL 的其它后端（如 映射db）行为一致。
+ * 以及 {@link KvEngine#findAllByPrefix(String)} 前缀查询能力、CAS 原子比较更新与 TTL。
+ * chronicle-map 3.27ea2 无条目级过期 API，TTL 以值内嵌尾段实现：
+ * 编码 {@code \u0001<expiresAtMillis>\u0001<value>}（无 TTL 时 expiresAt=0），
+ * 旧裸值（无前缀）按不过期兼容读；业务值本身以 {@code \u0001} 开头时会被误判为带 TTL 段，
+ * 控制字符开头的值属病态输入，不在契约保证内。
+ * CAS 走 {@code compute} 的条目级原子读-改-写（同 {@link #incr} 口径）。
  * </p>
  *
  * <h2>SPI 注册</h2>
@@ -131,7 +132,8 @@ public class ChronicleMapKv implements KvEngine, AutoCloseable {
     @Override
     public String get(String key) {
         ensureOpen();
-        return map.get(key);
+        Decoded d = liveEntry(key);
+        return d == null ? null : d.value();
     }
 
     /**
@@ -144,7 +146,7 @@ public class ChronicleMapKv implements KvEngine, AutoCloseable {
             map.remove(key);
             return;
         }
-        map.put(key, value);
+        map.put(key, encode(value, 0L));
     }
 
     /**
@@ -153,7 +155,7 @@ public class ChronicleMapKv implements KvEngine, AutoCloseable {
     @Override
     public boolean containsKey(String key) {
         ensureOpen();
-        return map.containsKey(key);
+        return liveEntry(key) != null;
     }
 
     /**
@@ -172,19 +174,22 @@ public class ChronicleMapKv implements KvEngine, AutoCloseable {
     public long incr(String key) {
         ensureOpen();
         String updated = map.compute(key, (k, v) -> {
+            Decoded d = decode(v);
             long base;
-            if (v == null || v.isEmpty()) {
+            long keep = 0L;
+            if (d == null || expired(d)) {
                 base = 0L;
             } else {
+                keep = d.expiresAt();
                 try {
-                    base = Long.parseLong(v);
+                    base = Long.parseLong(d.value().isEmpty() ? "0" : d.value());
                 } catch (NumberFormatException e) {
                     throw new IllegalStateException("Chronicle KV 键值非数值，无法递增: " + k, e);
                 }
             }
-            return String.valueOf(base + 1L);
+            return encode(String.valueOf(base + 1L), keep);
         });
-        return Long.parseLong(updated);
+        return Long.parseLong(decode(updated).value());
     }
 
     /**
@@ -203,10 +208,146 @@ public class ChronicleMapKv implements KvEngine, AutoCloseable {
         Set<String> keys = map.keySet();
         for (String key : keys) {
             if (key.startsWith(p)) {
-                result.put(key, map.get(key));
+                Decoded d = liveEntry(key);
+                if (d != null) {
+                    result.put(key, d.value());
+                }
             }
         }
         return result;
+    }
+
+    /** 值内嵌 TTL 前缀分隔符（SOH；业务值以此开头会被误判为带 TTL 段，见类注释）。 */
+    private static final char TTL_SEP = '\u0001';
+
+    /** 解码后的逻辑条目：纯值 + 绝对过期毫秒（0 表示不过期）。 */
+    private record Decoded(String value, long expiresAt) {
+    }
+
+    private static String encode(String value, long expiresAt) {
+        return TTL_SEP + Long.toString(expiresAt) + TTL_SEP + value;
+    }
+
+    private static Decoded decode(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw.length() > 1 && raw.charAt(0) == TTL_SEP) {
+            int second = raw.indexOf(TTL_SEP, 1);
+            if (second > 1) {
+                try {
+                    return new Decoded(raw.substring(second + 1),
+                            Long.parseLong(raw.substring(1, second)));
+                } catch (NumberFormatException ignored) {
+                    // 非数字尾段：按裸值处理
+                }
+            }
+        }
+        return new Decoded(raw, 0L);
+    }
+
+    private static boolean expired(Decoded d) {
+        return d != null && d.expiresAt() > 0L && d.expiresAt() <= System.currentTimeMillis();
+    }
+
+    /** 取活键解码条目；已过期返回 null（读路径不物理删除，写路径覆盖时自然清理）。 */
+    private Decoded liveEntry(String key) {
+        Decoded d = decode(map.get(key));
+        return expired(d) ? null : d;
+    }
+
+    @Override
+    public boolean supportsCompareAndSet() {
+        return true;
+    }
+
+    /**
+     * 原子比较更新：{@code compute} 条目级锁内读-改-写。已过期键视为不存在。
+     * {@code ttl} 非空设新过期，为空保留原过期；条件创建（expected=null）必须带 TTL。
+     */
+    @Override
+    public boolean compareAndSet(String key, String expectedValue, String newValue, java.time.Duration ttl) {
+        ensureOpen();
+        if (key == null || key.isBlank()) {
+            throw new IllegalArgumentException("键不能为空");
+        }
+        if (ttl != null && (ttl.isNegative() || ttl.isZero())) {
+            throw new IllegalArgumentException("过期时长必须为正时长: " + ttl);
+        }
+        if (expectedValue == null && newValue != null && ttl == null) {
+            throw new IllegalArgumentException("条件创建必须指定过期时长");
+        }
+        boolean[] matched = {false};
+        map.compute(key, (k, raw) -> {
+            Decoded current = expired(decode(raw)) ? null : decode(raw);
+            String currentValue = current == null ? null : current.value();
+            boolean ok = expectedValue == null ? currentValue == null
+                    : expectedValue.equals(currentValue);
+            if (!ok) {
+                return raw;
+            }
+            matched[0] = true;
+            if (newValue == null) {
+                return null;
+            }
+            long expiresAt = ttl != null
+                    ? System.currentTimeMillis() + ttl.toMillis()
+                    : (current == null ? 0L : current.expiresAt());
+            return encode(newValue, expiresAt);
+        });
+        return matched[0];
+    }
+
+    @Override
+    public boolean supportsTtl() {
+        return true;
+    }
+
+    @Override
+    public void put(String key, String value, java.time.Duration ttl) {
+        ensureOpen();
+        if (ttl == null || ttl.isNegative() || ttl.isZero()) {
+            throw new IllegalArgumentException("TTL 必须为正时长: " + ttl);
+        }
+        if (value == null) {
+            map.remove(key);
+            return;
+        }
+        map.put(key, encode(value, System.currentTimeMillis() + ttl.toMillis()));
+    }
+
+    @Override
+    public long ttl(String key) {
+        ensureOpen();
+        Decoded d = liveEntry(key);
+        if (d == null) {
+            return -2L;
+        }
+        if (d.expiresAt() <= 0L) {
+            return -1L;
+        }
+        long remainingMs = d.expiresAt() - System.currentTimeMillis();
+        return remainingMs <= 0L ? -2L : (remainingMs + 999L) / 1000L;
+    }
+
+    @Override
+    public void expire(String key, long seconds) {
+        ensureOpen();
+        if (seconds <= 0L) {
+            throw new IllegalArgumentException("过期秒数必须大于 0: " + seconds);
+        }
+        boolean[] done = {false};
+        map.compute(key, (k, raw) -> {
+            Decoded current = decode(raw);
+            if (current == null || expired(current)) {
+                return raw;
+            }
+            done[0] = true;
+            return encode(current.value(), System.currentTimeMillis() + seconds * 1000L);
+        });
+        if (!done[0]) {
+            throw new IllegalStateException("键不存在或已过期: " + key);
+        }
     }
 
     /**

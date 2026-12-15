@@ -179,6 +179,18 @@ public class NioServerRequest implements ServerRequest {
     private Map<String, String> paramsCache;
 
     /**
+     * Content-Length 解析缓存（{@link Long#MIN_VALUE} 表示未解析；随重置失效）。
+     * 避免多次 {@code getContentLength()} 重复查头 + parseLong（与 JDK 侧第三轮同口径）。
+     */
+    private long contentLengthCache = Long.MIN_VALUE;
+    /**
+     * 请求体字符集缓存（null 表示未解析；随重置失效）。{@link #resolveCharset()} 原实现
+     * 每次 {@code getBodyString()} 都对 Content-Type 做 split + trim + forName 查找，
+     * 同一请求的多次读取只付一次（与 Content-Length 缓存同口径）。
+     */
+    private Charset charsetCache;
+
+    /**
      * 表单字段解析缓存（不可变副本，null 表示尚未解析；随 {@link #resetForNextRequest()} 失效，与 paramsCache 同口径）。
      */
     private Map<String, String> formDataCache;
@@ -415,7 +427,7 @@ public class NioServerRequest implements ServerRequest {
                     if (parseHeaderLineFromBuf(lf) == HEADER_END) {
                         // 头结束,确定请求体读取策略
                         String te = headers.get("transfer-encoding");
-                        if (te != null && te.toLowerCase().contains("chunked")) {
+                        if (te != null && containsIgnoreCase(te, "chunked")) {
                             chunked = true;
                             chunkHeaderPending = true;
                             parseState = ParseState.BODY;
@@ -1271,15 +1283,21 @@ public class NioServerRequest implements ServerRequest {
     @Override public String getParam(String name) { return getParams().get(name); }
     @Override public String getContentType() { return headers.get("content-type"); }
     @Override public long getContentLength() {
-        String cl = headers.get("content-length");
-        if (cl == null) {
-            return -1;
+        long len = contentLengthCache;
+        if (len == Long.MIN_VALUE) {
+            String cl = headers.get("content-length");
+            if (cl == null) {
+                len = -1;
+            } else {
+                try {
+                    len = Long.parseLong(cl);
+                } catch (NumberFormatException e) {
+                    len = -1;
+                }
+            }
+            contentLengthCache = len;
         }
-        try {
-            return Long.parseLong(cl);
-        } catch (NumberFormatException e) {
-            return -1;
-        }
+        return len;
     }
     /** 共享空请求体(避免每次返回新分配的空数组) */
     private static final byte[] EMPTY_BODY = new byte[0];
@@ -1452,10 +1470,60 @@ public class NioServerRequest implements ServerRequest {
         return URLDecoder.decode(value, defaultCharset);
     }
     /**
+     * ASCII 大小写不敏感子串包含（零分配；语义与 {@code s.toLowerCase().contains(token)} 一致，
+     * token 须为小写 ASCII）。
+     */
+    private static boolean containsIgnoreCase(String s, String token) {
+        int tl = token.length();
+        int sl = s.length();
+        if (tl == 0) {
+            return true;
+        }
+        if (tl > sl) {
+            return false;
+        }
+        char first = token.charAt(0);
+        for (int i = 0; i <= sl - tl; i++) {
+            char c = s.charAt(i);
+            if (c >= 'A' && c <= 'Z') {
+                c = (char) (c + 32);
+            }
+            if (c != first) {
+                continue;
+            }
+            boolean match = true;
+            for (int j = 1; j < tl; j++) {
+                char cj = s.charAt(i + j);
+                if (cj >= 'A' && cj <= 'Z') {
+                    cj = (char) (cj + 32);
+                }
+                if (cj != token.charAt(j)) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * 解析Charset
      * @return 字符集 对象
      */
     private Charset resolveCharset() {
+        Charset cached = charsetCache;
+        if (cached != null) {
+            return cached;
+        }
+        Charset resolved = resolveCharsetSlow();
+        charsetCache = resolved;
+        return resolved;
+    }
+
+    private Charset resolveCharsetSlow() {
         String contentType = getContentType();
         if (contentType != null) {
             for (String part : contentType.split(";")) {
@@ -1500,6 +1568,8 @@ public class NioServerRequest implements ServerRequest {
         bodyLength = 0;
         attributes = null;
         paramsCache = null;
+        contentLengthCache = Long.MIN_VALUE;
+        charsetCache = null;
         formDataCache = null;
         filesCache = null;
         // 重置状态机(保留缓冲中未消费的数据,供 Keep-Alive 下一条请求复用)

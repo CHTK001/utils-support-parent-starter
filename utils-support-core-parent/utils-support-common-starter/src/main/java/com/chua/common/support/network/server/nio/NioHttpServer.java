@@ -2064,9 +2064,13 @@ public class NioHttpServer extends AbstractServer {
          */
         private final String body;
         /**
-         * attributes
+         * 请求体字节缓存（getBody/getContentLength 共用，避免每次编码一份新 byte[]）
          */
-        private final Map<String, Object> attributes = new ConcurrentHashMap<>();
+        private byte[] bodyBytes;
+        /**
+         * attributes（惰性创建：首次写入才分配，与 NIO/JDK 同口径）
+         */
+        private Map<String, Object> attributes;
 
         /**
          * Ws Server Request
@@ -2087,16 +2091,33 @@ public class NioHttpServer extends AbstractServer {
         @Override public Map<String, String> getParams() { return Collections.emptyMap(); }
         @Override public String getParam(String name) { return null; }
         @Override public String getContentType() { return "text/plain"; }
-        @Override public long getContentLength() { return body != null ? body.getBytes(StandardCharsets.UTF_8)
-                .length : -1; }
-        @Override public byte[] getBody() { return body != null ? body.getBytes(StandardCharsets.UTF_8) : new byte[0]; }
+        @Override public long getContentLength() { return body != null ? bodyBytes().length : -1; }
+        @Override public byte[] getBody() { return body != null ? bodyBytes() : new byte[0]; }
+        private byte[] bodyBytes() {
+            byte[] cached = bodyBytes;
+            if (cached == null) {
+                cached = body.getBytes(StandardCharsets.UTF_8);
+                bodyBytes = cached;
+            }
+            return cached;
+        }
         @Override public String getBodyString() { return body; }
         @Override public InputStream getInputStream() { return new ByteArrayInputStream(getBody()); }
         @Override public String getRemoteAddress() { return "127.0.0.1"; }
         @Override public int getRemotePort() { return 0; }
-        @Override public Map<String, Object> getAttributes() { return attributes; }
-        @Override public Object getAttribute(String name) { return attributes.get(name); }
-        @Override public void setAttribute(String name, Object value) { attributes.put(name, value); }
+        @Override public Map<String, Object> getAttributes() {
+            Map<String, Object> attrs = attributes;
+            if (attrs == null) {
+                attrs = new ConcurrentHashMap<>();
+                attributes = attrs;
+            }
+            return attrs;
+        }
+        @Override public Object getAttribute(String name) {
+            Map<String, Object> attrs = attributes;
+            return attrs == null ? null : attrs.get(name);
+        }
+        @Override public void setAttribute(String name, Object value) { getAttributes().put(name, value); }
     }
 
     /**

@@ -555,6 +555,44 @@ public interface Engine extends Invoker, AutoCloseable {
     }
 
     /**
+     * 是否支持 CDC（变更数据捕获）订阅。
+     *
+     * <p>默认实现按当前数据源的方言协议名向 {@code CdcEngine} 扩展点解析：
+     * 能解析到实现即视为支持，解析不到返回 false（不装即降级，与发现服务口径一致），
+     * 子类无需逐个覆写。本方法只回答「协议有无实现」，服务端是否已开启
+     * binlog/WAL 等前置条件以 {@code CdcEngine#probe} 的结果为准。</p>
+     *
+     * @return true 表示按协议名能解析到 CDC 实现
+     */
+    default boolean supportsCdc() {
+        return cdcEngine().isPresent();
+    }
+
+    /**
+     * 取当前数据源协议对应的 CDC 引擎（无实现时返回空）。
+     *
+     * <p>按 {@link #getDialect()} 的协议名向 {@code CdcEngine} SPI 查找；
+     * 方言为空或未登记实现时返回 {@link java.util.Optional#empty()}，
+     * 不抛异常——无 CDC 能力的宿主照常使用其余 Engine 能力。</p>
+     *
+     * @return CDC 引擎（可为空）
+     */
+    default java.util.Optional<com.chua.common.support.lang.datasource.engine.cdc.CdcEngine> cdcEngine() {
+        Dialect dialect = getDialect();
+        if (dialect == null || dialect.protocol() == null || dialect.protocol().isBlank()) {
+            return java.util.Optional.empty();
+        }
+        try {
+            var engine = com.chua.common.support.spi.ServiceProvider
+                    .of(com.chua.common.support.lang.datasource.engine.cdc.CdcEngine.class)
+                    .getExtension(dialect.protocol());
+            return java.util.Optional.ofNullable(engine);
+        } catch (RuntimeException e) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    /**
      * 获取引擎拦截器扩展列表。
      * <p>通过 SPI 查找 {@code engine-interceptor} 扩展点实现，
      * 结果按 order 降序排列，无注册实现时返回空列表。</p>

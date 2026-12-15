@@ -34,9 +34,12 @@ public abstract class AbstractServerRequest implements ServerRequest {
     private static final byte[] EMPTY_BODY = new byte[0];
 
     /**
-     * 请求属性，用于 Filter 间传递数据
+     * 请求属性，用于 Filter 间传递数据（惰性创建：绝大多数请求不设属性，急切分配
+     * {@link ConcurrentHashMap} 是每请求固定成本；首次写入才分配，与 NIO/JDK 同口径）。
+     * {@link #getAttribute(String)} 在未分配时直接返回 null；{@link #getAttributes()}
+     * 首次调用才分配并构建快照。
      */
-    private final Map<String, Object> attributes = new ConcurrentHashMap<>();
+    private volatile Map<String, Object> attributes;
 
     /**
      * attributes 只读快照缓存(快照语义:setAttribute 时失效,下次调用重建)
@@ -119,9 +122,14 @@ public abstract class AbstractServerRequest implements ServerRequest {
      */
     @Override
     public Map<String, Object> getAttributes() {
+        Map<String, Object> attrs = attributes;
+        if (attrs == null) {
+            attrs = new ConcurrentHashMap<>();
+            attributes = attrs;
+        }
         Map<String, Object> view = attributesView;
         if (view == null) {
-            view = Wraps.map(attributes);
+            view = Wraps.map(attrs);
             attributesView = view;
         }
         return view;
@@ -132,7 +140,8 @@ public abstract class AbstractServerRequest implements ServerRequest {
      */
     @Override
     public Object getAttribute(String name) {
-        return attributes.get(name);
+        Map<String, Object> attrs = attributes;
+        return attrs == null ? null : attrs.get(name);
     }
 
     /**
@@ -140,7 +149,12 @@ public abstract class AbstractServerRequest implements ServerRequest {
      */
     @Override
     public void setAttribute(String name, Object value) {
-        attributes.put(name, value);
+        Map<String, Object> attrs = attributes;
+        if (attrs == null) {
+            attrs = new ConcurrentHashMap<>();
+            attributes = attrs;
+        }
+        attrs.put(name, value);
         // 快照失效:保证新写入对后续 getAttributes 可见
         attributesView = null;
     }

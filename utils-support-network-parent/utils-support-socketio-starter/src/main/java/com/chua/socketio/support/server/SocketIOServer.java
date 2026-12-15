@@ -350,9 +350,9 @@ public class SocketIOServer extends AbstractServer {
          */
         private final String body;
         /**
-         * attributes
+         * attributes（惰性创建：首次写入才分配，与 NIO/JDK 同口径）
          */
-        private final Map<String, Object> attributes = new ConcurrentHashMap<>();
+        private Map<String, Object> attributes;
 
         /**
          * Simple Server Request
@@ -482,7 +482,12 @@ public class SocketIOServer extends AbstractServer {
         */
         @Override
         public Map<String, Object> getAttributes() {
-            return attributes;
+            Map<String, Object> attrs = attributes;
+            if (attrs == null) {
+                attrs = new ConcurrentHashMap<>();
+                attributes = attrs;
+            }
+            return attrs;
         }
 
         /**
@@ -490,7 +495,8 @@ public class SocketIOServer extends AbstractServer {
         */
         @Override
         public Object getAttribute(String name) {
-            return attributes.get(name);
+            Map<String, Object> attrs = attributes;
+            return attrs == null ? null : attrs.get(name);
         }
 
         /**
@@ -498,7 +504,7 @@ public class SocketIOServer extends AbstractServer {
         */
         @Override
         public void setAttribute(String name, Object value) {
-            attributes.put(name, value);
+            getAttributes().put(name, value);
         }
     }
 

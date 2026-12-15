@@ -505,9 +505,9 @@ public class ArmeriaHttpServer extends AbstractServer {
         private List<FormFile> filesCache;
 
         /**
-         * 请求属性映射
+         * 请求属性映射（惰性创建：首次写入才分配，与 NIO/JDK 同口径）
          */
-        private final Map<String, Object> attributes = new ConcurrentHashMap<>();
+        private Map<String, Object> attributes;
 
         ArmeriaServerRequest(
                 com.linecorp.armeria.server.ServiceRequestContext ctx,
@@ -657,7 +657,12 @@ public class ArmeriaHttpServer extends AbstractServer {
         */
         @Override
         public Map<String, Object> getAttributes() {
-            return attributes;
+            Map<String, Object> attrs = attributes;
+            if (attrs == null) {
+                attrs = new ConcurrentHashMap<>();
+                attributes = attrs;
+            }
+            return attrs;
         }
 
         /**
@@ -665,7 +670,8 @@ public class ArmeriaHttpServer extends AbstractServer {
         */
         @Override
         public Object getAttribute(String n) {
-            return attributes.get(n);
+            Map<String, Object> attrs = attributes;
+            return attrs == null ? null : attrs.get(n);
         }
 
         /**
@@ -673,7 +679,7 @@ public class ArmeriaHttpServer extends AbstractServer {
         */
         @Override
         public void setAttribute(String n, Object v) {
-            attributes.put(n, v);
+            getAttributes().put(n, v);
         }
 
         /**
@@ -702,19 +708,29 @@ public class ArmeriaHttpServer extends AbstractServer {
                     return Map.of();
                 }
                 Map<String, String> form = Wraps.linkedMap();
-                for (String pair : qs.split("&")) {
-                    String[] kv = pair.split("=", 2);
-                    if (kv.length > 0) {
+                // 索引切分代替 split("&")/split("=",2)（分段语义不变：空段跳过、首个 '=' 前为键、无 '=' 值为空串；
+                // 解码异常的段整段跳过，与原 catch 包裹 put 的语义一致）
+                int start = 0;
+                int len = qs.length();
+                while (start <= len) {
+                    int amp = qs.indexOf('&', start);
+                    int end = amp < 0 ? len : amp;
+                    if (end > start) {
+                        int eq = qs.indexOf('=', start);
+                        String k = (eq < 0 || eq > end) ? qs.substring(start, end) : qs.substring(start, eq);
+                        String v = (eq < 0 || eq > end) ? "" : qs.substring(eq + 1, end);
                         try {
                             form.put(
-                                    java.net.URLDecoder.decode(kv[0], StandardCharsets.UTF_8.name()),
-                                    kv.length > 1
-                                            ? java.net.URLDecoder.decode(kv[1], StandardCharsets.UTF_8.name())
-                                            : "");
+                                    java.net.URLDecoder.decode(k, StandardCharsets.UTF_8.name()),
+                                    java.net.URLDecoder.decode(v, StandardCharsets.UTF_8.name()));
                         } catch (Exception e) {
-                            // 忽略解码异常
+                            // 忽略解码异常（整段跳过，与原实现一致）
                         }
                     }
+                    if (amp < 0) {
+                        break;
+                    }
+                    start = amp + 1;
                 }
                 return Map.copyOf(form);
             }

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-pay-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-pay-paypal-starter</artifactId>
+    <name>utils-support-pay-paypal-starter</name>
+    <description>PayPal IJPay 实现：Orders API 创建订单与捕获</description>
+    <dependencies>
+        <!-- 支付 SPI 契约：本实现只依赖契约，不依赖 spring 业务模块。 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-pay-starter</artifactId>
+            <version>${utils.version}</version>
+        </dependency>
+        <!-- IJPay PayPal：OAuth、创建订单与捕获接口。 -->
+        <dependency>
+            <groupId>com.github.javen205</groupId>
+            <artifactId>IJPay-PayPal</artifactId>
+        </dependency>
+    </dependencies>
+</project>

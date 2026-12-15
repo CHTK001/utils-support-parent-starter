@@ -424,11 +424,25 @@ public class HttpServerRequest implements ServerRequest {
                     resolved = Collections.emptyMap();
                 } else {
                     Map<String, String> form = Wraps.linkedMap();
-                    for (String pair : body.split("&")) {
-                        String[] kv = pair.split("=", 2);
-                        if (kv.length > 0) {
-                            form.put(decode(kv[0]), kv.length > 1 ? decode(kv[1]) : "");
+                    // 索引切分代替 split("&")/split("=",2)（分段语义不变：空段跳过、首个 '=' 前为键、无 '=' 值为空串）
+                    int start = 0;
+                    int len = body.length();
+                    while (start <= len) {
+                        int amp = body.indexOf('&', start);
+                        int end = amp < 0 ? len : amp;
+                        if (end > start) {
+                            int eq = body.indexOf('=', start);
+                            if (eq < 0 || eq > end) {
+                                form.put(decode(body.substring(start, end)), "");
+                            } else {
+                                form.put(decode(body.substring(start, eq)),
+                                        decode(body.substring(eq + 1, end)));
+                            }
                         }
+                        if (amp < 0) {
+                            break;
+                        }
+                        start = amp + 1;
                     }
                     resolved = Map.copyOf(form);
                 }

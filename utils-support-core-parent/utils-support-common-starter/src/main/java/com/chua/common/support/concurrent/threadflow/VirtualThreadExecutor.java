@@ -1,7 +1,6 @@
 package com.chua.common.support.concurrent.threadflow;
 
 import com.chua.common.support.collection.wrap.Wraps;
-import com.chua.common.support.utils.ThreadUtils;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -44,7 +43,10 @@ public class VirtualThreadExecutor extends AbstractThreadExecutor {
     public VirtualThreadExecutor(ThreadStrategy strategy, int threshold, long timeout, TimeUnit timeUnit,
                                  int maxConcurrent) {
         super(strategy, threshold, timeout, timeUnit, maxConcurrent);
-        this.executor = ThreadUtils.newVirtualThreadPerTaskExecutor();
+        // 统一经 ThreadFlow 链式创建虚拟线程池（命名口径一致），不再直调 ThreadUtils
+        this.executor = ThreadFlow.of("virtual-thread-executor")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .buildVirtualPool();
     }
 
     /**

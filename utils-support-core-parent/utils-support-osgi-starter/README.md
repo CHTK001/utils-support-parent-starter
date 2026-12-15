@@ -54,7 +54,7 @@
 
 | 需求 | 入口 | 说明 |
 | --- | --- | --- |
-| 启动/停止 Felix 框架 | `FelixOsgiLauncher.start(Map)` / `stop()` | 幂等、串行化；启动后注册为全局唯一实例（`OsgiLauncherHolder`） |
+| 启动/停止 Felix 框架 | `FelixOsgiLauncher.start(Map)` / `stop()` | 幂等、串行化；启动后按自身 `id` 注册到 `OsgiLauncherHolder`（缺省 `default`，同一 id 只允许一个实例，重复认领启动失败） |
 | 安装 bundle | `installBundle(String url)` | 按 `autoStartInstalledBundles` 自动启动；失败不回滚安装，记入 `getFrameworkStats()` |
 | 热升级 bundle | `updateBundle(String symbolicName, String url)` | 走框架原生 `Bundle#update`，保留 bundle 标识与已解析依赖；`url` 为 `null` 时沿用原位置 |
 | 卸载 bundle | `uninstallBundle(String symbolicName)` | 返回前等待 `UNINSTALLED` 事件回调完毕 |
@@ -74,7 +74,7 @@
 
 `com.chua.osgi.support.FelixOsgiLauncher implements OsgiLauncher, BundleStateQuery`（`@since 4.0.0.42`）。
 
-- **幂等的启停**：框架已活动时 `start` 直接返回（同一 JVM 只允许一个活动 `Framework`）；已 `init` 未 `start` 时复用同一实例，本次传入的配置不再生效并打印提示。`stop` 依次注销框架监听器 → 回调 `BundleApplication#onBundleStop` → 释放服务引用 → 停止框架 → 清空缓存与状态并清除全局单例。
+- **幂等的启停**：框架已活动时 `start` 直接返回；已 `init` 未 `start` 时复用同一实例，本次传入的配置不再生效并打印提示。`stop` 依次注销框架监听器 → 回调 `BundleApplication#onBundleStop` → 释放服务引用 → 停止框架 → 清空缓存与状态并按身份清除本 id 的登记。OSGi 按 id 支持多实例（`new FelixOsgiLauncher("tenant-a")`），不同 id 各持一套框架；`ServiceProvider` 只集成 `default` 实例。
 - **事件由框架驱动，不由客户端方法触发**：启动器注册同步 `BundleListener`，`installBundle` / `uninstallBundle` / `updateBundle` 不再手工 fire 事件；通过任何途径引发的状态变化都能被感知，且每个事件只投递一次。
 
 | 框架事件 | 投递的回调 |
@@ -136,7 +136,7 @@ import com.chua.osgi.support.FelixOsgiLauncher;
 import com.chua.common.support.osgi.OsgiBundle;
 import com.chua.common.support.osgi.BundleLifecycleListener;
 
-// 1. 启动 Felix（幂等；成功后把自身注册为全局唯一实例）
+// 1. 启动 Felix（幂等；成功后按自身 id 注册到 OsgiLauncherHolder，缺省 default）
 FelixOsgiLauncher launcher = new FelixOsgiLauncher();
 launcher.start(null);          // 可传 Map<String, String> 框架配置
 

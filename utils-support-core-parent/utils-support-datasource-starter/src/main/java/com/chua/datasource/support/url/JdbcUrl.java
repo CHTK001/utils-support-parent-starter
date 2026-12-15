@@ -88,6 +88,140 @@ public final class JdbcUrl {
     }
 
     /**
+     * JDBC 连接串解析结果（协议/host/port/库名与查询参数的原始尾巴）。
+     *
+     * <p>{@code port} 为 -1 表示 URL 未带端口；{@code database} 可空串。
+     * 解析只拆连接串结构，不校验参数合法性，参数区整体保留给驱动。</p>
+     *
+     * @param protocol 协议名（如 {@code mysql}、{@code postgresql}），小写
+     * @param host     主机名 / IPv4 / 方括号 IPv6
+     * @param port     端口，未带为 -1
+     * @param database 库名（schema），可为空串
+     * @param tail     库名之后的 {@code ?...} 参数原样（无则空串）
+     */
+    public record Parsed(String protocol, String host, int port, String database, String tail) {
+    }
+
+    /**
+     * 解析 {@code jdbc:<protocol>://[user[:pass]@]host[:port][/database][?tail]} 形态的连接串。
+     *
+     * <p>拆解协议、主机、端口、库名与参数尾巴，供 CDC 订阅等需要按连接串建连的场景使用；
+     * Oracle 的 {@code jdbc:oracle:thin:@host:port:db} 形态同样支持（无 {@code //}）。
+     * 形态不符时抛 {@link IllegalArgumentException} 点明哪一段非法，不静默猜测。</p>
+     *
+     * @param url JDBC 连接串，不可为空
+     * @return 解析结果（非 null）
+     * @throws IllegalArgumentException 连接串为空或主机段非法时抛出
+     */
+    public static Parsed parse(String url) {
+        if (StringUtils.isBlank(url)) {
+            throw new IllegalArgumentException("JDBC url must not be blank");
+        }
+        String rest = url.trim();
+        if (!rest.regionMatches(true, 0, "jdbc:", 0, 5)) {
+            throw new IllegalArgumentException("Illegal JDBC url (no jdbc: prefix): " + url);
+        }
+        rest = rest.substring(5);
+        int colon = rest.indexOf(':');
+        if (colon <= 0) {
+            throw new IllegalArgumentException("Illegal JDBC url (no protocol): " + url);
+        }
+        String protocol = rest.substring(0, colon).toLowerCase(java.util.Locale.ROOT);
+        rest = rest.substring(colon + 1);
+        // Oracle thin 形态 jdbc:oracle:thin:@host:port:db —— 去掉子协议段再拆
+        if ("oracle".equals(protocol)) {
+            int at = rest.indexOf('@');
+            if (at >= 0) {
+                String sub = rest.substring(0, at);
+                if (sub.contains("thin") || sub.contains("oci")) {
+                    rest = rest.substring(at + 1);
+                    return parseOracleTail(protocol, rest);
+                }
+            }
+        }
+        if (rest.startsWith("//")) {
+            rest = rest.substring(2);
+        }
+        // [user[:pass]@] 前缀丢弃，只保留 host 起点
+        int at = rest.indexOf('@');
+        int slash = rest.indexOf('/');
+        if (at >= 0 && (slash < 0 || at < slash)) {
+            rest = rest.substring(at + 1);
+        }
+        String tail = "";
+        int q = rest.indexOf('?');
+        if (q >= 0) {
+            tail = rest.substring(q);
+            rest = rest.substring(0, q);
+        }
+        String database = "";
+        int s = rest.indexOf('/');
+        String hostPort = s >= 0 ? rest.substring(0, s) : rest;
+        if (s >= 0) {
+            database = rest.substring(s + 1);
+            int s2 = database.indexOf('/');
+            if (s2 >= 0) {
+                database = database.substring(0, s2);
+            }
+        }
+        if (hostPort.isEmpty()) {
+            throw new IllegalArgumentException("Illegal JDBC url (empty host): " + url);
+        }
+        int port = -1;
+        String host = hostPort;
+        if (hostPort.startsWith("[")) {
+            int close = hostPort.indexOf(']');
+            if (close > 0) {
+                host = hostPort.substring(0, close + 1);
+                String after = hostPort.substring(close + 1);
+                if (after.startsWith(":")) {
+                    port = parsePort(after.substring(1), url);
+                }
+            }
+        } else {
+            int pc = hostPort.lastIndexOf(':');
+            if (pc > 0) {
+                host = hostPort.substring(0, pc);
+                port = parsePort(hostPort.substring(pc + 1), url);
+            }
+        }
+        checkHost(host);
+        return new Parsed(protocol, host, port, database, tail);
+    }
+
+    private static int parsePort(String text, String url) {
+        try {
+            return Integer.parseInt(text);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("Illegal JDBC url (bad port '" + text + "'): " + url, e);
+        }
+    }
+
+    private static Parsed parseOracleTail(String protocol, String rest) {
+        String tail = "";
+        int q = rest.indexOf('?');
+        if (q >= 0) {
+            tail = rest.substring(q);
+            rest = rest.substring(0, q);
+        }
+        // host:port:db —— 最后一段为库名，倒数第二段为端口
+        String[] parts = rest.split(":");
+        if (parts.length == 3) {
+            checkHost(parts[0]);
+            return new Parsed(protocol, parts[0], parsePort(parts[1], rest), parts[2], tail);
+        }
+        if (parts.length == 2) {
+            checkHost(parts[0]);
+            return new Parsed(protocol, parts[0], parsePort(parts[1], rest), "", tail);
+        }
+        if (parts.length == 1) {
+            checkHost(parts[0]);
+            return new Parsed(protocol, parts[0], -1, "", tail);
+        }
+        throw new IllegalArgumentException("Illegal Oracle JDBC url tail: " + rest);
+    }
+
+    /**
      * 拼接 JDBC URL 中的 {@code host[:port]} 片段。
      *
      * <p>{@link #checkPort(int)} 约定 {@code 0} 表示「使用驱动默认端口」。

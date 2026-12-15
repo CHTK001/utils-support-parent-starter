@@ -28,7 +28,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -308,6 +307,7 @@ public abstract class AbstractServer implements ConfigServer {
      * @return 请求处理完成信号（异步阶段）
      */
     protected CompletionStage<Void> handleRequestAsync(ServerRequest request, ServerResponse response) {
+        long localSeq = metrics.incrementRequestsLocal();
         metrics.incrementRequests();
         if (!tryAcquireConcurrency()) {
             response.setStatus(503).setBody("Service Unavailable: too many concurrent requests");
@@ -318,12 +318,12 @@ public abstract class AbstractServer implements ConfigServer {
             return CompletableFuture.completedFuture(null);
         }
         metrics.incrementActive();
-        // 延迟采样：sampleEvery<=1 时全量记录，否则按 1/sampleEvery 概率随机抽取
-        // （ThreadLocalRandom 无争用；等价于旧「按请求数取模」的采样率，但省去
-        // 每请求一次 LongAdder 全量求和——sum() 要遍历全部分片单元）
+        // 延迟采样：sampleEvery<=1 时全量记录，否则按每 N 个请求记一次。
+        // 判定用线程本地序号取模（见 ServerMetrics#incrementRequestsLocal）：
+        // 每线程每 N 个采一次，整体采样率仍为 1/N，且不再每请求整表求和全局计数。
         int sampleEvery = latencySampleEvery;
         boolean sampleLatency = sampleEvery <= 1
-                || ThreadLocalRandom.current().nextInt(sampleEvery) == 0;
+                || (localSeq % sampleEvery) == 0;
         if (sampleLatency) {
             // 峰值活跃数随延迟采样同频刷新：getActiveRequests() 是 LongAdder 全量求和，
             // 分片多时是一次跨缓存行的遍历，每请求执行在十万级 RPS 下是可测的纯开销；

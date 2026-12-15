@@ -1,0 +1,285 @@
+package com.chua.debezium.support.engine;
+
+import com.chua.common.support.lang.datasource.engine.cdc.CdcCapability;
+import com.chua.common.support.lang.datasource.engine.cdc.CdcEngine;
+import com.chua.common.support.lang.datasource.engine.cdc.CdcEvent;
+import com.chua.common.support.lang.datasource.engine.cdc.CdcHandler;
+import com.chua.common.support.spi.annotations.Spi;
+import com.chua.datalake.support.model.DataEnvelope;
+import com.chua.datalake.support.spi.collection.DataHandler;
+import com.chua.debezium.support.collector.DebeziumOffsetStore;
+import com.chua.debezium.support.collector.DebeziumPassiveCollector;
+import com.chua.datasource.support.url.JdbcUrl;
+import lombok.extern.slf4j.Slf4j;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * 基于 Debezium 的 {@link CdcEngine} 实现（mysql / postgresql / sqlserver 三协议共用一份）。
+ *
+ * <p>探针：按协议查服务端变量（MySQL 的 log_bin/binlog_format/binlog_row_image、
+ * PostgreSQL 的 wal_level、SQL Server 的 CDC 开关），只读、不订阅、不改配置；
+ * 连不上返回不可用并给出原因，不抛裸异常。</p>
+ *
+ * <p>订阅：内部复用 {@link DebeziumPassiveCollector} 的事件归一化（payload 信封 → op/before/after），
+ * 适配为 {@link CdcEvent} 后回调；位点经 {@link DebeziumOffsetStore} 透传，重启续读语义与采集器一致。
+ * 本类不另写第二份 JSON 映射（R4）。</p>
+ *
+ * <p>SPI 别名为协议名（{@code mysql} / {@code postgresql} / {@code sqlserver}），
+ * 每个别名一个实例（按协议构造 connector.class）。Oracle 连接器维持 provided 现状，未登记。</p>
+ */
+@Slf4j
+@Spi("debezium")
+public class DebeziumCdcEngine implements CdcEngine {
+
+    /** SPI 别名（协议名）—— SPI 索引按此登记三行。 */
+    public static final String SPI_NAME = "debezium";
+
+    private static final Map<String, String> CONNECTOR_BY_PROTOCOL = Map.of(
+            "mysql", "io.debezium.connector.mysql.MySqlConnector",
+            "postgresql", "io.debezium.connector.postgresql.PostgresConnector",
+            "sqlserver", "io.debezium.connector.sqlserver.SqlServerConnector");
+
+    private final String protocol;
+    private volatile DebeziumPassiveCollector collector;
+    private final AtomicReference<String> position = new AtomicReference<>();
+    private final Set<String> subscribedTables = new CopyOnWriteArraySet<>();
+
+    /** SPI 无参构造：默认 mysql 协议（索引别名行另有带参构造经 getNewExtension 传入）。 */
+    public DebeziumCdcEngine() {
+        this("mysql");
+    }
+
+    /**
+     * 按协议构造。
+     *
+     * @param protocol 协议名（mysql / postgresql / sqlserver）
+     */
+    public DebeziumCdcEngine(String protocol) {
+        this.protocol = protocol == null || protocol.isBlank() ? "mysql" : protocol.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    @Override
+    public String kind() {
+        return switch (protocol) {
+            case "postgresql" -> "postgresql-wal";
+            case "sqlserver" -> "sqlserver-cdc";
+            default -> "mysql-binlog";
+        };
+    }
+
+    @Override
+    public boolean supports(String protocolName) {
+        return protocolName != null && protocol.equalsIgnoreCase(protocolName.trim());
+    }
+
+    @Override
+    public CdcCapability probe(String jdbcUrl, String username, String password, Map<String, Object> options) {
+        JdbcUrl.Parsed parsed;
+        try {
+            parsed = JdbcUrl.parse(jdbcUrl);
+        } catch (RuntimeException e) {
+            return CdcCapability.unavailable("连接串不可解析: " + jdbcUrl,
+                    List.of(e.getMessage()), List.of("传入 jdbc:<protocol>://host:port/db 形态的连接串"), List.of());
+        }
+        if (!supports(parsed.protocol())) {
+            return CdcCapability.unavailable("协议 " + parsed.protocol() + " 不由本实现接管",
+                    List.of("connector 不支持该协议"), List.of("选择对应协议的 CDC 实现"), List.of());
+        }
+        String user = username == null || username.isBlank() ? "root" : username;
+        try (Connection conn = DriverManager.getConnection(jdbcUrl, user, password == null ? "" : password)) {
+            return switch (protocol) {
+                case "postgresql" -> probePostgres(conn);
+                case "sqlserver" -> probeSqlServer(conn, parsed);
+                default -> probeMysql(conn);
+            };
+        } catch (Exception e) {
+            return CdcCapability.unavailable("无法建立连接，CDC 可用性未知",
+                    List.of(String.valueOf(e.getMessage())),
+                    List.of("先确认服务端可达、账号口令正确，再重新探测"), List.of());
+        }
+    }
+
+    private CdcCapability probeMysql(Connection conn) throws Exception {
+        List<CdcCapability.Check> checks = new ArrayList<>();
+        Map<String, String> vars = new LinkedHashMap<>();
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SHOW VARIABLES WHERE Variable_name IN "
+                     + "('log_bin','binlog_format','binlog_row_image')")) {
+            while (rs.next()) {
+                vars.put(rs.getString(1), rs.getString(2));
+            }
+        }
+        String logBin = vars.getOrDefault("log_bin", "");
+        String format = vars.getOrDefault("binlog_format", "");
+        String rowImage = vars.getOrDefault("binlog_row_image", "");
+        checks.add(new CdcCapability.Check("log_bin", "ON".equalsIgnoreCase(logBin), logBin, "ON"));
+        checks.add(new CdcCapability.Check("binlog_format", "ROW".equalsIgnoreCase(format), format, "ROW"));
+        checks.add(new CdcCapability.Check("binlog_row_image", "FULL".equalsIgnoreCase(rowImage), rowImage, "FULL"));
+        List<String> reasons = new ArrayList<>();
+        List<String> hints = new ArrayList<>();
+        if (!"ON".equalsIgnoreCase(logBin)) {
+            reasons.add("log_bin=" + logBin + "（未开启二进制日志）");
+            hints.add("在服务端开启 log_bin 后重启");
+        }
+        if (!"ROW".equalsIgnoreCase(format)) {
+            reasons.add("binlog_format=" + format + "（需 ROW 格式才能还原行变更）");
+            hints.add("设置 binlog_format=ROW 后重启");
+        }
+        if (!"FULL".equalsIgnoreCase(rowImage)) {
+            reasons.add("binlog_row_image=" + rowImage + "（MINIMAL 只记被改列）");
+            hints.add("设置 binlog_row_image=FULL 后重启");
+        }
+        if (reasons.isEmpty()) {
+            return CdcCapability.available(kind(), "MySQL binlog 条件齐备（ROW + FULL）", checks);
+        }
+        return CdcCapability.unavailable("MySQL CDC 前置条件未齐备", reasons, hints, checks);
+    }
+
+    private CdcCapability probePostgres(Connection conn) throws Exception {
+        List<CdcCapability.Check> checks = new ArrayList<>();
+        String walLevel = "";
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SHOW wal_level")) {
+            if (rs.next()) {
+                walLevel = rs.getString(1);
+            }
+        }
+        checks.add(new CdcCapability.Check("wal_level", "logical".equalsIgnoreCase(walLevel), walLevel, "logical"));
+        if ("logical".equalsIgnoreCase(walLevel)) {
+            return CdcCapability.available(kind(), "PostgreSQL 逻辑复制已开启（wal_level=logical）", checks);
+        }
+        return CdcCapability.unavailable("PostgreSQL CDC 前置条件未齐备",
+                List.of("wal_level=" + walLevel + "（需 logical）"),
+                List.of("设置 wal_level=logical 并重启服务端"),
+                checks);
+    }
+
+    private CdcCapability probeSqlServer(Connection conn, JdbcUrl.Parsed parsed) throws Exception {
+        List<CdcCapability.Check> checks = new ArrayList<>();
+        String state = "";
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT is_cdc_enabled FROM sys.databases WHERE name = DB_NAME()")) {
+            if (rs.next()) {
+                state = rs.getString(1);
+            }
+        }
+        checks.add(new CdcCapability.Check("is_cdc_enabled", "1".equals(state), state, "1"));
+        if ("1".equals(state)) {
+            return CdcCapability.available(kind(), "SQL Server CDC 已启用（库 " + parsed.database() + "）", checks);
+        }
+        return CdcCapability.unavailable("SQL Server CDC 未启用",
+                List.of("is_cdc_enabled=" + state),
+                List.of("执行 sp_cdc_enable_db 启用 CDC"),
+                checks);
+    }
+
+    @Override
+    public synchronized void subscribe(String jdbcUrl, String username, String password,
+                                       Set<String> tables, String fromPosition, CdcHandler handler) throws Exception {
+        if (handler == null) {
+            throw new IllegalArgumentException("事件回调不能为空");
+        }
+        stop();
+        JdbcUrl.Parsed parsed = JdbcUrl.parse(jdbcUrl);
+        Properties props = new Properties();
+        props.setProperty("connector.class", CONNECTOR_BY_PROTOCOL.getOrDefault(protocol,
+                CONNECTOR_BY_PROTOCOL.get("mysql")));
+        props.setProperty("database.hostname", parsed.host());
+        props.setProperty("database.port", Integer.toString(parsed.port() > 0 ? parsed.port() : defaultPort(protocol)));
+        props.setProperty("database.user", username == null || username.isBlank() ? "root" : username);
+        props.setProperty("database.password", password == null ? "" : password);
+        if (parsed.database() != null && !parsed.database().isBlank()) {
+            props.setProperty("database.dbname", parsed.database());
+            props.setProperty("database.include.list", parsed.database());
+        }
+        String listen = (parsed.database() == null || parsed.database().isBlank()
+                ? protocol : parsed.database()) + "-cdc";
+        // Debezium 3.x 的 topic.prefix 为必填项，缺失时引擎启动即以配置无效终止（running 假象之外的真因）
+        props.setProperty("topic.prefix", listen);
+        DebeziumPassiveCollector c = new DebeziumPassiveCollector(protocol, listen, props, fromPosition, offset -> {
+            if (offset != null && !offset.isEmpty()) {
+                java.util.Map.Entry<java.nio.ByteBuffer, java.nio.ByteBuffer> first =
+                        offset.entrySet().iterator().next();
+                if (first.getValue() != null) {
+                    byte[] bytes = new byte[first.getValue().remaining()];
+                    first.getValue().get(bytes);
+                    position.set(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+        });
+        Set<String> wanted = tables == null || tables.isEmpty() ? Set.of() : Set.copyOf(tables);
+        c.setHandler(new DataHandler() {
+            @Override
+            public void handle(String pipelineId, DataEnvelope envelope) {
+                Map<String, Object> data = envelope.getParsed();
+                String table = String.valueOf(data.getOrDefault("_cdc_table", ""));
+                if (!wanted.isEmpty() && !wanted.contains(table)
+                        && !wanted.contains(parsed.database() + "." + table)) {
+                    return;
+                }
+                @SuppressWarnings("unchecked")
+                Map<String, Object> before = data.get("before") instanceof Map ? (Map<String, Object>) data.get("before") : Map.of();
+                @SuppressWarnings("unchecked")
+                Map<String, Object> after = data.get("after") instanceof Map ? (Map<String, Object>) data.get("after") : Map.of();
+                Object ts = data.get("_cdc_ts");
+                long tsMs = ts instanceof Number n ? n.longValue() : System.currentTimeMillis();
+                try {
+                    handler.handle(new CdcEvent(
+                            String.valueOf(data.getOrDefault("_cdc_op", "")),
+                            String.valueOf(data.getOrDefault("_cdc_db", "")),
+                            table, before, after, tsMs,
+                            String.valueOf(data.getOrDefault("_cdc_raw", ""))));
+                } catch (Exception e) {
+                    log.error("[cdc-engine] 事件回调失败 table={}: {}", table, e.getMessage(), e);
+                }
+            }
+        });
+        if (tables != null) {
+            for (String t : tables) {
+                c.registerMapping(t, t);
+                subscribedTables.add(t);
+            }
+        }
+        c.start();
+        collector = c;
+    }
+
+    @Override
+    public synchronized void stop() {
+        DebeziumPassiveCollector c = collector;
+        collector = null;
+        subscribedTables.clear();
+        if (c != null) {
+            try {
+                c.stop();
+            } catch (RuntimeException e) {
+                log.debug("[cdc-engine] 停止采集器失败: {}", e.getMessage());
+            }
+        }
+    }
+
+    @Override
+    public String position() {
+        return position.get();
+    }
+
+    private int defaultPort(String p) {
+        return switch (p) {
+            case "postgresql" -> 5432;
+            case "sqlserver" -> 1433;
+            default -> 3306;
+        };
+    }
+}

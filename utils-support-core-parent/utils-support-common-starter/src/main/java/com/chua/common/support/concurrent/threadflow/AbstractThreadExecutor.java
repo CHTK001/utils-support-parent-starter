@@ -59,6 +59,12 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
     protected ThreadFlowListener listener;
 
     /**
+     * CPU 亲和钩子（任务帧内绑核 / 解绑）；{@code null} 表示不绑核。
+     * 仅平台线程执行器注入，虚拟 / 响应式 / 同步执行器不绑核。
+     */
+    protected AffinityHook affinityHook;
+
+    /**
      * 创建 AbstractThreadExecutor 实例
      * @param strategy strategy
      * @param threshold 方法入参 threshold
@@ -92,10 +98,10 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
      */
     @Override
     public ThreadExecutor<Object> addTask(Runnable runnable) {
-        tasks.add(wrapWithConcurrency(wrapWithContext(() -> {
+        tasks.add(wrapWithAffinity(wrapWithConcurrency(wrapWithContext(() -> {
             runnable.run();
             return null;
-        })));
+        }))));
         return this;
     }
 
@@ -104,8 +110,36 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
      */
     @Override
     public ThreadExecutor<Object> addCallable(Callable<Object> callable) {
-        tasks.add(wrapWithConcurrency(wrapWithContext(callable)));
+        tasks.add(wrapWithAffinity(wrapWithConcurrency(wrapWithContext(callable))));
         return this;
+    }
+
+    /**
+     * 包装任务以在帧内绑核 / 解绑。
+     *
+     * <p>绑核放在任务帧内（而非线程工厂）：线程池线程复用时，绑核状态随任务走，
+     * 任务结束立即解绑，下一个任务拿到干净掩码。钩子为 {@code null}（虚拟 / 同步 /
+     * 响应式）或 {@link AffinityHook#bind()} 返回 {@code false}（无 SPI / 未配置 /
+     * 系统调用失败）时直接执行原任务，不做额外动作。</p>
+     *
+     * @param callable 原始任务（已含上下文 / 并发包装）
+     * @return 亲和感知任务
+     */
+    private Callable<Object> wrapWithAffinity(Callable<Object> callable) {
+        AffinityHook hook = affinityHook;
+        if (hook == null) {
+            return callable;
+        }
+        return () -> {
+            boolean bound = hook.bind();
+            try {
+                return callable.call();
+            } finally {
+                if (bound) {
+                    hook.unbind();
+                }
+            }
+        };
     }
 
     /**
@@ -193,17 +227,8 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
      * @return true 可提前结束并取消剩余任务
      */
     private boolean canShortCircuit(ThreadStrategy strategy, int successCount, int failCount, int total) {
-        return switch (strategy) {
-            case ANY_SUCCESS -> successCount >= 1;
-            case ALL_SUCCESS -> failCount >= 1 || successCount == total;
-            case ANY_FAIL -> failCount >= 1;
-            case N_FAIL -> failCount >= threshold;
-            case N_SUCCESS -> successCount >= threshold;
-            default -> {
-                // 兜底：未知策略按保守处理，不触发提前短路，继续执行剩余任务
-                yield false;
-            }
-        };
+        // 策略语义与 ThreadScope 共用 ThreadStrategySupport 一份，不在此另维护第二套判定
+        return ThreadStrategySupport.canShortCircuit(strategy, successCount, failCount, total, threshold);
     }
 
     /**
@@ -298,16 +323,6 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
      * @return true 整体成功
      */
     private boolean evaluate(ThreadStrategy strategy, int successCount, int failCount, int total) {
-        return switch (strategy) {
-            case ANY_SUCCESS -> successCount > 0;
-            case ALL_SUCCESS -> successCount == total;
-            case ANY_FAIL -> failCount == 0;
-            case N_FAIL -> failCount < threshold;
-            case N_SUCCESS -> successCount >= threshold;
-            default -> {
-                // 兜底：未知策略无法给出整体判定，直接失败并说明原因
-                throw new IllegalStateException("未预期的取值: " + strategy);
-            }
-        };
+        return ThreadStrategySupport.evaluate(strategy, successCount, failCount, total, threshold);
     }
 }

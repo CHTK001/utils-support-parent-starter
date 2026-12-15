@@ -27,11 +27,12 @@
 
 ## 4. 任务：已完成
 
+- ~~ChronicleMapKv 补 KvEngine CAS + TTL 并补索引登记~~（2026-12-15，证据：`ChronicleMapKvTest` 3/3（SPI 取用、TTL 落盘+过期剔除、CAS 守卫、incr 保留 TTL；JDK 25 需 `--add-opens`）；值内嵌 `\u0001<expiresAt>\u0001<value>` 尾段、旧裸值兼容；本模块索引登记 `chronicle=`）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中
 
-- 暂无
+
 
 ## 6. 任务：未完成
 

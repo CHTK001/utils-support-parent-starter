@@ -31,7 +31,11 @@ public class PlatformThreadExecutor extends AbstractThreadExecutor {
      * @param timeUnit 时间Unit，不允许为 null
      */
     public PlatformThreadExecutor(ThreadStrategy strategy, int threshold, long timeout, TimeUnit timeUnit) {
-        this(strategy, threshold, timeout, timeUnit, -1, ThreadUtils.newCachedThreadPool("platform-thread-executor"));
+        // 统一经 ThreadFlow 链式创建（线程命名/守护/亲和同口径），不再直调 ThreadUtils 拼池
+        this(strategy, threshold, timeout, timeUnit, -1,
+                ThreadFlow.of("platform-thread-executor")
+                        .executorType(ThreadExecutorType.PLATFORM)
+                        .buildCachedPool());
     }
 
     /**
@@ -45,7 +49,9 @@ public class PlatformThreadExecutor extends AbstractThreadExecutor {
     public PlatformThreadExecutor(ThreadStrategy strategy, int threshold, long timeout, TimeUnit timeUnit,
                                   int maxConcurrent) {
         this(strategy, threshold, timeout, timeUnit, maxConcurrent,
-             ThreadUtils.newCachedThreadPool("platform-thread-executor"));
+                ThreadFlow.of("platform-thread-executor")
+                        .executorType(ThreadExecutorType.PLATFORM)
+                        .buildCachedPool());
     }
 
     /**
@@ -59,8 +65,25 @@ public class PlatformThreadExecutor extends AbstractThreadExecutor {
      */
     public PlatformThreadExecutor(ThreadStrategy strategy, int threshold, long timeout, TimeUnit timeUnit,
                                   int maxConcurrent, ExecutorService executor) {
+        this(strategy, threshold, timeout, timeUnit, maxConcurrent, executor, null);
+    }
+
+    /**
+     * 创建带 CPU 亲和钩子的 PlatformThreadExecutor 实例。
+     *
+     * @param strategy strategy
+     * @param threshold threshold
+     * @param timeout timeout
+     * @param timeUnit timeUnit
+     * @param maxConcurrent maxConcurrent
+     * @param executor executor
+     * @param affinityHook 亲和钩子，可为 {@code null}（不绑核）
+     */
+    public PlatformThreadExecutor(ThreadStrategy strategy, int threshold, long timeout, TimeUnit timeUnit,
+                                  int maxConcurrent, ExecutorService executor, AffinityHook affinityHook) {
         super(strategy, threshold, timeout, timeUnit, maxConcurrent);
         this.executor = executor;
+        this.affinityHook = affinityHook;
     }
 
     /**

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-pay-parent</artifactId>
+    <packaging>pom</packaging>
+    <name>utils-support-pay-parent</name>
+    <description>支付渠道 SPI 契约与 IJPay 实现分组</description>
+    <modules>
+        <module>utils-support-pay-starter</module>
+        <module>utils-support-pay-wechat-starter</module>
+        <module>utils-support-pay-alipay-starter</module>
+        <module>utils-support-pay-unionpay-starter</module>
+        <module>utils-support-pay-jdpay-starter</module>
+        <module>utils-support-pay-paypal-starter</module>
+        <module>utils-support-pay-qq-starter</module>
+    </modules>
+    <properties>
+        <ijpay.version>3.0.0</ijpay.version>
+    </properties>
+    <dependencyManagement>
+        <dependencies>
+            <!-- IJPay 核心：签名、HTTP、模型与回调工具，版本单源在此。 -->
+            <dependency>
+                <groupId>com.github.javen205</groupId>
+                <artifactId>IJPay-Core</artifactId>
+                <version>${ijpay.version}</version>
+            </dependency>
+            <!-- IJPay 微信支付：同时支持 v2 与 v3 接口。 -->
+            <dependency>
+                <groupId>com.github.javen205</groupId>
+                <artifactId>IJPay-WxPay</artifactId>
+                <version>${ijpay.version}</version>
+            </dependency>
+            <!-- IJPay 支付宝：电脑网站、手机网站与 APP 支付。 -->
+            <dependency>
+                <groupId>com.github.javen205</groupId>
+                <artifactId>IJPay-AliPay</artifactId>
+                <version>${ijpay.version}</version>
+            </dependency>
+            <!-- IJPay 银联支付：统一订单、查单与退款。 -->
+            <dependency>
+                <groupId>com.github.javen205</groupId>
+                <artifactId>IJPay-UnionPay</artifactId>
+                <version>${ijpay.version}</version>
+            </dependency>
+            <!-- IJPay 京东支付：下单、查单与退款。 -->
+            <dependency>
+                <groupId>com.github.javen205</groupId>
+                <artifactId>IJPay-JDPay</artifactId>
+                <version>${ijpay.version}</version>
+            </dependency>
+            <!-- IJPay PayPal：Orders API 创建与捕获。 -->
+            <dependency>
+                <groupId>com.github.javen205</groupId>
+                <artifactId>IJPay-PayPal</artifactId>
+                <version>${ijpay.version}</version>
+            </dependency>
+            <!-- IJPay QQ 钱包：统一下单、查单、关单与退款（QQPay 无此坐标，真实坐标为 IJPay-QQ）。 -->
+            <dependency>
+                <groupId>com.github.javen205</groupId>
+                <artifactId>IJPay-QQ</artifactId>
+                <version>${ijpay.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>
