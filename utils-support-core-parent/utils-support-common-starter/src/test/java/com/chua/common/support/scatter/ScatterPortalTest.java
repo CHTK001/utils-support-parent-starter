@@ -1,0 +1,136 @@
+package com.chua.common.support.scatter;
+
+import com.chua.common.support.network.discovery.Discovery;
+import org.junit.jupiter.api.Test;
+
+import java.util.Collection;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * scatter 门户测试：只经 {@link ScatterBuilder} 公开入口断言业务结论
+ * （默认值、种子模式、双节点收敛、选路、离网剔除），不测内部实现类。
+ */
+class ScatterPortalTest {
+
+    @Test
+    void builderDefaults() {
+        ScatterSetting setting = new ScatterSetting();
+        assertEquals("tcp", setting.getProtocol());
+        assertEquals("default", setting.getGroupId());
+        assertEquals("/scatter", setting.getServicePath());
+        assertEquals(30_000L, setting.getAutoDiscoveryIntervalMillis());
+        assertEquals(3, setting.getFailRemoveCount());
+        assertFalse(setting.isSeedMode());
+        assertFalse(setting.isDnsMode());
+        assertTrue(setting.isAutoDiscovery());
+        assertEquals("demo@127.0.0.1:19901", ScatterBuilder.tcp()
+                .nodeId("demo@127.0.0.1:19901").buildDiscovery().getSetting().getNodeId());
+    }
+
+    @Test
+    void seedModeDiscoveryPortAndHost() {
+        ScatterSetting setting = new ScatterSetting();
+        setting.setPort(19901);
+        setting.setHost("127.0.0.1");
+        setting.setSeeds(java.util.List.of("127.0.0.1:19901"));
+        assertTrue(setting.isSeedMode());
+        assertEquals(19901, setting.discoveryPort());
+        assertEquals("127.0.0.1", setting.effectiveHost());
+        setting.setAnnounceHost("10.0.0.10");
+        assertEquals("10.0.0.10", setting.effectiveHost());
+    }
+
+    @Test
+    void dualNodeConvergesAndPicksPeer() throws Exception {
+        Scatter a = ScatterBuilder.tcp()
+                .nodeId("portal-a@127.0.0.1:19911")
+                .groupId("portal-group")
+                .host("127.0.0.1")
+                .port(19911)
+                .servicePath("/portal-service")
+                .autoDiscovery(false)
+                .persistenceEnabled(false)
+                .autoDiscoveryInterval(1000)
+                .timeoutMillis(5000)
+                .build();
+        Scatter b = null;
+        try {
+            a.start();
+            b = ScatterBuilder.tcp()
+                    .nodeId("portal-b@127.0.0.1:19912")
+                    .groupId("portal-group")
+                    .host("127.0.0.1")
+                    .port(19912)
+                    .servicePath("/portal-service")
+                    .seeds("127.0.0.1:19911")
+                    .persistenceEnabled(false)
+                    .autoDiscoveryInterval(1000)
+                    .timeoutMillis(5000)
+                    .build();
+            b.start();
+
+            a.discovery().registerService("/portal-service", business(
+                    "portal-a@127.0.0.1:19911", 18090));
+            b.discovery().registerService("/portal-service", business(
+                    "portal-b@127.0.0.1:19912", 18091));
+
+            // 种子同步收敛：轮询等两节点互见（回环首轮约数秒，给足 20s）
+            boolean converged = false;
+            for (int i = 0; i < 20 && !converged; i++) {
+                Collection<Discovery> all = a.discovery().getServiceAll("/portal-service");
+                converged = all.stream().anyMatch(d -> "portal-b@127.0.0.1:19912:http".equals(d.getServerId()))
+                        && all.stream().anyMatch(d -> "portal-b@127.0.0.1:19912".equals(d.getServerId()));
+                if (!converged) {
+                    Thread.sleep(1000);
+                }
+            }
+            assertTrue(converged, "A 应在超时内见到 B 的 tcp 与 http 条目");
+
+            Discovery picked = a.discovery().getService("/portal-service", "weight", "http");
+            assertNotNull(picked);
+            assertEquals("http", picked.getProtocol());
+
+            // 优雅离网：B 先 leave 再关，A 应在超时内不再见到 B 条目
+            b.discovery().leave();
+            b.close();
+            b = null;
+            boolean removed = false;
+            for (int i = 0; i < 15 && !removed; i++) {
+                removed = a.discovery().getServiceAll("/portal-service").stream()
+                        .noneMatch(d -> d.getServerId() != null && d.getServerId().startsWith("portal-b@"));
+                if (!removed) {
+                    Thread.sleep(1000);
+                }
+            }
+            assertTrue(removed, "B 离网后 A 应剔除 B 全部条目");
+        } finally {
+            if (b != null) {
+                b.discovery().leave();
+                b.close();
+            }
+            a.discovery().leave();
+            a.close();
+        }
+    }
+
+    private static Discovery business(String nodeId, int businessPort) {
+        return Discovery.builder()
+                .serverId(nodeId + ":http")
+                .scatterId("portal-group")
+                .protocol("http")
+                .host("127.0.0.1")
+                .port(businessPort)
+                .uriSpec("/portal-service")
+                .weight(1.0)
+                .metadata(Map.of(
+                        "context-path", "",
+                        "node-id", nodeId,
+                        "owner-node-id", nodeId))
+                .build();
+    }
+}

@@ -95,6 +95,14 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
     private final Map<String, Long> lastSeenAtMillis = new ConcurrentHashMap<>();
 
     /**
+     * 优雅离网墓碑（nodeId -> 收到 LEAVE 的时刻）：LEAVE 到达后，对端在途的旧服务表快照
+     * 可能晚于剔除动作到达并把已离网节点的 tcp/http 条目重新合并回表。墓碑窗口内
+     * 按 nodeId（含 nodeId:协议 业务条目与 owner-node-id 元数据）拒绝这类迟到条目；
+     * 窗口过期自动失效，节点重新入网后可正常合并。
+     */
+    private final Map<String, Long> departedAtMillis = new ConcurrentHashMap<>();
+
+    /**
      * 累计发现轮数
      */
     protected final AtomicLong discoveryRounds = new AtomicLong();
@@ -576,6 +584,9 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
                 Discovery leaving = Json.fromJson(json, Discovery.class);
                 if (leaving != null && leaving.getServerId() != null
                         && getGroupId().equals(leaving.getScatterId())) {
+                    // 先记墓碑再剔表：随后到达的旧快照合并会在 mergeRemote 入口被墓碑拒绝，
+                    // 避免 LEAVE 已剔除后又被在途快照把 tcp/http 条目复活回来
+                    departedAtMillis.put(leaving.getServerId(), System.currentTimeMillis());
                     Discovery removed = findByServerId(frame.getPath(), leaving.getServerId());
                     removeFromCache(frame.getPath(), leaving.getServerId());
                     // 同节点业务条目（serverId = nodeId + ":<protocol>"，如 nodeId:http）一并剔除：
@@ -789,6 +800,11 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
                         && setting.getNodeId().equals(r.getMetadata().get("owner-node-id"))) {
                     continue;
                 }
+                // 优雅离网墓碑：该节点刚 LEAVE 后，在途旧快照迟到合并时直接拒绝（控制面 nodeId
+                // 与 nodeId:协议 业务条目、owner-node-id 归属条目同判），窗口过期后失效
+                if (isDeparted(r)) {
+                    continue;
+                }
                 // service-path 是服务分组边界：不同 path 的条目不得合并进本组（PUSH 会带发送方自己的 uriSpec）
                 if (StringUtils.isNotBlank(r.getUriSpec())
                         && !localPath.equals(StringUtils.startWithAppend(r.getUriSpec(), "/"))) {
@@ -931,6 +947,8 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
         heartbeatFailures.incrementAndGet();
         int count = heartbeatFailCounts.merge(node.getNodeId(), 1, Integer::sum);
         if (count >= setting.getFailRemoveCount()) {
+            // 与 LEAVE 同口径记墓碑：心跳剔除后迟到的旧快照同样不得把该节点复活
+            departedAtMillis.put(node.getNodeId(), System.currentTimeMillis());
             Discovery removed = findByServerId(setting.getServicePath(), node.getNodeId());
             removeFromCache(setting.getServicePath(), node.getNodeId());
             // 控制面条目剔除后，同节点业务条目（nodeId:xxx）一并剔除，避免业务池残留幽灵实例
@@ -965,6 +983,53 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
         return d.getMetadata() != null
                 && (Boolean.parseBoolean(d.getMetadata().get("seed"))
                 || Boolean.parseBoolean(d.getMetadata().get("self")));
+    }
+
+    /**
+     * 优雅离网墓碑窗口（毫秒）：超过该窗口后失效入墓节点可重新合并入表，代价是短窗口内同
+     * nodeId 重启入网延迟。取 30s：覆盖 Camille 5s 超时 ×3 重试的最坏在途快照迟到量级，
+     * 成功重试间隔为秒级，15s 预算足够且不吞合法重入太久。
+     */
+    private static final long DEPARTED_TOMBSTONE_MILLIS = 30_000L;
+
+    /**
+     * 判定远端条目所属节点是否处于优雅离网/心跳剔除墓碑窗口内（按 nodeId、nodeId:协议
+     * 业务条目、owner-node-id 元数据三路归属判定；窗口过期自动清理）。
+     *
+     * @param r 远端条目
+     * @return true 表示应拒绝合并（迟到的旧快照）
+     */
+    private boolean isDeparted(Discovery r) {
+        if (departedAtMillis.isEmpty() || r == null || r.getServerId() == null) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        String nodeId = null;
+        if (departedAtMillis.containsKey(r.getServerId())) {
+            nodeId = r.getServerId();
+        } else {
+            int colon = r.getServerId().indexOf(':');
+            if (colon > 0 && departedAtMillis.containsKey(r.getServerId().substring(0, colon))) {
+                nodeId = r.getServerId().substring(0, colon);
+            } else if (r.getMetadata() != null) {
+                String owner = r.getMetadata().get("owner-node-id");
+                if (owner != null && departedAtMillis.containsKey(owner)) {
+                    nodeId = owner;
+                }
+            }
+        }
+        if (nodeId == null) {
+            return false;
+        }
+        Long at = departedAtMillis.get(nodeId);
+        if (at == null) {
+            return false;
+        }
+        if (now - at > DEPARTED_TOMBSTONE_MILLIS) {
+            departedAtMillis.remove(nodeId, at);
+            return false;
+        }
+        return true;
     }
 
     /**
