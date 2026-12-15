@@ -21,8 +21,8 @@ import java.util.Map;
  * <p>最小请求集（自带、不依赖外部 EIP 库）：
  * {@code RegisterSession(0x0065)} 取会话句柄，{@code SendRRData(0x006F)} 载
  * {@code GetAttributeSingle(0x0E)} / 按配置的服务码发 CIP 请求；响应解封装后由
- * {@code eip} 解析器出头字段（未配解析器时整包过现行展开，EIP 二进制必然走
- * {@code value} 包原文——需要结构化请显式配 {@code parser=eip}）。
+ * {@code eip} 解析器出头字段（未配 {@code parser} 时走本协议自带缺省解析，
+ * 配了 {@code parser} 则以解析层整包为准）。
  * 会话句柄每轮短连接重新注册，不做长连接会话续约（留待有真实设备口径时再加）。</p>
  *
  * <pre>{@code

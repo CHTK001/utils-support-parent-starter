@@ -88,8 +88,10 @@ public class RedisCdcEngine implements CdcEngine {
         JedisPubSub sub = new JedisPubSub() {
             @Override
             public void onPMessage(String pattern, String channel, String message) {
-                // channel: __keyevent@<db>__<event>；message 为键名
-                String event = channel.substring(channel.lastIndexOf("__") + 2);
+                // channel: __keyevent@<db>__<event> 或 __keyevent@<db>__:set（Jedis 实际为单冒号分隔），
+                // 按最后一个 ':' 切分事件名，避免按 "__" 切时找不到分隔符越界打死订阅线程
+                int sep = channel.lastIndexOf(':');
+                String event = sep >= 0 ? channel.substring(sep + 1) : channel;
                 String key = message;
                 if (!wanted.isEmpty() && !wanted.contains(key)) {
                     return;
@@ -108,7 +110,13 @@ public class RedisCdcEngine implements CdcEngine {
                 } catch (RuntimeException e) {
                     log.debug("[redis-cdc] 回查键值失败 key={}: {}", key, e.getMessage());
                 }
-                String db = channel.contains("@") ? channel.substring(channel.indexOf('@') + 1, channel.indexOf("__")) : "";
+                // 库名取 '@' 与其后第一个 ':' 之间（__keyevent 头部的 "__" 不在此区间内）
+                String db = "";
+                int at = channel.indexOf('@');
+                if (at >= 0) {
+                    int colon = channel.indexOf(':', at);
+                    db = colon > at + 1 ? channel.substring(at + 1, colon) : channel.substring(at + 1);
+                }
                 position.set(channel + ":" + key);
                 try {
                     handler.handle(new CdcEvent(op, db, key, Map.of(), after, System.currentTimeMillis(), channel + "=" + key));

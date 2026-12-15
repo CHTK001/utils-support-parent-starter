@@ -145,7 +145,7 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
             if ("FAILED".equals(state)) {
                 Object error;
                 try {
-                    error = ReflectUtils.invokeStrict(subtask, "exception");
+                    error = ReflectUtils.invokeInterfaceStrict(subtaskClass(), subtask, "exception", Object.class);
                 } catch (Throwable ignored) {
                     error = null;
                 }
@@ -156,21 +156,32 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
                 throw new CancellationException("子任务未完成或已取消");
             }
             try {
-                return ReflectUtils.invokeStrict(subtask, "get");
+                return ReflectUtils.invokeInterfaceStrict(subtaskClass(), subtask, "get", Object.class);
             } catch (Throwable e) {
-                throw new ExecutionException(e instanceof Throwable ? e : new IllegalStateException(e));
+                throw new ExecutionException(e);
             }
         }
 
         /**
-         * 当前状态名（SUCCESS / FAILED / UNAVAILABLE）。严格调用，定位失败时直接抛错而非伪装 UNAVAILABLE。
+         * 当前状态名（SUCCESS / FAILED / UNAVAILABLE）。经接口句柄严格调用，定位失败时直接抛错而非伪装 UNAVAILABLE。
          */
         private String stateName() {
             try {
-                Object state = ReflectUtils.invokeStrict(subtask, "state");
+                Object state = ReflectUtils.invokeInterfaceStrict(subtaskClass(), subtask, "state", Object.class);
                 return state == null ? "UNAVAILABLE" : state.toString();
             } catch (Throwable e) {
                 throw new IllegalStateException("读取子任务状态失败", e);
+            }
+        }
+
+        /**
+         * 子任务接口类型（反射加载，避免预览标记污染本类文件）。
+         */
+        private static Class<?> subtaskClass() {
+            try {
+                return Class.forName("java.util.concurrent.StructuredTaskScope$Subtask");
+            } catch (ClassNotFoundException e) {
+                throw new IllegalStateException("未找到内置子任务类型", e);
             }
         }
 
@@ -285,7 +296,10 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
             }
             Object subtask;
             try {
-                subtask = ReflectUtils.invokeStrict(scope, "fork", task);
+                // fork 声明在公开 StructuredTaskScope 接口上、实现是包私有类：经接口句柄调用；
+                // 实参显式转为 Callable 接口类型，避免与 fork(Runnable) 重载混淆
+                subtask = ReflectUtils.invokeInterfaceStrict(scopeClass, scope, "fork", Object.class,
+                        (Callable<Object>) task);
             } catch (Throwable e) {
                 throw new IllegalStateException("fork 子任务失败（作用域: " + name + "）", e);
             }
@@ -321,8 +335,26 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
                 snapshot = Wraps.list(handles);
             }
             int total = snapshot.size();
+            // 阈值策略先轮询计数收口：达阈值直接 close 取消在途慢任务并收口
+            // （JDK impl 约束：close 后不可再 join，见 StructuredTaskScopeImpl.ensureNotJoined）；
+            // 全部落定时走正常 join 路径等待落定。轮询上限 60s 防假挂死。其余策略直接 join。
+            if (strategy == ThreadStrategy.N_SUCCESS || strategy == ThreadStrategy.N_FAIL) {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+                while (System.nanoTime() - deadline < 0) {
+                    int seen = strategy == ThreadStrategy.N_SUCCESS
+                            ? successSeen.get() : failSeen.get();
+                    if (seen >= threshold) {
+                        closeScopeQuietly();
+                        return collectResult(snapshot, start);
+                    }
+                    if (allDone(snapshot)) {
+                        break;
+                    }
+                    Thread.yield();
+                }
+            }
             try {
-                ReflectUtils.invokeStrict(scope, "join");
+                ReflectUtils.invokeInterfaceStrict(scopeClass, scope, "join", Object.class);
             } catch (Throwable e) {
                 closeScopeQuietly();
                 if (e instanceof InterruptedException interrupted) {
@@ -334,6 +366,19 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
                 }
                 throw new IllegalStateException("内置作用域 join 失败", e);
             }
+            return collectResult(snapshot, start);
+        }
+
+        /**
+         * 按提交顺序收集句柄结果并回调，判定整体成败并（失败时）抛首错。
+         *
+         * @param snapshot 句柄快照（提交顺序）
+         * @param start    作用域开始时刻（毫秒）
+         * @return 聚合结果
+         * @throws Exception 策略判定失败时抛首个任务异常
+         */
+        private ThreadFlowResult<Object> collectResult(List<Future<Object>> snapshot, long start) throws Exception {
+            int total = snapshot.size();
             List<Object> results = Wraps.list();
             List<Throwable> errors = Wraps.list();
             int successCount = 0;
@@ -343,27 +388,38 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
                 if (listener != null) {
                     listener.onTaskStart(i);
                 }
-                try {
-                    Object result = future.get();
-                    if (result != null) {
-                        results.add(result);
-                    }
-                    successCount++;
-                    if (listener != null) {
-                        listener.onNext(i, result);
-                    }
-                } catch (CancellationException e) {
-                    errors.add(e);
+                // 阈值收口后被取消的慢任务句柄状态恒 UNAVAILABLE：跳过等待按失败计，
+                // 避免在收口阶段再卡 60s（与自研实现 cancel 后 Future.isCancelled 同口径）
+                if (future instanceof SubtaskFuture subtask && !subtask.isDone()) {
+                    CancellationException cancelled = new CancellationException("子任务被作用域取消（阈值收口）");
+                    errors.add(cancelled);
                     failCount++;
                     if (listener != null) {
-                        listener.onError(i, e);
+                        listener.onError(i, cancelled);
                     }
-                } catch (ExecutionException e) {
-                    Throwable cause = e.getCause() != null ? e.getCause() : e;
-                    errors.add(cause);
-                    failCount++;
-                    if (listener != null) {
-                        listener.onError(i, cause);
+                } else {
+                    try {
+                        Object result = future.get();
+                        if (result != null) {
+                            results.add(result);
+                        }
+                        successCount++;
+                        if (listener != null) {
+                            listener.onNext(i, result);
+                        }
+                    } catch (CancellationException e) {
+                        errors.add(e);
+                        failCount++;
+                        if (listener != null) {
+                            listener.onError(i, e);
+                        }
+                    } catch (ExecutionException e) {
+                        Throwable cause = e.getCause() != null ? e.getCause() : e;
+                        errors.add(cause);
+                        failCount++;
+                        if (listener != null) {
+                            listener.onError(i, cause);
+                        }
                     }
                 }
                 if (listener != null) {
@@ -398,11 +454,23 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
         }
 
         /**
+         * 全部句柄是否已落定（供阈值轮询提前退出）。
+         */
+        private boolean allDone(List<Future<Object>> snapshot) {
+            for (Future<Object> future : snapshot) {
+                if (!future.isDone()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /**
          * 关闭内置作用域（反射调用，失败忽略）。
          */
         private void closeScopeQuietly() {
             try {
-                ReflectUtils.invokeStrict(scope, "close");
+                ReflectUtils.invokeInterfaceStrict(scopeClass, scope, "close", Object.class);
             } catch (Throwable ignored) {
                 // 收尾失败不影响业务结果
             }
@@ -476,14 +544,20 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
 
         /**
          * 按 (Joiner, Function) 精确签名查找 open 的 MethodHandle。
-         * 形参类型取接口本身（擦除后的声明签名），句柄由 ReflectUtils 的 LOOKUP 查找。
+         * 形参类型取接口本身（擦除后的声明签名），返回类型用声明的实际类型
+         * （StructuredTaskScope 接口本身，而非 Object——精确签名要求返回类型一致）。
          */
         private java.lang.invoke.MethodHandle findOpenHandle() throws Throwable {
             Class<?> joinerClass = loadNested("Joiner");
             java.lang.invoke.MethodHandle handle = ReflectUtils.findStaticMethodHandle(
-                    scopeClass, "open", Object.class, joinerClass, java.util.function.Function.class);
+                    scopeClass, "open", scopeClass, joinerClass, java.util.function.Function.class);
             if (handle == null) {
-                throw new NoSuchMethodException("未找到内置作用域 open(Joiner, Function) 签名");
+                handle = ReflectUtils.findStaticMethodHandle(scopeClass, "open", Object.class,
+                        joinerClass, java.util.function.Function.class);
+            }
+            if (handle == null) {
+                throw new NoSuchMethodException("未找到内置作用域 open(Joiner, Function) 签名"
+                        + "（已枚举：" + describeOpenMethods() + "）");
             }
             return handle;
         }
@@ -537,7 +611,8 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
                     Object subtask = args[0];
                     String stateName;
                     try {
-                        Object state = ReflectUtils.invokeStrict(subtask, "state");
+                        Class<?> subtaskClass = Class.forName("java.util.concurrent.StructuredTaskScope$Subtask");
+                        Object state = ReflectUtils.invokeInterfaceStrict(subtaskClass, subtask, "state", Object.class);
                         stateName = state == null ? "UNAVAILABLE" : state.toString();
                     } catch (Throwable e) {
                         throw new IllegalStateException("读取子任务状态失败", e);
@@ -547,16 +622,18 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
                     } else if ("FAILED".equals(stateName)) {
                         scopeOwner.failSeen.incrementAndGet();
                     }
-                    if (scopeOwner.strategy == ThreadStrategy.N_SUCCESS) {
-                        return scopeOwner.successSeen.get() >= scopeOwner.threshold;
-                    }
-                    return scopeOwner.failSeen.get() >= scopeOwner.threshold;
+                    // JDK Joiner 契约：onComplete 返回 true = 取消作用域（中断其余子任务）；
+                    // 阈值收口由契约层判定并 close 取消，故这里恒返回 false 只计数，不在 Joiner 层取消。
+                    // 这样慢任务不会被误中断成 UNAVAILABLE 假挂死，收口时机仍由 join() 轮询控制。
+                    return false;
                 }
                 if ("result".equals(methodName)) {
                     return null;
                 }
                 if ("onFork".equals(methodName)) {
-                    return true;
+                    // JDK Joiner 契约：onFork 返回 true 表示取消作用域且不启动该子任务
+                    // （默认实现返回 false 才起线程）；这里恒 false 放行，与接口默认语义一致。
+                    return false;
                 }
                 if ("toString".equals(methodName)) {
                     return "threshold-joiner";

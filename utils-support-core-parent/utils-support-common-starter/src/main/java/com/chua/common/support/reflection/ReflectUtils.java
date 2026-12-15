@@ -1723,15 +1723,61 @@ public final class ReflectUtils {
         if (iface == null || target == null || methodName == null) {
             throw new IllegalArgumentException("接口方法调用缺少接口、目标或方法名: " + methodName);
         }
-        Class<?>[] argTypes = inferArgTypes(args);
         Object[] effectiveArgs = args == null ? new Object[0] : args;
-        MethodHandle handle = findMethodHandle(iface, methodName, returnType, argTypes);
+        // 按接口上实际声明签名定位方法（返回类型/形参以接口声明为准，不依赖调用方推断）；
+        // 同名多重载时按实参可赋值性精确匹配（如 fork(Callable) vs fork(Runnable)），
+        // 避免按参数个数首命中选错重载导致 ClassCastException
+        java.lang.reflect.Method declared = null;
+        java.lang.reflect.Method fallback = null;
+        for (java.lang.reflect.Method candidate : iface.getMethods()) {
+            if (!candidate.getName().equals(methodName)
+                    || candidate.getParameterCount() != effectiveArgs.length) {
+                continue;
+            }
+            if (fallback == null) {
+                fallback = candidate;
+            }
+            boolean matches = true;
+            for (int i = 0; i < effectiveArgs.length; i++) {
+                Class<?> param = candidate.getParameterTypes()[i];
+                Object arg = effectiveArgs[i];
+                if (arg == null) {
+                    continue;
+                }
+                if (!param.isAssignableFrom(arg.getClass())) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches) {
+                declared = candidate;
+                break;
+            }
+        }
+        if (declared == null) {
+            declared = fallback;
+        }
+        if (declared == null) {
+            throw new NoSuchMethodException(iface.getName() + "." + methodName
+                    + formatTypes(inferArgTypes(effectiveArgs)));
+        }
+        MethodHandle handle = findMethodHandle(iface, methodName, declared.getReturnType(),
+                declared.getParameterTypes());
         if (handle == null) {
-            // 返回类型容错：按接口上实际声明签名再找一次
-            handle = findMethodHandle(iface, methodName, Object.class, argTypes);
+            // LOOKUP 找不到时用 privateLookupIn 取接口所在模块的句柄（不触碰实现类）
+            try {
+                handle = MethodHandles.privateLookupIn(iface, MethodHandles.lookup())
+                        .findVirtual(iface, methodName,
+                                MethodType.methodType(declared.getReturnType(), declared.getParameterTypes()));
+            } catch (Throwable ignored) {
+                handle = null;
+            }
+        }
+        if (handle == null && declared.trySetAccessible()) {
+            handle = accessLookup(iface).unreflect(declared);
         }
         if (handle == null) {
-            throw new NoSuchMethodException(iface.getName() + "." + methodName + formatTypes(argTypes));
+            throw new NoSuchMethodException("接口方法句柄不可达: " + iface.getName() + "." + methodName);
         }
         return handle.bindTo(target).invokeWithArguments(effectiveArgs);
     }

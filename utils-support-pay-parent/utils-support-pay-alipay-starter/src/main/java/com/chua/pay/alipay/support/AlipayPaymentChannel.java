@@ -187,7 +187,7 @@ public class AlipayPaymentChannel implements PaymentChannel {
         fillCommon(model, request);
         AlipayTradePrecreateResponse response = AliPayApi.tradePrecreatePayToResponse(model,
                 firstText(request.notifyUrl(), channel.notifyUrl()));
-        return new PaymentResult(response.isSuccess(), response.getTradeNo(), messageOf(response),
+        return new PaymentResult(response.isSuccess(), null, messageOf(response),
                 response.getQrCode(), "FACE_TO_FACE", null, response.getBody(), null,
                 request.amount(), response.isSuccess() ? "PAYING" : "FAILED", response.getBody());
     }
@@ -211,12 +211,11 @@ public class AlipayPaymentChannel implements PaymentChannel {
     }
 
     private AliPayApiConfig apiConfig(PaymentChannelConfig channel) {
-        AliPayApiConfig config = new AliPayApiConfig();
+        AliPayApiConfig config = AliPayApiConfig.builder().build();
         config.setAppId(requireText(channel.appId(), "支付宝应用ID不能为空"));
         config.setPrivateKey(requireText(channel.privateKey(), "支付宝应用私钥不能为空"));
         config.setAliPayPublicKey(requireText(channel.publicKey(), "支付宝应用公钥不能为空"));
         config.setCharset(channel.ext("charset", "UTF-8"));
-        config.setFormat(channel.ext("format", "json"));
         config.setSignType(channel.ext("signType", "RSA2"));
         String serverUrl = channel.ext("serverUrl", null);
         if (serverUrl != null && !serverUrl.isBlank()) {

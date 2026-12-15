@@ -204,6 +204,10 @@ public class DebeziumCdcEngine implements CdcEngine {
             props.setProperty("database.dbname", parsed.database());
             props.setProperty("database.include.list", parsed.database());
         }
+        // PG 默认走 pgoutput（PG10+ 内置插件，官方镜像自带）；decoderbufs 已不在默认镜像且需白名单
+        if ("postgresql".equals(protocol)) {
+            props.putIfAbsent("plugin.name", "pgoutput");
+        }
         String listen = (parsed.database() == null || parsed.database().isBlank()
                 ? protocol : parsed.database()) + "-cdc";
         // Debezium 3.x 的 topic.prefix 为必填项，缺失时引擎启动即以配置无效终止（running 假象之外的真因）

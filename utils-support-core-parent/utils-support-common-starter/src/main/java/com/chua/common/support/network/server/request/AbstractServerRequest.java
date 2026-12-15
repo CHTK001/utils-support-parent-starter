@@ -106,7 +106,8 @@ public abstract class AbstractServerRequest implements ServerRequest {
      */
     @Override
     public String getBodyString() {
-        return new String(getBody(), StandardCharsets.UTF_8);
+        byte[] bytes = getBody();
+        return bytes.length == 0 ? "" : new String(bytes, StandardCharsets.UTF_8);
     }
 
     /**

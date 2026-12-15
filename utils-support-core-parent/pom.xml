@@ -25,7 +25,6 @@
         <module>utils-support-filesystem-starter</module>
         <module>utils-support-maven-starter</module>
         <module>utils-support-support-starter</module>
-        <module>utils-support-affinity-starter</module>
     </modules>
     <properties>
         <maven.jar.plugin.version>3.5.1</maven.jar.plugin.version>

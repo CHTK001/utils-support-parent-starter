@@ -26,15 +26,17 @@
 | com.chua.common.support.network.annotations.ListenerParser | mqtt | com.chua.mqtt.support.parser.MqttListenerParser | utils-support-mqtt-starter | 支持 | META-INF/extensions/com.chua.common.support.network.annotations.ListenerParser 索引登记；本模块源码含实现类 |
 | com.chua.common.support.network.server.Server | mqtt | com.chua.mqtt.support.server.MqttServer | utils-support-mqtt-starter | 支持 | META-INF/extensions/com.chua.common.support.network.server.Server 索引登记；本模块源码含实现类 |
 | com.chua.datalake.support.spi.collection.PassiveCollector | mqtt-v5 | com.chua.mqtt.support.collector.MqttV5PassiveCollector | utils-support-mqtt-starter | 支持 | META-INF/extensions/com.chua.datalake.support.spi.collection.PassiveCollector 索引登记；本模块源码含实现类 |
+| com.chua.common.support.task.idempotent.IdempotentProvider | mqtt | com.chua.mqtt.support.idempotent.MqttIdempotentProvider | utils-support-mqtt-starter | 支持 | 索引登记 + 本模块源码；retained 抢占语义编译通过；真 broker 未实测（无镜像），进程内串行不冒充跨进程 CAS |
 
 ## 4. 任务：已完成
 
+- ~~MqttIdempotentProvider（retained 幂等抢占）~~（2026-12-15，证据：本模块 `mvn -o compile` EXIT=0；SPI 索引登记 `mqtt=`；真实 broker 链路未实测——200.200 无 mosquitto 镜像且拉取失败（内网无外网），门户用例以 `kit.mqtt.broker` 系统属性门控就绪；原子性边界已在类注释声明：进程内串行、跨实例不严格，不冒充 CAS）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~依赖瘦身：PassiveCollector 契约 optional→provided~~（2026-12-14，证据：全仓 optional-audit 只剩 account→email 正式 optional；`mvn -o -llr clean compile` EXIT=0）
 
 ## 5. 任务：进行中
 
-- 暂无
+
 
 ## 6. 任务：未完成
 

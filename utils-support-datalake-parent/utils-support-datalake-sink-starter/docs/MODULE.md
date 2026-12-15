@@ -67,7 +67,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：EngineActiveCollector、HttpActiveCollector、ScriptActiveCollector、TcpActiveCollector、UdpActiveCollector、RowParser（Json/Text/Script 三实现）、AbstractPollingCollector（统一解析注入）
+- 关键类/入口：EngineActiveCollector、HttpActiveCollector、ScriptActiveCollector、TcpActiveCollector、UdpActiveCollector、KcpActiveCollector、EipActiveCollector、RowParser（Json/Text/Script/Eip 四实现）、AbstractPollingCollector（统一解析注入）
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 1 个内部模块。解析归解析层（RowParser），采集器只搬运：TCP 按行 `parseLines`、UDP/HTTP 整包 `parseWhole`；配置键 `parser` 缺省现行行为、`parserScript/parserEngine/parserMode` 三键走脚本、配了 `parserScript` 优先于具名解析器。脚本执行归 ScriptProvider（ScriptFlow）、源码造对象归 ScriptMarker，bean 认 Supplier/Callable/collect|fetch|poll|rows|parse 与闭包 call。
 - 易踩坑：Groovy 脚本入参是展开的绑定变量（Map 键逐个暴露为变量）加 `context` 整表，脚本里裸写 `input.xxx` 必报 No such property，须用展开键或 `context.xxx`；内联闭包源码不能被当文件路径读（源码读取须容忍非法路径字符）；引擎是可选装配，未装配时脚本测试按守门跳过标未实测，不得把 skipped 当通过。
-- 最近一次大任务结论：2026-12-14 行解析收口三家 + 脚本两模式落地（证据：`DefaultCollectorsPortalTest`/`ScriptParserPortalTest` 合跑 15 项全过；此前 2026-12-14 批量扫描填充 §1/§2/§3/§7）。
+- 最近一次大任务结论：2026-12-15 KCP/EIP 主动采集器与自带解析器落地（`KcpActiveCollector`/`EipActiveCollector`/`EipRowParser`，`DefaultCollectorsPortalTest` 回环通过，18196 SPI 目录已列 KCP/EIP）；此前行解析收口三家 + 脚本两模式（2026-12-14，合跑 15 项全过）。

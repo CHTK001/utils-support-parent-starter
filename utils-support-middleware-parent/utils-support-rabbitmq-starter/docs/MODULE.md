@@ -20,14 +20,16 @@
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
 | com.chua.common.support.concurrent.dispatcher.DispatcherProvider | rabbitmq | com.chua.rabbitmq.support.dispatcher.RabbitmqDispatcherProvider | utils-support-rabbitmq-starter | 支持 | META-INF/extensions/com.chua.common.support.concurrent.dispatcher.DispatcherProvider 索引登记；本模块源码含实现类 |
+| com.chua.common.support.task.idempotent.IdempotentProvider | rabbitmq | com.chua.rabbitmq.support.idempotent.RabbitmqIdempotentProvider | utils-support-rabbitmq-starter | 支持 | 索引登记 + 本模块源码；quorum 队列抢占语义编译通过；真 broker 未实测（无镜像） |
 
 ## 4. 任务：已完成
 
+- ~~RabbitmqIdempotentProvider（quorum 队列幂等抢占）~~（2026-12-15，证据：本模块 `mvn -o compile` EXIT=0；SPI 索引登记 `rabbitmq=`；真实 broker 链路未实测——200.200 无 rabbitmq 镜像且拉取失败（内网无外网），门户用例以 `kit.rabbitmq.host/port` 系统属性门控就绪；原子性边界已在类注释声明：进程内锁串行探测窗口、跨连接不冒充 CAS）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中
 
-- 暂无
+
 
 ## 6. 任务：未完成
 

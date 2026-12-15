@@ -1,5 +1,6 @@
 package com.chua.payment.spi;
 
+import com.chua.payment.spi.QrCodeResult;
 import com.chua.payment.spi.request.OrderCreateRequest;
 import com.chua.payment.spi.request.PaymentRequest;
 import com.chua.payment.spi.request.RefundRequest;
@@ -34,6 +35,17 @@ public interface PaymentChannel {
      */
     default OrderCreateResult createOrder(PaymentChannelConfig channel, OrderCreateRequest request) {
         return new OrderCreateResult(true, request.orderNo(), null, null);
+    }
+
+    /**
+     * 为待支付订单生成扫码内容（统一入口，钱包与第三方支付同契约）。
+     *
+     * @param channel 通道配置
+     * @param request 支付请求
+     * @return 二维码结果
+     */
+    default QrCodeResult qrcode(PaymentChannelConfig channel, PaymentRequest request) {
+        throw new UnsupportedOperationException("该通道不支持扫码支付");
     }
 
     /**

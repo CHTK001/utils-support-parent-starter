@@ -1316,7 +1316,10 @@ public class NioServerRequest implements ServerRequest {
         return EMPTY_BODY;
     }
     @Override public ByteBuffer getBodyView() { return bodyView; }
-    @Override public String getBodyString() { return new String(getBody(), resolveCharset()); }
+    @Override public String getBodyString() {
+        byte[] bytes = getBody();
+        return bytes.length == 0 ? "" : new String(bytes, resolveCharset());
+    }
     @Override public InputStream getInputStream() { return new ByteArrayInputStream(getBody()); }
     /** 远端地址缓存：地址与连接一一绑定且连接生命周期内不变，首次解析后复用 */
     private String remoteAddressCache;
@@ -1451,7 +1454,7 @@ public class NioServerRequest implements ServerRequest {
         }
         String ct = getContentType();
         List<FormFile> resolved;
-        if (ct == null || !ct.toLowerCase().startsWith("multipart/form-data")) {
+        if (ct == null || !startsWithIgnoreCase(ct, "multipart/form-data")) {
             resolved = Collections.emptyList();
         } else {
             MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
@@ -1466,8 +1469,35 @@ public class NioServerRequest implements ServerRequest {
      * @param value 字符串
      * @return 返回值
     */
+    /**
+     * ASCII 大小写不敏感前缀判定（零分配；与 {@code s.toLowerCase().startsWith(prefix)} 等价，prefix 须为小写 ASCII）。
+     */
+    private static boolean startsWithIgnoreCase(String s, String prefixLower) {
+        if (s == null || prefixLower == null || prefixLower.length() > s.length()) {
+            return false;
+        }
+        for (int i = 0; i < prefixLower.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= 'A' && c <= 'Z') {
+                c = (char) (c + 32);
+            }
+            if (c != prefixLower.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private String decode(String value) {
-        return URLDecoder.decode(value, defaultCharset);
+        // 无转义直通：查询/表单键值绝大多数无 '%' 与 '+'，省一次 URLDecoder 全量扫描与分配；
+        // 含转义字符才走解码，非法转义仍由 URLDecoder 抛错并由调用方按原语义处理
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '%' || c == '+') {
+                return URLDecoder.decode(value, defaultCharset);
+            }
+        }
+        return value;
     }
     /**
      * ASCII 大小写不敏感子串包含（零分配；语义与 {@code s.toLowerCase().contains(token)} 一致，

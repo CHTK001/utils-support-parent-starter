@@ -12,8 +12,8 @@ package com.chua.common.support.concurrent.threadflow;
  * 因此不需要传 {@code Thread} 引用，绑核与解绑都在同一个线程上成对出现。
  * 平台线程之外的虚拟线程禁止调用本接口（虚拟线程不独占载体线程，绑核无意义）。</p>
  *
- * <p>契约实现在独立模块 {@code utils-support-affinity-starter}（FFM 调用系统库），
- * 别名 {@code ffm}；未引入该模块时 {@code ServiceProvider} 取不到实现，
+ * <p>契约实现在独立模块 {@code utils-support-affinity-starter}（extra-parent，OpenHFT affinity/JNA），
+ * 别名 {@code openhft}；未引入该模块时 {@code ServiceProvider} 取不到实现，
  * {@link ThreadFlow} 按「不绑核」降级，任务照常执行，不抛错、不打断。</p>
  *
  * <p>失败语义：实现方在系统调用失败（权限不足、CPU 编号越界、平台不支持）时

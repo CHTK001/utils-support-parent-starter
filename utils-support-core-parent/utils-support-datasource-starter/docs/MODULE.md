@@ -31,7 +31,7 @@
 | 达梦 DM8（核心方言 DmDialect + 任意 JdbcEngine 子类） | 支持 | 核心包 `DmDialect`/`dm.env` + Dialect 索引 `dm`（既有）；达梦只是 JDBC 方言差异，不建独立引擎模块；DmJdbcDriver 由部署侧提供，真实 DM8 库未测 |
 | Valkey（Redis 协议薄子类：Engine + KvEngine/Client） | 支持 | `utils-support-valkey-starter`（ValkeyEngine/ValkeyClient extends Redis 同源实现 + 双 SPI 登记）；`ValkeyPortalTest` 3/3 + `ValkeyRealProbeTest` 3/3（200.200 valkey:8 真实同步/响应式/Engine 读写），验后容器已删（2026-12-14） |
 | 全仓引擎 SQL 能力电池 | 支持 | `src/acceptance/harness` 已复跑阶段 1/2/4/6/7/8/9/10/11/12/13/14/15/17/18/19/20/21 + 3/5（远端代验后源码还原）；阶段 16/22/23/24 需外部实例未跑 |
-| CDC（CdcEngine 契约 + 支持能力位） | 支持 | common `engine.cdc`（CdcEngine/Capability/Event/Handler）+ `Engine.supportsCdc()/cdcEngine()`；`CdcCapabilityPortalTest` 4/4；Debezium 三协议实现（debezium-starter）、Redis/Valkey 键空间实现（redis/valkey-starter）均编译通过；真实订阅未跑（需 binlog/notify 开启的实例） |
+| CDC（CdcEngine 契约 + 支持能力位） | 支持 | common `engine.cdc`（CdcEngine/Capability/Event/Handler）+ `Engine.supportsCdc()/cdcEngine()`；`CdcCapabilityPortalTest` 4/4；Debezium 三协议实现（debezium-starter）、Redis/Valkey 键空间实现（redis/valkey-starter）均编译通过；MariaDB binlog 与 Redis 键空间真实订阅均 PASS（2026-12-15；`topic.prefix` 缺失与 `__keyevent` 频道单冒号解析越界两缺陷已修） |
 
 ## 3. SPI 支持矩阵
 
@@ -67,14 +67,18 @@
 - ~~文件表多格式实测（8082 宿主侧）~~（2026-12-14，证据：8082 补 excel/dbf starter + javadbf 后六格式经五端点全通，id 90–95 均已删回读，`03-数据中心\文件表生产级验收\` 下 `formats-8082-output.txt` 与主报告格式矩阵；8848 后半程仍在前端包 §5）
 - ~~P3C 逐文件深度审查修复 FileKvEngineTest 经典池工厂~~（2026-12-14，证据：`Executors.newFixedThreadPool(threads)` 改显式 `ThreadPoolExecutor(threads, threads, LinkedBlockingQueue)`，8 线程并发递增断言不变；编码 BOM=0/UTF8=OK/FFFD=0；单文件影子编译 `javac` EXIT=0、class 7985 字节已产出，整模块 `mvn test-compile` 的 test-classes class 仍为旧时间，未冒充 EXIT=0）
 - ~~harness 阶段 3/5 外部依赖补齐复跑~~（2026-12-15，证据：200.200 MariaDB 3306+Redis 6379 临时容器地址代验，`EngineSeriesKv`/`EngineGaps` 均 `ACCEPTANCE_RESULT=PASS`（阶段五 39/39），harness 地址源码已还原、容器已删；8082 三次 000，管理台页面级复验顺延）
+- ~~CDC 真实订阅复验~~（2026-12-15，证据：200.200 开 binlog MariaDB 11（3309）上 `DebeziumCdcEngine` 探针 available=true（三项全过）+ 订阅 INSERT/UPDATE/DELETE 三事件到达、`CDC_LIVE_PASS`、位点推进；根因 `topic.prefix` 缺失已在 `DebeziumCdcEngine.subscribe` 补齐）
+- ~~Redis 键空间 CDC 订阅复验~~（2026-12-15，证据：200.200 临时 Redis（notify=KEA，6382）上 `RedisCdcEngine` 探针 available=true + 订阅 INSERT/DELETE 到达、`REDIS_CDC_LIVE_PASS`；根因频道名实为 `__keyevent@0__:set` 单冒号分隔、按 `__` 切分越界打死订阅线程已修（事件名按最后 `:`、库名取 `@` 后首个 `:` 区间））
 
 ## 5. 任务：进行中
 
 
 
 - MySQL 官方例子全 Engine 实测（管理台复验，2026-12-14 开始；范围：8082/8848 管理台对 employees 示例库的复验；本地基类探针 44/44 与子类实测已落，管理台复验仍未实测）
-- CDC 真实订阅复验（2026-12-15 开始；范围：200.200 开 binlog MariaDB 上 DebeziumCdcEngine 探针+订阅、Redis 键空间探针；无条件时如实 SKIP）
+- 暂无
 - 本地子类补测（2026-12-15 开始；范围：parquet/rocksdb/http 三个本地可跑子类的 employees 对象门户真实读写；其余外部实例别名维持 SKIP 口径）
+- PostgreSQL CDC 订阅复验（2026-12-15 开始；范围：200.200 临时 PG 开 wal_level=logical 后 DebeziumCdcEngine 探针+订阅三事件；验后删容器）
+- 暂无
 
 ## 6. 任务：未完成
 

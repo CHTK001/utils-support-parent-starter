@@ -12,7 +12,7 @@ import lombok.extern.slf4j.Slf4j;
  * （允许空格）。未配置、为空、全部非法（负数 / 非数字）时返回空集，表示不绑核。</p>
  *
  * <p>本实现只做纯解析，不调任何系统调用；真正的绑核动作在
- * {@code utils-support-affinity-starter} 的 FFM 实现里。</p>
+ * {@code utils-support-affinity-starter}（extra-parent）的 OpenHFT 实现里。</p>
  *
  * @author CH
  * @since 4.0.0.51

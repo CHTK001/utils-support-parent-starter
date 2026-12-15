@@ -1,8 +1,8 @@
-模块：utils-support-affinity-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-core-parent/utils-support-affinity-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：utils-support-affinity-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-extra-parent/utils-support-affinity-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
-- 一句话定位：CPU 亲和绑定实现：`ThreadAffinityProvider` SPI 的三方 OpenHFT affinity（JNA 跨平台）实现，供 `ThreadFlow` 在任务帧内绑核（本模块，utils-support-parent-starter/utils-support-core-parent/utils-support-affinity-starter）
+- 一句话定位：CPU 亲和绑定实现：`ThreadAffinityProvider` SPI 的三方 OpenHFT affinity（JNA 跨平台）实现，供 `ThreadFlow` 在任务帧内绑核（本模块，utils-support-parent-starter/utils-support-extra-parent/utils-support-affinity-starter；2026-12-15 自 core-parent 迁入）
 - 依赖方向：上游（本模块依赖）`utils-support-common-starter`（契约 `ThreadAffinityProvider` / `CpuAffinityProvider`、`ServiceProvider`）、`net.openhft:affinity`（2026.2，JNA/JNA-platform 由其传递）、`slf4j-api`；下游（依赖本模块）无（宿主按需引入，未引入时 `ThreadFlow` 降级不绑核）
 - 边界：归属本模块——契约适配（编号归一化、bind 前保存掩码、unbind 恢复）、三方可用性探测；不归属——跨平台系统调用本身（下沉 `net.openhft:affinity`，本模块不自写 FFM/JNI）、「绑哪些核」的配置解析（归 common 的 `CpuAffinityProvider` SPI）、线程池创建与任务编排（归 common `ThreadFlow`）
 - 装配入口：SPI 索引 `META-INF/extensions/com.chua.common.support.concurrent.threadflow.ThreadAffinityProvider`（别名 `openhft`）；无 Spring 装配（纯 utils 模块）
@@ -29,6 +29,7 @@
 
 - ~~新增 Affinity 模块与亲和实现~~（2026-12-15，证据：`mvn -o compile` BUILD SUCCESS；门户测试 4 run / 0 fail / 0 error / 0 skipped，@Test 4 一致；探针 `temp/affinity-probe/Probe.java` 14/14（Windows 本机 `affinity.available=true`、`bindCurrent(0)=true`、`unbindCurrent=true`）；十一文件 BOM=0 / U+FFFD=0）
 - ~~跨平台下沉三方：Affinity 实现由 FFM 自写改为 OpenHFT affinity（JNA），删 FFM 类与测试，根 POM dependencyManagement 单源登记 2026.2~~（2026-12-15，证据：`mvn -o clean test` BUILD SUCCESS（`OpenHftThreadAffinityPortalTest` 4/4）；探针 14/14 复跑 provider=`OpenHftThreadAffinityProvider` 全过；三方探针 `OpenHftProbe` worker 绑核回读 `{0}`、主线程掩码不变；四文件 BOM=0 / U+FFFD=0）
+- ~~模块自 core-parent 迁入 extra-parent（坐标不变，父 POM 改 extra-parent，core-parent 登记删除）~~（2026-12-15，证据：新路径 `mvn -o clean test` BUILD SUCCESS（`OpenHftThreadAffinityPortalTest` 4/4）；源码五文件全在新路径（实现类 6874B、索引、测试、pom、MODULE.md））
 
 ## 5. 任务：进行中
 

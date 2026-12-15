@@ -346,7 +346,8 @@ public class HttpServerRequest implements ServerRequest {
      */
     @Override
     public String getBodyString() {
-        return new String(getBody(), resolveCharset());
+        byte[] bytes = getBody();
+        return bytes.length == 0 ? "" : new String(bytes, resolveCharset());
     }
 
     /**
@@ -468,7 +469,7 @@ public class HttpServerRequest implements ServerRequest {
         }
         String ct = getContentType();
         List<FormFile> resolved;
-        if (ct == null || !ct.toLowerCase().startsWith("multipart/form-data")) {
+        if (ct == null || !startsWithIgnoreCase(ct, "multipart/form-data")) {
             resolved = Collections.emptyList();
         } else {
             MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
@@ -476,6 +477,25 @@ public class HttpServerRequest implements ServerRequest {
         }
         filesCache = resolved;
         return resolved;
+    }
+
+    /**
+     * ASCII 大小写不敏感前缀判定（零分配；与 {@code s.toLowerCase().startsWith(prefix)} 等价，prefix 须为小写 ASCII）。
+     */
+    static boolean startsWithIgnoreCase(String s, String prefixLower) {
+        if (s == null || prefixLower == null || prefixLower.length() > s.length()) {
+            return false;
+        }
+        for (int i = 0; i < prefixLower.length(); i++) {
+            char c = s.charAt(i);
+            if (c >= 'A' && c <= 'Z') {
+                c = (char) (c + 32);
+            }
+            if (c != prefixLower.charAt(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

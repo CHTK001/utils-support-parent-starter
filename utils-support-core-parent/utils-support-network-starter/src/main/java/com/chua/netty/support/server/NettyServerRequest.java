@@ -216,7 +216,8 @@ final class NettyServerRequest implements ServerRequest {
 
     @Override
     public String getBodyString() {
-        return new String(getBody(), charset);
+        byte[] bytes = getBody();
+        return bytes.length == 0 ? "" : new String(bytes, charset);
     }
 
     @Override
