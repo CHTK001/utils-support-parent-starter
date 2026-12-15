@@ -1,4 +1,4 @@
-模块：utils-support-lucene-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datasource-parent/utils-support-lucene-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-lucene-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datasource-parent/utils-support-lucene-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -23,12 +23,13 @@
 
 ## 4. 任务：已完成
 
+- ~~Lucene 无提交索引删除/更新缺口 + 查询列名归一~~（2026-12-15，证据：新增 `hasCommittedIndex`——无 `segments*` 的目录在 `search/searchPage/executeNewQuery/searchDocuments` 返回空而非抛 `IndexNotFoundException`；新增 `resolveIndexField`/`toCamelCase` 把 wrapper 生成的下划线列名（`emp_no`）映射回索引驼峰字段名（`empNo`）。修复前删除恒 `del=0`，修复后 `del=1`、剩 4 行、索引侧 `Bezalel` 检索归零；子类探针 `pass=43 fail=0`；模块 `mvn -o compile` EXIT=0；证据 `D:\ch\验收报告\03-数据中心\文件表生产级验收\lucene-delete-output.txt` 与 `LuceneDeleteProbe.java`）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~P3C 逐文件深度审查修复 EntityDocumentConverter 裸构造器实例化~~（2026-12-14，证据：b764d47bf 已入仓，`ReflectUtils.newInstance(ctor, args)` 保留受检异常语义；待模块编译输出回填）
 
 ## 5. 任务：进行中
 
-- Lucene 无提交索引删除/更新缺口修复（2026-12-15 开始；范围：`searchDocuments` 在内存目录无 `segments*` 时返回空，不再抛 `IndexNotFoundException`，删除/更新无命中返回 0；证据回写本节与 datasource §4）
+- 暂无
 
 ## 6. 任务：未完成
 
@@ -38,5 +39,5 @@
 
 - 关键类/入口：LuceneEngine
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 3 个内部模块
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 易踩坑：① 索引字段名是 Java 驼峰（`empNo`），wrapper 的 `where` 是下划线列名（`emp_no`），必须经 `resolveIndexField` 归一，否则精确/范围查询查无命中（删/改静默 0 行），而对象查询先走内存缓存看不出问题；② 内存/新建目录无 `segments*` 时 `DirectoryReader.open` 抛 `IndexNotFoundException`，读/删/改都要按「无段=无数据/无命中」处理；③ `insert` 只进内存缓存不建索引，验删除前必须先 `index()`；④ `search(Class,String)` 依赖写入侧把可检索文本拼进 `CONTENT`，否则全文检索恒 0 条。
+- 最近一次大任务结论：2026-12-15 修复 Lucene 删除/更新两处真缺陷（无提交索引开目录抛异常 → 返回空；下划线列名 vs 驼峰索引字段 → `resolveIndexField` 归一），删除 `del=1` 且索引侧关键词归零、子类探针 `pass=43 fail=0`，模块 `mvn -o compile` EXIT=0。

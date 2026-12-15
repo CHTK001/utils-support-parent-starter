@@ -45,6 +45,11 @@ public class SshCommandRequest implements ServerRequest {
     private Map<String, Object> attributes;
 
     /**
+     * 命令行字节缓存（getBody/getContentLength 共用，避免每次编码一份新 byte[]）
+     */
+    private volatile byte[] commandBytes;
+
+    /**
      * 构造 SSH 命令请求。
      * <p>先按空白符切分令牌，再通过 {@link CommandLine} 解析。
      * 第一个位置参数作为命令名，其余位置参数作为命令参数。</p>
@@ -182,7 +187,7 @@ public class SshCommandRequest implements ServerRequest {
     */
     @Override
     public long getContentLength() {
-        return commandLine.length();
+        return commandBytes().length;
     }
 
     /**
@@ -190,7 +195,16 @@ public class SshCommandRequest implements ServerRequest {
     */
     @Override
     public byte[] getBody() {
-        return commandLine.getBytes(StandardCharsets.UTF_8);
+        return commandBytes();
+    }
+
+    private byte[] commandBytes() {
+        byte[] cached = commandBytes;
+        if (cached == null) {
+            cached = commandLine.getBytes(StandardCharsets.UTF_8);
+            commandBytes = cached;
+        }
+        return cached;
     }
 
     /**

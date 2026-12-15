@@ -71,6 +71,7 @@
 - ~~Redis 键空间 CDC 订阅复验~~（2026-12-15，证据：200.200 临时 Redis（notify=KEA，6382）上 `RedisCdcEngine` 探针 available=true + 订阅 INSERT/DELETE 到达、`REDIS_CDC_LIVE_PASS`；根因频道名实为 `__keyevent@0__:set` 单冒号分隔、按 `__` 切分越界打死订阅线程已修（事件名按最后 `:`、库名取 `@` 后首个 `:` 区间））
 
 - ~~本地子类补测（parquet/rocksdb/http）~~（2026-12-15，证据：`EmployeesLocalSubclassProbe` 三段首跑 `pass=5 fail=1`（parquet 依赖缺失）+ parquet 单段补齐 classpath 后 `pass=4 fail=0`，合计 parquet 4/4、rocksdb 3/3、http 2/2 全过；parquet 需 parquet 1.18.1 家族+hadoop 家族+jts+`log4j-1.2.17`，rocksdb 播种名须与实体表名一致；证据 `employees-local-output.txt`/`employees-parquet-output.txt` 与主报告子类节）
+- ~~Lucene 子类无提交索引删除与列名归一修复~~（2026-12-15，证据：`LuceneEngine.hasCommittedIndex` 让无 `segments*` 的目录在读/删/改路径返回空而非抛 `IndexNotFoundException`；`resolveIndexField` 把 wrapper 的下划线列名（`emp_no`）映射回索引驼峰字段名（`empNo`），修前 `del=0`、修后 `del=1` 且剩 4 行、索引侧关键词归零；子类探针复跑 `pass=43 fail=0`；证据 `lucene-delete-output.txt`/`LuceneDeleteProbe.java` 与主报告子类节）
 
 ## 5. 任务：进行中
 
@@ -82,7 +83,6 @@
 ## 6. 任务：未完成
 
 - 功能矩阵与 SPI 矩阵待随全仓引擎电池复跑逐行更新依据（原因：`src/acceptance/harness` 历史探针本次未复跑；前置：各数据库 starter 编译与外部服务可用性）
-- Lucene 子类无提交索引删除缺口（原因：内存目录无 `segments*` 时删除直接打开索引抛 `IndexNotFoundException`，读路径已通；前置：该子类实现在删除前判空/提交语义后复测）
 - Tablesaw 子类门户对齐（原因：其真实门户为 `store/load` + `query(Class)`，通用 `insert` 抛 `UnsupportedOperationException`；前置：子类探针按其门户口径复测，不强套通用对象面）
 - ShardingSphere 复合分库分表（MOD/INTERVAL 多库）运行时验收待 spring 层模块覆盖（原因：归 `spring-support-datasource-starter` 运行时管理，非本模块契约）
 
@@ -92,5 +92,6 @@
 - 当前有效口径：命名执行器必须传数据源名，否则走默认；分表未注册规则退化单表；缺分片列整批拒绝不猜片；`supportsSharding()` 仅 JdbcEngine 为 true，未实现引擎 `registerShardRule` 抛 `UnsupportedOperationException`。
 - 易踩坑：根 reactor 若子模块 pom 缺失整仓构建失败，单模块须用 `-f <模块>/pom.xml` 且 `-D` 参数加引号（PowerShell 拆词）；H2 未加引号标识符折叠大写，物理表名与数值后缀（`n1`）比对须大小写不敏感；数值负片号编码为 `n+绝对值`（`num_event_n1`），裸 `_-1` 不是合法标识符。
 - 最近一次大任务结论：分表（DAY/MONTH/HOUR/NUMBER）与多数据源（命名隔离、默认切换、分表跨库隔离）门户验收 7/7 全过（2026-12-14，本机 H2 内存库）；真实库复验 MariaDB 11（200.200 Docker 3307/3308）2/2 + 并发 200 行、PostgreSQL 16（5432/5433）2/2、Redis 7 PING 通、SQLite 双文件库 2/2（2026-12-14，容器/文件验后已删）。修复两真缺陷：① 数值负片号拼名 `logic_-1` 被 `SqlName.check` 拒绝 → `ShardRule.numberSuffix` 编码为 `n1` 并双向解析、区间枚举与已存扫描同步；② `AbstractEngine.registerShardRule` 未判能力位，未实现分表的引擎登记后静默走单表 → 加 `supportsSharding` 闸门显式拒绝。200.200 的 MySQL 8.0 镜像因 `CPU does not support x86-64-v2` 不可运行，真实 MySQL 8.0 仍未测。
-- 全 Engine 子类实测补充（2026-12-15）：经 `Engine.create(alias)` 取真实子类的本地可跑项中，memory/nitrite 对象面 5/5、h2/sqlite/duckdb 子类 SQL 面各 7/7、parquet `store` 落盘读回 4/4、rocksdb 3/3、http SQL 往返 2/2、tablesaw `store` 读路径 3/3、lucene 读路径 4/4（无提交索引删除仍失败，已登记 §6）；外部实例 16 别名维持 SKIP，管理台 employees 页面级复验仍未实测。
+- 全 Engine 子类实测补充（2026-12-15）：经 `Engine.create(alias)` 取真实子类的本地可跑项中，memory/nitrite 对象面 5/5、h2/sqlite/duckdb 子类 SQL 面各 7/7、parquet `store` 落盘读回 4/4、rocksdb 3/3、http SQL 往返 2/2、tablesaw `store` 读路径 3/3、lucene 5/5（含删除；已修“无提交索引开目录抛异常”与“下划线列名 vs 驼峰索引字段”两处真缺陷）；外部实例 16 别名维持 SKIP，管理台 employees 页面级复验仍未实测。
+- Lucene 子类两处修复口径（2026-12-15，易踩）：① 索引写入用实体 Java 字段名（`empNo`），而 wrapper 的 `where` 是下划线列名（`emp_no`），不归一时精确/范围查询恒查无命中而**读门户因先走内存缓存看不出问题**——判定删/改是否真生效必须看索引层（关键词检索归零）而不是只看对象查询行数；② `DirectoryReader.open` 在内存目录无 `segments*` 时直接抛 `IndexNotFoundException`，读/删/改三处都要按“无段即无数据/无命中”处理，不能当异常暴露。
 - MySQL 官方例子全 Engine 实测（2026-12-14）：官方 employees 最小子集（departments/employees/titles）为统一数据集，memory 对象门户 5/5、file 只读 4/4、h2/sqlite/duckdb JDBC 各 7/7、MariaDB 11（200.200 Docker 3307）7/7、PostgreSQL 16（200.200 Docker 5432）7/7，共 44/44（证据 `D:\ch\验收报告\03-数据中心\文件表生产级验收\employees-full-output.txt`）；分表按日计数断言须在干净库跑，旧库残留行会假红（实测二次运行 42/44）；MySQL 8.0 镜像仍因 CPU 指令集不可运行，真实库以 MariaDB 11 走 MySQL 协议替代、PostgreSQL 16 另行真实验证；8082/8848 管理台复验未实测（后端间歇不可达）。

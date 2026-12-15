@@ -45,17 +45,37 @@ class RedisCommandHandlerTest {
     }
 
     private static Jedis connect() {
-        Jedis jedis = new Jedis(host(), port(), 3000);
-        if (!password().isBlank()) {
-            jedis.auth(password());
+        Jedis jedis = null;
+        try {
+            // Jedis 构造即建连（不是懒连接），异常发生在 ping 之前，必须整体保护
+            jedis = new Jedis(host(), port(), 3000);
+            if (!password().isBlank()) {
+                jedis.auth(password());
+            }
+            String pong = jedis.ping();
+            if (!"PONG".equals(pong)) {
+                closeQuietly(jedis);
+                Assumptions.assumeTrue(false, "Redis 未就绪（PING=" + pong + "），本类跳过");
+            }
+            return jedis;
+        } catch (org.opentest4j.TestAbortedException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            closeQuietly(jedis);
+            Assumptions.assumeTrue(false, "Redis 不可达（" + e.getClass().getSimpleName() + ": " + e.getMessage() + "），本类跳过");
+            return null;
+        }
+    }
+
+    private static void closeQuietly(Jedis jedis) {
+        if (jedis == null) {
+            return;
         }
         try {
-            String pong = jedis.ping();
-            Assumptions.assumeTrue("PONG".equals(pong), "Redis 未就绪（PING=" + pong + "），本类跳过");
-        } catch (RuntimeException e) {
-            Assumptions.assumeTrue(false, "Redis 不可达（" + e.getClass().getSimpleName() + ": " + e.getMessage() + "），本类跳过");
+            jedis.close();
+        } catch (RuntimeException ignored) {
+            // 建连失败的连接关闭本身可能再抛，忽略
         }
-        return jedis;
     }
 
     private static String uniqueKey(Jedis jedis) {

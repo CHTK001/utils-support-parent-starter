@@ -40,6 +40,45 @@ class IdempotentProviderTest {
     }
 
     @Test
+    void lockProviderNameYieldsRealLockMode() {
+        IdempotentProvider provider = ServiceProvider.of(IdempotentProvider.class).getExtension("lock");
+        assertNotNull(provider, "lock 提供者必须已注册");
+        // 按名选 lock 必须真是锁模式；此前索引指向未配置锁的 Default 实例，getType() 会是 memory
+        assertEquals("lock", provider.getType(), "lock 名称必须解析为锁模式，不得静默退化为 memory");
+    }
+
+    @Test
+    void lockProviderSerializesConcurrentSameKey() throws Exception {
+        IdempotentFlow flow = flow("lock");
+        AtomicInteger executions = new AtomicInteger();
+        int threads = 8;
+        java.util.concurrent.ExecutorService pool = new java.util.concurrent.ThreadPoolExecutor(threads, threads,
+                0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>());
+        java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(threads);
+        java.util.List<java.util.concurrent.Future<String>> futures = new java.util.ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            futures.add(pool.submit(() -> {
+                ready.countDown();
+                ready.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return flow.execute("same", () -> {
+                    executions.incrementAndGet();
+                    return "RAN";
+                });
+            }));
+        }
+        int ran = 0;
+        for (java.util.concurrent.Future<String> f : futures) {
+            if ("RAN".equals(f.get(30, java.util.concurrent.TimeUnit.SECONDS))) {
+                ran++;
+            }
+        }
+        pool.shutdown();
+        assertEquals(1, ran, "锁模式并发同键必须恰一者执行，实际 " + ran);
+        assertEquals(1, executions.get());
+    }
+
+    @Test
     void memoryProviderPreventsReplay() {
         IdempotentFlow flow = flow("memory");
         AtomicInteger calls = new AtomicInteger();

@@ -53,6 +53,7 @@
 ## 4. 任务：已完成
 
 - ~~RedisClient 补 KvEngine CAS（Lua 经结构化 evalScript）及真实链路验证~~（2026-12-15，证据：`evalScript` 走 Lettuce `conn.eval` 结构化调用不经空格切分，与 spring 侧 `RedisKvEngine` 同脚本；`RedisClientCasTest` 2/2 真跑过（200.200 Docker redis:7-alpine 16380，系统属性 `kit.redis.url` 门控，Tests run: 2 全过，BUILD SUCCESS，日志 `temp/kv-round3-probe/redis-run.log`；探针容器已删回 0 残留）；顺带补模块 pom 的 junit-jupiter(test) 声明——此前本模块测试类靠残留 classpath 编译、整模块 testCompile 实际缺 JUnit）
+- ~~修 `RedisCommandHandlerTest` 无 Redis 时误报 ERROR~~（2026-12-15，证据：Jedis 构造即建连，原实现把 `new Jedis(...)` 放在 try 之外，连接失败在 assumption 之前抛出→整模块红（8 run / 2 errors）；改为构造也在保护内 + `TestAbortedException` 直通、失败时 closeQuietly。无 Redis：8 run / 0 fail / 0 error / 3 skipped BUILD SUCCESS；带 200.200 Docker redis:7-alpine（16380）真实例：8 run / 0 fail / 0 error / 0 skipped BUILD SUCCESS；探针容器已删）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中

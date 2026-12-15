@@ -858,7 +858,9 @@ import com.chua.common.support.utils.StringUtils;
      */
     @SuppressWarnings("unchecked")
     private Query buildComparison(BTreeNode node, Class<?> entityClass) {
-        String field = node.getLeft().asString();
+        // wrapper 生成的是数据库下划线列名（如 emp_no），索引写入侧用 Java 驼峰字段名（empNo）；
+        // 不归一时精确/范围查询恒查无命中（删/改返回 0），读门户因走内存缓存不受影响而掩盖该问题
+        String field = resolveIndexField(node.getLeft().asString(), entityClass);
         String op = node.getOperator();
 
         if ("IS NULL".equalsIgnoreCase(op) || "IS NOT NULL".equalsIgnoreCase(op)) {
@@ -1159,6 +1161,53 @@ import com.chua.common.support.utils.StringUtils;
     private Class<?> resolveFieldType(String fieldName, Class<?> entityClass) {
         java.lang.reflect.Field f = ReflectUtils.findField(entityClass, fieldName);
         return f != null ? f.getType() : null;
+    }
+
+    /**
+     * 把查询列名归一为索引字段名。
+     * <p>索引写入用实体 Java 字段名（驼峰，如 {@code empNo}），而 wrapper 生成的
+     * {@code where} 用数据库下划线列名（如 {@code emp_no}）。先按原名查实体字段，
+     * 查不到再转驼峰查；都查不到时保持原名（全文聚合字段等非实体属性名不受影响）。</p>
+     *
+     * @param columnName 查询侧列名（可能为下划线风格）
+     * @param entityClass 实体类
+     * @return 索引字段名
+     */
+    static String resolveIndexField(String columnName, Class<?> entityClass) {
+        if (columnName == null || columnName.isEmpty() || entityClass == null) {
+            return columnName;
+        }
+        if (ReflectUtils.findField(entityClass, columnName) != null) {
+            return columnName;
+        }
+        String camel = toCamelCase(columnName);
+        if (!camel.equals(columnName) && ReflectUtils.findField(entityClass, camel) != null) {
+            return camel;
+        }
+        return columnName;
+    }
+
+    /**
+     * 下划线列名转驼峰属性名（{@code emp_no} → {@code empNo}）。
+     *
+     * @param columnName 下划线列名
+     * @return 驼峰名
+     */
+    static String toCamelCase(String columnName) {
+        StringBuilder sb = new StringBuilder(columnName.length());
+        boolean upperNext = false;
+        for (int i = 0; i < columnName.length(); i++) {
+            char c = columnName.charAt(i);
+            if (c == '_') {
+                upperNext = true;
+            } else if (upperNext) {
+                sb.append(Character.toUpperCase(c));
+                upperNext = false;
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 
     /**

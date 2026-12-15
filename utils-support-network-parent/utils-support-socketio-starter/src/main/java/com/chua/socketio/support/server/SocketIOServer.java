@@ -350,6 +350,11 @@ public class SocketIOServer extends AbstractServer {
          */
         private final String body;
         /**
+         * 请求体字节缓存（getBody/getContentLength/getInputStream 共用，避免每次编码一份新 byte[]；
+         * 语义与原 {@code body.getBytes()} 一致，仍为平台默认字符集）
+         */
+        private byte[] bodyBytes;
+        /**
          * attributes（惰性创建：首次写入才分配，与 NIO/JDK 同口径）
          */
         private Map<String, Object> attributes;
@@ -434,7 +439,7 @@ public class SocketIOServer extends AbstractServer {
         */
         @Override
         public long getContentLength() {
-            return body != null ? body.getBytes().length : -1;
+            return body != null ? bodyBytes().length : -1;
         }
 
         /**
@@ -442,7 +447,16 @@ public class SocketIOServer extends AbstractServer {
         */
         @Override
         public byte[] getBody() {
-            return body != null ? body.getBytes() : new byte[0];
+            return body != null ? bodyBytes() : new byte[0];
+        }
+
+        private byte[] bodyBytes() {
+            byte[] cached = bodyBytes;
+            if (cached == null) {
+                cached = body.getBytes();
+                bodyBytes = cached;
+            }
+            return cached;
         }
 
         /**
@@ -458,7 +472,7 @@ public class SocketIOServer extends AbstractServer {
         */
         @Override
         public java.io.InputStream getInputStream() {
-            return new java.io.ByteArrayInputStream(body != null ? body.getBytes() : new byte[0]);
+            return new java.io.ByteArrayInputStream(body != null ? bodyBytes() : new byte[0]);
         }
 
         /**
