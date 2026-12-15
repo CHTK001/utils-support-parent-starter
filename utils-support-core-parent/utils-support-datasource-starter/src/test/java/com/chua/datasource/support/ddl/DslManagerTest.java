@@ -3,7 +3,7 @@ package com.chua.datasource.support.ddl;
 import com.chua.common.support.lang.datasource.engine.ddl.DslManager;
 import com.chua.common.support.lang.datasource.table.TableDef;
 import com.chua.common.support.spi.ServiceProvider;
-import com.chua.h2.support.dialect.H2V1Dialect;
+import com.chua.datasource.support.dialect.H2V1Dialect;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
