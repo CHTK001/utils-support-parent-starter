@@ -22,6 +22,8 @@
 
 ## 4. 任务：已完成
 
+- ~~README 建设：打包产物/MANIFEST 关键项/安装顺序与「只带 jar 不带浏览器」边界~~（2026-12-15，证据：README.md 与 pom.xml 逐项核对；`mvn -o package` EXIT=0，解出 MANIFEST 与文档一致；Felix 安装未实测；编码 BOM=0/FFFD=0）
+
 - ~~恢复模块 POM~~（2026-12-14，证据：POM 按已构建 jar 内嵌 POM 恢复，与 jar 内 `META-INF/maven/com.chua/utils-support-playwright-osgi-bundle/pom.xml` 一致）
 
 ## 5. 任务：进行中

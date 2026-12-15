@@ -2,7 +2,7 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **248 个 reactor 模块：本根模块、13 个分组父模块、234 个叶子模块**（含 `utils-support-affinity-starter`：亲和模块自 core 迁入 extra 后总数不变；支付渠道分组为后加入的第 13 个分组）。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
+当前源码目录包含 **248 个 reactor 模块：本根模块、13 个分组父模块、234 个叶子模块**（含 `utils-support-affinity-starter`：亲和模块自 core 迁入 extra 后总数不变；支付渠道分组为后加入的第 13 个分组）。另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注），因此叶子条目共 238 个。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
 ## 安装与选择
 
@@ -80,10 +80,11 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-word-starter](utils-support-filesystem-parent/utils-support-word-starter/README.md)：Word 文件操作与导出。
 - [utils-support-zxing-starter](utils-support-filesystem-parent/utils-support-zxing-starter/README.md)：二维码、条码识别与生成。
 
-### 数据任务与检索（8）
+### 数据任务与检索（9）
 
 父模块：[utils-support-datatask-parent](utils-support-datatask-parent/README.md)。
 
+- [utils-support-asynctask-starter](utils-support-datatask-parent/utils-support-asynctask-starter/README.md)：异步任务提交、状态与结果查询。
 - [utils-support-collapse-starter](utils-support-datatask-parent/utils-support-collapse-starter/README.md)：请求合并与虚拟线程批量执行。
 - [utils-support-datasearch-starter](utils-support-datatask-parent/utils-support-datasearch-starter/README.md)：视频/音乐搜索、用量与会话解析、技能/插件/MCP、模型目录，以及天气和地理等查询适配。
 - [utils-support-datasearch-sms-jiemahao-starter](utils-support-datatask-parent/utils-support-datasearch-sms-jiemahao-starter/README.md)：接码号虚拟号码接码（Playwright 过 Turnstile + 号码变化轮询）。
@@ -93,7 +94,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-retry-starter](utils-support-datatask-parent/utils-support-retry-starter/README.md)：重试 SPI 实现。
 - [utils-support-ueba-starter](utils-support-datatask-parent/utils-support-ueba-starter/README.md)：异常流量、行为序列分析与语义解释。
 
-### 数据库与查询引擎（30）
+### 数据库与查询引擎（35）
 
 父模块：[utils-support-datasource-parent](utils-support-datasource-parent/README.md)。
 
@@ -110,13 +111,16 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-influxdb-starter](utils-support-datasource-parent/utils-support-influxdb-starter/README.md)：InfluxDB 时序数据操作。
 - [utils-support-jvector-starter](utils-support-datasource-parent/utils-support-jvector-starter/README.md)：JVector 嵌入式向量检索。
 - [utils-support-lucene-starter](utils-support-datasource-parent/utils-support-lucene-starter/README.md)：Lucene 全文索引与检索。
+- [utils-support-meilisearch-starter](utils-support-datasource-parent/utils-support-meilisearch-starter/README.md)：Meilisearch 检索适配。
 - [utils-support-milvus-starter](utils-support-datasource-parent/utils-support-milvus-starter/README.md)：Milvus 向量存储与检索。
 - [utils-support-mysql-starter](utils-support-datasource-parent/utils-support-mysql-starter/README.md)：MySQL 引擎、元数据、用户/索引管理与向量存储。
 - [utils-support-neo4j-starter](utils-support-datasource-parent/utils-support-neo4j-starter/README.md)：Neo4j 图数据库适配。
 - [utils-support-nitrite-starter](utils-support-datasource-parent/utils-support-nitrite-starter/README.md)：Nitrite 嵌入式文档数据库。
+- [utils-support-opensearch-starter](utils-support-datasource-parent/utils-support-opensearch-starter/README.md)：OpenSearch 检索适配。
 - [utils-support-oracle-starter](utils-support-datasource-parent/utils-support-oracle-starter/README.md)：Oracle 引擎、元数据、CDC 与 R2DBC。
 - [utils-support-parquet-starter](utils-support-datasource-parent/utils-support-parquet-starter/README.md)：Parquet 列式文件读写与查询。
 - [utils-support-postgresql-starter](utils-support-datasource-parent/utils-support-postgresql-starter/README.md)：PostgreSQL 引擎、元数据与向量适配。
+- [utils-support-qdrant-starter](utils-support-datasource-parent/utils-support-qdrant-starter/README.md)：Qdrant 向量库检索适配。
 - [utils-support-questdb-starter](utils-support-datasource-parent/utils-support-questdb-starter/README.md)：QuestDB 时序写入与 HTTP SQL 查询。
 - [utils-support-rocksdb-starter](utils-support-datasource-parent/utils-support-rocksdb-starter/README.md)：RocksDB KV、文档与全文检索领域 API。
 - [utils-support-shardingv5-starter](utils-support-datasource-parent/utils-support-shardingv5-starter/README.md)：ShardingSphere 分库分表适配。
@@ -125,10 +129,12 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-sqlserver-starter](utils-support-datasource-parent/utils-support-sqlserver-starter/README.md)：SQL Server JDBC/R2DBC 适配。
 - [utils-support-supabase-starter](utils-support-datasource-parent/utils-support-supabase-starter/README.md)：Supabase 表数据访问（经 PostgREST）；**源码缺失、未在 reactor，仅剩旧 jar 产物**。
 - [utils-support-tablesaw-starter](utils-support-datasource-parent/utils-support-tablesaw-starter/README.md)：CSV/Tablesaw 内存数据表与 Engine 查询。
+- [utils-support-tdengine-starter](utils-support-datasource-parent/utils-support-tdengine-starter/README.md)：TDengine 时序引擎适配。
 - [utils-support-vector-starter](utils-support-datasource-parent/utils-support-vector-starter/README.md)：cuVS GPU 向量检索与 JVector CPU 回退。
+- [utils-support-weaviate-starter](utils-support-datasource-parent/utils-support-weaviate-starter/README.md)：Weaviate 向量库检索适配。
 - [utils-support-zvec-starter](utils-support-datasource-parent/utils-support-zvec-starter/README.md)：Zvec JNI 嵌入式向量数据库。
 
-### 网络、浏览器与协议（37）
+### 网络、浏览器与协议（39）
 
 父模块：[utils-support-network-parent](utils-support-network-parent/README.md)。
 
@@ -151,8 +157,10 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-ngrok-starter](utils-support-network-parent/utils-support-ngrok-starter/README.md)：Ngrok HTTP/TCP/TLS 隧道。
 - [utils-support-okhttp-starter](utils-support-network-parent/utils-support-okhttp-starter/README.md)：OkHttp HTTP 执行器。
 - [utils-support-playwright-starter](utils-support-network-parent/utils-support-playwright-starter/README.md)：默认 reactor 的 Playwright 抓取、解析与截图实现。
-- [utils-support-quarkus-starter](utils-support-network-parent/utils-support-quarkus-starter/README.md)：基于 Vert.x 的 Quarkus HTTP 服务适配。
+- [utils-support-playwright-osgi-bundle](utils-support-network-parent/utils-support-playwright-osgi-bundle/README.md)：Playwright 的 OSGi bundle（内嵌 jar 并导出 `com.microsoft.playwright.*`）。
+- [utils-support-quarkus-starter](utils-support-network-parent/utils-support-quarkus-starter/README.md)：基于 Vert.x 的 Quarkus HTTP 服务适配（**未登记**）。
 - [utils-support-retrofit-starter](utils-support-network-parent/utils-support-retrofit-starter/README.md)：Retrofit HTTP 调用器。
+- [utils-support-rfid-starter](utils-support-network-parent/utils-support-rfid-starter/README.md)：RFID 读写器协议适配。
 - [utils-support-rpc-dubbo-starter](utils-support-network-parent/utils-support-rpc-dubbo-starter/README.md)：Dubbo RPC 适配。
 - [utils-support-rpc-json-starter](utils-support-network-parent/utils-support-rpc-json-starter/README.md)：JSON-RPC 适配。
 - [utils-support-rpc-sofa-starter](utils-support-network-parent/utils-support-rpc-sofa-starter/README.md)：SOFA-RPC 适配。
