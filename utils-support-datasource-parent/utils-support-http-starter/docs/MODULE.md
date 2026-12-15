@@ -22,7 +22,7 @@
 
 ## 4. 任务：已完成
 
-- 暂无
+- ~~P3C 逐文件深度审查修复 http-starter 大括号与反射门户~~（2026-12-15，证据：HttpDataConverter 25 处、HttpDataParamterParser/HttpDataParser 各 1 处单语句补大括号，字段 `setAccessible(true)` 改 `ReflectUtils.setAccessibleAccessible`，编码 BOM=0/UTF8=OK/FFFD=0；待模块编译输出回填）
 
 ## 5. 任务：进行中
 

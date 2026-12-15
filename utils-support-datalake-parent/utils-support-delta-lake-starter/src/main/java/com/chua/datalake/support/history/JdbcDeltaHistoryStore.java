@@ -167,9 +167,18 @@ public class JdbcDeltaHistoryStore implements DeltaHistoryStore {
         try (Connection conn = dataSource.getConnection()) {
             String product = conn.getMetaData().getDatabaseProductName();
             if (product != null && !product.isBlank()) {
-                Engine created = Engine.create(product.trim().toLowerCase(java.util.Locale.ROOT));
+                String key = product.trim().toLowerCase(java.util.Locale.ROOT);
+                Engine created = Engine.create(key);
                 if (created != null) {
                     return created;
+                }
+                // MariaDB 只有 mysql 引擎实现（方言另有 mariadb 专属实现）：
+                // 产品名直查落空时按 mysql 族兜底，否则切库后历史存储整体起不来。
+                if (key.contains("mariadb") || key.contains("mysql")) {
+                    created = Engine.create("mysql");
+                    if (created != null) {
+                        return created;
+                    }
                 }
             }
         } catch (Exception e) {

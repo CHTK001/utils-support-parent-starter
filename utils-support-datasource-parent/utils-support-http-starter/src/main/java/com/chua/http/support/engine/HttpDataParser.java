@@ -6,7 +6,6 @@ import com.chua.common.support.lang.json.JsonNode;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -16,6 +15,10 @@ import java.util.Objects;
  *
  * <p>信封约定：`{columns,rows,total,affectedRows,batchResults,error}`。
  * 非 2xx 或信封 `error` 非空一律抛 {@link HttpDataException} 并带状态码，禁止静默归零。</p>
+ *
+ * <p>节点 API 以本仓 {@link JsonNode} 为准：`get(key)/get(index)` 取子节点，
+ * `getValue()` 取原始值，`toJsonObject()/toJsonArray()` 取容器，
+ * 数值走 `toLongValue/toDoubleValue`，文本走 `toStringValue`。</p>
  */
 public final class HttpDataParser {
 
@@ -27,7 +30,7 @@ public final class HttpDataParser {
      *
      * @param columns 列名（有序）
      * @param rows 行数据（每行列名→值）
-     * @param total 服务端报告的总数（未知为 -1）
+     * @param total 服务端报告的总数（未知为行数）
      */
     public record ParsedResult(List<String> columns, List<Map<String, Object>> rows, long total) {
         public ParsedResult {
@@ -69,22 +72,30 @@ public final class HttpDataParser {
         List<String> columns = readColumns(root);
         List<Map<String, Object>> rows = new ArrayList<>();
         JsonNode rowsNode = root.get("rows");
-        if (rowsNode != null && rowsNode.isArray()) {
-            for (JsonNode rowNode : rowsNode) {
-                if (rowNode != null && rowNode.isObject()) {
+        if (rowsNode != null && !rowsNode.isMissingValue() && rowsNode.isArray()) {
+            for (int i = 0; i < rowsNode.size(); i++) {
+                JsonNode rowNode = rowsNode.get(i);
+                if (rowNode == null || rowNode.isMissingValue()) {
+                    continue;
+                }
+                if (rowNode.isObject()) {
                     Map<String, Object> row = Wraps.linkedMap();
                     for (String col : columns) {
                         row.put(col, toPlain(rowNode.get(col)));
                     }
                     // 列定义缺失时按对象键序补齐，避免行数据被静默丢弃
-                    for (Map.Entry<String, JsonNode> e : rowNode.fields().entrySet()) {
-                        row.putIfAbsent(e.getKey(), toPlain(e.getValue()));
+                    Object rawMap = rowNode.getValue();
+                    if (rawMap instanceof Map<?, ?> map) {
+                        for (Map.Entry<?, ?> e : map.entrySet()) {
+                            String key = String.valueOf(e.getKey());
+                            row.putIfAbsent(key, toPlain(e.getValue()));
+                        }
                     }
                     rows.add(Collections.unmodifiableMap(row));
-                } else if (rowNode != null && rowNode.isArray()) {
+                } else if (rowNode.isArray()) {
                     Map<String, Object> row = Wraps.linkedMap();
-                    for (int i = 0; i < columns.size() && i < rowNode.size(); i++) {
-                        row.put(columns.get(i), toPlain(rowNode.get(i)));
+                    for (int j = 0; j < columns.size() && j < rowNode.size(); j++) {
+                        row.put(columns.get(j), toPlain(rowNode.get(j)));
                     }
                     rows.add(Collections.unmodifiableMap(row));
                 }
@@ -108,17 +119,17 @@ public final class HttpDataParser {
     public static int[] parseBatch(HttpDataTransfer.RawResponse raw) {
         JsonNode root = requireEnvelope(raw);
         JsonNode arr = root.get("batchResults");
-        if (arr == null) {
+        if (arr == null || arr.isMissingValue()) {
             arr = root.get("affectedRowsList");
         }
-        if (arr == null || !arr.isArray()) {
+        if (arr == null || arr.isMissingValue() || !arr.isArray()) {
             long one = readLong(root, "affectedRows", 0L);
             return new int[]{(int) one};
         }
         int[] out = new int[arr.size()];
         for (int i = 0; i < arr.size(); i++) {
             JsonNode n = arr.get(i);
-            out[i] = n == null ? 0 : (int) n.asLong(0);
+            out[i] = n == null || n.isMissingValue() ? 0 : (int) n.toLongValue(0L);
         }
         return out;
     }
@@ -135,21 +146,26 @@ public final class HttpDataParser {
             } catch (Exception e) {
                 throw new HttpDataException(raw.status(), "INVALID_JSON", "HTTP 响应不是合法 JSON: " + abbreviate(body));
             }
-            if (root != null && root.isObject()) {
+            if (root != null && !root.isMissingValue() && root.isObject()) {
                 JsonNode err = root.get("error");
-                if (err != null && !err.isNull()) {
+                if (err != null && !err.isMissingValue() && !err.isNull()) {
                     if (err.isObject()) {
                         errorCode = text(err.get("code"));
                         errorMsg = text(err.get("message"));
-                        if (errorMsg == null) errorMsg = text(err.get("msg"));
+                        if (errorMsg == null) {
+                            errorMsg = text(err.get("msg"));
+                        }
                     } else {
-                        errorMsg = err.asString();
+                        errorMsg = text(err);
                     }
                 }
                 if (errorMsg == null) {
                     JsonNode codeNode = root.get("code");
                     String c = text(codeNode);
-                    if (c != null && root.get("success") != null && root.get("data") == null) {
+                    JsonNode successNode = root.get("success");
+                    JsonNode dataNode = root.get("data");
+                    if (c != null && successNode != null && !successNode.isMissingValue()
+                            && (dataNode == null || dataNode.isMissingValue())) {
                         errorCode = c;
                         errorMsg = text(root.get("msg"));
                     }
@@ -158,17 +174,21 @@ public final class HttpDataParser {
         }
         if (raw.status() < 200 || raw.status() >= 300) {
             String msg = errorMsg != null ? errorMsg : ("HTTP " + raw.status());
-            throw new HttpDataException(raw.status(), errorCode, msg + (body.isEmpty() ? "" : " body=" + abbreviate(body)));
+            throw new HttpDataException(raw.status(), errorCode,
+                    msg + (body.isEmpty() ? "" : " body=" + abbreviate(body)));
         }
         if (errorMsg != null) {
             throw new HttpDataException(raw.status(), errorCode, errorMsg);
         }
-        if (root == null) {
+        if (root == null || root.isMissingValue()) {
             throw new HttpDataException(raw.status(), "EMPTY_RESPONSE", "HTTP 响应为空");
         }
         // ReturnResult 风格信封 {code,data:{...}}：data 即业务信封本身
         JsonNode data = root.get("data");
-        if (data != null && data.isObject() && (data.has("rows") || data.has("columns") || data.has("affectedRows"))) {
+        if (data != null && !data.isMissingValue() && data.isObject()
+                && (!data.get("rows").isMissingValue()
+                || !data.get("columns").isMissingValue()
+                || !data.get("affectedRows").isMissingValue())) {
             return data;
         }
         return root;
@@ -177,9 +197,9 @@ public final class HttpDataParser {
     private static List<String> readColumns(JsonNode root) {
         JsonNode cols = root.get("columns");
         List<String> out = new ArrayList<>();
-        if (cols != null && cols.isArray()) {
-            for (JsonNode c : cols) {
-                String name = text(c);
+        if (cols != null && !cols.isMissingValue() && cols.isArray()) {
+            for (int i = 0; i < cols.size(); i++) {
+                String name = text(cols.get(i));
                 if (name != null) {
                     out.add(name);
                 }
@@ -190,45 +210,78 @@ public final class HttpDataParser {
 
     private static long readLong(JsonNode root, String field, long fallback) {
         JsonNode n = root == null ? null : root.get(field);
-        if (n == null || n.isNull()) {
+        if (n == null || n.isMissingValue() || n.isNull()) {
             return fallback;
         }
         try {
-            return n.asLong(fallback);
+            return n.toLongValue(fallback);
         } catch (Exception e) {
             return fallback;
         }
     }
 
     private static String text(JsonNode n) {
-        return n == null || n.isNull() ? null : n.asString();
+        if (n == null || n.isMissingValue() || n.isNull()) {
+            return null;
+        }
+        return n.toStringValue();
     }
 
     private static String abbreviate(String s) {
         return s.length() <= 300 ? s : s.substring(0, 300) + "...";
     }
 
+    @SuppressWarnings("unchecked")
+    static Object toPlain(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof JsonNode node) {
+            return toPlain(node);
+        }
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> out = Wraps.linkedMap();
+            for (Map.Entry<?, ?> e : map.entrySet()) {
+                out.put(String.valueOf(e.getKey()), toPlain(e.getValue()));
+            }
+            return out;
+        }
+        if (value instanceof Iterable<?> iterable) {
+            List<Object> out = new ArrayList<>();
+            for (Object item : iterable) {
+                out.add(toPlain(item));
+            }
+            return out;
+        }
+        if (value instanceof Number || value instanceof Boolean || value instanceof String) {
+            return value;
+        }
+        return String.valueOf(value);
+    }
+
     static Object toPlain(JsonNode n) {
-        if (n == null || n.isNull()) {
+        if (n == null || n.isMissingValue() || n.isNull()) {
             return null;
         }
         if (n.isObject()) {
             Map<String, Object> out = Wraps.linkedMap();
-            for (Map.Entry<String, JsonNode> e : n.fields().entrySet()) {
-                out.put(e.getKey(), toPlain(e.getValue()));
+            Object raw = n.getValue();
+            if (raw instanceof Map<?, ?> map) {
+                for (Map.Entry<?, ?> e : map.entrySet()) {
+                    out.put(String.valueOf(e.getKey()), toPlain(e.getValue()));
+                }
             }
             return out;
         }
         if (n.isArray()) {
             List<Object> out = new ArrayList<>(n.size());
-            for (JsonNode item : n) {
-                out.add(toPlain(item));
+            for (int i = 0; i < n.size(); i++) {
+                out.add(toPlain(n.get(i)));
             }
             return out;
         }
         if (n.isNumber()) {
-            // 整数优先 long，小数保留 BigDecimal 语义由上层 Converter 再归一
-            String raw = n.asString();
+            String raw = n.toStringValue();
             try {
                 if (raw.contains(".") || raw.contains("e") || raw.contains("E")) {
                     return Double.valueOf(raw);
@@ -238,13 +291,13 @@ public final class HttpDataParser {
                     return (int) v;
                 }
                 return v;
-            } catch (NumberFormatException e) {
-                return n.asDouble();
+            } catch (Exception e) {
+                return n.toDoubleValue();
             }
         }
         if (n.isBoolean()) {
-            return n.asBoolean();
+            return n.toBooleanValue();
         }
-        return n.asString();
+        return n.toStringValue();
     }
 }

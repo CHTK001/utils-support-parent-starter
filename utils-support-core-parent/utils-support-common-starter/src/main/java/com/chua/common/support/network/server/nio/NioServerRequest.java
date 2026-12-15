@@ -1240,10 +1240,28 @@ public class NioServerRequest implements ServerRequest {
             return this.paramsCache;
         }
         Map<String, String> map = Wraps.linkedMap();
-        for (String pair : queryString.split("&")) {
-            String[] kv = pair.split("=", 2);
-            if (kv.length > 0) {
-                map.put(decode(kv[0]), kv.length > 1 ? decode(kv[1]) : "");
+        // 索引切分代替 split("&")/split("=",2) 的正则与数组分配；分段语义与原实现一致
+        // （空段跳过、首个 '=' 前为键、无 '=' 时值为空串），decode 与缓存口径不变
+        {
+            String qs = queryString;
+            int start = 0;
+            int len = qs.length();
+            while (start <= len) {
+                int amp = qs.indexOf('&', start);
+                int end = amp < 0 ? len : amp;
+                if (end > start) {
+                    int eq = qs.indexOf('=', start);
+                    if (eq < 0 || eq > end) {
+                        map.put(decode(qs.substring(start, end)), "");
+                    } else {
+                        map.put(decode(qs.substring(start, eq)),
+                                decode(qs.substring(eq + 1, end)));
+                    }
+                }
+                if (amp < 0) {
+                    break;
+                }
+                start = amp + 1;
             }
         }
         Map<String, String> resolved = Map.copyOf(map);
@@ -1375,10 +1393,27 @@ public class NioServerRequest implements ServerRequest {
                 return Collections.emptyMap();
             }
             Map<String, String> form = Wraps.linkedMap();
-            for (String pair : bodyStr.split("&")) {
-                String[] kv = pair.split("=", 2);
-                if (kv.length > 0) {
-                    form.put(decode(kv[0]), kv.length > 1 ? decode(kv[1]) : "");
+            // 索引切分代替 split("&")/split("=",2)（分段语义不变：空段跳过、首个 '=' 前为键、无 '=' 值为空串）
+            {
+                String bs = bodyStr;
+                int start = 0;
+                int len = bs.length();
+                while (start <= len) {
+                    int amp = bs.indexOf('&', start);
+                    int end = amp < 0 ? len : amp;
+                    if (end > start) {
+                        int eq = bs.indexOf('=', start);
+                        if (eq < 0 || eq > end) {
+                            form.put(decode(bs.substring(start, end)), "");
+                        } else {
+                            form.put(decode(bs.substring(start, eq)),
+                                    decode(bs.substring(eq + 1, end)));
+                        }
+                    }
+                    if (amp < 0) {
+                        break;
+                    }
+                    start = amp + 1;
                 }
             }
             return Map.copyOf(form);

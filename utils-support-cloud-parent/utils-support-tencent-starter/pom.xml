@@ -12,7 +12,7 @@
     <name>Utils Support Tencent Starter</name>
     <description>微信支付渠道实现：基于 WxJava 的 WxPayService 提供 PaymentChannel(SPI=tenpay)</description>
     <properties>
-        <wx.version>4.7.3.B</wx.version>
+        <wx.version>4.8.7.B</wx.version>
     </properties>
     <dependencies>
         <!-- 通用工具与 SPI 注解（@Spi/@SpiDefault），本模块的 TenpayProvider 经由它注册为 PaymentChannel 扩展 -->

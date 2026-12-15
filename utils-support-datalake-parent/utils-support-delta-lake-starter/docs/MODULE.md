@@ -39,7 +39,7 @@
 
 ## 5. 任务：进行中
 
-- 数据历史页生产级浏览器验收（2026-12-13 开始，阻塞：8848 dev 页在 Obscura 下未完成挂载、表格动态模块加载失败；下一步：8082 就绪且模块稳定窗口复跑 `temp/dl-ui/history-prod4.mjs` 补行断言）
+- 数据湖数据源迁往 192.168.200.200 MariaDB（2026-12-15 开始）：200.200 已起 `datalake-mysql`（MariaDB 11，3307，卷 `datalake-mysql-data`），六张数据湖表已导入并与 194 源库逐表对账一致；当前阻塞为 `JdbcDeltaHistoryStore.engineFor` 按产品名小写选引擎，MariaDB 无 `mariadb` 引擎别名导致历史存储装配失败，修别名兜底并重部署后复验 18196。
 
 ## 6. 任务：未完成
 

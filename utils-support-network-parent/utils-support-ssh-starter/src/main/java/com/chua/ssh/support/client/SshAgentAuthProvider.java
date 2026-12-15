@@ -5,11 +5,8 @@ import com.chua.common.support.utils.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.sshd.agent.SshAgent;
 import org.apache.sshd.agent.unix.AgentClient;
-import org.apache.sshd.agent.unix.UnixAgentFactory;
 import org.apache.sshd.client.auth.pubkey.SshAgentPublicKeyIterator;
 import org.apache.sshd.client.session.ClientSession;
-import org.apache.sshd.common.FactoryManager;
-import org.apache.sshd.common.session.Session;
 import org.apache.sshd.common.util.io.IoUtils;
 
 import java.io.IOException;
@@ -110,9 +107,8 @@ public class SshAgentAuthProvider implements SshAuthProvider {
             throw new SshClient.SshClientException(
                     "ssh-agent 套接字不存在: " + sock + "（agent 未启动，或当前平台不支持 Unix 域套接字）", null);
         }
-        UnixAgentFactory factory = new UnixAgentFactory();
-        Session factorySession = session;
-        FactoryManager manager = session.getFactoryManager();
-        return factory.createClient(factorySession, manager);
+        // UnixAgentFactory 只读 SSH_AUTH_SOCK，显式路径会被忽略并报 "No SSH_AUTH_SOCK value"；
+        // 直接用 AgentClient(manager, sock) 让显式路径真正生效（2026-12-15 真链路实证）。
+        return new AgentClient(session.getFactoryManager(), sock);
     }
 }

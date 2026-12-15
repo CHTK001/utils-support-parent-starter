@@ -143,35 +143,75 @@ public final class HttpDataConverter {
     }
 
     private static Object fromNumber(Number n, Class<?> targetType) {
-        if (targetType == int.class || targetType == Integer.class) return n.intValue();
-        if (targetType == long.class || targetType == Long.class) return n.longValue();
-        if (targetType == double.class || targetType == Double.class) return n.doubleValue();
-        if (targetType == float.class || targetType == Float.class) return n.floatValue();
-        if (targetType == short.class || targetType == Short.class) return n.shortValue();
-        if (targetType == byte.class || targetType == Byte.class) return n.byteValue();
-        if (targetType == BigDecimal.class) return new BigDecimal(n.toString());
-        if (targetType == BigInteger.class) return BigInteger.valueOf(n.longValue());
-        if (targetType == boolean.class || targetType == Boolean.class) return n.longValue() != 0L;
+        if (targetType == int.class || targetType == Integer.class) {
+            return n.intValue();
+        }
+        if (targetType == long.class || targetType == Long.class) {
+            return n.longValue();
+        }
+        if (targetType == double.class || targetType == Double.class) {
+            return n.doubleValue();
+        }
+        if (targetType == float.class || targetType == Float.class) {
+            return n.floatValue();
+        }
+        if (targetType == short.class || targetType == Short.class) {
+            return n.shortValue();
+        }
+        if (targetType == byte.class || targetType == Byte.class) {
+            return n.byteValue();
+        }
+        if (targetType == BigDecimal.class) {
+            return new BigDecimal(n.toString());
+        }
+        if (targetType == BigInteger.class) {
+            return BigInteger.valueOf(n.longValue());
+        }
+        if (targetType == boolean.class || targetType == Boolean.class) {
+            return n.longValue() != 0L;
+        }
         return n;
     }
 
     private static Object fromString(String s, Class<?> targetType, Object original) {
         try {
-            if (targetType == int.class || targetType == Integer.class) return Integer.valueOf(s);
-            if (targetType == long.class || targetType == Long.class) return Long.valueOf(s);
-            if (targetType == double.class || targetType == Double.class) return Double.valueOf(s);
-            if (targetType == float.class || targetType == Float.class) return Float.valueOf(s);
-            if (targetType == short.class || targetType == Short.class) return Short.valueOf(s);
-            if (targetType == byte.class || targetType == Byte.class) return Byte.valueOf(s);
-            if (targetType == BigDecimal.class) return new BigDecimal(s);
-            if (targetType == BigInteger.class) return new BigInteger(s);
+            if (targetType == int.class || targetType == Integer.class) {
+                return Integer.valueOf(s);
+            }
+            if (targetType == long.class || targetType == Long.class) {
+                return Long.valueOf(s);
+            }
+            if (targetType == double.class || targetType == Double.class) {
+                return Double.valueOf(s);
+            }
+            if (targetType == float.class || targetType == Float.class) {
+                return Float.valueOf(s);
+            }
+            if (targetType == short.class || targetType == Short.class) {
+                return Short.valueOf(s);
+            }
+            if (targetType == byte.class || targetType == Byte.class) {
+                return Byte.valueOf(s);
+            }
+            if (targetType == BigDecimal.class) {
+                return new BigDecimal(s);
+            }
+            if (targetType == BigInteger.class) {
+                return new BigInteger(s);
+            }
             if (targetType == boolean.class || targetType == Boolean.class) {
                 String low = s.toLowerCase(Locale.ROOT);
-                if (low.equals("true") || low.equals("1") || low.equals("y") || low.equals("yes")) return Boolean.TRUE;
-                if (low.equals("false") || low.equals("0") || low.equals("n") || low.equals("no")) return Boolean.FALSE;
+                if (low.equals("true") || low.equals("1") || low.equals("y") || low.equals("yes")) {
+                    return Boolean.TRUE;
+                }
+                if (low.equals("false") || low.equals("0") || low.equals("n") || low.equals("no")) {
+                    return Boolean.FALSE;
+                }
                 return original;
             }
-            if (targetType == LocalDate.class) return LocalDate.parse(s);
+            if (targetType == LocalDate.class) {
+                return LocalDate.parse(s);
+            }
             if (targetType == LocalDateTime.class) {
                 try {
                     return LocalDateTime.parse(s);
@@ -179,7 +219,9 @@ public final class HttpDataConverter {
                     return LocalDateTime.parse(s.replace(' ', 'T'));
                 }
             }
-            if (targetType == java.sql.Date.class) return java.sql.Date.valueOf(s.length() >= 10 ? s.substring(0, 10) : s);
+            if (targetType == java.sql.Date.class) {
+                return java.sql.Date.valueOf(s.length() >= 10 ? s.substring(0, 10) : s);
+            }
             if (targetType == java.sql.Timestamp.class) {
                 try {
                     return java.sql.Timestamp.valueOf(s);
@@ -187,13 +229,17 @@ public final class HttpDataConverter {
                     return java.sql.Timestamp.valueOf(s.replace('T', ' '));
                 }
             }
-            if (targetType == UUID.class) return UUID.fromString(s);
+            if (targetType == UUID.class) {
+                return UUID.fromString(s);
+            }
             if (targetType.isEnum()) {
                 @SuppressWarnings({"unchecked", "rawtypes"})
                 Object v = Enum.valueOf((Class) targetType, s);
                 return v;
             }
-            if (targetType == byte[].class) return Base64.getDecoder().decode(s);
+            if (targetType == byte[].class) {
+                return Base64.getDecoder().decode(s);
+            }
         } catch (Exception ignored) {
             return original;
         }
@@ -223,7 +269,7 @@ public final class HttpDataConverter {
             }
             Object converted = normalizeValue(e.getValue(), field.getType());
             try {
-                field.setAccessible(true);
+                ReflectUtils.setAccessibleAccessible(field);
                 field.set(instance, converted);
             } catch (Exception ignored) {
                 // 单列映射失败不吞整行：其余列照常落值，失败列留空交由调用方校验
@@ -245,9 +291,13 @@ public final class HttpDataConverter {
     }
 
     private static Field findField(Map<String, Field> fields, String column) {
-        if (column == null) return null;
+        if (column == null) {
+            return null;
+        }
         Field direct = fields.get(column.toLowerCase(Locale.ROOT));
-        if (direct != null) return direct;
+        if (direct != null) {
+            return direct;
+        }
         String camel = toCamel(column.toLowerCase(Locale.ROOT));
         return fields.get(camel);
     }

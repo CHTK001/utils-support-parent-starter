@@ -105,7 +105,7 @@ public final class HttpDataTransfer implements AutoCloseable {
     }
 
     private RawResponse post(String path, Map<String, Object> payload, boolean retryable) {
-        String body = Json.stringify(payload);
+        String body = Json.toJson(payload);
         int attempts = retryable ? 2 : 1;
         RuntimeException last = null;
         for (int i = 0; i < attempts; i++) {

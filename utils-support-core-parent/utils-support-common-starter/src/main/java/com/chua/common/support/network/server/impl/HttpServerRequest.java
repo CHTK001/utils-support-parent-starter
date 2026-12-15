@@ -233,7 +233,8 @@ public class HttpServerRequest implements ServerRequest {
         HttpHeader cached = cachedHeaders;
         if (cached == null) {
             HttpHeader fresh = HttpHeader.create();
-            exchange.getRequestHeaders().forEach((k, v) -> fresh.add(k, String.join(",", v)));
+            // 单值头免 join 分配（绝大多数请求头都是单值）；多值才拼接，与原语义一致
+            exchange.getRequestHeaders().forEach((k, v) -> fresh.add(k, v.size() == 1 ? v.get(0) : String.join(",", v)));
             cachedHeaders = fresh;
             cached = fresh;
         }
@@ -252,11 +253,26 @@ public class HttpServerRequest implements ServerRequest {
                 params = Map.of();
             } else {
                 Map<String, String> map = Wraps.linkedMap();
-                for (String pair : query.split("&")) {
-                    String[] kv = pair.split("=", 2);
-                    if (kv.length > 0) {
-                        map.put(decode(kv[0]), kv.length > 1 ? decode(kv[1]) : "");
+                // 索引切分代替 split("&")/split("=",2) 的正则与数组分配；分段语义与原实现一致
+                // （空段跳过、首个 '=' 前为键、无 '=' 时值为空串），decode 与非法转义回落不变
+                int start = 0;
+                int len = query.length();
+                while (start <= len) {
+                    int amp = query.indexOf('&', start);
+                    int end = amp < 0 ? len : amp;
+                    if (end > start) {
+                        int eq = query.indexOf('=', start);
+                        if (eq < 0 || eq > end) {
+                            map.put(decode(query.substring(start, end)), "");
+                        } else {
+                            map.put(decode(query.substring(start, eq)),
+                                    decode(query.substring(eq + 1, end)));
+                        }
                     }
+                    if (amp < 0) {
+                        break;
+                    }
+                    start = amp + 1;
                 }
                 params = map;
             }

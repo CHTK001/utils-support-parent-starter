@@ -199,27 +199,38 @@ public class TcpServerRequest implements ServerRequest {
         String rawBody = headerEnd + 4 < text.length() ? text.substring(headerEnd + 4) : "";
         this.body = rawBody.getBytes(charset);
 
-        // 解析请求行
+        // 解析请求行（索引切分代替 split("\\s+",3) 的正则与数组；空格分隔语义不变）
         int firstLf = headerSection.indexOf('\n');
         String requestLine = firstLf >= 0 ? headerSection.substring(0, firstLf).trim() : headerSection.trim();
-        String[] parts = requestLine.split("\\s+", 3);
-        this.method = parseMethod(parts.length > 0 ? parts[0] : "POST");
-        this.uri = parts.length > 1 ? parts[1] : "/";
+        int sp1 = requestLine.indexOf(' ');
+        int sp2 = sp1 < 0 ? -1 : requestLine.indexOf(' ', sp1 + 1);
+        String rawMethod = sp1 < 0 ? requestLine : requestLine.substring(0, sp1);
+        this.method = parseMethod(rawMethod.isEmpty() ? "POST" : rawMethod);
+        this.uri = sp1 < 0 ? "/" : (sp2 < 0 ? requestLine.substring(sp1 + 1).trim() : requestLine.substring(sp1 + 1, sp2));
+        if (this.uri.isEmpty()) {
+            this.uri = "/";
+        }
         this.path = extractPath(this.uri);
         this.params = parseQueryParams(this.uri);
 
-        // 解析请求头
+        // 解析请求头（按行索引扫描代替 split("\n") 数组；跳过请求行、空行与无冒号行，语义不变）
         this.headers = Wraps.sortedMap(String.CASE_INSENSITIVE_ORDER);
-        String[] lines = headerSection.split("\n");
-        for (int i = 1; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (line.isEmpty()) {
-                continue;
+        int pos = firstLf >= 0 ? firstLf + 1 : headerSection.length();
+        int hLen = headerSection.length();
+        while (pos < hLen) {
+            int nl = headerSection.indexOf('\n', pos);
+            int lineEnd = nl < 0 ? hLen : nl;
+            String line = headerSection.substring(pos, lineEnd).trim();
+            if (!line.isEmpty()) {
+                int colon = line.indexOf(':');
+                if (colon > 0) {
+                    headers.put(line.substring(0, colon).trim(), line.substring(colon + 1).trim());
+                }
             }
-            int colon = line.indexOf(':');
-            if (colon > 0) {
-                headers.put(line.substring(0, colon).trim(), line.substring(colon + 1).trim());
+            if (nl < 0) {
+                break;
             }
+            pos = nl + 1;
         }
     }
 
@@ -230,11 +241,82 @@ public class TcpServerRequest implements ServerRequest {
      * @return Http方法 对象
      */
     private HttpMethod parseMethod(String raw) {
+        // 标准方法名快速匹配（ASCII 大小写不敏感，零分配），未命中才回落 valueOf；
+        // 与 NIO/JDK 口径一致（TCP 路径未命中语义保留 POST）
+        HttpMethod fast = matchTcpMethod(raw);
+        if (fast != null) {
+            return fast;
+        }
         try {
             return HttpMethod.valueOf(raw.toUpperCase());
         } catch (IllegalArgumentException e) {
             return HttpMethod.POST;
         }
+    }
+
+    private static HttpMethod matchTcpMethod(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        switch (raw.length()) {
+            case 3:
+                if (matchesAsciiIgnoreCaseTcp(raw, "GET")) {
+                    return HttpMethod.GET;
+                }
+                return matchesAsciiIgnoreCaseTcp(raw, "PUT") ? HttpMethod.PUT : null;
+            case 4:
+                if (matchesAsciiIgnoreCaseTcp(raw, "POST")) {
+                    return HttpMethod.POST;
+                }
+                if (matchesAsciiIgnoreCaseTcp(raw, "HEAD")) {
+                    return HttpMethod.HEAD;
+                }
+                if (matchesAsciiIgnoreCaseTcp(raw, "COPY")) {
+                    return HttpMethod.COPY;
+                }
+                if (matchesAsciiIgnoreCaseTcp(raw, "MOVE")) {
+                    return HttpMethod.MOVE;
+                }
+                return matchesAsciiIgnoreCaseTcp(raw, "LOCK") ? HttpMethod.LOCK : null;
+            case 5:
+                if (matchesAsciiIgnoreCaseTcp(raw, "PATCH")) {
+                    return HttpMethod.PATCH;
+                }
+                return matchesAsciiIgnoreCaseTcp(raw, "MKCOL") ? HttpMethod.MKCOL : null;
+            case 6:
+                if (matchesAsciiIgnoreCaseTcp(raw, "DELETE")) {
+                    return HttpMethod.DELETE;
+                }
+                return matchesAsciiIgnoreCaseTcp(raw, "UNLOCK") ? HttpMethod.UNLOCK : null;
+            case 7:
+                return matchesAsciiIgnoreCaseTcp(raw, "OPTIONS") ? HttpMethod.OPTIONS : null;
+            case 8:
+                return matchesAsciiIgnoreCaseTcp(raw, "PROPFIND") ? HttpMethod.PROPFIND : null;
+            case 9:
+                return matchesAsciiIgnoreCaseTcp(raw, "PROPPATCH") ? HttpMethod.PROPPATCH : null;
+            default:
+                return null;
+        }
+    }
+
+    private static boolean matchesAsciiIgnoreCaseTcp(String a, String b) {
+        if (a.length() != b.length()) {
+            return false;
+        }
+        for (int i = 0; i < a.length(); i++) {
+            char ca = a.charAt(i);
+            char cb = b.charAt(i);
+            if (ca >= 'a' && ca <= 'z') {
+                ca = (char) (ca - 32);
+            }
+            if (cb >= 'a' && cb <= 'z') {
+                cb = (char) (cb - 32);
+            }
+            if (ca != cb) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -261,13 +343,24 @@ public class TcpServerRequest implements ServerRequest {
         }
         String query = uri.substring(q + 1);
         Map<String, String> map = Wraps.linkedMap();
-        for (String pair : query.split("&")) {
-            int eq = pair.indexOf('=');
-            if (eq < 0) {
-                map.put(pair, "");
-            } else {
-                map.put(pair.substring(0, eq), pair.substring(eq + 1));
+        // 索引切分代替 split("&")（分段语义不变：空键值均保留、首个 '=' 前为键）
+        int start = 0;
+        int len = query.length();
+        while (start <= len) {
+            int amp = query.indexOf('&', start);
+            int end = amp < 0 ? len : amp;
+            if (end > start) {
+                int eq = query.indexOf('=', start);
+                if (eq < 0 || eq > end) {
+                    map.put(query.substring(start, end), "");
+                } else {
+                    map.put(query.substring(start, eq), query.substring(eq + 1, end));
+                }
             }
+            if (amp < 0) {
+                break;
+            }
+            start = amp + 1;
         }
         return map;
     }
