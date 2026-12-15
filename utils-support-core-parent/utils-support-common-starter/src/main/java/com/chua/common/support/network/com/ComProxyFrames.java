@@ -751,6 +751,125 @@ public final class ComProxyFrames {
         private final java.io.ByteArrayOutputStream binBuf = new java.io.ByteArrayOutputStream();
 
         /**
+         * 连接监听器集合（与队列同源同序分发）。
+         */
+        private final java.util.List<ConnectorListener> connectorListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        /**
+         * 数据监听器集合（与队列同源同序分发）。
+         */
+        private final java.util.List<DataListener> dataListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        /**
+         * 注册连接监听器。</p>
+         *
+         * @param listener 监听器
+         * @return 取消订阅句柄
+         */
+        public reactor.core.Disposable addConnectorListener(ConnectorListener listener) {
+            if (listener == null) {
+                return () -> { };
+            }
+            connectorListeners.add(listener);
+            return () -> connectorListeners.remove(listener);
+        }
+
+        /**
+         * 注册数据监听器。</p>
+         *
+         * @param listener 监听器
+         * @return 取消订阅句柄
+         */
+        public reactor.core.Disposable addDataListener(DataListener listener) {
+            if (listener == null) {
+                return () -> { };
+            }
+            dataListeners.add(listener);
+            return () -> dataListeners.remove(listener);
+        }
+
+        /**
+         * 安全触发连接回调（单监听器异常隔离）。</p>
+         */
+        private void fireConnected() {
+            for (ConnectorListener listener : connectorListeners) {
+                try {
+                    listener.onConnected();
+                } catch (Throwable ignored) {
+                    // 单监听器异常隔离
+                }
+            }
+        }
+
+        /**
+         * 安全触发断开回调。</p>
+         */
+        private void fireDisconnected(int code, String reason) {
+            for (ConnectorListener listener : connectorListeners) {
+                try {
+                    listener.onDisconnected(code, reason);
+                } catch (Throwable ignored) {
+                    // 单监听器异常隔离
+                }
+            }
+        }
+
+        /**
+         * 安全触发连接失败回调。</p>
+         */
+        private void fireConnectFailed(Throwable error) {
+            for (ConnectorListener listener : connectorListeners) {
+                try {
+                    listener.onConnectFailed(error);
+                } catch (Throwable ignored) {
+                    // 单监听器异常隔离
+                }
+            }
+        }
+
+        /**
+         * 分发数据回调（状态/信号/错误/日志/审批/回执/控制/原始字节）。</p>
+         */
+        private void dispatchData(String text, byte[] binary) {
+            if (binary != null) {
+                byte[] copy = binary.clone();
+                for (DataListener listener : dataListeners) {
+                    try {
+                        listener.onData(copy);
+                    } catch (Throwable ignored) {
+                        // 单监听器异常隔离
+                    }
+                }
+                return;
+            }
+            String command = ComProxyFrames.readString(text, "c");
+            if (command == null || "__closed".equals(command)) {
+                return;
+            }
+            for (DataListener listener : dataListeners) {
+                try {
+                    switch (command) {
+                        case "state" -> listener.onState(
+                                ComProxyFrames.readString(text, "state"),
+                                ComProxyFrames.readString(text, "error"), text);
+                        case "signals" -> listener.onSignals(text);
+                        case "error" -> listener.onError(
+                                ComProxyFrames.readString(text, "code"),
+                                ComProxyFrames.readString(text, "msg"), text);
+                        case "log" -> listener.onLog(text);
+                        case "approval" -> listener.onApproval(text);
+                        case "approved" -> listener.onApproved(text);
+                        case "control" -> listener.onControl(
+                                ComProxyFrames.readBoolean(text, "controller", false), text);
+                        default -> listener.onData(text.getBytes(StandardCharsets.UTF_8));
+                    }
+                } catch (Throwable ignored) {
+                    // 单监听器异常隔离
+                }
+            }
+        }
+
+        /**
          * 收到文本分片。
          *
          * @param webSocket 连接
@@ -762,8 +881,10 @@ public final class ComProxyFrames {
         public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
             textBuf.append(data);
             if (last) {
-                texts.offer(textBuf.toString());
+                String completed = textBuf.toString();
+                texts.offer(completed);
                 textBuf.setLength(0);
+                dispatchData(completed, null);
             }
             return WebSocket.Listener.super.onText(webSocket, data, last);
         }
@@ -782,10 +903,24 @@ public final class ComProxyFrames {
             data.get(chunk);
             binBuf.write(chunk, 0, chunk.length);
             if (last) {
-                binaries.offer(binBuf.toByteArray());
+                byte[] completed = binBuf.toByteArray();
+                binaries.offer(completed);
                 binBuf.reset();
+                dispatchData(null, completed);
             }
             return WebSocket.Listener.super.onBinary(webSocket, data, last);
+        }
+
+        /**
+         * 连接建立（桥接到连接监听器）。
+         *
+         * @param webSocket 连接
+         * @return 完成阶段
+         */
+        @Override
+        public void onOpen(WebSocket webSocket) {
+            fireConnected();
+            WebSocket.Listener.super.onOpen(webSocket);
         }
 
         /**
@@ -800,6 +935,7 @@ public final class ComProxyFrames {
         public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
             closed = true;
             texts.offer("{\"c\":\"__closed\",\"code\":" + statusCode + "}");
+            fireDisconnected(statusCode, reason);
             return WebSocket.Listener.super.onClose(webSocket, statusCode, reason);
         }
 
@@ -813,6 +949,8 @@ public final class ComProxyFrames {
         public void onError(WebSocket webSocket, Throwable error) {
             closed = true;
             texts.offer("{\"c\":\"__closed\",\"code\":1006}");
+            fireConnectFailed(error);
+            fireDisconnected(1006, error == null ? "websocket error" : error.getMessage());
         }
 
         /**

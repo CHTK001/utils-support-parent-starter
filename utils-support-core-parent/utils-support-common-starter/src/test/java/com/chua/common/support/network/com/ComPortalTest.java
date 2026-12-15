@@ -485,6 +485,196 @@ class ComPortalTest {
         agentWs.abort();
     }
 
+    // ---------------------------------------------------------------- 客户端门户
+
+    /**
+     * Java ComClient 回调双通道：连接/状态/数据/断开五事件与 reactor 流同批到达。</p>
+     */
+    @Test
+    void clientCallbacksAndReactorStreamDeliverData() throws Exception {
+        String base = startServer();
+        Recv agent = new Recv();
+        WebSocket agentWs = connect(base + "/agent?token=" + TOKEN, agent);
+        agentWs.sendText("{\"c\":\"state\",\"state\":\"open\",\"error\":null}", true).join();
+        Thread.sleep(300);
+
+        java.util.concurrent.atomic.AtomicBoolean connected = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicReference<String> state = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.ConcurrentLinkedQueue<byte[]> callbackData = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        java.util.concurrent.ConcurrentLinkedQueue<byte[]> reactorData = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+        ComClient client = new ComClient(base + "/client?nodeId=" + NODE_ID + "&ticket=" + ticket());
+        client.addConnectorListener(new ConnectorListener() {
+            @Override
+            public void onConnected() {
+                connected.set(true);
+            }
+        });
+        client.addDataListener(new DataListener() {
+            @Override
+            public void onData(byte[] data) {
+                callbackData.offer(data.clone());
+            }
+
+            @Override
+            public void onState(String stateValue, String error, String raw) {
+                state.set(stateValue);
+            }
+        });
+        reactor.core.Disposable sub = client.dataFlux().subscribe(
+                bytes -> reactorData.offer(bytes.clone()));
+        try {
+            Boolean ok = client.connect().block(Duration.ofSeconds(10));
+            assertEquals(Boolean.TRUE, ok, "connect Mono 必须在建链后完成 true");
+            assertTrue(waitFlag(connected, 5000), "onConnected 必须触发");
+            assertTrue(waitRef(state, "open", 5000), "onState 必须收到真实 open");
+
+            agentWs.sendBinary(ByteBuffer.wrap("CB-01".getBytes(StandardCharsets.UTF_8)), true).join();
+            byte[] viaCallback = pollQueue(callbackData, 5000);
+            assertNotNull(viaCallback, "onData 必须收到字节");
+            assertEquals("CB-01", new String(viaCallback, StandardCharsets.UTF_8),
+                    "onData 内容必须逐字节");
+            byte[] viaReactor = pollQueue(reactorData, 5000);
+            assertNotNull(viaReactor, "dataFlux 必须收到同一帧");
+            assertEquals("CB-01", new String(viaReactor, StandardCharsets.UTF_8),
+                    "reactor 流内容必须逐字节");
+
+            client.sendOrThrow("CB-TX".getBytes(StandardCharsets.UTF_8));
+            byte[] tx = agent.binaries.poll(5000, TimeUnit.MILLISECONDS);
+            assertNotNull(tx, "客户端发送必须到达 Agent");
+            assertEquals("CB-TX", new String(tx, StandardCharsets.UTF_8), "TX 内容必须逐字节");
+        } finally {
+            sub.dispose();
+            client.close();
+            agentWs.abort();
+        }
+    }
+
+    /**
+     * 切换透传：客户端 switchPort 帧必须原样到达 Agent（代理不解释设备名）。</p>
+     */
+    @Test
+    void switchPortForwardsToAgent() throws Exception {
+        String base = startServer();
+        Recv agent = new Recv();
+        WebSocket agentWs = connect(base + "/agent?token=" + TOKEN, agent);
+        agentWs.sendText("{\"c\":\"state\",\"state\":\"open\",\"error\":null}", true).join();
+        Thread.sleep(300);
+
+        ComClient client = new ComClient(base + "/client?nodeId=" + NODE_ID + "&ticket=" + ticket());
+        try {
+            client.connectNow();
+            assertTrue(waitOpen(client, 8000), "客户端必须建链");
+            client.switchPort("COM9");
+            String forwarded = waitText(agent, t -> t.contains("\"switchPort\"")
+                    && t.contains("\"COM9\""), 5000);
+            assertNotNull(forwarded, "switchPort 必须透传 Agent: " + forwarded);
+        } finally {
+            client.close();
+            agentWs.abort();
+        }
+    }
+
+    /**
+     * 连接失败回调：连不存在端口必须走失败面且不抛卡。</p>
+     */
+    @Test
+    void connectFailureFiresCallbackWithoutHanging() {
+        java.util.concurrent.atomic.AtomicBoolean failed = new java.util.concurrent.atomic.AtomicBoolean();
+        ComClient client = new ComClient("ws://127.0.0.1:1/client?nodeId=1&ticket=x");
+        client.reconnectBackoff(50, 100);
+        client.addConnectorListener(new ConnectorListener() {
+            @Override
+            public void onConnectFailed(Throwable error) {
+                failed.set(true);
+            }
+        });
+        try {
+            client.connectNow();
+            assertTrue(waitFlag(failed, 8000), "失败必须触发 onConnectFailed");
+        } finally {
+            client.close();
+        }
+    }
+
+    /**
+     * 有界等待布尔标记。</p>
+     */
+    private boolean waitFlag(java.util.concurrent.atomic.AtomicBoolean flag, long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (flag.get()) {
+                return true;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return flag.get();
+    }
+
+    /**
+     * 有界等待引用值命中。</p>
+     */
+    private boolean waitRef(java.util.concurrent.atomic.AtomicReference<String> ref,
+                            String expected, long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (expected.equals(ref.get())) {
+                return true;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return expected.equals(ref.get());
+    }
+
+    /**
+     * 有界等待客户端就绪。</p>
+     */
+    private boolean waitOpen(ComClient client, long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (client.isOpen()) {
+                return true;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return client.isOpen();
+    }
+
+    /**
+     * 有界取队列首元。</p>
+     */
+    private byte[] pollQueue(java.util.concurrent.ConcurrentLinkedQueue<byte[]> queue, long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            byte[] value = queue.poll();
+            if (value != null) {
+                return value;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        }
+        return queue.poll();
+    }
+
     // ---------------------------------------------------------------- 测试替身
 
     /**

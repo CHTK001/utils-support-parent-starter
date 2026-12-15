@@ -419,11 +419,13 @@
 - ~~P3C 逐文件深度审查修复 ReflectUtils.HandleCache 大括号缺失~~（2026-12-14，证据：`get/put/computeIfAbsent` 三处空判与 `size()` 单语句循环共 4 处补大括号，语义不变；编码 BOM=0/UTF8=OK/FFFD=0；待模块编译输出回填）
 - ~~P3C 逐文件深度审查修复 ClassUtils 方法缓存大括号缺失~~（2026-12-14，证据：`cacheMethodPutIfAbsent` 两处卫语句补大括号，返回语义不变；编码 BOM=0/UTF8=OK/FFFD=0；待模块编译输出回填）
 - ~~串口底层门户 JUnit（ComPortalTest 11 例：SPI 带参取用/配置兜底/令牌比对/帧编解码/最小 JSON/票据生命周期/历史环淘汰/背压队列/无 Agent 与无票据拒绝/真实 WS 双向转发信号审批/单控制者只读拒绝与接管）~~（2026-12-15，证据：`mvn -o test -Dtest=ComPortalTest` 11 run/0 fail/0 error/0 skipped 与 @Test 11 一致；编码 BOM=0/UTF8=OK/FFFD=0）
+- ~~串口 Client 切换 COM 与回调/reactor 门户（ConnectorListener/DataListener + Java ComClient(Mono/Flux) + TextPump 回调桥接；ComPortalTest 扩至 14 例含回调五事件/reactor 同帧/switchPort 透传/失败回调）~~（2026-12-15，证据：utils/server 双模块 `mvn -o -q compile` EXIT=0；`ComPortalTest` 14 run/0 fail/0 error/0 skipped 与 @Test 14 一致；八文件 BOM=0/UTF8=OK/FFFD=0；契约 §1.11）
+- ~~P3C 逐文件深度审查修复 ComClient 经典调度池工厂~~（2026-12-15，证据：`Executors.newSingleThreadScheduledExecutor(factory)` 改显式 `ScheduledThreadPoolExecutor(1, factory)`，com-client-reconnect 守护线程名不变；编码 BOM=0/UTF8=OK/FFFD=0；待模块编译输出回填）
 
 ## 5. 任务：进行中
 
 - Codec 算法侧 UI/功能增强（后端部分完成，2026-12-14；已落：CodecErrorCode/CodecException/CodecStateException、CodecCapability+CodecCapabilityRegistry、CodecPrecheck（含 buildChecked 三参门禁重载与 keylog 三角色分工）、KeyLogCodec/KeyLogStreamCodec.requirePin() 门禁（StreamCodec.buildStream 三参重载可达，无需 new 实现类）；证据：CodecTest 14 + StreamCodecTest 8 + CodecNegativeTest 6 + Sm4CodecTest 3 跳过 = 31 run/0 fail/0 error，spring-common 编译 EXIT=0，临时宿主真链路 /v2/codec/capabilities 200；pages/system 算法页已落但浏览器双主题截图未过（8096 冷启/看门狗回收，未实测，见报告 §增强复跑））
-- 暂无（串口底层门户 JUnit 已完成，见 §4）
+- 暂无（串口底层门户 JUnit 已完成，见 §4；串口切换 COM 与回调/reactor 门户已完成，见 §4）
 
 ## 6. 任务：未完成
 
