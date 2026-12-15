@@ -214,6 +214,22 @@ public class HttpStatement implements Statement {
     }
 
     private int maxRows;
+    private int maxFieldSize;
+
+    @Override
+    public int getMaxFieldSize() throws SQLException {
+        ensureOpen();
+        return maxFieldSize;
+    }
+
+    @Override
+    public void setMaxFieldSize(int max) throws SQLException {
+        ensureOpen();
+        if (max < 0) {
+            throw new SQLException("maxFieldSize 不能为负: " + max);
+        }
+        this.maxFieldSize = max;
+    }
 
     @Override
     public int getMaxRows() throws SQLException {

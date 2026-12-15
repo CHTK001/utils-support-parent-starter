@@ -269,7 +269,8 @@ public class FtpsServer extends FtpServer {
                 if (line == null) {
                     break;
                 }
-                if (!implicitSsl && line.toUpperCase().startsWith("AUTH TLS")) {
+                // 前缀判定走 ASCII 大小写不敏感匹配，避免每命令整行 toUpperCase() 分配
+                if (!implicitSsl && startsWithAuthTls(line)) {
                     handleAuthTls(session);
                     continue;
                 }
@@ -295,6 +296,28 @@ public class FtpsServer extends FtpServer {
             // 连接预算必须与 accept 期的 tryAcquireConnection() 严格配对
             releaseConnection();
         }
+    }
+
+    /**
+     * 是否以 {@code AUTH TLS} 开头（ASCII 大小写不敏感，零分配；语义与原
+     * {@code line.toUpperCase().startsWith("AUTH TLS")} 一致）。
+     */
+    private static boolean startsWithAuthTls(String line) {
+        if (line == null || line.length() < 8) {
+            return false;
+        }
+        String prefix = "AUTH TLS";
+        for (int i = 0; i < prefix.length(); i++) {
+            char c = line.charAt(i);
+            char p = prefix.charAt(i);
+            if (c >= 'a' && c <= 'z') {
+                c = (char) (c - 32);
+            }
+            if (c != p) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

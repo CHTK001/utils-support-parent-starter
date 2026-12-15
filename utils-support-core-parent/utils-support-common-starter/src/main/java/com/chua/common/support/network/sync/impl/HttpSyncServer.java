@@ -556,19 +556,30 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
         if (body == null || !body.contains("=")) {
             return params;
         }
-        for (String pair : body.split("&")) {
-            int idx = pair.indexOf('=');
-            if (idx > 0) {
-                String k = pair.substring(0, idx);
-                String v = pair.substring(idx + 1);
-                try {
-                    k = java.net.URLDecoder.decode(k, "UTF-8");
-                    v = java.net.URLDecoder.decode(v, "UTF-8");
-                } catch (Exception e) {
-                    log.debug("[sync] URL 解码失败，使用原始值: {}", e.getMessage());
+        // 索引切分代替 split("&")（分段语义不变：仅 idx>0 的段入表、解码失败用原始值、putIfAbsent 取首个）
+        int start = 0;
+        int len = body.length();
+        while (start <= len) {
+            int amp = body.indexOf('&', start);
+            int end = amp < 0 ? len : amp;
+            if (end > start) {
+                int idx = body.indexOf('=', start);
+                if (idx > start && idx < end) {
+                    String k = body.substring(start, idx);
+                    String v = body.substring(idx + 1, end);
+                    try {
+                        k = java.net.URLDecoder.decode(k, "UTF-8");
+                        v = java.net.URLDecoder.decode(v, "UTF-8");
+                    } catch (Exception e) {
+                        log.debug("[sync] URL 解码失败，使用原始值: {}", e.getMessage());
+                    }
+                    params.putIfAbsent(k, v);
                 }
-                params.putIfAbsent(k, v);
             }
+            if (amp < 0) {
+                break;
+            }
+            start = amp + 1;
         }
         return params;
     }
@@ -647,18 +658,29 @@ public class HttpSyncServer extends AbstractServer implements SyncServer, SyncPr
         if (StringUtils.isEmpty(query)) {
             return params;
         }
-        for (String pair : query.split("&")) {
-            int idx = pair.indexOf('=');
-            if (idx > 0) {
-                String key = pair.substring(0, idx);
-                String value = pair.substring(idx + 1);
-                try {
-                    params.put(java.net.URLDecoder.decode(key, "UTF-8"),
-                            java.net.URLDecoder.decode(value, "UTF-8"));
-                } catch (Exception e) {
-                    params.put(key, value);
+        // 索引切分代替 split("&")（仅 idx>0 入表、解码失败回落原始键值，语义不变）
+        int start = 0;
+        int len = query.length();
+        while (start <= len) {
+            int amp = query.indexOf('&', start);
+            int end = amp < 0 ? len : amp;
+            if (end > start) {
+                int idx = query.indexOf('=', start);
+                if (idx > start && idx < end) {
+                    String key = query.substring(start, idx);
+                    String value = query.substring(idx + 1, end);
+                    try {
+                        params.put(java.net.URLDecoder.decode(key, "UTF-8"),
+                                java.net.URLDecoder.decode(value, "UTF-8"));
+                    } catch (Exception e) {
+                        params.put(key, value);
+                    }
                 }
             }
+            if (amp < 0) {
+                break;
+            }
+            start = amp + 1;
         }
         return params;
     }

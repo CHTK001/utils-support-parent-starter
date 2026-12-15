@@ -281,10 +281,43 @@ public class JdkTelnetServer extends AbstractServer {
                     continue;
                 }
 
-                // 解析命令
-                String[] parts = line.split("\\s+", 2);
-                String cmdName = parts[0].toLowerCase();
-                String[] args = parts.length > 1 ? parts[1].split("\\s+") : new String[0];
+                // 解析命令（索引切分代替 split 的正则与数组分配；命令小写化、参数按空白切分语义不变）
+                int sp = -1;
+                for (int i = 0; i < line.length(); i++) {
+                    char c = line.charAt(i);
+                    if (c == ' ' || c == '\t') {
+                        sp = i;
+                        break;
+                    }
+                }
+                String cmdName = (sp < 0 ? line : line.substring(0, sp)).toLowerCase();
+                String[] args;
+                if (sp < 0) {
+                    args = new String[0];
+                } else {
+                    int a = sp;
+                    while (a < line.length() && (line.charAt(a) == ' ' || line.charAt(a) == '\t')) {
+                        a++;
+                    }
+                    if (a >= line.length()) {
+                        args = new String[0];
+                    } else {
+                        java.util.List<String> list = new java.util.ArrayList<>();
+                        int s = a;
+                        while (s < line.length()) {
+                            int e = s;
+                            while (e < line.length() && line.charAt(e) != ' ' && line.charAt(e) != '\t') {
+                                e++;
+                            }
+                            list.add(line.substring(s, e));
+                            s = e;
+                            while (s < line.length() && (line.charAt(s) == ' ' || line.charAt(s) == '\t')) {
+                                s++;
+                            }
+                        }
+                        args = list.toArray(new String[0]);
+                    }
+                }
 
                 // 查找并执行命令
                 TelnetCommand cmd = commands.get(cmdName);

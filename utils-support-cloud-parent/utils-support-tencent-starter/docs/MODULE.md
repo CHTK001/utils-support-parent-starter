@@ -1,4 +1,4 @@
-模块：utils-support-tencent-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-cloud-parent/utils-support-tencent-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-tencent-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-cloud-parent/utils-support-tencent-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -24,10 +24,11 @@
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~WxJava 升级：`weixin-java-pay` 4.7.3.B → 4.8.7.B（与 API 根 POM 同批）~~（2026-12-15，证据：`javap` 核对 `TenpayProvider` 用到的 `WxPayService`/`WxPayUnifiedOrderRequest`/`BaseWxPayResult` 等签名在 4.8.7.B 全保留且均为 major 52；制品已入本地仓；`mvn -o clean compile` EXIT=0；改动文件 BOM=0/FFFD=0）
 
 ## 5. 任务：进行中
 
-- WxJava 升级：`weixin-java-pay` 4.7.3.B → 4.8.7.B（2026-12-15 开始，下一步：改 `wx.version`、制品入库、clean 编译与依赖树漂移校验）
+- 暂无
 
 ## 6. 任务：未完成
 

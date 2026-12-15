@@ -77,9 +77,10 @@ public class TcpServerRequest implements ServerRequest {
      */
     private final int remotePort;
     /**
-     * 请求属性，用于 Filter 间传递数据
+     * 请求属性，用于 Filter 间传递数据（惰性创建，首次写入才分配；与 NIO/JDK 同口径；
+     * NIO 路径委托 nioRequest，本字段只在旧式逐行解析路径使用）
      */
-    private final Map<String, Object> attributes = new ConcurrentHashMap<>();
+    private Map<String, Object> attributes;
     /**
      * 字符集（从 Content-Type 解析，默认 UTF-8）
      */
@@ -445,12 +446,21 @@ public class TcpServerRequest implements ServerRequest {
 
     @Override
     public Map<String, Object> getAttributes() {
-        return attributes;
+        Map<String, Object> attrs = attributes;
+        if (attrs == null) {
+            attrs = new ConcurrentHashMap<>();
+            attributes = attrs;
+        }
+        return attrs;
     }
 
     @Override
     public Object getAttribute(String name) {
-        return isNio() ? nioRequest.getAttribute(name) : attributes.get(name);
+        if (isNio()) {
+            return nioRequest.getAttribute(name);
+        }
+        Map<String, Object> attrs = attributes;
+        return attrs == null ? null : attrs.get(name);
     }
 
     @Override
@@ -458,7 +468,7 @@ public class TcpServerRequest implements ServerRequest {
         if (isNio()) {
             nioRequest.setAttribute(name, value);
         } else {
-            attributes.put(name, value);
+            getAttributes().put(name, value);
         }
     }
 

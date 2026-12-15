@@ -223,6 +223,11 @@ public class HttpPreparedStatement extends HttpStatement implements PreparedStat
     }
 
     @Override
+    public void setObject(int parameterIndex, Object x, int targetSqlType, int scaleOrLength) throws SQLException {
+        bind(parameterIndex, x);
+    }
+
+    @Override
     public void setObject(int parameterIndex, Object x, SQLType targetSqlType) throws SQLException {
         bind(parameterIndex, x);
     }
@@ -444,6 +449,16 @@ public class HttpPreparedStatement extends HttpStatement implements PreparedStat
 
     @Override
     public void setUnicodeStream(int parameterIndex, InputStream x, int length) throws SQLException {
+        bind(parameterIndex, readAll(x));
+    }
+
+    @Override
+    public void setNClob(int parameterIndex, Reader x) throws SQLException {
+        bind(parameterIndex, readAll(x));
+    }
+
+    @Override
+    public void setNClob(int parameterIndex, Reader x, long length) throws SQLException {
         bind(parameterIndex, readAll(x));
     }
 

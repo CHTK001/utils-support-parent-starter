@@ -763,11 +763,82 @@ abstract class AbstractProtocolTransferConnector implements TransferConnector {
         if (value == null) {
             return HttpMethod.POST;
         }
+        String raw = String.valueOf(value);
+        // 标准方法名快速匹配（ASCII 大小写不敏感，零分配），未命中才回落 valueOf；缺省仍 POST
+        HttpMethod fast = matchConnectorMethod(raw);
+        if (fast != null) {
+            return fast;
+        }
         try {
-            return HttpMethod.valueOf(String.valueOf(value).toUpperCase());
+            return HttpMethod.valueOf(raw.toUpperCase());
         } catch (IllegalArgumentException ex) {
             return HttpMethod.POST;
         }
+    }
+
+    private static HttpMethod matchConnectorMethod(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        switch (raw.length()) {
+            case 3:
+                if (matchesAsciiIgnoreCaseConn(raw, "GET")) {
+                    return HttpMethod.GET;
+                }
+                return matchesAsciiIgnoreCaseConn(raw, "PUT") ? HttpMethod.PUT : null;
+            case 4:
+                if (matchesAsciiIgnoreCaseConn(raw, "POST")) {
+                    return HttpMethod.POST;
+                }
+                if (matchesAsciiIgnoreCaseConn(raw, "HEAD")) {
+                    return HttpMethod.HEAD;
+                }
+                if (matchesAsciiIgnoreCaseConn(raw, "COPY")) {
+                    return HttpMethod.COPY;
+                }
+                if (matchesAsciiIgnoreCaseConn(raw, "MOVE")) {
+                    return HttpMethod.MOVE;
+                }
+                return matchesAsciiIgnoreCaseConn(raw, "LOCK") ? HttpMethod.LOCK : null;
+            case 5:
+                if (matchesAsciiIgnoreCaseConn(raw, "PATCH")) {
+                    return HttpMethod.PATCH;
+                }
+                return matchesAsciiIgnoreCaseConn(raw, "MKCOL") ? HttpMethod.MKCOL : null;
+            case 6:
+                if (matchesAsciiIgnoreCaseConn(raw, "DELETE")) {
+                    return HttpMethod.DELETE;
+                }
+                return matchesAsciiIgnoreCaseConn(raw, "UNLOCK") ? HttpMethod.UNLOCK : null;
+            case 7:
+                return matchesAsciiIgnoreCaseConn(raw, "OPTIONS") ? HttpMethod.OPTIONS : null;
+            case 8:
+                return matchesAsciiIgnoreCaseConn(raw, "PROPFIND") ? HttpMethod.PROPFIND : null;
+            case 9:
+                return matchesAsciiIgnoreCaseConn(raw, "PROPPATCH") ? HttpMethod.PROPPATCH : null;
+            default:
+                return null;
+        }
+    }
+
+    private static boolean matchesAsciiIgnoreCaseConn(String a, String b) {
+        if (a.length() != b.length()) {
+            return false;
+        }
+        for (int i = 0; i < a.length(); i++) {
+            char ca = a.charAt(i);
+            char cb = b.charAt(i);
+            if (ca >= 'a' && ca <= 'z') {
+                ca = (char) (ca - 32);
+            }
+            if (cb >= 'a' && cb <= 'z') {
+                cb = (char) (cb - 32);
+            }
+            if (ca != cb) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

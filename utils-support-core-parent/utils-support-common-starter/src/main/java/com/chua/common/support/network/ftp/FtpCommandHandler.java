@@ -191,10 +191,24 @@ class FtpCommandHandler {
         if (StringUtils.isBlank(line)) {
             return true;
         }
-        // 解析命令和参数
-        var parts = line.split("\\s+", 2);
-        var command = parts[0].toUpperCase(Locale.ROOT);
-        var argument = parts.length > 1 ? parts[1] : "";
+        // 解析命令和参数（索引切分代替 split("\\s+",2) 的正则与数组；命令仍大写化供 switch）
+        int sp = -1;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == ' ' || c == '\t') {
+                sp = i;
+                break;
+            }
+        }
+        var command = (sp < 0 ? line : line.substring(0, sp)).toUpperCase(Locale.ROOT);
+        var argument = "";
+        if (sp >= 0) {
+            int a = sp;
+            while (a < line.length() && (line.charAt(a) == ' ' || line.charAt(a) == '\t')) {
+                a++;
+            }
+            argument = a < line.length() ? line.substring(a) : "";
+        }
 
         log.debug("FTP RECV [{}]: {} {}", session.getId(), command, argument);
 

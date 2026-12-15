@@ -35,11 +35,12 @@
 
 - ~~deltaLake 四层落地（Engine 分片 + utils SPI 门户 + Spring 端点 + 数据湖集成）~~（2026-12-12，证据：194 18196 接口/回放实测；验收报告《数据湖四页面验收》§8）
 - ~~按时刻时间旅行恒空修复（Engine 开放区间扫已存分片）~~（2026-12-13，证据：`DeltaHistoryStoreTest` 4/4；194 `as-of-time` 回 seq 1）
-- ~~历史分页/导出 + 分片可观测（SPI `readRangePage`/`shardStats` + Spring `/range-page`、`/export`、`/shards`）~~（2026-12-14，证据：`DeltaHistoryStoreTest` 5/5；Spring delta/datalake 编译通过；前端历史页已接分页/导出/分片展示）
+- ~~MariaDB 引擎别名兜底（`engineFor` 对 mariadb/mysql 产品名走 `Engine.create("mysql")`）~~（2026-12-15，证据：`DeltaHistoryStoreTest` 5/5；200.200 MariaDB 实际链路切换后 `overview maxSeq=35 total=35`，见验收报告 §8.7）
+- ~~数据湖数据源迁往 192.168.200.200 MariaDB~~（2026-12-15，证据：`datalake-mysql` 六表与源库逐表对账 1/1/30/1/9/26；194 配置切换后 18196 就绪）
 
 ## 5. 任务：进行中
 
-- 数据湖数据源迁往 192.168.200.200 MariaDB（2026-12-15 开始）：200.200 已起 `datalake-mysql`（MariaDB 11，3307，卷 `datalake-mysql-data`），六张数据湖表已导入并与 194 源库逐表对账一致；当前阻塞为 `JdbcDeltaHistoryStore.engineFor` 按产品名小写选引擎，MariaDB 无 `mariadb` 引擎别名导致历史存储装配失败，修别名兜底并重部署后复验 18196。
+- 历史页表格行浏览器断言（2026-12-13 开始，阻塞：动态模块加载失败曾致行未渲染；下一步：数据源切换后稳定窗口复跑行断言）
 
 ## 6. 任务：未完成
 
@@ -51,4 +52,4 @@
 - 关键类/入口：门户 `DeltaHistoryStore`、实现 `JdbcDeltaHistoryStore`、模型 `DeltaEvent/DeltaTimeRange/DeltaConfigVersion`、分片表常量逻辑表 `dl_history_event`；端点在 `spring-support-delta-lake-starter` 的 `DeltaHistoryController`。
 - 当前有效口径：append-only 事件日志（不做业务目标快照）；全局单调 `seq`（计数表取号，失败回落进程内）；事件时间与受理时间双时间；分片默认按天 `DAY`（`Asia/Shanghai`），可配 `MONTH/HOUR/NUMBER`（数值只接受整数键）；开放区间扫已存在物理表，精确时间窗由内存过滤收口。
 - 易踩坑：`suffixesBetween(null,to)` 以当前片为起点会让过去时刻读空，必须走 Engine 开放端扫表；订阅回放位点须用事件 `seq` 的 `advanceTo`，不能用条数 +1；本地仓 jar 陈旧会伪装成编译/运行错误，先 `mvn -o install` 再跑测试。
-- 最近一次大任务结论：deltaLake 四层落地并部署 194:18196；历史/回放真实链路已测（2026-12-12~13）；分页/导出/分片统计已落代码并过门户测试（2026-12-14），整包部署到现数据源后复验；前端历史页已登录态激活回读总览（2026-12-14），表格行仍待模块稳定后补断言。
+- 最近一次大任务结论：deltaLake 四层落地并部署 194:18196；2026-12-15 数据源迁往 192.168.200.200 MariaDB 11 后历史总览仍回 `maxSeq=35 total=35`；Engine 选择口径已补 MariaDB→mysql 兜底，部署壳必须带 mysql 引擎 SPI。

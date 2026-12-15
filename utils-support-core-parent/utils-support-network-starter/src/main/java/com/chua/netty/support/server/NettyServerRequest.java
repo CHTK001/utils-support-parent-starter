@@ -157,15 +157,26 @@ final class NettyServerRequest implements ServerRequest {
             return params;
         }
         Map<String, String> map = new LinkedHashMap<>();
-        for (String pair : queryString.split("&")) {
-            if (pair.isEmpty()) {
-                continue;
+        // 索引切分代替 split("&")（分段语义不变：空段跳过、首个 '=' 前为键、无 '=' 值为空串）
+        {
+            String qs = queryString;
+            int start = 0;
+            int len = qs.length();
+            while (start <= len) {
+                int amp = qs.indexOf('&', start);
+                int end = amp < 0 ? len : amp;
+                if (end > start) {
+                    int eq = qs.indexOf('=', start);
+                    String key = (eq < 0 || eq > end) ? qs.substring(start, end) : qs.substring(start, eq);
+                    String value = (eq < 0 || eq > end) ? "" : qs.substring(eq + 1, end);
+                    map.put(URLDecoder.decode(key, StandardCharsets.UTF_8),
+                            URLDecoder.decode(value, StandardCharsets.UTF_8));
+                }
+                if (amp < 0) {
+                    break;
+                }
+                start = amp + 1;
             }
-            int eq = pair.indexOf('=');
-            String key = eq < 0 ? pair : pair.substring(0, eq);
-            String value = eq < 0 ? "" : pair.substring(eq + 1);
-            map.put(URLDecoder.decode(key, StandardCharsets.UTF_8),
-                    URLDecoder.decode(value, StandardCharsets.UTF_8));
         }
         params = map;
         return map;

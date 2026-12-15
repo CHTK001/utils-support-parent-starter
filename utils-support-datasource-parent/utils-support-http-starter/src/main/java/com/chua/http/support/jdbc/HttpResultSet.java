@@ -613,7 +613,7 @@ public final class HttpResultSet implements ResultSet {
         }
         try {
             return java.net.URI.create(s).toURL();
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | java.net.MalformedURLException e) {
             throw new SQLException("无法把值转为 URL: " + s, e);
         }
     }
@@ -626,7 +626,7 @@ public final class HttpResultSet implements ResultSet {
         }
         try {
             return java.net.URI.create(s).toURL();
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | java.net.MalformedURLException e) {
             throw new SQLException("无法把值转为 URL: " + s, e);
         }
     }
@@ -651,6 +651,11 @@ public final class HttpResultSet implements ResultSet {
     @Override
     public SQLWarning getWarnings() {
         return null;
+    }
+
+    @Override
+    public void clearWarnings() {
+        // 无警告状态可清，保持幂等
     }
 
     @Override
@@ -694,6 +699,24 @@ public final class HttpResultSet implements ResultSet {
     @Override
     public void setFetchSize(int rows) {
         // 传输是整包返回，fetchSize 仅记录无副作用
+    }
+
+    @Override
+    public boolean rowUpdated() throws SQLException {
+        ensureOpen();
+        return false;
+    }
+
+    @Override
+    public boolean rowInserted() throws SQLException {
+        ensureOpen();
+        return false;
+    }
+
+    @Override
+    public boolean rowDeleted() throws SQLException {
+        ensureOpen();
+        return false;
     }
 
     @Override

@@ -121,7 +121,8 @@ public class HttpServerResponse implements ServerResponse {
     @Override
     public HttpHeader getHeaders() {
         HttpHeader h = HttpHeader.create();
-        exchange.getResponseHeaders().forEach((k, v) -> h.add(k, String.join(",", v)));
+        // 单值头免 join 分配（与请求侧快照同口径）；多值才拼接
+        exchange.getResponseHeaders().forEach((k, v) -> h.add(k, v.size() == 1 ? v.get(0) : String.join(",", v)));
         return h;
     }
 

@@ -1,6 +1,8 @@
 package com.chua.common.support.constant;
 
 import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CharsetEncoder;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -41,8 +43,50 @@ public final class CharsetConstant {
      * GBK 是一种中文字符编码，是中文信息交换码（GB 2312）的扩展，支持简体中文及繁体中文。
      * 它是双字节编码，能够表示 65536 个字符。
      * </p>
+     * <p>经惰性委派延迟到首次真正编解码时才解析：字段本身在类初始化期赋值时
+     * 若直接 {@code Charset.forName("GBK")}，Native 镜像默认不含 GBK 会使整个
+     * 常量类加载失败（{@code ExceptionInInitializerError}），连只用 UTF-8 的路径
+     * （如 {@code DigestUtils}）也被拖垮。故此处只放一个不触发查找的委派实例。</p>
      */
-    public static final Charset GBK = Charset.forName("GBK");
+    public static final Charset GBK = new LazyCharset("GBK");
+
+    /** GBK 惰性委派：构造期不查找字符集，首次编解码时才委托真实 GBK。 */
+    private static final class LazyCharset extends Charset {
+        private volatile Charset delegate;
+
+        private LazyCharset(String name) {
+            super(name, new String[]{name});
+        }
+
+        private Charset delegate() {
+            Charset resolved = delegate;
+            if (resolved == null) {
+                synchronized (this) {
+                    resolved = delegate;
+                    if (resolved == null) {
+                        resolved = Charset.forName(name());
+                        delegate = resolved;
+                    }
+                }
+            }
+            return resolved;
+        }
+
+        @Override
+        public CharsetDecoder newDecoder() {
+            return delegate().newDecoder();
+        }
+
+        @Override
+        public CharsetEncoder newEncoder() {
+            return delegate().newEncoder();
+        }
+
+        @Override
+        public boolean contains(Charset cs) {
+            return delegate().contains(cs);
+        }
+    }
     /**
      * ASCII 字符集
      * <p>
