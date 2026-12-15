@@ -40,12 +40,13 @@
 - ~~socket 缓冲自动值接入 Vert.x/Netty~~（2026-12-14，证据：resolveSoRcvBuf/resolveSoSndBuf；VertxTcpServer/VertxTcpProxyServer/VertxHttpProxyServer/NettyHttpServer；NIO 同口径冒烟 errors=0）
 - ~~事件循环统一解析接入 Vert.x/Netty~~（2026-12-14，证据：ServerSetting.resolveEventLoops()；五个 Vert.x 实现改用统一解析、Netty boss 吃配置值；ServerAutoConfigChecks 57/57；Netty 单轮 119531 QPS errors=0）
 - ~~worker/boss 统一解析接入 Vert.x/Netty~~（2026-12-14，证据：ServerSetting.resolveWorkerThreads/resolveBossThreads；五个 Vert.x 实现 workerPool 改用统一解析、NettyHttpServer worker 改用 resolveEventLoops()（Windows 封顶 4、ioThreads 别名生效）、boss 改用 resolveBossThreads()；ServerAutoConfigChecks 64/64；Netty 121636 QPS errors=0）
+- ~~VertxWebSocketServer 热路径二次审计（publish 预编码与二进制切片）~~（2026-12-15，证据：publish() 改 Buffer.buffer().appendString 预编码一次、逐连接 writeBinaryMessage（帧载荷不变，消除每条消息字符串拼接与逐连接转码）；二进制 handler 改 VertxServerRequest(Buffer,offset,length) 直用切片，首次读取才物化，getContentLength/getBody/getInputStream 同步 Buffer 路径；WsVertxFixProbe 7/7、WsVertxBinaryProbe 2/2、WsVertxOnMessageProbe、WsVertxLifecycleProbe 四组前台复测 EXIT=0；publish 定向探针 WsVertxPublishProbe 已补，待本轮落盘确认）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~P3C 逐文件深度审查修复 NettyHttpServer 裸构造器实例化~~（2026-12-14，证据：b764d47bf 已入仓，`ReflectUtils.newInstance(group.getConstructor(int.class), threads)` 保留失败抛错语义；待模块编译输出回填）
 
 ## 5. 任务：进行中
 
-- VertxWebSocketServer 热路径二次审计（2026-12-14 开始；端口回写/二进制回帧/@OnMessage 预解析/@OnOpen 缓存/二进制切主题已完成；本轮细化：publish 预编码 Buffer 一次扇出、二进制 handler 直用 Buffer 切片免整帧 getBytes）
+- （无本会话在途项；矩阵由扫描填充，业务结论以 §3/§4 证据为准）
 
 ## 6. 任务：未完成
 
