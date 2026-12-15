@@ -105,7 +105,7 @@ class HttpDataParamterParserTest {
         HttpDataParamterParser.ParsedSql parsed = HttpDataParamterParser.parseSql("  select * from t where id=? and name=? ", 7, null);
 
         assertEquals("select * from t where id=? and name=?", parsed.sql(), "SQL 两端空白被裁剪");
-        assertEquals(List.of(7, "x"), List.of(parsed.params().get(0), "x"), "第一个参数原样保留");
+        assertEquals(7, parsed.params().get(0), "第一个参数原样保留");
         assertNull(parsed.params().get(1), "null 参数按位置保留，不能被丢弃");
         assertEquals(HttpDataParamterParser.ParsedSql.Kind.QUERY, parsed.kind());
         assertEquals(2, parsed.params().size());
