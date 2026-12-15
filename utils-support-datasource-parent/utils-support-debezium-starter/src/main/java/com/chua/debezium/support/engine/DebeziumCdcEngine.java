@@ -202,15 +202,20 @@ public class DebeziumCdcEngine implements CdcEngine {
         props.setProperty("database.password", password == null ? "" : password);
         if (parsed.database() != null && !parsed.database().isBlank()) {
             props.setProperty("database.dbname", parsed.database());
-            props.setProperty("database.include.list", parsed.database());
+            // PostgreSQL 是单库连接器，**不得**下发 database.include.list：
+            // pgoutput 解码 RELATION 时构造的 TableId 其 catalog 为 null，而库白名单过滤器按 catalog 判定，
+            // 一旦配了库白名单，PostgresSchema.isFilteredOut 会把所有表判为「已过滤」→ 关系永不登记、
+            // 变更在进入 handler 前被丢弃。表象是 running=true 却零事件，日志只有
+            // `Relation '<oid>' is unknown, cannot resolve to table`（2026-12-15 实测定因）
+            if (!"postgresql".equals(protocol)) {
+                props.setProperty("database.include.list", parsed.database());
+            }
         }
         // PG 默认走 pgoutput（PG10+ 内置插件，官方镜像自带）；decoderbufs 已不在默认镜像且需白名单
         if ("postgresql".equals(protocol)) {
             props.putIfAbsent("plugin.name", "pgoutput");
-            // PG 连接器按 table.include.list 过滤表：只给 database.include.list 时
-            // publication 虽为 FOR ALL TABLES，探针也可能因表名全限定形态对不上而零事件；
-            // PG connector 的 table.include.list 只认 schema.table（库级过滤用 database.include.list），
-            // 下发 database.schema.table 三段式会让该正则整条不匹配任何表 → 恒零事件
+            // PG connector 的 table.include.list 只认 schema.table 两段式（写成 database.schema.table
+            // 会让过滤器整条不匹配任何表 → 恒零事件）；调用方给裸表名时补 public.<表>
             if (tables != null && !tables.isEmpty()) {
                 java.util.LinkedHashSet<String> include = new java.util.LinkedHashSet<>();
                 for (String t : tables) {
@@ -249,6 +254,7 @@ public class DebeziumCdcEngine implements CdcEngine {
                 String bareTable = table.contains(".") ? table.substring(table.lastIndexOf('.') + 1) : table;
                 if (!wanted.isEmpty() && !wanted.contains(table) && !wanted.contains(bareTable)
                         && !wanted.contains(parsed.database() + "." + bareTable)) {
+                    log.debug("[cdc-engine] 跳过非订阅表: table={}, wanted={}", table, wanted);
                     return;
                 }
                 table = bareTable;

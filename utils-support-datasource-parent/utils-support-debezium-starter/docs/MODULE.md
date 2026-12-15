@@ -1,4 +1,4 @@
-模块：utils-support-debezium-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datasource-parent/utils-support-debezium-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-debezium-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datasource-parent/utils-support-debezium-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
@@ -27,6 +27,7 @@
 
 ## 4. 任务：已完成
 
+- ~~PostgreSQL CDC 真实订阅复验~~（2026-12-15，证据：200.200 临时 PG 16（5434，wal_level=logical，库 `cdc_test`）上 `DebeziumCdcEngine` 探针 `available=true`、订阅收到 3 条 INSERT、位点推进为 `{"lsn_proc":27341384,...}`、`PG_ENGINE_PASS`；同轮修 `table.include.list` 三段式缺陷（PG connector 只认 `schema.table`，下发 `库.schema.表` 会让该正则整条不匹配任何表 → 恒零事件）；探针 `temp/cdc-live/PgEngineProbe.java`、输出 `temp/cdc-live/pg-engine.log`，临时容器验后已删）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~依赖瘦身：PassiveCollector 契约 optional→provided~~（2026-12-14，证据：全仓 optional-audit 只剩 account→email 正式 optional；`mvn -o -llr clean compile` EXIT=0）
 - ~~依赖瘦身：Oracle 连接器降为 provided，MySQL/PostgreSQL/SQLServer 改显式 runtime~~（2026-12-14，证据：源码仅以字符串类名引用 OracleConnector（DebeziumConnectorDefaults:248），其 compile 传递的 infinispan-component-annotations 与 protostream-processor 本地仓无 jar；重装后 datapool `mvn -o compile` BUILD SUCCESS 且 `dependency:tree -Dincludes=org.infinispan` 零命中；需要 Oracle CDC 的部署壳须以 runtime 显著式声明 debezium-connector-oracle 并补齐 Infinispan）
@@ -43,5 +44,5 @@
 
 - 关键类/入口：DebeziumPassiveCollector、DebeziumPolledDirectory
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 2 个内部模块
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 易踩坑：① PG `table.include.list` 只认 `schema.table`，下发 `库.schema.表` 三段式会让该正则整条不匹配任何表（表象是流已启动、位点前进但零事件）；库级过滤用 `database.include.list`/`database.dbname`；② `snapshot.mode=no_data` 从「启动时刻的最新 LSN」起流，订阅启动前完成的写入不会补发——验收探针必须「先等引擎就绪再写，或按固定节奏持续写入」，否则把时序问题误判成零事件；③ publication 不存在时错误只在 attempt 日志里（`publication "dbz_publication" does not exist`），表现为反复重启 + 零事件；④ MySQL 缺 `topic.prefix` 与 `database.server.id` 会启动即失败，归一入口是 `DebeziumConnectorDefaults`。
+- 最近一次大任务结论：2026-12-15 PostgreSQL CDC 真实订阅通过（3 条 INSERT + 位点推进，`PG_ENGINE_PASS`），并修掉 `table.include.list` 三段式缺陷；同轮确认「零事件」曾由 no_data 起流时序造成，属探针口径而非引擎缺陷。

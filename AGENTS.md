@@ -339,6 +339,8 @@
 - **事件是 `{schema,payload}` 信封**：`op`/`source`/`before`/`after` 必须从 `payload` 取；直接读根节点会静默丢弃全部事件。引擎必须挂 completion callback，否则失败时 `running` 仍为 true。
 - **`PolledDirectory` 的 `table.include.list` 等非 `database.` 前缀属性**过去被白名单丢弃（已改为「除 `db.*`/`debezium.*` 外全部透传」），新增属性不用再改白名单。
 - **实测口径**：进程需能读 binlog（`REPLICATION SLAVE/CLIENT`）且 `binlog_format=ROW`、`binlog_row_image=FULL`；连接器真正开始读日志前写入的 DML 会落在起始位点之前，探针必须先用独立 warmup 表确认「流式已开始」再测量，否则会把探针竞态误判成产品缺陷。证据：`temp/datalake-cdc-probe`（`PolledDirectoryProbe` 20/20、`PassiveCdcProbe` 19/19）。
+- **PostgreSQL 不得下发 `database.include.list`（2026-12-15 实证，PG 零事件真因）**：pgoutput 解码 RELATION 时构造的 `TableId` 其 `catalog` 为 `null`，而库白名单过滤器按 catalog 判定 → `PostgresSchema.isFilteredOut` 恒 true → `applySchemaChangesForTable` 跳过关系登记 → 变更在进入 handler 之前被丢弃。表象极具误导性：引擎 `running=true`、`events=0`，日志只有 `Relation '<oid>' is unknown, cannot resolve to table`，改 `snapshot.mode`（`no_data`/`initial`）、有无 `table/schema.include.list`、slot 名、等待时长全部无效。判据链：① 同发布用 `pg_recvlogical -S <slot> --start -o proto_version=1 -o publication_names=<pub>` 抓原始字节（能收到 `R` Relation 帧与元组即证明 PG 侧健康）；② 只删 `database.include.list` 后首条插入 **600ms** 内到达。MySQL 仍需要该属性，只在 PG 分支跳过；`table.include.list` 只认 `schema.table` 两段式（写成 `库.schema.表` 整条不匹配）。
+- **`CdcEvent` 的行拷贝不能用 `Map.copyOf`（2026-12-15 实证）**：Debezium 的 DELETE 事件 `before` 含 null 列值，`Map.copyOf` 遇 null 值直接抛 NPE，被引擎 catch 后表现为「插入/更新都正常、删除永远收不到」，日志是 `[cdc-engine] 事件回调失败 table=<表>: null`。定版改成保留 null 的不可变拷贝（`Collections.unmodifiableMap(new LinkedHashMap<>(source))`），并对「跳过非订阅表」补 debug 日志打印实际表名，避免靠猜。
 
 ## 交付闸门
 不反向依赖 `spring-*`；无重复实现；`mvn -o -q compile -DskipTests` EXIT=0；编码 `BOM=0 / U+FFFD=0`。任一项不满足不得声称完成。

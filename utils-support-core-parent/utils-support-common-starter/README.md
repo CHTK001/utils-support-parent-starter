@@ -548,7 +548,7 @@ BufferedImageUtils.writeToFile(img, "png", file);
 | `Validator` | 手机号、邮箱、身份证、IP、URL、纯数字/字母、含中文 |
 | `UrlUtils` | URL 编解码、路径规范化、`SimpleUrlEncoder` |
 | `SystemUtils` | 主机指纹：`uniqueId()`、`verifyId()`、`hostFacts()` |
-| `RandomUtils` / `ThreadUtils` / `MathUtils` / `ByteUtils` / `CharUtils` / `BitUtils` | 随机、线程池命名与等待、数学、字节/字符/位操作 |
+| `RandomUtils` / `ThreadUtils` / `MathUtils` / `ByteUtils` / `CharUtils` / `BitUtils` | 随机、线程池底层工厂与等待、数学、字节/字符/位操作（**业务侧创建线程请用 `ThreadFlow`**，见 §5.2） |
 | `PrivacyUtils` / `SignUtils` / `PageUtils` / `MediaTypeUtils` | 脱敏、签名、分页、MIME 推断 |
 | `GzipBombUtils` | GZIP 炸弹检测 |
 
@@ -641,7 +641,51 @@ boolean allow = CircuitBreaker.evaluate("age > 18 AND status == 'active'",
 | `circuitbreaker.*` | 统计型断路器 Provider（失败率/慢调用） |
 | `BulkheadFlow` | 舱壁隔离（信号量） |
 | `CollapseFlow` | 请求合并（同一 key 的并发请求合并为一次） |
-| `StructuredConcurrencyFlow` | `StructuredTaskScope` 封装 |
+| `StructuredConcurrencyFlow` | **兼容层**：旧失败策略门面，内部已委托 `ThreadScope`；新代码直接用 `ThreadFlow` 作用域 |
+| `ThreadFlow` | **线程/线程池/线程作用域统一链式门面**（见下方 5.2.1） |
+| `ThreadScope` / `ThreadScopeProvider` | 作用域契约与 SPI：`jdk25`（JDK25 内置 `StructuredTaskScope`）/ `self`（虚拟线程+Future），按运行时版本自动切换 |
+| `ThreadStrategy` / `ThreadStrategySupport` | 五档策略（全部成功/任一成功/有失败即失败/N 成功/N 失败）与统一判定（执行器与两作用域实现共用） |
+| `ThreadFlowListener` | 六段生命周期回调：`onStart`/`onTaskStart`/`onNext`/`onError`/`onProcess`/`onComplete` |
+| `CpuAffinityProvider` / `ThreadAffinityProvider` | CPU 亲和双 SPI：配置（`sysprop`，`-Dchua.threadflow.cpus`）与能力（`openhft`，实现在 `utils-support-affinity-starter`） |
+
+#### 5.2.1 线程创建与作用域统一用 `ThreadFlow`
+
+```java
+import com.chua.common.support.concurrent.threadflow.*;
+
+// 聚合执行：策略 + 超时 + 并发上限 + 回调
+ThreadFlowResult<Object> r = ThreadFlow.of("batch")
+        .executorType(ThreadExecutorType.VIRTUAL)     // PLATFORM / VIRTUAL / REACTIVE / SYNC
+        .strategy(ThreadStrategy.N_SUCCESS).threshold(2)
+        .timeout(3, java.util.concurrent.TimeUnit.SECONDS)
+        .maxConcurrent(4)
+        .listener(new ThreadFlowListener() { /* 按需覆写 */ })
+        .addCallable(() -> "a")
+        .addTask(() -> { /* ... */ })
+        .execute();
+
+// 线程池：buildPool / buildCachedPool / buildVirtualPool / buildScheduledPool / buildSingle / buildForkJoin
+var pool = ThreadFlow.of("worker").poolSize(4).daemon(true).buildPool();
+// 线程：buildThread / buildVirtualThread（未启动）、startThread / startVirtualThread（即启）
+var t = ThreadFlow.of("bg").daemon(true).startThread(() -> { });
+
+// 线程作用域（结构化并发）：未指定实现时按 JDK 版本自动切换
+try (ThreadScope scope = ThreadFlow.of("scope")
+        .strategy(ThreadStrategy.ALL_SUCCESS)
+        .openScope()) {                 // 显式指定用 scopeType("jdk25") / scope("self")
+    var f1 = scope.fork(() -> "x");
+    scope.fork(() -> "y");
+    ThreadFlowResult<Object> joined = scope.join();
+}
+
+// 或作用域体语法糖
+ThreadFlow.of("scope2").inScope(scope -> { scope.fork(() -> 1); return scope.join(); });
+
+// CPU 亲和：仅平台线程任务帧内生效；未显式指定时读 -Dchua.threadflow.cpus
+ThreadFlow.of("pinned").executorType(ThreadExecutorType.PLATFORM).cpus(0, 2).addTask(() -> { }).execute();
+```
+
+**口径**：业务代码不要直调 `Executors.*` / `new Thread(...)`；`ThreadUtils` 只作底层工厂（`ThreadFlow` 内部与 PFM 底座使用）。亲和绑定需要引入 `utils-support-affinity-starter`（第三方 OpenHFT/JNA，Windows/Linux/OSX/Solaris），未引入时自动降级为不绑核。
 
 ### 5.3 对象池与连接池（`concurrent.pool`）
 

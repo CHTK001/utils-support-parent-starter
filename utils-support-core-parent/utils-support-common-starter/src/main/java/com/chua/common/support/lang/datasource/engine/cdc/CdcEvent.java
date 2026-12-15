@@ -1,5 +1,7 @@
 package com.chua.common.support.lang.datasource.engine.cdc;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -22,7 +24,24 @@ public record CdcEvent(String op, String database, String table,
                        long timestamp, String raw) {
 
     public CdcEvent {
-        before = before == null ? Map.of() : Map.copyOf(before);
-        after = after == null ? Map.of() : Map.copyOf(after);
+        before = immutableCopy(before);
+        after = immutableCopy(after);
+    }
+
+    /**
+     * 不可变拷贝，允许值为 {@code null}。
+     *
+     * <p>不能用 {@link Map#copyOf}：Debezium 的事件行里存在 null 列值（例如 REPLICA IDENTITY
+     * DEFAULT 的 DELETE 事件，非键列不在 before 里或为 null），{@code Map.copyOf} 遇到 null
+     * 值会直接抛 NPE，让整条 CDC 事件回调失败（2026-12-15 实测定因）。</p>
+     *
+     * @param source 源行，可为 null
+     * @return 不可变副本
+     */
+    private static Map<String, Object> immutableCopy(Map<String, Object> source) {
+        if (source == null || source.isEmpty()) {
+            return Map.of();
+        }
+        return Collections.unmodifiableMap(new LinkedHashMap<>(source));
     }
 }

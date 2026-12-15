@@ -32,6 +32,7 @@
 | Valkey（Redis 协议薄子类：Engine + KvEngine/Client） | 支持 | `utils-support-valkey-starter`（ValkeyEngine/ValkeyClient extends Redis 同源实现 + 双 SPI 登记）；`ValkeyPortalTest` 3/3 + `ValkeyRealProbeTest` 3/3（200.200 valkey:8 真实同步/响应式/Engine 读写），验后容器已删（2026-12-14） |
 | 全仓引擎 SQL 能力电池 | 支持 | `src/acceptance/harness` 已复跑阶段 1/2/4/6/7/8/9/10/11/12/13/14/15/17/18/19/20/21 + 3/5（远端代验后源码还原）；阶段 16/22/23/24 需外部实例未跑 |
 | CDC（CdcEngine 契约 + 支持能力位） | 支持 | common `engine.cdc`（CdcEngine/Capability/Event/Handler）+ `Engine.supportsCdc()/cdcEngine()`；`CdcCapabilityPortalTest` 4/4；Debezium 三协议实现（debezium-starter）、Redis/Valkey 键空间实现（redis/valkey-starter）均编译通过；MariaDB binlog 与 Redis 键空间真实订阅均 PASS（2026-12-15；`topic.prefix` 缺失与 `__keyevent` 频道单冒号解析越界两缺陷已修） |
+| CDC PostgreSQL 真实订阅 | 支持 | 2026-12-15 `PG_CDC_LIVE_PASS`（INSERT/UPDATE/DELETE 三事件全到，`events=3 failures=0`）。定位并修掉两处产品缺陷：① `DebeziumCdcEngine` 给 PG 下发了 `database.include.list` —— pgoutput 解码 RELATION 时 `TableId` 的 catalog 为 null，而库白名单过滤器按 catalog 判定，`PostgresSchema.isFilteredOut` 于是把所有表判为「已过滤」并跳过关系登记，变更在进入 handler 前被丢弃（表象：`running=true` 却零事件，只有 `Relation '<oid>' is unknown`）；② `CdcEvent` 用 `Map.copyOf` 拷贝 before/after，遇到 null 列值（如 DELETE 的非键列）直接抛 NPE 让回调失败。分层判据：同发布 `pg_recvlogical` 收到 Relation+元组 204 字节；去掉 `database.include.list` 后首条插入 600ms 内到达；`CdcCapabilityPortalTest` 4/4 回归 |
 
 ## 3. SPI 支持矩阵
 
@@ -40,7 +41,7 @@
 | `com.chua.common.support.lang.datasource.engine.Engine` | memory | `InMemoryEngine` | 本模块 | 支持 | `META-INF/extensions/...Engine` 索引；`EngineTest#createResolvesLocalEngines` |
 | 同上 | file | `FileEngine` | 本模块 | 支持 | 同上 |
 | 同上 | h2（消费登记于 h2-starter） | `H2Engine` | utils-support-h2-starter | 支持 | h2-starter 索引；本模块测试经 JdbcEngine 子类走同一 JDBC 通道 |
-| `com.chua.common.support.lang.datasource.engine.cdc.CdcEngine` | mysql/postgresql/sqlserver | `DebeziumCdcEngine` | utils-support-debezium-starter | 支持 | debezium-starter 索引三行；探针查变量、订阅复用 PassiveCollector 归一化；真实订阅未跑 |
+| `com.chua.common.support.lang.datasource.engine.cdc.CdcEngine` | mysql/postgresql/sqlserver | `DebeziumCdcEngine` | utils-support-debezium-starter | 支持 | debezium-starter 索引三行；探针查变量 + 订阅复用 `DebeziumPassiveCollector` 归一化；**MariaDB 11 binlog 真实订阅 PASS**（`CDC_LIVE_PASS`）与 **PostgreSQL 16 真实订阅 PASS**（`PG_CDC_LIVE_PASS`，2026-12-15）；SQL Server / Oracle 真实订阅未实测 |
 | 同上 | redis | `RedisCdcEngine` | utils-support-redis-starter | 支持 | redis-starter 索引；键空间通知探针 + psubscribe 订阅 |
 | 同上 | valkey | `ValkeyCdcEngine` | utils-support-valkey-starter | 支持 | valkey-starter 索引；整类复用 RedisCdcEngine |
 
@@ -68,22 +69,23 @@
 - ~~P3C 逐文件深度审查修复 FileKvEngineTest 经典池工厂~~（2026-12-14，证据：`Executors.newFixedThreadPool(threads)` 改显式 `ThreadPoolExecutor(threads, threads, LinkedBlockingQueue)`，8 线程并发递增断言不变；编码 BOM=0/UTF8=OK/FFFD=0；单文件影子编译 `javac` EXIT=0、class 7985 字节已产出，整模块 `mvn test-compile` 的 test-classes class 仍为旧时间，未冒充 EXIT=0）
 - ~~harness 阶段 3/5 外部依赖补齐复跑~~（2026-12-15，证据：200.200 MariaDB 3306+Redis 6379 临时容器地址代验，`EngineSeriesKv`/`EngineGaps` 均 `ACCEPTANCE_RESULT=PASS`（阶段五 39/39），harness 地址源码已还原、容器已删；8082 三次 000，管理台页面级复验顺延）
 - ~~CDC 真实订阅复验~~（2026-12-15，证据：200.200 开 binlog MariaDB 11（3309）上 `DebeziumCdcEngine` 探针 available=true（三项全过）+ 订阅 INSERT/UPDATE/DELETE 三事件到达、`CDC_LIVE_PASS`、位点推进；根因 `topic.prefix` 缺失已在 `DebeziumCdcEngine.subscribe` 补齐）
+- ~~PostgreSQL CDC 订阅复验~~（2026-12-15，证据：200.200 临时 PG 16（5434，wal_level=logical）上 `DebeziumCdcEngine` 探针 `available=true` + 订阅 3 条 INSERT + 位点推进 `{"lsn_proc":27341384,...}`、`PG_ENGINE_PASS`；根因 `table.include.list` 三段式（`库.schema.表`）在 PG connector 下整条不匹配已改为 `schema.table`；探针 `temp/cdc-live/PgEngineProbe.java`，临时容器验后已删）
 - ~~Redis 键空间 CDC 订阅复验~~（2026-12-15，证据：200.200 临时 Redis（notify=KEA，6382）上 `RedisCdcEngine` 探针 available=true + 订阅 INSERT/DELETE 到达、`REDIS_CDC_LIVE_PASS`；根因频道名实为 `__keyevent@0__:set` 单冒号分隔、按 `__` 切分越界打死订阅线程已修（事件名按最后 `:`、库名取 `@` 后首个 `:` 区间））
 
 - ~~本地子类补测（parquet/rocksdb/http）~~（2026-12-15，证据：`EmployeesLocalSubclassProbe` 三段首跑 `pass=5 fail=1`（parquet 依赖缺失）+ parquet 单段补齐 classpath 后 `pass=4 fail=0`，合计 parquet 4/4、rocksdb 3/3、http 2/2 全过；parquet 需 parquet 1.18.1 家族+hadoop 家族+jts+`log4j-1.2.17`，rocksdb 播种名须与实体表名一致；证据 `employees-local-output.txt`/`employees-parquet-output.txt` 与主报告子类节）
 - ~~Lucene 子类无提交索引删除与列名归一修复~~（2026-12-15，证据：`LuceneEngine.hasCommittedIndex` 让无 `segments*` 的目录在读/删/改路径返回空而非抛 `IndexNotFoundException`；`resolveIndexField` 把 wrapper 的下划线列名（`emp_no`）映射回索引驼峰字段名（`empNo`），修前 `del=0`、修后 `del=1` 且剩 4 行、索引侧关键词归零；子类探针复跑 `pass=43 fail=0`；证据 `lucene-delete-output.txt`/`LuceneDeleteProbe.java` 与主报告子类节）
+
+- ~~PostgreSQL CDC 订阅复验（含历史零事件翻案）~~（2026-12-15，结论：**通过**；`PG_CDC_LIVE_PASS`，INSERT/UPDATE/DELETE 三事件全到、`events=3 failures=0`，探针 `temp/cdc-live/PgCdcLiveProbe.java`，容器验后已删）。**根因订正（以实测为准）**：零事件的真凶是 `DebeziumCdcEngine` 给 PG 下发了 `database.include.list` —— pgoutput 解码 RELATION 时构造的 `TableId` 其 catalog 为 null，而库白名单过滤器按 catalog 判定，`PostgresSchema.isFilteredOut` 于是把所有表判为「已过滤」并跳过 `applySchemaChangesForTable`，变更在进入 handler 前被丢弃（表象只有 `Relation '<oid>' is unknown, cannot resolve to table`）。对照证据：同一容器、同发布 `pg_recvlogical` 能收到 204 字节 Relation+元组；仅删掉 `database.include.list` 后首条插入 600ms 内到达。第二处真缺陷：`CdcEvent` 用 `Map.copyOf` 拷贝 before/after，遇 null 列值（DELETE 的非键列）抛 NPE 让回调失败，已改为保留 null 的不可变拷贝。`table.include.list` 三段式不匹配是另一条独立约束（已改为 `schema.table`），与零事件无因果关系。另 `snapshot.mode=no_data` 从最新 LSN 起流，探针须持续写入以免把时序误判成零事件）
 
 ## 5. 任务：进行中
 
 
 
 - MySQL 官方例子全 Engine 实测（管理台复验，2026-12-14 开始；范围：8082/8848 管理台对 employees 示例库的复验；本地基类探针 44/44 与子类实测已落，管理台复验仍未实测）
-- PostgreSQL CDC 订阅复验（2026-12-15 开始；范围：200.200 临时 PG 开 wal_level=logical 后 DebeziumCdcEngine 探针+订阅三事件；验后删容器）
 
 ## 6. 任务：未完成
 
 - 功能矩阵与 SPI 矩阵待随全仓引擎电池复跑逐行更新依据（原因：`src/acceptance/harness` 历史探针本次未复跑；前置：各数据库 starter 编译与外部服务可用性）
-- Tablesaw 子类门户对齐（原因：其真实门户为 `store/load` + `query(Class)`，通用 `insert` 抛 `UnsupportedOperationException`；前置：子类探针按其门户口径复测，不强套通用对象面）
 - ShardingSphere 复合分库分表（MOD/INTERVAL 多库）运行时验收待 spring 层模块覆盖（原因：归 `spring-support-datasource-starter` 运行时管理，非本模块契约）
 
 ## 7. 上下文说明（大任务后必更新）
@@ -94,4 +96,6 @@
 - 最近一次大任务结论：分表（DAY/MONTH/HOUR/NUMBER）与多数据源（命名隔离、默认切换、分表跨库隔离）门户验收 7/7 全过（2026-12-14，本机 H2 内存库）；真实库复验 MariaDB 11（200.200 Docker 3307/3308）2/2 + 并发 200 行、PostgreSQL 16（5432/5433）2/2、Redis 7 PING 通、SQLite 双文件库 2/2（2026-12-14，容器/文件验后已删）。修复两真缺陷：① 数值负片号拼名 `logic_-1` 被 `SqlName.check` 拒绝 → `ShardRule.numberSuffix` 编码为 `n1` 并双向解析、区间枚举与已存扫描同步；② `AbstractEngine.registerShardRule` 未判能力位，未实现分表的引擎登记后静默走单表 → 加 `supportsSharding` 闸门显式拒绝。200.200 的 MySQL 8.0 镜像因 `CPU does not support x86-64-v2` 不可运行，真实 MySQL 8.0 仍未测。
 - 全 Engine 子类实测补充（2026-12-15）：经 `Engine.create(alias)` 取真实子类的本地可跑项中，memory/nitrite 对象面 5/5、h2/sqlite/duckdb 子类 SQL 面各 7/7、parquet `store` 落盘读回 4/4、rocksdb 3/3、http SQL 往返 2/2、tablesaw `store` 读路径 3/3、lucene 5/5（含删除；已修“无提交索引开目录抛异常”与“下划线列名 vs 驼峰索引字段”两处真缺陷）；外部实例 16 别名维持 SKIP，管理台 employees 页面级复验仍未实测。
 - Lucene 子类两处修复口径（2026-12-15，易踩）：① 索引写入用实体 Java 字段名（`empNo`），而 wrapper 的 `where` 是下划线列名（`emp_no`），不归一时精确/范围查询恒查无命中而**读门户因先走内存缓存看不出问题**——判定删/改是否真生效必须看索引层（关键词检索归零）而不是只看对象查询行数；② `DirectoryReader.open` 在内存目录无 `segments*` 时直接抛 `IndexNotFoundException`，读/删/改三处都要按“无段即无数据/无命中”处理，不能当异常暴露。
+- PG CDC 口径（2026-12-15）：`table.include.list` 对 PG connector 只认 `schema.table`，下发 `库.schema.表` 三段会让该正则整条不匹配 → 恒零事件（已修）；`snapshot.mode=no_data` 从启动时刻最新 LSN 起流，探针须按固定节奏持续写入，避免「插入早于流建立」的假失败。真实链路 3 条 INSERT + 位点推进已过（`PG_ENGINE_PASS`）。
 - MySQL 官方例子全 Engine 实测（2026-12-14）：官方 employees 最小子集（departments/employees/titles）为统一数据集，memory 对象门户 5/5、file 只读 4/4、h2/sqlite/duckdb JDBC 各 7/7、MariaDB 11（200.200 Docker 3307）7/7、PostgreSQL 16（200.200 Docker 5432）7/7，共 44/44（证据 `D:\ch\验收报告\03-数据中心\文件表生产级验收\employees-full-output.txt`）；分表按日计数断言须在干净库跑，旧库残留行会假红（实测二次运行 42/44）；MySQL 8.0 镜像仍因 CPU 指令集不可运行，真实库以 MariaDB 11 走 MySQL 协议替代、PostgreSQL 16 另行真实验证；8082/8848 管理台复验未实测（后端间歇不可达）。
+- CDC 真实订阅三家的实测边界（2026-12-15，最易误判的一条）：**MariaDB binlog、Redis 键空间、PostgreSQL 逻辑复制三家全部 PASS**（`CDC_LIVE_PASS` / `REDIS_CDC_LIVE_PASS` / `PG_CDC_LIVE_PASS`）。PG 曾是「流在跑、探针无事件」的假死现场，判它之前必须分两层取证：① PG 侧用 `pg_recvlogical -S <slot> --start -o proto_version=1 -o publication_names=<pub>` 抓原始字节（能收到 `R` Relation 帧与元组即证明 WAL/逻辑解码/pgoutput/发布/槽位全正常，实测 204 字节）；② 再跑裸 `DebeziumEngine`（不经任何本仓包装）对照，若同样零事件，说明丢在连接器侧而不是本模块包装。**真因是给 PG 下发了 `database.include.list`**：pgoutput 解码 RELATION 时 `TableId` 的 catalog 为 null，库白名单过滤器按 catalog 判定 → `PostgresSchema.isFilteredOut` 把所有表判「已过滤」→ 跳过关系登记 → 变更在进 handler 前丢弃（日志只有 `Relation '<oid>' is unknown`）。同一容器只删这个属性，首条插入 600ms 内即到。禁用「等待时间加长 / 换 slot 名 / 改 snapshot.mode」这类猜法，它们一条都不是原因。另两条硬口径：`publication.autocreate.mode=filtered` 遇到已存在的 FOR ALL TABLES 发布会让引擎启动失败（要么先 `DROP PUBLICATION`，要么用 `all_tables`）；Debezium 缺少 `name` 与 `topic.prefix` 时只报配置无效、看起来像「跑起来了但没事件」。第三处口径：`CdcEvent` 的行拷贝必须容忍 null 值——`Map.copyOf` 遇到 DELETE 的非键列（值为 null）直接 NPE，会让「插入更新都正常、删除永远收不到」。
