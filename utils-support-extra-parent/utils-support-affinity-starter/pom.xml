@@ -32,6 +32,18 @@
             <artifactId>affinity</artifactId>
         </dependency>
         <!--
+            版本对齐：affinity 传递的 JNA 5.5.0（2019）过旧，显式声明以套用根 POM 的
+            ${jna.version}（5.19.1），适配 JDK 25 受限原生访问；本模块源码不直接 import JNA。
+        -->
+        <dependency>
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna-platform</artifactId>
+        </dependency>
+        <!--
             日志：实现记录绑核诊断（平台探测、系统调用失败原因），只用门面 API。
         -->
         <dependency>

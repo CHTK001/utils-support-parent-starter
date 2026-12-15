@@ -209,16 +209,14 @@ public class DebeziumCdcEngine implements CdcEngine {
             props.putIfAbsent("plugin.name", "pgoutput");
             // PG 连接器按 table.include.list 过滤表：只给 database.include.list 时
             // publication 虽为 FOR ALL TABLES，探针也可能因表名全限定形态对不上而零事件；
-            // 调用方给了表名时显式下发 public.<表>（裸表名补默认 schema）与原名两份
+            // PG connector 的 table.include.list 只认 schema.table（库级过滤用 database.include.list），
+            // 下发 database.schema.table 三段式会让该正则整条不匹配任何表 → 恒零事件
             if (tables != null && !tables.isEmpty()) {
                 java.util.LinkedHashSet<String> include = new java.util.LinkedHashSet<>();
                 for (String t : tables) {
                     include.add(t);
                     if (!t.contains(".")) {
                         include.add("public." + t);
-                    }
-                    if (!t.contains(".") && parsed.database() != null && !parsed.database().isBlank()) {
-                        include.add(parsed.database() + ".public." + t);
                     }
                 }
                 props.setProperty("table.include.list", String.join(",", include));

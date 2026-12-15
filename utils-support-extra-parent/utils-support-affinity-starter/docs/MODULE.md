@@ -30,6 +30,7 @@
 - ~~新增 Affinity 模块与亲和实现~~（2026-12-15，证据：`mvn -o compile` BUILD SUCCESS；门户测试 4 run / 0 fail / 0 error / 0 skipped，@Test 4 一致；探针 `temp/affinity-probe/Probe.java` 14/14（Windows 本机 `affinity.available=true`、`bindCurrent(0)=true`、`unbindCurrent=true`）；十一文件 BOM=0 / U+FFFD=0）
 - ~~跨平台下沉三方：Affinity 实现由 FFM 自写改为 OpenHFT affinity（JNA），删 FFM 类与测试，根 POM dependencyManagement 单源登记 2026.2~~（2026-12-15，证据：`mvn -o clean test` BUILD SUCCESS（`OpenHftThreadAffinityPortalTest` 4/4）；探针 14/14 复跑 provider=`OpenHftThreadAffinityProvider` 全过；三方探针 `OpenHftProbe` worker 绑核回读 `{0}`、主线程掩码不变；四文件 BOM=0 / U+FFFD=0）
 - ~~模块自 core-parent 迁入 extra-parent（坐标不变，父 POM 改 extra-parent，core-parent 登记删除）~~（2026-12-15，证据：新路径 `mvn -o clean test` BUILD SUCCESS（`OpenHftThreadAffinityPortalTest` 4/4）；源码五文件全在新路径（实现类 6874B、索引、测试、pom、MODULE.md））
+- ~~JNA 版本对齐（三方 affinity 传递 5.5.0 → 根单源 5.19.1）~~（2026-12-15，证据：`dependency:tree -Dincludes=net.java.dev.jna:*` 显示 `jna:5.19.1` / `jna-platform:5.19.1`；`mvn -o clean test` 4/4；安装包侧 jar 探针 `JarProbe` 以 `common-starter.jar + affinity-starter.jar + 真实依赖链` 实测 `available=true`、`bind=true unbind=true`（不只 target/classes 生效）；根 `mvn -o validate` BUILD SUCCESS）
 
 ## 5. 任务：进行中
 
@@ -43,5 +44,5 @@
 
 - 关键类/入口：`com.chua.affinity.support.OpenHftThreadAffinityProvider`（别名 `openhft`）；入口为 `ServiceProvider.of(ThreadAffinityProvider.class).getPriority()`，上层唯一调用方是 common `ThreadFlow` 的 `affinityBind/affinityUnbind`
 - 当前有效口径：跨平台系统调用全部由三方 `net.openhft:affinity`（JNA）承担，本模块不自写原生调用；亲和只在平台线程任务帧内调用（虚拟线程不绑）；bind 保存调用前 `BitSet`、unbind 原样恢复（不用三方 `resetToBaseAffinity`，它回进程基线）；系统调用失败只打日志返回 `false`，不打断任务
-- 易踩坑：三方 `Affinity.setAffinity` 无失败返回值，成败以回读 `getAffinity()` 是否等于目标为准；宿主仍需 `--enable-native-access=ALL-UNNAMED`（JNA 在 JDK 25 的受限方法警告），缺了只是警告、绑核本身可用
+- 易踩坑：三方 `Affinity.setAffinity` 无失败返回值，成败以回读 `getAffinity()` 是否等于目标为准；宿主需 `--enable-native-access=ALL-UNNAMED`（JNA 在 JDK 25 的受限方法警告），缺了只是警告、绑核本身可用。**JNA 必须显式钉 5.19.1**：`net.openhft:affinity:2026.2` 传递的是 2019 年的 JNA 5.5.0，只在模块 pom 显式声明才能套用根 POM `${jna.version}`（dependencyManagement 只管版本、不加依赖）；验活必须用「安装包 jar + 模块真实依赖链」跑 `ServiceProvider`，用 `target/classes` 或漏掉 JNA 的 classpath 都会得到 `available=false` 的假结论。
 - 最近一次大任务结论：2026-12-15 新建模块并与 common `ThreadFlow` 链式门面（`cpus/poolSize/daemon/affinity` + `buildPool/buildScheduledPool/buildThread`）同批落地；同日按用户口径把实现由 FFM 自写改为三方 OpenHFT；common 侧 `ThreadFlowPortalTest` 6/6、本模块门户测试 4/4、探针 14/14 全过（见 §4）
