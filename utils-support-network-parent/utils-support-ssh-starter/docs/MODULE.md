@@ -42,6 +42,7 @@
 - ~~SSH 认证 SPI 与 ssh-agent 支持：`SshAuthProvider` 门户（password/public-key/ssh-agent/none）+ `SshAuthContext` + `SshClient`/`SftpClient` 按类型经 SPI 挂载；恢复丢失的 `SshSessions` 源码并新增 agent 重载~~（2026-12-14，证据：`mvn -o install` EXIT=0；SPI 探针 12/12；编码 BOM=0/NOT_UTF8=0/FFFD=0；真链路：产品探针经真实 OpenSSH sshd 密码/公钥两路 PASS、免密走认证失败口径、原生 ssh-agent 链路 PASS；MINA 无 Windows 命名管道客户端故产品 ssh-agent 在 Windows 原生环境不可达，Unix/WSL 路径未实测）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~前端五种登录方式浏览器验收与后端写路径补验~~（2026-12-15，证据：`D:\ch\验收报告\07-平台能力\主机资产SSH认证\主机资产SSH认证.md` 第 4 节；`write-results.json` 10/10、`cleanup-results.json` 10/10；产品 ssh-agent 在 Windows 原生环境仍受命名管道限制，未实测）
+- ~~Linux 真 Unix 域套接字产品级 ssh-agent 真登录（AF_UNIX 传输修复）~~（2026-12-15，证据：`mvn -o install` EXIT=0；Linux 探针 `LINUX-AGENT-PROBE PASS`（`exec-whoami`/`exec-echo`/`no-temp-keyfile`，sshd 日志 `Accepted publickey ... ED25519 SHA256:9Nq5...`）；本机 MSYS2 桥接套接字仍 Connection refused，符合预期）
 
 ## 5. 任务：进行中
 
@@ -55,5 +56,5 @@
 
 - 关键类/入口：PasswordAuthProvider、SftpBackupUploader、SftpConfigSaveOrLoader、SftpFileClientSpi、SftpPolledDirectory、ShellMethodServerHandlerParser
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 1 个内部模块
-- 易踩坑：MINA 无 Windows 命名管道客户端，产品 ssh-agent 在 Windows 原生环境不可达（Unix/WSL 未实测）；SPI 别名大小写不敏感，索引行与 `@Spi` 必须对齐；`SshSessions` 源码曾仅存在于 jar，已恢复。
-- 最近一次大任务结论：2026-12-15 SSH 认证全链路补验完成——前端五种登录方式 16/16、写路径 10/10、清理 10/10（证据：`D:\ch\验收报告\07-平台能力\主机资产SSH认证\主机资产SSH认证.md` 第 4 节）
+- 易踩坑：MINA `UnixAgentFactory` 只读 `SSH_AUTH_SOCK`、其 `unix.AgentClient` 依赖 APR 原生库（无 APR 直接抛 `Error loading Apache Portable Runtime`）；会话级 `setKeyIdentityProvider(wrapIdentities(...))` 不在装配迭代器路径上，agent 身份会被整体忽略——正解是把 `JdkUnixAgentFactory` 装到 `FactoryManager` 上由工厂注入。SPI 别名大小写不敏感，索引行与 `@Spi` 必须对齐；`SshSessions` 源码曾仅存在于 jar，已恢复。
+- 最近一次大任务结论：2026-12-15 Linux 真 Unix 域套接字产品级 ssh-agent 真登录通过（`LINUX-AGENT-PROBE PASS`，sshd `Accepted publickey`）；Windows 原生/MSYS2 桥接套接字仍不可达（Connection refused，如实标注）。
