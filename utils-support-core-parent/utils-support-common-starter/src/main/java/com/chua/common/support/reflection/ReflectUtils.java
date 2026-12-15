@@ -1505,19 +1505,9 @@ public final class ReflectUtils {
         PUBLIC_METHODS_CACHE.remove(type);
         PERSISTENT_FIELDS_CACHE.remove(type);
         CLASS_NAME_CACHE.entrySet().removeIf(entry -> entry.getValue() == type);
-        removeHandleKeys(METHOD_HANDLE_CACHE, type);
-        removeHandleKeys(FIELD_GETTER_CACHE, type);
-        removeHandleKeys(FIELD_SETTER_CACHE, type);
-    }
-
-    /**
-     * 移除方法句柄缓存中属于目标类的键。
-     *
-     * @param cache 缓存
-     * @param type  目标类
-     */
-    private static void removeHandleKeys(Map<Object, ?> cache, Class<?> type) {
-        cache.keySet().removeIf(key -> key instanceof HandleKey handle && handle.owner() == type);
+        METHOD_HANDLE_CACHE.removeOwner(type);
+        FIELD_GETTER_CACHE.removeOwner(type);
+        FIELD_SETTER_CACHE.removeOwner(type);
     }
 
     private static Object buildMethodKey(Class<?> clazz, String methodName,

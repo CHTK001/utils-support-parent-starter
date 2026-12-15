@@ -47,9 +47,19 @@ public class HttpServerRequest implements ServerRequest {
      */
     private byte[] cachedBody;
     /**
-     * attributes
+     * attributes（惰性创建：绝大多数请求不设属性，急切分配 ConcurrentHashMap 是
+     * 每请求固定成本；首次写入才分配，与 NIO 实现同口径）
      */
-    private final Map<String, Object> attributes = new ConcurrentHashMap<>();
+    private Map<String, Object> attributes;
+    /**
+     * 缓存的请求 URI 字符串（exchange.getRequestURI() 本身不分配，但 toString/getPath
+     * 每调用一次算一次；过滤器链每请求调用多次，惰性缓存后只算一次）
+     */
+    private String cachedUri;
+    /**
+     * 缓存的请求路径（同上）
+     */
+    private String cachedPath;
     /**
      * 缓存的请求方法(枚举解析结果,避免每次调用重复 valueOf)
      */
@@ -88,7 +98,12 @@ public class HttpServerRequest implements ServerRequest {
      */
     @Override
     public String getUri() {
-        return exchange.getRequestURI().toString();
+        String uri = cachedUri;
+        if (uri == null) {
+            uri = exchange.getRequestURI().toString();
+            cachedUri = uri;
+        }
+        return uri;
     }
 
     /**
@@ -96,7 +111,12 @@ public class HttpServerRequest implements ServerRequest {
      */
     @Override
     public String getPath() {
-        return exchange.getRequestURI().getPath();
+        String path = cachedPath;
+        if (path == null) {
+            path = exchange.getRequestURI().getPath();
+            cachedPath = path;
+        }
+        return path;
     }
 
     /**
@@ -106,14 +126,86 @@ public class HttpServerRequest implements ServerRequest {
     public HttpMethod getMethod() {
         HttpMethod method = cachedMethod;
         if (method == null) {
-            try {
-                method = HttpMethod.valueOf(exchange.getRequestMethod().toUpperCase());
-            } catch (IllegalArgumentException e) {
-                method = HttpMethod.OPTIONS;
+            String raw = exchange.getRequestMethod();
+            // 标准方法名全部大写：先做零分配 ASCII 大小写不敏感匹配命中快速路径，
+            // 避免每次 toUpperCase() 分配 + Enum.valueOf 哈希查找（与 NIO 口径一致）
+            method = matchStandardMethod(raw);
+            if (method == null) {
+                try {
+                    method = HttpMethod.valueOf(raw.toUpperCase());
+                } catch (IllegalArgumentException e) {
+                    method = HttpMethod.OPTIONS;
+                }
             }
             cachedMethod = method;
         }
         return method;
+    }
+
+    /** 标准方法名快速匹配：按长度分发，ASCII 大小写不敏感，零分配；未命中返回 null（回落 valueOf）。 */
+    private static HttpMethod matchStandardMethod(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        switch (raw.length()) {
+            case 3:
+                if (matchesAsciiIgnoreCase(raw, "GET")) {
+                    return HttpMethod.GET;
+                }
+                return matchesAsciiIgnoreCase(raw, "PUT") ? HttpMethod.PUT : null;
+            case 4:
+                if (matchesAsciiIgnoreCase(raw, "POST")) {
+                    return HttpMethod.POST;
+                }
+                if (matchesAsciiIgnoreCase(raw, "HEAD")) {
+                    return HttpMethod.HEAD;
+                }
+                if (matchesAsciiIgnoreCase(raw, "COPY")) {
+                    return HttpMethod.COPY;
+                }
+                if (matchesAsciiIgnoreCase(raw, "MOVE")) {
+                    return HttpMethod.MOVE;
+                }
+                return matchesAsciiIgnoreCase(raw, "LOCK") ? HttpMethod.LOCK : null;
+            case 5:
+                if (matchesAsciiIgnoreCase(raw, "PATCH")) {
+                    return HttpMethod.PATCH;
+                }
+                return matchesAsciiIgnoreCase(raw, "MKCOL") ? HttpMethod.MKCOL : null;
+            case 6:
+                if (matchesAsciiIgnoreCase(raw, "DELETE")) {
+                    return HttpMethod.DELETE;
+                }
+                return matchesAsciiIgnoreCase(raw, "UNLOCK") ? HttpMethod.UNLOCK : null;
+            case 7:
+                return matchesAsciiIgnoreCase(raw, "OPTIONS") ? HttpMethod.OPTIONS : null;
+            case 8:
+                return matchesAsciiIgnoreCase(raw, "PROPFIND") ? HttpMethod.PROPFIND : null;
+            case 9:
+                return matchesAsciiIgnoreCase(raw, "PROPPATCH") ? HttpMethod.PROPPATCH : null;
+            default:
+                return null;
+        }
+    }
+
+    private static boolean matchesAsciiIgnoreCase(String a, String b) {
+        if (a.length() != b.length()) {
+            return false;
+        }
+        for (int i = 0; i < a.length(); i++) {
+            char ca = a.charAt(i);
+            char cb = b.charAt(i);
+            if (ca >= 'a' && ca <= 'z') {
+                ca = (char) (ca - 32);
+            }
+            if (cb >= 'a' && cb <= 'z') {
+                cb = (char) (cb - 32);
+            }
+            if (ca != cb) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -251,7 +343,12 @@ public class HttpServerRequest implements ServerRequest {
      */
     @Override
     public Map<String, Object> getAttributes() {
-        return attributes;
+        Map<String, Object> attrs = attributes;
+        if (attrs == null) {
+            attrs = new ConcurrentHashMap<>();
+            attributes = attrs;
+        }
+        return attrs;
     }
 
     /**
@@ -259,7 +356,8 @@ public class HttpServerRequest implements ServerRequest {
      */
     @Override
     public Object getAttribute(String name) {
-        return attributes.get(name);
+        Map<String, Object> attrs = attributes;
+        return attrs == null ? null : attrs.get(name);
     }
 
     /**
@@ -267,7 +365,7 @@ public class HttpServerRequest implements ServerRequest {
      */
     @Override
     public void setAttribute(String name, Object value) {
-        attributes.put(name, value);
+        getAttributes().put(name, value);
     }
 
     /**

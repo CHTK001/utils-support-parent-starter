@@ -421,6 +421,7 @@
 ## 5. 任务：进行中
 
 - Codec 算法侧 UI/功能增强（后端部分完成，2026-12-14；已落：CodecErrorCode/CodecException/CodecStateException、CodecCapability+CodecCapabilityRegistry、CodecPrecheck（含 buildChecked 三参门禁重载与 keylog 三角色分工）、KeyLogCodec/KeyLogStreamCodec.requirePin() 门禁（StreamCodec.buildStream 三参重载可达，无需 new 实现类）；证据：CodecTest 14 + StreamCodecTest 8 + CodecNegativeTest 6 + Sm4CodecTest 3 跳过 = 31 run/0 fail/0 error，spring-common 编译 EXIT=0，临时宿主真链路 /v2/codec/capabilities 200；pages/system 算法页已落但浏览器双主题截图未过（8096 冷启/看门狗回收，未实测，见报告 §增强复跑））
+- 串口底层门户 JUnit（ComProxyFrames/HistoryRing/OutboundQueue/ComProxyConfig/ComProxyServer 经 SPI+真实 WS 回环断言，2026-12-15 开始，下一步：落 ComPortalTest 后定向编译测试并回写 §4）
 
 ## 6. 任务：未完成
 

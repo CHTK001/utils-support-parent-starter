@@ -34,9 +34,12 @@
             <groupId>org.ow2.asm</groupId>
             <artifactId>asm</artifactId>
         </dependency>
+        <!-- SQLite 驱动：仅隔离加载器内以 Class.forName("org.sqlite.JDBC") 运行时加载（SqliteSession），
+             源码无 compile 直引；runtime 与 utils-support-runtime-agent 打包口径一致，避免 compile 传递给普通消费方 -->
         <dependency>
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
+            <scope>runtime</scope>
         </dependency>
     </dependencies>
 

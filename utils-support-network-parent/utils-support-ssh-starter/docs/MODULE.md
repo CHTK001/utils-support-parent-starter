@@ -55,5 +55,5 @@
 
 - 关键类/入口：PasswordAuthProvider、SftpBackupUploader、SftpConfigSaveOrLoader、SftpFileClientSpi、SftpPolledDirectory、ShellMethodServerHandlerParser
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 1 个内部模块
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 易踩坑：MINA 无 Windows 命名管道客户端，产品 ssh-agent 在 Windows 原生环境不可达（Unix/WSL 未实测）；SPI 别名大小写不敏感，索引行与 `@Spi` 必须对齐；`SshSessions` 源码曾仅存在于 jar，已恢复。
+- 最近一次大任务结论：2026-12-15 SSH 认证全链路补验完成——前端五种登录方式 16/16、写路径 10/10、清理 10/10（证据：`D:\ch\验收报告\07-平台能力\主机资产SSH认证\主机资产SSH认证.md` 第 4 节）

@@ -723,6 +723,17 @@ public abstract class AbstractBeanDefinition implements BeanDefinition {
     private static final Map<Class<?>, Map<String, Method>> SETTER_CACHE =
             Collections.synchronizedMap(new WeakHashMap<>(64));
 
+    /** 摘除某个类的定义层静态缓存条目（类卸载收尾，由 {@code ClassCacheEvictor} 调用）。 */
+    public static void evictClassCaches(Class<?> type) {
+        if (type == null) {
+            return;
+        }
+        TYPE_HIERARCHY_CACHE.remove(type);
+        ANNOTATION_CACHE.remove(type);
+        ALL_FIELDS_CACHE.remove(type);
+        SETTER_CACHE.remove(type);
+    }
+
     private static List<BeanDefinitionServiceInjector> serviceInjectors() {
         return cachedInjectors(SERVICE_INJECTORS, BeanDefinitionServiceInjector.class);
     }

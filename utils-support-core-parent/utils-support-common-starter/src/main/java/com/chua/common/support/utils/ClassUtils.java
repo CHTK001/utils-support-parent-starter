@@ -355,6 +355,31 @@ public class ClassUtils {
      * 并发引用哈希映射                1024
      */
     private static final Map<String, Class<?>> CLASS_NAME_CACHE = new WeakClassValueMap();
+
+    /**
+     * 摘除某个类的弱键缓存条目（类卸载收尾）：值数组/列表含 Method/Field 本体，
+     * 其 declaringClass 反向持有目标类，弱键表挡不住值回边，故卸载时须显式扫表。
+     */
+    public static void evictClassCaches(Class<?> type) {
+        if (type == null) {
+            return;
+        }
+        DECLARED_METHODS_CACHE.remove(type);
+        ACTUAL.remove(type);
+        CLASS_FIELD.remove(type);
+        CLASS_FIELD_LOCAL.remove(type);
+        CLASS_METHOD.remove(type);
+        CLASS_METHOD_LOCAL.remove(type);
+        PRIMITIVE_TYPE_NAME_MAP.entrySet().removeIf(entry -> entry.getValue() == type);
+        COMMON_CLASS_CACHE.entrySet().removeIf(entry -> entry.getValue() == type);
+        CLASS_NAME_CACHE.entrySet().removeIf(entry -> entry.getValue() == type);
+        synchronized (CACHE_METHOD_REF) {
+            CACHE_METHOD_REF.values().removeIf(ref -> {
+                Method m = ref.get();
+                return m != null && m.getDeclaringClass() == type;
+            });
+        }
+    }
     /**
      *                      : {@code "[]"}.
      * "字符串[]"     "int[]"
