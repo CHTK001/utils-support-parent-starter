@@ -15,10 +15,10 @@ import java.util.Map;
 import com.chua.common.support.utils.StringUtils;
 
 /**
- * 阿里云语音电话实现（基于 dysmsapi Tea SDK）
+ * 阿里云语音电话实现（基于 Tea-OpenAPI）
  *
- * <p>通过阿里云 dysmsapi20170525 SDK 的 Tea-OpenAPI 框架调用语音服务。
- * 使用 单个callbytts 接口实现文本转语音外呼。
+ * <p>通过阿里云 Tea-OpenAPI 框架调用语音服务，使用单个 callbytts 接口实现文本转语音外呼。
+ * 只依赖 {@code tea-openapi} / {@code tea-util} 通用 SDK，不依赖具体产品的 OpenAPI 客户端。
  *
  * <h3>环境配置</h3>
  * <pre>

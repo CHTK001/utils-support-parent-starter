@@ -16,7 +16,7 @@
 | SPI 实现组 com.chua.common.support.apm.OtnlEngine（1 个实现） | 支持 | META-INF/extensions/com.chua.common.support.apm.OtnlEngine 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.common.support.lang.datasource.engine.Engine（1 个实现） | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.common.support.network.server.transfer.TransferConnector（2 个实现） | 支持 | META-INF/extensions/com.chua.common.support.network.server.transfer.TransferConnector 索引（实现明细见 §3） |
-| SPI 实现组 com.chua.common.support.trace.TraceContextProvider（1 个实现） | 支持 | META-INF/extensions/com.chua.common.support.trace.TraceContextProvider 索引（实现明细见 §3） |
+| SPI 实现组 com.chua.common.support.trace.TraceContextProvider（0 个实现，已下沉 `utils-support-trace-opentelemetry-starter`） | 不支持 | 原索引已删除；链路上下文改由 trace 门户按名 `opentelemetry` 读取 |
 
 ## 3. SPI 支持矩阵
 
