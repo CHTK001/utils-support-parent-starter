@@ -1670,7 +1670,9 @@ public class FileEngine extends AbstractEngine {
      * @param value 值
      */
     private static void setFieldValue(Object obj, String field, Object value) {
-        MethodCache.setValue(obj, field, value);
+        // 统一委托 EntityFieldMapper（注解列名优先 + 四层名称匹配 + Converter 类型归一），
+        // 避免 FileEngine 与 JdbcEngine/HttpEngine 各有一套映射规则。
+        EntityFieldMapper.setFieldValue(obj, field, value);
     }
 
     /**

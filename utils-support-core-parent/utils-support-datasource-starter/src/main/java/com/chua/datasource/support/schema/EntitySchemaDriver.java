@@ -160,10 +160,8 @@ public class EntitySchemaDriver implements SchemaDriver {
      * @return 表名；两者均未命中且无法推导时可能为 null
      */
     private String resolveTableName(Class<?> entityClass) {
-        String mpName = readMpTableName(entityClass);
-        if (mpName != null && !mpName.isBlank()) {
-            return mpName;
-        }
+        // 统一委托 AbstractEngine：MyBatis-Plus @TableName 优先，其次 utils @TableName，再回落驼峰转下划线。
+        // 这里不要再单独 readMpTableName，否则注解优先级会出现两份实现。
         return AbstractEngine.resolveTableName(entityClass);
     }
 
@@ -478,21 +476,6 @@ public class EntitySchemaDriver implements SchemaDriver {
             log.debug("[EntitySchemaDriver] 解析 DdlProvider 扩展失败，使用内置建表兜底: {}", e.getMessage());
         }
         return null;
-    }
-
-    /**
-     * 读取 MyBatis-Plus {@code @TableName} 的表名。
-     *
-     * @param entityClass 实体类
-     * @return 表名；注解不存在或 classpath 无 MyBatis-Plus 时为 null
-     */
-    private String readMpTableName(Class<?> entityClass) {
-        Class<? extends Annotation> annotationClass = mpAnnotationClass(MP_TABLE_NAME);
-        if (annotationClass == null) {
-            return null;
-        }
-        Annotation annotation = entityClass.getAnnotation(annotationClass);
-        return annotation == null ? null : readAnnotationString(annotation, "value");
     }
 
     /**

@@ -424,96 +424,9 @@ public class JdbcSqlExecutor implements SqlExecutor {
      * @param value      列值
      */
     private static void setFieldValue(Object instance, String columnName, Object value) {
-        Class<?> clazz = instance.getClass();
-        // 依次尝试原列名、全小写（H2/PostgreSQL/Oracle 大写标签）、驼峰化列名
-        String[] candidates = {
-                columnName,
-                columnName.toLowerCase(),
-                toCamelCase(columnName)
-        };
-        for (String candidate : candidates) {
-            Field field = findField(clazz, candidate);
-            if (field == null) {
-                continue;
-            }
-            // 复用 转换器 完成类型转换
-            Object converted = Converter.convertIfNecessary(value, field.getType());
-            if (converted != null) {
-                ReflectUtils.setField(instance, candidate, converted);
-            }
-            return;
-        }
-        // 兜底：忽略大小写与下划线的宽松匹配（DEPT_ID → deptId、CNT → cnt）
-        Field loose = findFieldLoose(clazz, columnName);
-        if (loose == null) {
-            return;
-        }
-        Object converted = Converter.convertIfNecessary(value, loose.getType());
-        if (converted != null) {
-            ReflectUtils.setField(instance, loose.getName(), converted);
-        }
-    }
-
-    /**
-     * 按忽略大小写与下划线的规则宽松查找字段。
-     *
-     * @param clazz      目标类
-     * @param columnName 结果集列名
-     * @return 匹配的字段，未找到返回 null
-     */
-    private static Field findFieldLoose(Class<?> clazz, String columnName) {
-        String normalizedColumn = columnName.replace("_", "").toLowerCase();
-        Class<?> current = clazz;
-        while (current != null) {
-            for (Field field : current.getDeclaredFields()) {
-                if (field.isSynthetic()) {
-                    continue;
-                }
-                String normalizedField = field.getName().replace("_", "").toLowerCase();
-                if (normalizedField.equals(normalizedColumn)) {
-                    return field;
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return null;
-    }
-
-    /**
-     * 在类及父类中查找字段。
-     *
-     * @param clazz 目标类
-     * @param name  字段名
-     * @return 字段，未找到返回 空
-     */
-    private static Field findField(Class<?> clazz, String name) {
-        return ReflectUtils.findField(clazz, name);
-    }
-
-    /**
-     * 将下划线命名转换为驼峰命名。
-     *
-     * @param name 原始名称（如 用户_名称）
-     * @return 驼峰命名（如 用户名）
-     */
-    private static String toCamelCase(String name) {
-        if (StringUtils.isEmpty(name)) {
-            return name;
-        }
-        StringBuilder sb = new StringBuilder(name.length());
-        boolean upperNext = false;
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            if (c == '_') {
-                upperNext = true;
-            } else if (upperNext) {
-                sb.append(Character.toUpperCase(c));
-                upperNext = false;
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
+        // 统一委托 EntityFieldMapper：注解列名（@TableField/@TableId）优先，其次原样/小写/驼峰/宽松匹配，
+        // 与 JdbcEngine、HttpEngine 共用同一份规则（本类不再维护第二套映射）。
+        EntityFieldMapper.setFieldValue(instance, columnName, value);
     }
 
     /**

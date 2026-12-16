@@ -371,6 +371,7 @@
 - **线程透传走 `ThreadTraceHook`**：契约在 common 的 `concurrent.threadflow`（门面侧），门户提供 `ThreadTraceHookBridge`；`ThreadFlow` 在提交线程 `capture`、执行线程 `restore`、结束 `detach`，`trace(false)` 可关闭；未装配追踪模块时零行为。
 - **超时是两级**：`timeout` = 单任务取结果超时（到点 `cancel(true)` 中断任务本身）；`overallTimeout` = 整体超时（到点取消剩余任务并计失败）；两者取先到者。
 - **`SkywalkingTraceParser` 的 `TID/SID` 正则必须带「前置非标识符字符」断言**，否则 `segmentId=`、`traceId=` 会被误当 TID（已修，`TraceFlowPortalTest` 锁定）。
+- **`ReflectUtils` 反射必须给「精确声明返回类型」**：它按 `MethodType.methodType(returnType, paramTypes)` 查方法句柄，传 `Object.class` 恒查不到（返回 null，静默降级）。实测 `Span.current()` 这类**静态接口方法**用 `Object.class` 拿不到；OTel 来源因此改为直接调用 API + `provided`，SkyWalking/Arthas 走反射时必须传 `String.class` / `int.class` 等真实类型。
 
 ## 提交
 

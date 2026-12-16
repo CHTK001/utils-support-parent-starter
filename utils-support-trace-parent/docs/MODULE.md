@@ -40,6 +40,8 @@
 - ~~新建 4 个数据来源模块 `trace-mdc` / `trace-arthas` / `trace-skywalking` / `trace-opentelemetry`（各带 SPI 索引）~~（2026-12-16，证据：聚合编译 SUCCESS；`TraceFlow.sources()` 含 `flow`）
 - ~~`TraceContextProvider` / `TraceContextSnapshot` 从 common-starter 下沉到门户（消除跨模块 split package），旧 middleware 实现与索引删除~~（2026-12-16，证据：common 与 middleware 两模块 `mvn -o -q compile` EXIT=0）
 - ~~修 `SkywalkingTraceParser` 误把 `segmentId=` 当 `TID=` 解析（正则加标识符前置断言）~~（2026-12-16，证据：`TraceFlowPortalTest` 从 8/9 转 9/9）
+- ~~补齐 OpenTelemetry 来源的门户测试（旧 `OtelTraceContextProviderTest` 随实现删除），并把实现从反射改为直接调用 OTel API（provided）~~（2026-12-16，证据：`OtelTraceSourcePortalTest` 3/3 真实 API 注入）
+- ~~跨平台验收：`TraceProbe`（27 断言）本机 Windows + 192.168.200.200 Docker（Temurin 25 / Ubuntu 26.04 / x86_64）各 27/27 PASS~~（2026-12-16，证据：`temp/trace-probe/linux-out.txt`、`linux-env.txt`；容器与镜像验后已删）
 
 ## 5. 任务：进行中
 

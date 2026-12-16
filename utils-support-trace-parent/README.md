@@ -8,7 +8,7 @@
 | `utils-support-trace-mdc-starter` | 数据来源 `mdc`：读写 SLF4J MDC（`traceId` / `spanId` / `segmentId`） | 门户 + `slf4j-api` |
 | `utils-support-trace-arthas-starter` | 数据来源 `arthas`：反射读 Arthas 上下文，缺失时回退 MDC / 系统属性 | 门户 + `slf4j-api` |
 | `utils-support-trace-skywalking-starter` | 数据来源 `skywalking`：反射读 `TraceContext.traceId/segmentId/spanId` | 门户 |
-| `utils-support-trace-opentelemetry-starter` | 数据来源 `opentelemetry`（别名 `otel` / `opnl`）：反射读 `Span.current().getSpanContext()` | 门户 |
+| `utils-support-trace-opentelemetry-starter` | 数据来源 `opentelemetry`（别名 `otel` / `opnl`）：读 `Span.current().getSpanContext()`（OTel API 为 provided，由宿主 APM 提供） | 门户 + `opentelemetry-api`(provided) |
 
 ## 最小用法
 
