@@ -1,6 +1,6 @@
 # utils-support-pay-parent
 
-支付渠道的 Maven 聚合模块：一个 SPI 契约模块 + 六个 IJPay 渠道实现。本层只定义「一次支付调用」的通道形状与上游协议调用，不含商户台账、订单状态机、回调收口与钱包余额。
+支付渠道的 Maven 聚合模块：一个 SPI 契约模块 + 六个 IJPay 渠道实现 + 一个钱包动账内核。本层只定义「一次支付调用」的通道形状、上游协议调用，以及钱包余额增减/冻结/幂等规则；不含商户台账、订单状态机、回调收口与持久化实现。
 
 ## 安装
 
@@ -35,6 +35,7 @@
 | [utils-support-pay-jdpay-starter](utils-support-pay-jdpay-starter/README.md) | 京东支付下单/查单/撤销/退款 | `IJPay-JDPay` |
 | [utils-support-pay-paypal-starter](utils-support-pay-paypal-starter/README.md) | PayPal Orders 创建/查单/退款 | `IJPay-PayPal` |
 | [utils-support-pay-qq-starter](utils-support-pay-qq-starter/README.md) | QQ 钱包统一下单/查单/关单/退款 | `IJPay-QQ` |
+| [utils-support-pay-wallet-starter](utils-support-pay-wallet-starter/README.md) | 钱包动账内核：余额增减/冻结/幂等/流水口径，存储经 `WalletStore` SPI 由宿主提供 | 无 |
 
 真实资金需要各渠道生产凭据到位后小额验证；未验证前都按「协议已实现、资金未实测」对待。
 
@@ -57,8 +58,11 @@
 | 能力 | 归属 |
 | --- | --- |
 | 通道契约、IJPay 调用、上游报文解析 | 本层（utils） |
+| 钱包动账规则：参数校验、金额精度、幂等键、余额增减/冻结/解冻/确认、流水口径 | 本层（`utils-support-pay-wallet-starter` 的 `WalletLedger`） |
 | 商户渠道台账、凭据解密、订单编排、状态机、回调收口、对账 | `spring-api-support-common-payment-starter` |
-| 钱包余额冻结/扣款/入账 | spring 钱包业务；本层 `wallet` 只声明形状与扫码令牌地址 |
+| 钱包余额持久化与事务边界、商户钱包闸门、幂等实现 | 宿主实现 `WalletStore` / `WalletMerchantGate` / `WalletIdempotency` 三个端口 |
+
+`WalletStore`、`WalletMerchantGate`、`WalletIdempotency` 是**宿主实现端口**，不登记 SPI 索引（由部署壳按 Bean 注入），避免在没有持久层的进程里被误取用。
 
 spring 侧经 `PaymentChannelBridge` 把商户渠道台账转成 `PaymentChannelConfig`，再调 `PaymentChannels` 门户，自己不再持有渠道实现。
 

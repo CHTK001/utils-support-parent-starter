@@ -121,6 +121,8 @@
 - 表名解析（2026-12-16）：`AbstractEngine.resolveTableName` 改为**注解优先**（MyBatis-Plus `@TableName` 优先，其次 utils `@TableName`，再回落驼峰转下划线）；`AbstractEngine.entityRow` 改用 `EntityFieldMapper.persistentFields/columnOf`，所以 INSERT 的列名也跟随注解。
 - MyBatis-Plus 是**可选依赖**：主代码只按 FQN 反射读取 `@TableName`/`@TableId`/`@TableField`，classpath 没有它们时整条注解规则自动跳过（纯名称匹配继续工作）。**反射读注解必须吞 `Throwable`**——`@TableField` 的 `jdbcType()` 指向 `org.apache.ibatis.type.JdbcType`，只带注解 jar、不带 mybatis 时会抛 `NoClassDefFoundError`，不能让它把整条查询打崩。
 - 测试口径：注解驱动映射的门户测试在 `utils-support-http-starter` 的 `HttpEntityMappingTest`（5/5，真实 HTTP 网关 + H2），http-starter 的测试作用域额外声明 `mybatis-plus-annotation` + `org.mybatis:mybatis`（只为让注解值可反射读取）。
+- 2026-12-16 重复实现收口：`JdbcSqlExecutor` 与 `FileEngine` 的私有 `setFieldValue` 已改为**委托 `EntityFieldMapper`**（删掉 JdbcSqlExecutor 自带的四层匹配、`findFieldLoose`、`toCamelCase`；FileEngine 不再走 `MethodCache.setValue`），`EntitySchemaDriver` 的表名解析改为直接委托 `AbstractEngine.resolveTableName`（删掉自带的 MyBatis-Plus `@TableName` 读取）。现在「列名→字段」「实体→列名」「表名」各只有一处实现；回归：datasource-starter `141 run / 0 fail / 6 skipped`、http-starter `61 run / 0 fail`。
+- 已知测试抖动：`FileEngineTest.concurrentAppendAndScanStaysConsistent` 在共享机高负载下会偶发（实测一轮 303→308 失败、单独跑与整包重跑均 28/28 通过），与映射改动无关（该用例只数行、不读实体）。
 
 - 关键类/入口：`Engine`（契约）、`AbstractEngine`（数据源注册/分表规则表，含 `supportsSharding` 注册闸门）、`JdbcEngine`（命名执行器、连接获取、分表扇出实现）、`JdbcSqlExecutor`（按名取连接）、`ShardRule/ShardKey/ShardTable`（纯值对象，common 模块）。
 - 当前有效口径：命名执行器必须传数据源名，否则走默认；分表未注册规则退化单表；缺分片列整批拒绝不猜片；`supportsSharding()` 仅 JdbcEngine 为 true，未实现引擎 `registerShardRule` 抛 `UnsupportedOperationException`。
