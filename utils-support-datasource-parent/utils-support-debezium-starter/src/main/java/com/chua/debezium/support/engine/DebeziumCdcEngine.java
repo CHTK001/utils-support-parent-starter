@@ -212,7 +212,8 @@ public class DebeziumCdcEngine implements CdcEngine {
                 props.setProperty("database.dbname", parsed.database());
             } else {
                 props.setProperty("database.dbname", parsed.database());
-                props.setProperty("database.include.list", parsed.database());
+                // 表名带库前缀（db.table）时把该库一并加入白名单，否则跨库订阅会被静默过滤
+                props.setProperty("database.include.list", withTableDatabases(parsed.database(), tables));
             }
         }
         // SQL Server 的 JDBC 驱动（10.x+）默认 encrypt=true，自签证书下连接校验必失败；
@@ -240,14 +241,20 @@ public class DebeziumCdcEngine implements CdcEngine {
             // 会让过滤器整条不匹配任何表 → 恒零事件）；调用方给裸表名时补 public.<表>
             if (tables != null && !tables.isEmpty()) {
                 java.util.LinkedHashSet<String> include = new java.util.LinkedHashSet<>();
+                java.util.LinkedHashSet<String> schemas = new java.util.LinkedHashSet<>();
                 for (String t : tables) {
                     include.add(t);
-                    if (!t.contains(".")) {
+                    int dot = t.lastIndexOf('.');
+                    if (dot > 0) {
+                        // 调用方给 schema.table 时按该 schema 放行（原先写死 public，跨 schema 订阅必零事件）
+                        schemas.add(t.substring(0, dot));
+                    } else {
                         include.add("public." + t);
+                        schemas.add("public");
                     }
                 }
                 props.setProperty("table.include.list", String.join(",", include));
-                props.setProperty("schema.include.list", "public");
+                props.setProperty("schema.include.list", String.join(",", schemas));
             }
         }
         String listen = (parsed.database() == null || parsed.database().isBlank()
@@ -324,6 +331,29 @@ public class DebeziumCdcEngine implements CdcEngine {
     @Override
     public String position() {
         return position.get();
+    }
+
+    /**
+     * 把表名里带的库前缀并入库白名单（MySQL 族跨库订阅必需）。
+     *
+     * @param defaultDatabase 连接串里的库，可为空
+     * @param tables          调用方给的表集合，元素可带 {@code 库.表} 前缀
+     * @return 逗号分隔的库清单
+     */
+    private static String withTableDatabases(String defaultDatabase, Set<String> tables) {
+        java.util.LinkedHashSet<String> databases = new java.util.LinkedHashSet<>();
+        if (defaultDatabase != null && !defaultDatabase.isBlank()) {
+            databases.add(defaultDatabase);
+        }
+        if (tables != null) {
+            for (String table : tables) {
+                int dot = table.indexOf('.');
+                if (dot > 0) {
+                    databases.add(table.substring(0, dot));
+                }
+            }
+        }
+        return String.join(",", databases);
     }
 
     private int defaultPort(String p) {
