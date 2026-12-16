@@ -21,7 +21,7 @@
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
 | com.chua.common.support.apm.OtnlEngine | skywalking | com.chua.skywalking.support.engine.SkywalkingOtnlEngine | utils-support-skywalking-starter | 支持 | META-INF/extensions/com.chua.common.support.apm.OtnlEngine 索引登记；本模块源码含实现类 |
-| com.chua.common.support.trace.TraceContextProvider | skywalking | com.chua.skywalking.support.context.SkywalkingTraceContextProvider | utils-support-skywalking-starter | 支持 | META-INF/extensions/com.chua.common.support.trace.TraceContextProvider 索引登记；本模块源码含实现类 |
+| com.chua.common.support.trace.TraceContextProvider | —（已下沉） | 不再提供：实现迁至 `utils-support-trace-skywalking-starter` 的 `SkywalkingTraceSource`（`TraceSource` 契约） | — | 不支持 | 2026-12-16 下沉：旧实现 `SkywalkingTraceContextProvider` 与其索引已删除，消费方改走 `TraceFlow` 门户 |
 | OtnlEngine | - | -（消费） | utils-support-skywalking-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-middleware-parent/utils-support-skywalking-starter/src/main/java/com/chua/skywalking/support/config/SkywalkingAutoConfiguration.java |
 
 ## 4. 任务：已完成

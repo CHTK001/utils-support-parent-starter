@@ -811,17 +811,12 @@ class ThreadFlowPortalTest {
     }
 
     @Test
-    void poolHonoursOverallTimeoutAndTraceSwitch() throws Exception {
-        try (ThreadPool pool = ThreadFlow.of("portal-pool-deadline").pool()
+    void poolHonoursOverallTimeoutAndTraceSwitch() throws Exception {        try (ThreadPool pool = ThreadFlow.of("portal-pool-deadline").pool()
                 .type(ThreadPoolType.FIXED).coreSize(2).maxSize(2)
                 .overallTimeout(300, TimeUnit.MILLISECONDS)
                 .build()) {
             long start = System.currentTimeMillis();
-            ThreadFlowResult<Object> result = pool.executeSync(() -> {
-                Thread.sleep(2000);
-            }, () -> {
-                Thread.sleep(2000);
-            });
+            ThreadFlowResult<Object> result = pool.executeSync(() -> sleepQuietly(2000), () -> sleepQuietly(2000));
             long cost = System.currentTimeMillis() - start;
             assertFalse(result.isSuccess(), "池级整体超时应判定失败");
             assertTrue(cost < 1800, "池级整体超时应及时收口，实际=" + cost + "ms");
@@ -831,6 +826,19 @@ class ThreadFlowPortalTest {
             ThreadFlowResult<Object> result = pool.batch().addCallable(() -> "ok").executeSync();
             assertTrue(result.isSuccess(), "关闭链路透传不得影响任务执行");
             assertEquals("ok", result.firstResult(), "结果应原样返回");
+        }
+    }
+
+    /**
+     * 静默睡眠（Runnable 任务里无法抛受检异常）。
+     *
+     * @param millis 毫秒
+     */
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

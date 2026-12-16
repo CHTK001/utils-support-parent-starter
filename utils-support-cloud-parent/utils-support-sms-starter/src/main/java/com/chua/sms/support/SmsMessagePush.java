@@ -26,8 +26,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * 短信推送实现（sms4j 多厂商门面）
@@ -78,6 +77,7 @@ import java.util.logging.Logger;
                 @SpiParam(value = "sms.appId", desc = "短信应用 ID", type = "String")
         }
 )
+@Slf4j
 public class SmsMessagePush implements MessagePush {
 
     /**
@@ -124,11 +124,6 @@ public class SmsMessagePush implements MessagePush {
      * 厂商工厂只需注册一次
      */
     private static final AtomicBoolean FACTORIES_REGISTERED = new AtomicBoolean(false);
-
-    /**
-     * 日志
-     */
-    private static final Logger LOG = Logger.getLogger(SmsMessagePush.class.getName());
 
     /**
      * 消息环境
@@ -471,7 +466,7 @@ public class SmsMessagePush implements MessagePush {
                 return true;
             }
         }
-        LOG.log(Level.FINE, "短信厂商配置无对应属性，已忽略: {0}.{1}", new Object[]{type.getSimpleName(), name});
+        log.debug("短信厂商配置无对应属性，已忽略: {}.{}", type.getSimpleName(), name);
         return false;
     }
 
