@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-trace-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-trace-arthas-starter</artifactId>
+    <name>Utils Support Trace Arthas Starter</name>
+    <description>追踪数据来源：Arthas（反射读取会话链路/C 上下文，缺失时降级）</description>
+
+    <dependencies>
+        <!-- 门户契约 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-starter</artifactId>
+        </dependency>
+        <!-- MDC 读回兜底：Arthas 侧常把标识写进 MDC -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+    </dependencies>
+</project>

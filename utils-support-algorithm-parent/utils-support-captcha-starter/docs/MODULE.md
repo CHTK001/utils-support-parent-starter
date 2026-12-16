@@ -1,4 +1,4 @@
-模块：utils-support-captcha-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-extra-parent/utils-support-captcha-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-captcha-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-algorithm-parent/utils-support-captcha-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 

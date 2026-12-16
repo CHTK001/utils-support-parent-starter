@@ -33,6 +33,7 @@
 | 全仓引擎 SQL 能力电池 | 支持 | `src/acceptance/harness` 已复跑阶段 1/2/4/6/7/8/9/10/11/12/13/14/15/17/18/19/20/21 + 3/5（远端代验后源码还原）；阶段 16/22/23/24 需外部实例未跑 |
 | CDC（CdcEngine 契约 + 支持能力位） | 支持 | common `engine.cdc`（CdcEngine/Capability/Event/Handler）+ `Engine.supportsCdc()/cdcEngine()`；`CdcCapabilityPortalTest` 4/4；Debezium 三协议实现（debezium-starter）、Redis/Valkey 键空间实现（redis/valkey-starter）均编译通过；MariaDB binlog 与 Redis 键空间真实订阅均 PASS（2026-12-15；`topic.prefix` 缺失与 `__keyevent` 频道单冒号解析越界两缺陷已修）；2026-12-16 三家在同一份修复后代码上复跑全 PASS（MariaDB `CDC_LIVE_PASS` 5 事件含 INSERT/UPDATE/DELETE、Redis `REDIS_CDC_LIVE_PASS` 2 事件、PostgreSQL `PG_CDC_LIVE_PASS` 3 事件，均 `failures=0`） |
 | CDC PostgreSQL 真实订阅 | 支持 | 2026-12-15 `PG_CDC_LIVE_PASS`（INSERT/UPDATE/DELETE 三事件全到，`events=3 failures=0`）。定位并修掉两处产品缺陷：① `DebeziumCdcEngine` 给 PG 下发了 `database.include.list` —— pgoutput 解码 RELATION 时 `TableId` 的 catalog 为 null，而库白名单过滤器按 catalog 判定，`PostgresSchema.isFilteredOut` 于是把所有表判为「已过滤」并跳过关系登记，变更在进入 handler 前被丢弃（表象：`running=true` 却零事件，只有 `Relation '<oid>' is unknown`）；② `CdcEvent` 用 `Map.copyOf` 拷贝 before/after，遇到 null 列值（如 DELETE 的非键列）直接抛 NPE 让回调失败。分层判据：同发布 `pg_recvlogical` 收到 Relation+元组 204 字节；去掉 `database.include.list` 后首条插入 600ms 内到达；`CdcCapabilityPortalTest` 4/4 回归 |
+| CSV 分段分批导入（全量同步「文件导入」通道底层） | 支持 | `JdbcCsvSpooler`（每 `rowsPerFile` 行落一段、立即 `JdbcCsvLoader` 导入、成功删段、失败留段可 `importPending()` 补导）+ `JdbcCsvLoaders`（按 URL 遍历 SPI、由实现自声明 `supports`，上层不写方言分支）；`JdbcCsvSpoolerTest` 3/3（真实 H2：2500 行分 3 段、跨段顺序、NULL/空串/逗号引号换行往返、close 后补导 5 行） |
 
 ## 3. SPI 支持矩阵
 
@@ -46,8 +47,11 @@
 | `com.chua.common.support.lang.datasource.engine.cdc.CdcEngine` | mysql/postgresql/sqlserver | `DebeziumCdcEngine` | utils-support-debezium-starter | 支持 | debezium-starter 索引三行；探针查变量 + 订阅复用 `DebeziumPassiveCollector` 归一化；**MariaDB 11 binlog 真实订阅 PASS**（`CDC_LIVE_PASS`）与 **PostgreSQL 16 真实订阅 PASS**（`PG_CDC_LIVE_PASS`，2026-12-15）；SQL Server / Oracle 真实订阅未实测 |
 | 同上 | redis | `RedisCdcEngine` | utils-support-redis-starter | 支持 | redis-starter 索引；键空间通知探针 + psubscribe 订阅 |
 | 同上 | valkey | `ValkeyCdcEngine` | utils-support-valkey-starter | 支持 | valkey-starter 索引；整类复用 RedisCdcEngine |
-| `com.chua.datasource.support.csv.JdbcCsvLoader` | mysql | `MysqlCsvLoader` | 本模块 | 支持 | 索引 `META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader`；`JdbcCsvLoaderTest` 4/4（方言可枚举、按名取用、跨方言互斥、未注册方言返回 null）；真实 `LOAD DATA LOCAL INFILE` 落库未实测 |
-| 同上 | postgresql | `PostgresqlCsvLoader` | 本模块 | 支持 | 同上索引；pgjdbc 类型按类名反射（不携带驱动）；真实 `COPY ... FROM STDIN` 落库未实测 |
+| `com.chua.datasource.support.csv.JdbcCsvLoader` | mysql | `MysqlCsvLoader` | 本模块 | 支持 | 索引 `META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader`；`JdbcCsvLoaderTest` 5/5（五方言可枚举、按名取用、跨方言互斥、未注册方言 null、`csvCell` 的 MySQL 转义）；真实 `LOAD DATA LOCAL INFILE` 落库未实测 |
+| 同上 | mariadb | `MariadbCsvLoader` | 本模块 | 支持 | 同索引；复用 MySQL 语句与转义，只换 URL 前缀；真实落库未实测 |
+| 同上 | postgresql | `PostgresqlCsvLoader` | 本模块 | 支持 | 同索引；pgjdbc 类型按类名反射（不携带驱动）；真实 `COPY ... FROM STDIN` 落库未实测 |
+| 同上 | h2 | `H2CsvLoader` | 本模块 | 支持 | 同索引；`CSVREAD('文件', NULL, 'charset=UTF-8')` + `INSERT ... SELECT`，**真实 H2 落库已实测**（`JdbcCsvSpoolerTest` 3/3：2500 行分 3 段、NULL/空串/逗号引号换行往返、遗留分段补导） |
+| 同上 | duckdb | `DuckdbCsvLoader` | 本模块 | 支持 | 同索引；`COPY ... FROM 'file' (FORMAT CSV, HEADER true)`，`TRUNCATE` 由 `DELETE FROM` 覆写；真实 DuckDB 落库未实测 |
 | `com.chua.common.support.lang.datasource.kv.KvEngine` | file | `FileKvEngine` | 本模块 | 支持 | 索引 `...kv.KvEngine`；`FileKvEngineTest` 8/8（含 CAS + TTL 落盘尾段） |
 | 同上 | jdbc | `JdbcKvEngine` | 本模块 | 支持 | 索引 `...kv.KvEngine`；**需带参取用** `getNewExtension("jdbc", dataSource)`，`getExtension("jdbc")` 按契约返回 null；`JdbcKvEngineTest` 4/4（H2 真表 CAS + TTL）；宿主走 Spring 数据源时用 `bean-jdbc`（spring-support-datasource-starter） |
 
@@ -85,7 +89,7 @@
 - ~~CDC 三家真实订阅同版复跑~~（2026-12-16，证据：修完 `database.include.list` 与 `CdcEvent` 两处缺陷后，在同一份 `target/classes` 上重跑三家——MariaDB 11（200.200 Docker 3309，`--log-bin/--binlog-format=ROW/--binlog-row-image=FULL`）`CDC_LIVE_PASS`（`EVENTS=5`，含 INSERT/UPDATE/DELETE，`events=5 failures=0`）；Redis 7（6382，`notify-keyspace-events=KEA`）`REDIS_CDC_LIVE_PASS`（`EVENTS=2`，INSERT/DELETE）；PostgreSQL 16（5434）`PG_CDC_LIVE_PASS`（`EVENTS=3`，INSERT/UPDATE/DELETE）；两个容器验后已删，回读只剩他会话的 `charming_lamport`/`datalake-mysql`）
 - ~~PostgreSQL CDC 订阅复验（含历史零事件翻案）~~（2026-12-15，结论：**通过**；`PG_CDC_LIVE_PASS`，INSERT/UPDATE/DELETE 三事件全到、`events=3 failures=0`，探针 `temp/cdc-live/PgCdcLiveProbe.java`，容器验后已删）。**根因订正（以实测为准）**：零事件的真凶是 `DebeziumCdcEngine` 给 PG 下发了 `database.include.list` —— pgoutput 解码 RELATION 时构造的 `TableId` 其 catalog 为 null，而库白名单过滤器按 catalog 判定，`PostgresSchema.isFilteredOut` 于是把所有表判为「已过滤」并跳过 `applySchemaChangesForTable`，变更在进入 handler 前被丢弃（表象只有 `Relation '<oid>' is unknown, cannot resolve to table`）。对照证据：同一容器、同发布 `pg_recvlogical` 能收到 204 字节 Relation+元组；仅删掉 `database.include.list` 后首条插入 600ms 内到达。第二处真缺陷：`CdcEvent` 用 `Map.copyOf` 拷贝 before/after，遇 null 列值（DELETE 的非键列）抛 NPE 让回调失败，已改为保留 null 的不可变拷贝。`table.include.list` 三段式不匹配是另一条独立约束（已改为 `schema.table`），与零事件无因果关系。另 `snapshot.mode=no_data` 从最新 LSN 起流，探针须持续写入以免把时序误判成零事件。**2026-12-16 重验**：新起临时 PG 16（5434）后 `PgEngineProbe`（订阅后每 2s 持续写入，避开起流时序）收到 3 条 INSERT、位点推进 `{"lsn_proc":27341384,...}`、`PG_ENGINE_PASS`；`table.include.list` 现为裸名 + `public.<表>` 两段式。临时容器验后已删）
 
-- ~~CSV 直灌 SPI 下沉到本模块~~（2026-12-16，证据：`JdbcCsvLoader` / `JdbcCsvTarget` / `MysqlCsvLoader` / `PostgresqlCsvLoader` 及索引迁入 `com.chua.datasource.support.csv`，datapool 侧旧包与索引已删除、只保留 `DatasourceJdbcInfo → JdbcCsvTarget` 转换；`mvn -o -q clean install -pl utils-support-datasource-starter -DskipTests` EXIT=0，`JdbcCsvLoaderTest` 4/4（可枚举、按名取用、跨方言互斥、未注册方言 null），发布 jar 实测 `EXTENSIONS=[MYSQL, POSTGRESQL]`、`getExtension("oracle")=null`；`spring-support-datapool-starter` `mvn -o -q compile` EXIT=0；7 个文件 BOM=0/NOT_UTF8=0/FFFD=0。真实 LOAD/COPY 落库未实测，见 §6）
+- ~~CSV 直灌 SPI 下沉到本模块并扩展为「文件导入」通道底座~~（2026-12-16，证据：`JdbcCsvLoader` / `JdbcCsvTarget` / `JdbcCsvSpooler` / `JdbcCsvLoaders` + 五方言实现（mysql/mariadb/postgresql/h2/duckdb）与索引落在 `com.chua.datasource.support.csv`，datapool 侧旧包与索引已删除；`truncate()` 默认 `TRUNCATE TABLE`、DuckDB 覆写 `DELETE FROM`；`JdbcCsvLoaderTest` 5/5（五方言可枚举、按名取用、跨方言互斥、未注册方言 null、MySQL `\N`/反斜杠/换行转义）、`JdbcCsvSpoolerTest` 3/3（真实 H2：2500 行按 1000 行分 3 段、跨段顺序、NULL/空串/逗号引号换行往返、`close()` 后 `importPending()` 补导遗留段、`JdbcCsvLoaders` 按 URL 解析五方言）；`mvn -o -f pom.xml clean install -DskipTests` 与 datapool `clean compile` 均 BUILD SUCCESS；新增/改动文件 BOM=0/NOT_UTF8=0/FFFD=0。真实 MySQL/MariaDB/PostgreSQL/DuckDB 落库未实测，见 §6）
 
 ## 5. 任务：进行中
 
@@ -93,7 +97,7 @@
 
 ## 6. 任务：未完成
 
-- CSV 直灌（`LOAD DATA LOCAL INFILE` / `COPY ... FROM STDIN`）真实落库回归（原因：需可用的 MySQL/PostgreSQL 目标，本轮不允许私自起容器/进程；前置：目标库可用后经 `spring-support-datapool-starter` 的 `/ms/monitor/bulkimport` 真实调用，断言写入行数与目标表行数）
+- CSV 直灌真实落库回归（原因：本轮只实测 H2；MySQL `LOAD DATA LOCAL INFILE`、MariaDB、PostgreSQL `COPY FROM STDIN`、DuckDB `COPY` 需各自可用目标库，本轮不允许私自起容器/进程；前置：目标库可用后经 `spring-support-datapool-starter` 的全量同步「文件导入」通道真实调用，断言写入行数与目标表行数）
 - 功能矩阵与 SPI 矩阵待随全仓引擎电池复跑逐行更新依据（原因：`src/acceptance/harness` 历史探针本次未复跑；前置：各数据库 starter 编译与外部服务可用性）
 - ShardingSphere 复合分库分表（MOD/INTERVAL 多库）运行时验收待 spring 层模块覆盖（原因：归 `spring-support-datasource-starter` 运行时管理，非本模块契约）
 

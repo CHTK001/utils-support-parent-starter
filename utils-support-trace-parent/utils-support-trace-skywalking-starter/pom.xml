@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-trace-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-trace-skywalking-starter</artifactId>
+    <name>Utils Support Trace Skywalking Starter</name>
+    <description>追踪数据来源：SkyWalking Toolkit（反射读取 TraceContext，零硬依赖）</description>
+
+    <dependencies>
+        <!-- 门户契约 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-starter</artifactId>
+        </dependency>
+    </dependencies>
+</project>

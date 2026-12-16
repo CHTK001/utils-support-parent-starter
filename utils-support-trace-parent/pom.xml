@@ -21,4 +21,15 @@
         <module>utils-support-trace-skywalking-starter</module>
         <module>utils-support-trace-opentelemetry-starter</module>
     </modules>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- 门户核心：各数据来源模块统一引用，版本单源在本父 POM -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-trace-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 </project>

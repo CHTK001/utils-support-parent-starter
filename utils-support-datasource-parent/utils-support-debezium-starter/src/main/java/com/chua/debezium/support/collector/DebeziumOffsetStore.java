@@ -297,9 +297,9 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
             if (registered != null) {
                 this.delegate = registered;
             }
-            log.debug("[debezium-collector] 偏移表注入: key={}, 命中={}", key, registered != null);
+            log.debug("[debezium-collector] offset store inject: key={} hit={}", key, registered != null);
         } else {
-            log.debug("[debezium-collector] 偏移表注入失败: 缺少 {}", KEY_PROPERTY);
+            log.debug("[debezium-collector] offset store inject failed: missing {}", KEY_PROPERTY);
         }
     }
 
@@ -347,7 +347,7 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
                 result.put(key, value);
             }
         }
-        log.debug("[debezium-collector] 偏移查询: 请求 {} 个 key, 命中 {} 个", keys.size(), result.size());
+        log.debug("[debezium-collector] offset get: requested={} hit={}", keys.size(), result.size());
         return CompletableFuture.completedFuture(result);
     }
 

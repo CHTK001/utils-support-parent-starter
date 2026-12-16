@@ -1,4 +1,4 @@
-模块：utils-support-delta-lake-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datalake-parent/utils-support-delta-lake-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：utils-support-deltalake-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datalake-parent/utils-support-deltalake-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 

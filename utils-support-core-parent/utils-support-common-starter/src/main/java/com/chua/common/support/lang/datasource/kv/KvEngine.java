@@ -28,6 +28,7 @@ import com.chua.common.support.utils.StringUtils;
  * // redis=com.chua.redis.support.client.RedisClient
  * // zookeeper=com.chua.zookeeper.support.kv.ZookeeperKvEngine   (utils-support-zookeeper-starter，incr 原子)
  * // nacos=com.chua.nacos.support.kv.NacosKvEngine               (utils-support-nacos-starter，incr 非原子)
+ * // apollo=com.chua.apollo.support.kv.ApolloKvEngine             (utils-support-apollo-starter，只读：写抛 UnsupportedOperationException)
  *
  * Properties props = new Properties();
  * props.setProperty("host", "127.0.0.1");
