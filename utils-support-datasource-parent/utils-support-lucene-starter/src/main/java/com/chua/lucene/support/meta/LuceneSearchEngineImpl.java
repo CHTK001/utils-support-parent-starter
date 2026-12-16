@@ -7,15 +7,14 @@ import com.chua.common.support.lang.datasource.meta.model.SearchIndexDef;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.lucene.support.engine.LuceneEngine;
 import org.apache.lucene.index.DirectoryReader;
+import org.apache.lucene.index.FieldInfo;
 import org.apache.lucene.index.FieldInfos;
-import org.apache.lucene.index.IndexWriter;
-import org.apache.lucene.index.IndexWriterConfig;
-import org.apache.lucene.index.LeafReaderContext;
 import org.apache.lucene.store.Directory;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,20 +25,27 @@ import java.util.stream.Stream;
 /**
  * Lucene 搜索引擎实现，基于 {@link LuceneEngine} 的真实索引目录做索引元数据管理。
  *
- * <p>索引名与 Lucene 引擎的表名（索引目录名）一一对应。`listIndexes` / `getIndex` 读引擎当前
- * 已打开的目录及文件系统上的子目录；`createIndex` 除创建空索引目录外，还把请求的字段声明
- * 登记到引擎，后续 `getIndex` 按「已声明字段 ∪ 已落盘字段」返回，落盘字段的类型由 Lucene
- * `FieldInfo` 推导。`deleteIndex` 关闭并移除引擎目录，同时物理删除其文件目录（`FSDirectory`
- * 场景）。`getClient()` 返回 Lucene 引擎实例（其本身即门面）。</p>
+ * <p>索引名与 Lucene 引擎的表名（索引目录名）一一对应：
+ * {@link #listIndexes()} 合并「引擎已打开目录」与「磁盘子目录」；{@link #getIndex(String)}
+ * 返回「已声明字段（{@link #createIndex} 登记）∪ 已落盘字段」；{@link #deleteIndex(String)}
+ * 关闭并移除引擎目录，文件形态同时物理删除子目录；{@link #getClient()} 返回 Lucene 引擎。 </p>
+ *
+ * <p><b>类型口径</b>：Lucene 不在索引里保存字段类型，因此只有 {@code createIndex} 声明的字段
+ * 能回读精确类型；未声明但已落盘的字段按 `FieldInfo` 尽力推断（有 point/docvalues 数值即
+ * {@code number}，其余 {@code text}），不假装能区分 int/long/double。</p>
  *
  * @author CH
  * @since 4.0.0.42
  */
 public class LuceneSearchEngineImpl implements SearchEngine {
 
-    /**
-     * 引擎实例
-     */
+    /** 未声明字段的数值类型占位（Lucene 不保存具体数值宽度）。 */
+    private static final String TYPE_NUMBER = "number";
+
+    /** 未声明字段的文本类型占位。 */
+    private static final String TYPE_TEXT = "text";
+
+    /** 引擎实例。 */
     private final LuceneEngine engine;
 
     /**
@@ -87,8 +93,7 @@ public class LuceneSearchEngineImpl implements SearchEngine {
         }
         SearchIndexDef def = new SearchIndexDef();
         def.setName(name);
-        List<SearchFieldDef> fields = fieldsOf(name, directory);
-        def.setFields(fields);
+        def.setFields(fieldsOf(name, directory));
         return def;
     }
 
@@ -100,8 +105,14 @@ public class LuceneSearchEngineImpl implements SearchEngine {
         String name = requireIndexName(indexDef.getName());
         List<SearchFieldDef> fields = indexDef.getFields() == null ? List.of() : indexDef.getFields();
         validateFields(name, fields);
-        registerFields(name, fields);
         engine.getOrCreateDirectory(name);
+        if (!fields.isEmpty()) {
+            Map<String, String> types = new LinkedHashMap<>();
+            for (SearchFieldDef field : fields) {
+                types.put(field.getName(), field.getType());
+            }
+            engine.registerDeclaredFields(name, types);
+        }
         return true;
     }
 
@@ -114,11 +125,11 @@ public class LuceneSearchEngineImpl implements SearchEngine {
     }
 
     /**
-     * 判断索引存在性（已打开目录或文件系统子目录任一存在即视为存在）。
+     * 判断索引存在性（已打开目录或磁盘子目录任一存在即为存在）。
      *
      * @param indexName 索引名，不能为空
      * @return 存在返回 {@code true}
-     * @throws IllegalArgumentException 索引名为空
+     * @throws IllegalArgumentException 索引名为空或不合法
      */
     public boolean indexExists(String indexName) {
         String name = requireIndexName(indexName);
@@ -130,77 +141,49 @@ public class LuceneSearchEngineImpl implements SearchEngine {
         return engine;
     }
 
-    /**
-     * 登记请求字段（空字段表示只建空索引，不登记任何字段）。
-     */
-    private void registerFields(String name, List<SearchFieldDef> fields) {
-        if (fields.isEmpty()) {
-            return;
-        }
-        Map<String, String> types = new LinkedHashMap<>();
-        for (SearchFieldDef field : fields) {
-            types.put(field.getName(), field.getType());
-        }
-        engine.registerDeclaredFields(name, types);
-    }
-
-    /**
-     * 按「已声明字段 ∪ 已落盘字段」组装字段定义；已声明的保持请求顺序与请求类型，
-     * 落盘字段的类型由 `FieldInfo` 推导，未声明的已落盘字段补在已声明字段之后。
-     */
+    /** 已声明字段优先（保留请求顺序与类型），已落盘但未声明的字段追加在后。 */
     private List<SearchFieldDef> fieldsOf(String name, Directory directory) {
         Map<String, SearchFieldDef> merged = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : engine.getDeclaredFields(name).entrySet()) {
             SearchFieldDef field = new SearchFieldDef();
             field.setName(e.getKey());
-            field.setType(e.getValue() == null ? "text" : e.getValue());
+            field.setType(StringUtils.isBlank(e.getValue()) ? TYPE_TEXT : e.getValue());
             merged.put(e.getKey(), field);
         }
-        forEachCommittedField(directory, (fieldName, type) -> {
-            SearchFieldDef field = merged.get(fieldName);
-            if (field == null) {
-                field = new SearchFieldDef();
+        forEachCommittedField(directory, (fieldName, inferred) -> {
+            if (!merged.containsKey(fieldName)) {
+                SearchFieldDef field = new SearchFieldDef();
                 field.setName(fieldName);
+                field.setType(inferred);
                 merged.put(fieldName, field);
-            }
-            // 已声明类型优先；已落盘但未声明时用推导类型
-            if (field.getType() == null || field.getType().isBlank()) {
-                field.setType(type);
             }
         });
         return Wraps.list(merged.values());
     }
 
-    /** 遍历已落盘索引全部字段并回调（字段名, 推导类型）。 */
+    /** 遍历已落盘索引的字段并回调（字段名, 推断类型）。 */
     private void forEachCommittedField(Directory directory, java.util.function.BiConsumer<String, String> sink) {
         if (directory == null) {
             return;
         }
         try (DirectoryReader reader = DirectoryReader.open(directory)) {
             FieldInfos infos = reader.getFieldInfos();
-            for (org.apache.lucene.index.FieldInfo info : infos) {
-                String type = inferType(info);
-                if (type != null) {
-                    sink.accept(info.name, type);
-                }
+            for (FieldInfo info : infos) {
+                sink.accept(info.name, inferType(info));
             }
         } catch (IOException e) {
             throw new IllegalStateException("读取 Lucene 索引字段失败", e);
         }
     }
 
-    /** 由 Lucene `FieldInfo` 推导门户字段类型。 */
-    private static String inferType(org.apache.lucene.index.FieldInfo info) {
-        return switch (info.getPointDimensionCount()) {
-            case 0 -> null;
-            default -> "text";
-        };
+    /** 由 `FieldInfo` 尽力推断字段类型（Lucene 不保存具体类型）。 */
+    private static String inferType(FieldInfo info) {
+        boolean numeric = info.getPointDimensionCount() > 0
+                || info.getDocValuesType() == org.apache.lucene.index.DocValuesType.NUMERIC;
+        return numeric ? TYPE_NUMBER : TYPE_TEXT;
     }
 
-    /**
-     * 校验请求字段：字段名不能为空、同一请求内不允许重名、含空白/斜杠/`..` 的名字直接拒绝
-     * （会改变索引目录定位）。
-     */
+    /** 校验请求字段：非空、不重名、不含会改变目录定位的字符。 */
     private static void validateFields(String indexName, List<SearchFieldDef> fields) {
         Set<String> seen = new LinkedHashSet<>();
         for (SearchFieldDef field : fields) {
@@ -226,16 +209,7 @@ public class LuceneSearchEngineImpl implements SearchEngine {
         return root != null && Files.isDirectory(root.resolve(name));
     }
 
-    /** 打开空索引的占位提交需要真实 writer；这里仅用于确保目录被 Lucene 判定为「已创建」。 */
-    private void ensureCommitted(Directory directory, String name) {
-        try (IndexWriter writer = new IndexWriter(directory, new IndexWriterConfig())) {
-            writer.commit();
-        } catch (IOException e) {
-            throw new IllegalStateException("创建 Lucene 索引失败: " + name, e);
-        }
-    }
-
-    /** 物理删除文件索引目录（内存目录在引擎 close 时一并释放，这里只处理文件形态）。 */
+    /** 物理删除文件索引目录（内存目录由引擎统一释放，这里只处理文件形态）。 */
     private void deleteOnDisk(String name) {
         Path root = engine.getIndexPath();
         if (root == null) {
@@ -246,14 +220,10 @@ public class LuceneSearchEngineImpl implements SearchEngine {
             return;
         }
         try (Stream<Path> walk = Files.walk(dir)) {
-            walk.sorted(java.util.Comparator.reverseOrder())
-                    .forEach(p -> {
-                        try {
-                            Files.deleteIfExists(p);
-                        } catch (IOException e) {
-                            throw new IllegalStateException("删除 Lucene 索引目录失败: " + p, e);
-                        }
-                    });
+            List<Path> paths = Wraps.list(walk.sorted(Comparator.reverseOrder()));
+            for (Path path : paths) {
+                Files.deleteIfExists(path);
+            }
         } catch (IOException e) {
             throw new IllegalStateException("删除 Lucene 索引目录失败: " + name, e);
         }

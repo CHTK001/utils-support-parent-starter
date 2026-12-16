@@ -2,7 +2,6 @@ package com.chua.nacos.support.kv;
 
 import com.chua.common.support.lang.datasource.kv.KvEngine;
 import com.chua.common.support.spi.ServiceProvider;
-import com.chua.nacos.support.client.NacosClient;
 import org.junit.jupiter.api.Test;
 
 import java.util.Properties;

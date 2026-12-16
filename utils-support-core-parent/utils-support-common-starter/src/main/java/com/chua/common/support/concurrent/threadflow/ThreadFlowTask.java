@@ -208,7 +208,7 @@ public final class ThreadFlowTask {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return null;
-        } catch (ExecutionException e) {
+        } catch (ExecutionException | CancellationException e) {
             return null;
         }
     }

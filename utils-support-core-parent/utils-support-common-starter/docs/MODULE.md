@@ -439,6 +439,7 @@
 
 - ~~UDP 回包去掉冗余 `synchronized (socket)` 并缓存通配处理器~~（2026-12-16，证据：`JdkUdpServer.handlePacket` 删除外层监视器（JDK 25 `DatagramSocket` 为 `DatagramSocketAdaptor`，`send` 内部 `synchronized (packet)` + `DatagramChannelImpl#writeLock` 已保证线程安全），`findHandler()` 改读 `volatile anyHandler`；`temp/lock-probe/UdpSocketConcurrencyProbe` 8 线程无锁共用 socket 两轮均 `24000/24000`、`corrupt=0`、`sendErrors=0`；同窗口 ABBA（udp/8 worker/512B）RPS 中位 25,292.12→24,733.32、CPU/包 50.77→49.25 µs（噪声内，不宣称吞吐提升）；探针批 16 组 126 项全过；文件 BOM=0 / U+FFFD=0）
 - ~~每 IP 令牌桶由 `synchronized` 双字段改单 `AtomicLong` 打包 CAS~~（2026-12-16，证据：`FirewallServerFilter$Bucket` 状态压进一个 long（40 bit 令牌毫单位 + 24 bit 起始后毫秒），一次 CAS 完成补充+扣除、零分配；`temp/lock-probe/TokenBucketCasProbe` 64 线程 58.07→28.39 ns/次（`AtomicReference`+record CAS 209.42 更差）；`temp/lock-probe/FirewallBucketProbe` 8/8，速率精度 34990（新）vs 34999（旧）；`ServerFilterPortalTest` 18 用例 17 过（唯一失败为 `AiTokenServerFilter` 无参构造导致的预存在断言漂移，与本改动无关）；文件 BOM=0 / U+FFFD=0）
+- ~~请求头名零分配规范化~~（2026-12-16，证据：`NioServerRequest.getHeader` 未命中时走 FNV 字典零分配规范化（共用解析期 `HEADER_NAME_TABLE`），字典未命中才 `toLowerCase()`，热路径 `getHeader("Content-Type")`/`"Content-Length"` 命中该路径并去掉默认 Locale 影响；ABBA 3 轮各 4 样本按轮均值 RPS 3/3 更高、CPU/请求 2/3 更低，但整体中位 168,227→159,134（样本跨度 118K~191K）判噪声内；探针批 16 组 126 项全过；`NioServerRequest.java` BOM=0 / U+FFFD=0）
 ## 5. 任务：进行中
 
 

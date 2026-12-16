@@ -917,7 +917,7 @@ public class ThreadFlow {
                 executorImpl.listener(listener);
             }
             for (Runnable r : runnableTasks) {
-                executorImpl.addTask(wrapRetry(() -> {
+                executorImpl.addCallable(wrapRetry(() -> {
                     r.run();
                     return null;
                 }));

@@ -707,6 +707,104 @@ class ThreadFlowPortalTest {
                 "快照应含成功/失败计数");
     }
 
+    // ==================== 扩展：批量装配 / 重试 / 池运维 ====================
+
+    @Test
+    void batchHelpersAssembleTasksFromCollections() throws Exception {
+        AtomicInteger forEachCount = new AtomicInteger();
+        ThreadFlow flow = ThreadFlow.of("portal-batch-helpers")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .forEach(List.of("a", "b", "c"), item -> forEachCount.incrementAndGet())
+                .map(List.of(1, 2, 3), v -> v * 10)
+                .addTasks(List.of(() -> {
+                }, () -> {
+                }))
+                .addCallables(List.of(() -> "x"));
+        ThreadFlowResult<Object> result = flow.executeSync();
+        assertEquals(3, forEachCount.get(), "forEach 应逐元素执行一次");
+        assertTrue(result.getResults().containsAll(List.of(10, 20, 30)), "map 结果应全部入列，实际=" + result.getResults());
+        assertTrue(result.getResults().contains("x"), "addCallables 添加的任务应执行");
+        assertEquals(9, result.getTotalCount(), "3(forEach)+3(map)+2(addTasks)+1(addCallables)=9");
+        assertTrue(result.isSuccess(), "批量装配的流程应整体成功");
+    }
+
+    @Test
+    void retryReRunsFailedTaskUntilSuccess() throws Exception {
+        AtomicInteger attempts = new AtomicInteger();
+        ThreadFlowResult<Object> result = ThreadFlow.of("portal-retry")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .retry(2)
+                .retryDelay(10, TimeUnit.MILLISECONDS)
+                .addCallable(() -> {
+                    if (attempts.incrementAndGet() < 3) {
+                        throw new IllegalStateException("第 " + attempts.get() + " 次失败");
+                    }
+                    return "ok-after-retry";
+                })
+                .executeSync();
+        assertTrue(result.isSuccess(), "重试后成功应判定成功");
+        assertEquals("ok-after-retry", result.firstResult(), "应返回重试成功后的结果");
+        assertEquals(3, attempts.get(), "前两次失败 + 第三次成功 = 3 次尝试（retry(2)）");
+    }
+
+    @Test
+    void retryExhaustedKeepsFailure() throws Exception {
+        AtomicInteger attempts = new AtomicInteger();
+        ThreadFlowResult<Object> result = ThreadFlow.of("portal-retry-exhausted")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .retry(1)
+                .addCallable(() -> {
+                    attempts.incrementAndGet();
+                    throw new IllegalStateException("always-fail");
+                })
+                .executeSync();
+        assertFalse(result.isSuccess(), "重试耗尽仍失败应判定失败");
+        assertEquals(2, attempts.get(), "retry(1) = 首次 + 1 次重试 = 2 次尝试");
+    }
+
+    @Test
+    void poolResizeAndStatsReport() throws Exception {
+        try (ThreadPool pool = ThreadFlow.of("portal-pool-ops").pool()
+                .type(ThreadPoolType.FIXED).coreSize(2).maxSize(2).build()) {
+            pool.executeSync(() -> {
+            }, () -> {
+            });
+            ThreadPoolStats stats = pool.stats();
+            assertEquals("portal-pool-ops", stats.name(), "快照应带池名称");
+            assertEquals(ThreadPoolType.FIXED, stats.type(), "快照应带池形态");
+            assertTrue(stats.poolSize() >= 1, "快照应反映实际线程数，实际=" + stats.poolSize());
+            assertTrue(stats.completedTaskCount() >= 2, "快照应累计完成数，实际=" + stats.completedTaskCount());
+            assertFalse(stats.shutdown(), "运行中不应标记关闭");
+
+            assertTrue(pool.resize(4, 8), "FIXED 池应支持运行时扩容");
+            assertTrue(pool.resize(-1, 3), "只调最大值也应成功");
+            assertFalse(pool.resize(0, 0), "无有效目标时应返回 false");
+        }
+    }
+
+    @Test
+    void awaitQuietlySwallowsFailure() throws Exception {
+        ThreadFlowTask failing = ThreadFlow.of("portal-quiet-fail")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .addCallable(() -> {
+                    throw new IllegalStateException("boom");
+                })
+                .execute();
+        ThreadFlowResult<Object> quiet = failing.awaitQuietly();
+        assertNotNull(quiet, "awaitQuietly 应返回已完成的结果（失败体现在 isSuccess）");
+        assertFalse(quiet.isSuccess(), "失败任务的结果应标记失败而非抛出");
+
+        ThreadFlowTask cancelled = ThreadFlow.of("portal-quiet-cancel")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .addCallable(() -> {
+                    Thread.sleep(5000);
+                    return "never";
+                })
+                .execute();
+        cancelled.cancel();
+        assertNull(cancelled.awaitQuietly(), "取消后 awaitQuietly 应返回 null 而不抛异常");
+    }
+
     // ==================== 旧入口兼容 ====================
 
     @Test

@@ -97,6 +97,11 @@ import com.chua.common.support.utils.StringUtils;
     private final Map<String, Directory> indexDirectories = new ConcurrentHashMap<>();
 
     /**
+     * 门户侧声明的字段类型（Lucene 不保存字段类型），键为表名，值为「字段名 → 类型」。
+     */
+    private final Map<String, Map<String, String>> declaredFields = new ConcurrentHashMap<>();
+
+    /**
      * 默认索引目录名称。
      */
     private String defaultIndexName;
@@ -243,6 +248,7 @@ import com.chua.common.support.utils.StringUtils;
             }
         }
         indexDirectories.clear();
+        declaredFields.clear();
         dataSources.clear();
     }
 
@@ -1368,6 +1374,81 @@ import com.chua.common.support.utils.StringUtils;
                 throw new RuntimeException("创建索引目录失败: " + name, e);
             }
         });
+    }
+
+    // ==================== 元数据门户支持（SearchEngine 实现使用） ====================
+
+    /**
+     * 索引根目录；{@code null} 表示内存目录（不落盘）。
+     *
+     * @return 索引根目录或 {@code null}
+     */
+    public Path getIndexPath() {
+        return indexPath;
+    }
+
+    /**
+     * 当前已打开索引的表名集合（不含仅存在于磁盘、尚未打开的目录）。
+     *
+     * @return 表名集合（按名字排序）
+     */
+    public java.util.Set<String> listIndexNames() {
+        java.util.Set<String> names = new java.util.TreeSet<>(indexDirectories.keySet());
+        return names;
+    }
+
+    /**
+     * 取已打开的索引目录（不创建）。
+     *
+     * @param tableName 表名
+     * @return 目录；未打开返回 {@code null}
+     */
+    public Directory getIndexDirectory(String tableName) {
+        return indexDirectories.get(tableName);
+    }
+
+    /**
+     * 关闭并移除指定表名的索引目录，同时丢弃其已声明字段。
+     *
+     * @param tableName 表名
+     * @return 原来存在目录并已关闭返回 {@code true}；不存在返回 {@code false}
+     */
+    public boolean removeIndex(String tableName) {
+        declaredFields.remove(tableName);
+        Directory directory = indexDirectories.remove(tableName);
+        if (directory == null) {
+            return false;
+        }
+        try {
+            directory.close();
+        } catch (IOException e) {
+            log.warn("关闭 Lucene 索引目录失败: {}", tableName, e);
+        }
+        return true;
+    }
+
+    /**
+     * 登记索引的声明字段类型（Lucene 自身不保存字段类型，由门户侧记忆）。
+     *
+     * @param tableName 表名
+     * @param types     字段名 → 类型
+     */
+    public void registerDeclaredFields(String tableName, java.util.Map<String, String> types) {
+        if (types == null || types.isEmpty()) {
+            return;
+        }
+        declaredFields.computeIfAbsent(tableName, k -> new ConcurrentHashMap<>()).putAll(types);
+    }
+
+    /**
+     * 取索引的声明字段类型。
+     *
+     * @param tableName 表名
+     * @return 字段名 → 类型；未声明返回空映射
+     */
+    public java.util.Map<String, String> getDeclaredFields(String tableName) {
+        java.util.Map<String, String> types = declaredFields.get(tableName);
+        return types == null ? java.util.Map.of() : types;
     }
 
     /**
