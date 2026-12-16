@@ -56,7 +56,7 @@ public class MysqlCsvLoader implements JdbcCsvLoader {
         // 统一按 UTF-8 读取（规范 CSV 是 UTF-8 无 BOM）
         props.setProperty("characterEncoding", "UTF-8");
         props.setProperty("allowLoadLocalInfile", "true");
-        String table = quote(targetTable);
+        String table = quoteTable(targetTable);
         String columnList = String.join(", ", columns.stream().map(MysqlCsvLoader::quote).toList());
         String sql = "LOAD DATA LOCAL INFILE '" + csvFile.toString().replace("'", "\\'") + "' "
                 + "INTO TABLE " + table + " " + FIELDS_CLAUSE + " IGNORE 1 LINES (" + columnList + ")";
@@ -66,6 +66,64 @@ public class MysqlCsvLoader implements JdbcCsvLoader {
             statement.execute(sql);
             return statement.getUpdateCount();
         }
+    }
+
+    /**
+     * NULL 在 {@code LOAD DATA} 里是字面 {@code \N}（不带引号），不是空字段。
+     *
+     * @return {@code \N}
+     */
+    @Override
+    public String nullCell() {
+        return "\\N";
+    }
+
+    /**
+     * MySQL 的 {@code ESCAPED BY '\\'} 需要把反斜杠、换行、回车、制表与 NUL 先转义，
+     * 再对含逗号/引号/空串的字段加双引号（内部引号翻倍）。
+     *
+     * <p>不做反斜杠转义会把含 {@code \} 的值写坏（{@code \n} 会被当成换行）。</p>
+     *
+     * @param value 行值，可为 null
+     * @return CSV 单元格
+     */
+    @Override
+    public String csvCell(Object value) {
+        if (value == null) {
+            return nullCell();
+        }
+        String text = String.valueOf(value);
+        StringBuilder escaped = new StringBuilder(text.length() + 8);
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '\\' -> escaped.append("\\\\");
+                case '\n' -> escaped.append("\\n");
+                case '\r' -> escaped.append("\\r");
+                case '\t' -> escaped.append("\\t");
+                case '\0' -> escaped.append("\\0");
+                default -> escaped.append(c);
+            }
+        }
+        String cell = escaped.toString();
+        if (text.isEmpty() || cell.indexOf(',') >= 0 || cell.indexOf('"') >= 0) {
+            return "\"" + cell.replace("\"", "\"\"") + "\"";
+        }
+        return cell;
+    }
+
+    /**
+     * 表名加反引号，支持一段 {@code 库.表}。
+     *
+     * @param tableName 表名（可带库前缀，不带引号）
+     * @return 反引号包裹的限定名
+     */
+    static String quoteTable(String tableName) {
+        String[] parts = tableName.trim().split("\\.", 2);
+        if (parts.length == 1) {
+            return quote(parts[0]);
+        }
+        return quote(parts[0]) + "." + quote(parts[1]);
     }
 
     /**

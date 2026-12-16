@@ -51,6 +51,13 @@ public class DefaultIdempotentProvider implements IdempotentProvider {
     /** 锁等待毫秒 */
     private long waitMillis = 3000L;
 
+    /**
+     * 严格模式：按名取不到锁实现时抛错，不回落本地对象锁。
+     *
+     * <p>默认 false 保持历史行为；分布式幂等必须开启（由调用方按配置决定）。</p>
+     */
+    private boolean strictLock;
+
     /** lock 模式下已持有的锁，按幂等键索引 */
     private final Map<String, LockProvider> heldLocks = new ConcurrentHashMap<>();
 
@@ -114,6 +121,17 @@ public class DefaultIdempotentProvider implements IdempotentProvider {
     /** 设置锁等待毫秒。 */
     public DefaultIdempotentProvider waitMillis(long waitMillis) {
         this.waitMillis = Math.max(1, waitMillis);
+        return this;
+    }
+
+    /**
+     * 设置严格模式：按名取不到锁实现时抛错，而不是静默回落本地对象锁。
+     *
+     * @param strict true 表示严格
+     * @return this
+     */
+    public DefaultIdempotentProvider strictLock(boolean strict) {
+        this.strictLock = strict;
         return this;
     }
 
@@ -183,7 +201,7 @@ public class DefaultIdempotentProvider implements IdempotentProvider {
     private boolean tryAcquireWithLock(String key, Duration ttl) {
         LockProvider provider = lock != null
                 ? lock
-                : LockFlow.of(key).lockType(lockType).waitTime(waitMillis).provider();
+                : LockFlow.of(key).lockType(lockType).waitTime(waitMillis).strict(strictLock).provider();
         if (!provider.tryLock((int) Math.min(waitMillis, Integer.MAX_VALUE), TimeUnit.MILLISECONDS)) {
             return false;
         }

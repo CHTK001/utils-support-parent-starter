@@ -388,6 +388,9 @@ public class DebeziumPassiveCollector implements PassiveCollector {
             case "c" -> "INSERT";
             case "u" -> "UPDATE";
             case "d" -> "DELETE";
+            // Debezium 的 TRUNCATE 用 't'（MySQL binlog 与 PG pgoutput 同口径），
+            // 不映射会让上层把它当未知操作符丢掉
+            case "t" -> "TRUNCATE";
             default -> op;
         });
         long ts = node.hasNonNull("ts_ms") ? node.get("ts_ms").asLong() : System.currentTimeMillis();

@@ -332,34 +332,6 @@ public class ThreadFlow {
         return this;
     }
 
-    /**
-     * 注册生命周期事件回调（已<b>移除</b>：请直接使用 {@code onStart/onTaskStart/onNext/onError/onProcess/onComplete}）。
-     *
-     * @param listener 回调对象
-     * @return this
-     * @deprecated 改用 {@link #onStart}/{@link #onTaskStart}/{@link #onNext}/{@link #onError}/
-     *             {@link #onProcess}/{@link #onComplete}；本方法仅为二进制兼容保留，将在下个大版本删除
-     */
-    @Deprecated(forRemoval = true)
-    public ThreadFlow listener(ThreadFlowListener listener) {
-        if (listener == null) {
-            this.onStart = null;
-            this.onTaskStart = null;
-            this.onNext = null;
-            this.onError = null;
-            this.onProcess = null;
-            this.onComplete = null;
-            return this;
-        }
-        this.onStart = listener::onStart;
-        this.onTaskStart = listener::onTaskStart;
-        this.onNext = listener::onNext;
-        this.onError = listener::onError;
-        this.onProcess = listener::onProcess;
-        this.onComplete = listener::onComplete;
-        return this;
-    }
-
     // ==================== 任务 ====================
 
     /**

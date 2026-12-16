@@ -179,11 +179,19 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
             return;
         }
         String value;
-        Matcher matcher = MYSQL_POSITION.matcher(position.trim());
-        if (matcher.matches()) {
-            value = "{\"file\":\"" + matcher.group(1) + "\",\"pos\":" + matcher.group(2) + "}";
+        String trimmed = position.trim();
+        if (trimmed.startsWith("{")) {
+            // position() 返回的正是 Debezium 自己的偏移 JSON（MySQL 族为 file/pos/gtids，
+            // PostgreSQL 族为 lsn/lsn_proc/txId），原样回填即可，消费者不必自己拆格式。
+            // 2026-12-16 修：旧实现把 JSON 当裸 LSN，拼出 {"lsn":"{...}"}，position → fromPosition 闭环断裂
+            value = trimmed;
         } else {
-            value = "{\"lsn\":\"" + position.trim() + "\"}";
+            Matcher matcher = MYSQL_POSITION.matcher(trimmed);
+            if (matcher.matches()) {
+                value = "{\"file\":\"" + matcher.group(1) + "\",\"pos\":" + matcher.group(2) + "}";
+            } else {
+                value = "{\"lsn\":\"" + trimmed + "\"}";
+            }
         }
         String key = "{\"server\":\"" + listenPath + "\"}";
         Map<ByteBuffer, ByteBuffer> seed = new HashMap<>();

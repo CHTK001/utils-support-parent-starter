@@ -642,50 +642,81 @@ boolean allow = CircuitBreaker.evaluate("age > 18 AND status == 'active'",
 | `BulkheadFlow` | 舱壁隔离（信号量） |
 | `CollapseFlow` | 请求合并（同一 key 的并发请求合并为一次） |
 | `StructuredConcurrencyFlow` | **兼容层**：旧失败策略门面，内部已委托 `ThreadScope`；新代码直接用 `ThreadFlow` 作用域 |
-| `ThreadFlow` | **线程/线程池/线程作用域统一链式门面**（见下方 5.2.1） |
+| `ThreadFlow` | **线程/线程池/线程作用域统一链式门面**：默认异步 `execute()`、同步 `executeSync()`、池化 `pool()`（见 5.2.1） |
+| `ThreadFlowTask` | 异步执行句柄：`onStart/onTaskStart/onNext/onError/onProcess/onComplete`、`await()`、`result()`、`cancel()`、`summary()` |
+| `ThreadPool` / `ThreadPoolBuilder` / `ThreadPoolType` | 池化对象（支持 `execute`/`executeSync`/`batch`）与构建器（类型/线程数/队列/回收/守护/亲和/策略/超时/汇总） |
 | `ThreadScope` / `ThreadScopeProvider` | 作用域契约与 SPI：`jdk25`（JDK25 内置 `StructuredTaskScope`）/ `self`（虚拟线程+Future），按运行时版本自动切换 |
-| `ThreadStrategy` / `ThreadStrategySupport` | 五档策略（全部成功/任一成功/有失败即失败/N 成功/N 失败）与统一判定（执行器与两作用域实现共用） |
-| `ThreadFlowListener` | 六段生命周期回调：`onStart`/`onTaskStart`/`onNext`/`onError`/`onProcess`/`onComplete` |
+| `ThreadStrategy` / `ThreadStrategySupport` | **九档策略**（全部成功/任一成功/有失败即失败/N 成功/N 失败/全部跑完/多数决/成功百分比/首个完成）与统一判定 |
+| `ThreadFlowListener` | 六段生命周期回调契约（`ThreadFlow` 上直接用 `onXxx`，无需实现该接口） |
 | `CpuAffinityProvider` / `ThreadAffinityProvider` | CPU 亲和双 SPI：配置（`sysprop`，`-Dchua.threadflow.cpus`）与能力（`openhft`，实现在 `utils-support-affinity-starter`） |
 
 #### 5.2.1 线程创建与作用域统一用 `ThreadFlow`
 
 ```java
 import com.chua.common.support.concurrent.threadflow.*;
+import java.util.concurrent.TimeUnit;
 
-// 聚合执行：策略 + 超时 + 并发上限 + 回调
-ThreadFlowResult<Object> r = ThreadFlow.of("batch")
+// ① 默认异步：execute 立即返回句柄，onXxx 观察过程，await 收口
+ThreadFlowTask task = ThreadFlow.of("batch")
         .executorType(ThreadExecutorType.VIRTUAL)     // PLATFORM / VIRTUAL / REACTIVE / SYNC
-        .strategy(ThreadStrategy.N_SUCCESS).threshold(2)
-        .timeout(3, java.util.concurrent.TimeUnit.SECONDS)
-        .maxConcurrent(4)
-        .listener(new ThreadFlowListener() { /* 按需覆写 */ })
-        .addCallable(() -> "a")
-        .addTask(() -> { /* ... */ })
+        .strategy(ThreadStrategy.MAJORITY)            // 九档策略任选
+        .timeout(3, TimeUnit.SECONDS)                 // 单任务取结果超时
+        .maxConcurrent(4)                             // 并发上限
+        .aggregate((a, b) -> (Integer) a + (Integer) b)   // 数据汇总（beta）
+        .addCallable(() -> 1)
+        .addCallable(() -> 2)
         .execute();
+task.onNext((i, r) -> System.out.println("第 " + i + " 个完成: " + r))
+    .onError((i, e) -> System.out.println("第 " + i + " 个失败: " + e))
+    .onComplete(res -> System.out.println("整体: " + res.isSuccess() + " 汇总: " + res.getSummary()));
+ThreadFlowResult<Object> result = task.await();        // 或 await(3, TimeUnit.SECONDS) / task.cancel()
 
-// 线程池：buildPool / buildCachedPool / buildVirtualPool / buildScheduledPool / buildSingle / buildForkJoin
-var pool = ThreadFlow.of("worker").poolSize(4).daemon(true).buildPool();
-// 线程：buildThread / buildVirtualThread（未启动）、startThread / startVirtualThread（即启）
+// ② 同步：直接拿结果
+ThreadFlowResult<Object> sync = ThreadFlow.of("batch2")
+        .strategy(ThreadStrategy.SUCCESS_PERCENT).threshold(80)
+        .addCallable(() -> "a")
+        .executeSync();
+
+// ③ 池化构建器：链式配置各种参数
+try (ThreadPool pool = ThreadFlow.of("svc").pool()
+        .type(ThreadPoolType.FIXED)                   // FIXED / CACHED / VIRTUAL / SINGLE / SCHEDULED / FORK_JOIN
+        .coreSize(8).maxSize(16).queueCapacity(2000)
+        .keepAlive(60, TimeUnit.SECONDS)
+        .daemon(true)
+        .cpus(0, 2).affinity(true)                    // 亲和作用于每次执行
+        .strategy(ThreadStrategy.ALL_SUCCESS)
+        .timeout(5, TimeUnit.SECONDS)
+        .build()) {
+    pool.execute(() -> { });                          // 默认异步，返回 ThreadFlowTask
+    pool.executeSync(() -> { });                      // 同步，返回 ThreadFlowResult
+    pool.batch().addCallable(() -> "x").executeSync();// 绑定本池的完整 ThreadFlow
+    System.out.println(pool.poolSize() + "/" + pool.queueSize());
+}
+
+// ④ 直接创建：池与线程
+var rawPool = ThreadFlow.of("worker").poolSize(4).daemon(true).buildPool();
 var t = ThreadFlow.of("bg").daemon(true).startThread(() -> { });
 
-// 线程作用域（结构化并发）：未指定实现时按 JDK 版本自动切换
+// ⑤ 线程作用域（结构化并发）：未指定实现时按 JDK 版本自动切换
 try (ThreadScope scope = ThreadFlow.of("scope")
         .strategy(ThreadStrategy.ALL_SUCCESS)
-        .openScope()) {                 // 显式指定用 scopeType("jdk25") / scope("self")
+        .openScope()) {                               // 显式指定用 scopeType("jdk25") / scope("self")
     var f1 = scope.fork(() -> "x");
     scope.fork(() -> "y");
     ThreadFlowResult<Object> joined = scope.join();
 }
 
-// 或作用域体语法糖
-ThreadFlow.of("scope2").inScope(scope -> { scope.fork(() -> 1); return scope.join(); });
-
-// CPU 亲和：仅平台线程任务帧内生效；未显式指定时读 -Dchua.threadflow.cpus
-ThreadFlow.of("pinned").executorType(ThreadExecutorType.PLATFORM).cpus(0, 2).addTask(() -> { }).execute();
+// ⑥ CPU 亲和：仅平台线程任务帧内生效；未显式指定时读 -Dchua.threadflow.cpus
+ThreadFlow.of("pinned").executorType(ThreadExecutorType.PLATFORM).cpus(0, 2)
+        .addTask(() -> { }).executeSync();
 ```
 
-**口径**：业务代码不要直调 `Executors.*` / `new Thread(...)`；`ThreadUtils` 只作底层工厂（`ThreadFlow` 内部与 PFM 底座使用）。亲和绑定需要引入 `utils-support-affinity-starter`（第三方 OpenHFT/JNA，Windows/Linux/OSX/Solaris），未引入时自动降级为不绑核。
+**策略九档**：`ALL_SUCCESS` 全部成功、`ANY_SUCCESS` 任一成功、`ANY_FAIL` 有失败即失败、`N_SUCCESS`/`N_FAIL` 达个数阈值、
+`ALL_DONE` 全部跑完不取消、`MAJORITY` 过半成功、`SUCCESS_PERCENT` 达百分比（`threshold(80)` 表示 80%）、
+`FIRST_COMPLETED` 首个完成决定成败。
+
+**口径**：业务代码不要直调 `Executors.*` / `new Thread(...)`；`ThreadUtils` 只作底层工厂。亲和绑定需要引入
+`utils-support-affinity-starter`（第三方 OpenHFT/JNA，Windows/Linux/OSX/Solaris），未引入时自动降级为不绑核。
 
 ### 5.3 对象池与连接池（`concurrent.pool`）
 

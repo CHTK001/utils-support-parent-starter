@@ -30,8 +30,23 @@ class JdbcCsvLoaderTest {
         List<String> names = provider.getExtensions().stream()
                 .map(name -> name.toUpperCase(Locale.ROOT))
                 .toList();
-        assertTrue(names.contains("MYSQL"), "扩展名应含 MYSQL，实际: " + names);
-        assertTrue(names.contains("POSTGRESQL"), "扩展名应含 POSTGRESQL，实际: " + names);
+        for (String expected : List.of("MYSQL", "MARIADB", "POSTGRESQL", "H2", "DUCKDB")) {
+            assertTrue(names.contains(expected), "扩展名应含 " + expected + "，实际: " + names);
+        }
+    }
+
+    @Test
+    void csvCellShouldFollowDialectEscaping() {
+        JdbcCsvLoader mysql = provider.getExtension("mysql");
+        JdbcCsvLoader postgresql = provider.getExtension("postgresql");
+        assertEquals("\\N", mysql.csvCell(null), "MySQL 的 NULL 是字面 \\N");
+        assertEquals("\\\\N", mysql.csvCell("\\N"), "MySQL 的反斜杠必须二次转义，否则会被当成 NULL");
+        assertEquals("a\\nb", mysql.csvCell("a\nb"), "换行要转义成字面 \\n，否则 LOAD 会把一行拆成两行");
+        assertEquals("\"\"", mysql.csvCell(""), "空串要写成引号包裹，避免与 NULL 混淆");
+        assertEquals("", postgresql.csvCell(null), "标准 CSV 的 NULL 是不加引号的空字段");
+        assertEquals("\"\"", postgresql.csvCell(""), "标准 CSV 的空串要加引号");
+        assertEquals("\"a,b\"", postgresql.csvCell("a,b"));
+        assertEquals("\"a\"\"b\"", postgresql.csvCell("a\"b"));
     }
 
     @Test

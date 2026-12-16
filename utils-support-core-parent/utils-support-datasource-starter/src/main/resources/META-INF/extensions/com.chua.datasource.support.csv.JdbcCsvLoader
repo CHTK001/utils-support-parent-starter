@@ -1,2 +1,5 @@
 mysql=com.chua.datasource.support.csv.MysqlCsvLoader
+mariadb=com.chua.datasource.support.csv.MariadbCsvLoader
 postgresql=com.chua.datasource.support.csv.PostgresqlCsvLoader
+h2=com.chua.datasource.support.csv.H2CsvLoader
+duckdb=com.chua.datasource.support.csv.DuckdbCsvLoader

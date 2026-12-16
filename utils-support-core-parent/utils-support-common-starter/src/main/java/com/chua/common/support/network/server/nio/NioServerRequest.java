@@ -1197,13 +1197,57 @@ public class NioServerRequest implements ServerRequest {
     @Override public String getHeader(String name) {
         // headers 的 key 在解析时已统一小写。调用方传小写字面量（如 "connection"、
         // "upgrade"）时可直接命中，省掉每次 toLowerCase() 的字符扫描与可能的分配；
-        // 传含大写时仍走原来的规范化路径，语义不变。
+        // 传含大写时先按字典做零分配规范化（命中即用常量查表），字典未命中才回落到
+        // 原来的 toLowerCase() 兜底（语义不变，且不再受默认 Locale 影响）。
         java.util.Map<String, String> h = headers;
         String v = h.get(name);
         if (v != null) {
             return v;
         }
+        String canonical = canonicalHeaderName(name);
+        if (canonical != null) {
+            v = h.get(canonical);
+            if (v != null) {
+                return v;
+            }
+        }
         return h.get(name.toLowerCase());
+    }
+
+    /**
+     * 把字符串形式的头名按 ASCII 大小写折叠后查预驻留字典（零分配）。
+     *
+     * <p>与解析期的 {@link #canonicalHeaderName(byte[], int, int)} 共用同一张
+     * {@link #HEADER_NAME_TABLE}：命中即返回全小写常量，调用方可直接用它查 headers。
+     * 未命中返回 null，由调用方按原路径 {@code toLowerCase()} 兜底。</p>
+     *
+     * @param name 头名（可含大写）
+     * @return 字典中的全小写常量；未命中返回 null
+     */
+    private static String canonicalHeaderName(String name) {
+        if (name == null || name.isEmpty()) {
+            return null;
+        }
+        int h = 0x811c9dc5;
+        for (int i = 0; i < name.length(); i++) {
+            int c = name.charAt(i);
+            if (c >= 'A' && c <= 'Z') {
+                c += 32;
+            } else if (c > 0x7F) {
+                // 非 ASCII 头名不在字典内（RFC 头名只允许 token 字符）
+                return null;
+            }
+            h = (h ^ (c & 0xff)) * 0x01000193;
+        }
+        int idx = h & (HEADER_NAME_TABLE_SIZE - 1);
+        String slot;
+        while ((slot = HEADER_NAME_TABLE[idx]) != null) {
+            if (slot.length() == name.length() && slot.equalsIgnoreCase(name)) {
+                return slot;
+            }
+            idx = (idx + 1) & (HEADER_NAME_TABLE_SIZE - 1);
+        }
+        return null;
     }
     /**
      * 覆写默认判定：解析后首次调用时计算并缓存，之后退化为一次字段读。

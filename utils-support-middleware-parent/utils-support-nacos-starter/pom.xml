@@ -27,6 +27,12 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datasource-starter</artifactId>
         </dependency>
+        <!-- 门户测试：JUnit 5（SPI 取实例 + 不可达服务端的失败语义） -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
 

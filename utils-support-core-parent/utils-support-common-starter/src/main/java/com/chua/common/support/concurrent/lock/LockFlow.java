@@ -62,6 +62,14 @@ public final class LockFlow {
     private Supplier<Object> fallback;
 
     /**
+     * 严格模式：按名取不到锁实现时直接抛错，不回落 {@link ObjectLockProvider}。
+     *
+     * <p>默认 false 保持历史行为（拿不到就退化为单 JVM 对象锁）。分布式幂等等
+     * 「静默退化等于功能失效」的场景必须开启，否则多节点各加本地锁、幂等形同虚设。</p>
+     */
+    private boolean strict;
+
+    /**
      * 创建 LockFlow 实例
      * @param name name
      */
@@ -131,6 +139,17 @@ public final class LockFlow {
      */
     public LockFlow fallback(Supplier<Object> fallback) {
         this.fallback = fallback;
+        return this;
+    }
+
+    /**
+     * 设置严格模式：按名取不到锁实现时抛错，而不是回落本地对象锁。
+     *
+     * @param strict true 表示严格
+     * @return this
+     */
+    public LockFlow strict(boolean strict) {
+        this.strict = strict;
         return this;
     }
 
@@ -233,6 +252,11 @@ public final class LockFlow {
         } catch (Exception ignored) {
             // SPI 未找到，使用默认实现
         }
+        if (strict) {
+            // 显式要求某种锁却拿不到时，静默退化为单 JVM 对象锁会让分布式场景「看起来生效、实际不生效」
+            throw new IllegalStateException("未找到锁实现: " + type
+                    + "，已注册: " + ServiceProvider.of(LockProvider.class).getExtensions());
+        }
         return new ObjectLockProvider(name, fair);
     }
 
@@ -257,7 +281,7 @@ public final class LockFlow {
      * @return 缓存键字符串
      */
     private String buildCacheKey() {
-        return name + ":" + (lockType != null ? lockType : "object") + ":" + fair;
+        return name + ":" + (lockType != null ? lockType : "object") + ":" + fair + ":" + strict;
     }
 
     /**

@@ -60,6 +60,25 @@ class NmapPortProtocolTest {
     }
 
     @Test
+    void everyWireNameRoundTrips() {
+        for (PortProtocol value : PortProtocol.values()) {
+            assertEquals(value, PortProtocol.fromWireName(value.wireName()),
+                    "wireName 必须能回解: " + value.wireName());
+            assertEquals(value, PortProtocol.fromWireName(value.wireName().toUpperCase()),
+                    "wireName 解析必须大小写不敏感: " + value.wireName());
+        }
+    }
+
+    @Test
+    void serviceInfoInfersSmbFromPort445() {
+        NmapScanner.ServiceInfo info = new NmapScanner.ServiceInfo();
+        info.setPort(445);
+        assertEquals(PortProtocol.SMB, info.getServiceProtocol(), "ServiceInfo(445) 应推断为 SMB");
+        info.setPort(443);
+        assertEquals(PortProtocol.HTTPS, info.getServiceProtocol(), "ServiceInfo(443) 应推断为 HTTPS");
+    }
+
+    @Test
     void serviceProtocolDistinguishesSmbFromHttpsByPort() {
         NmapScanner.PortInfo smb = new NmapScanner.PortInfo();
         smb.setPort(445);
