@@ -911,7 +911,9 @@ public class ThreadFlow {
 
             @Override
             public void onComplete(ThreadFlowResult<?> result) {
-                if (onComplete != null && result instanceof ThreadFlowResult<Object> typed) {
+                if (onComplete != null) {
+                    @SuppressWarnings("unchecked")
+                    ThreadFlowResult<Object> typed = (ThreadFlowResult<Object>) result;
                     safe(() -> onComplete.accept(typed));
                 }
             }

@@ -1,1 +1,2 @@
 file=com.chua.datasource.support.kv.FileKvEngine
+jdbc=com.chua.datasource.support.kv.JdbcKvEngine

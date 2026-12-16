@@ -90,7 +90,7 @@ public final class ThreadFlowTask {
      */
     public ThreadFlowTask onStart(Consumer<ThreadExecutor<?>> handler) {
         this.startHandler = handler;
-        replay(EventType.START, handler == null ? null : e -> handler.accept(e.executor));
+        replay(EventType.START, handler == null ? null : e -> handler.accept(e.executor()));
         return this;
     }
 
@@ -150,7 +150,11 @@ public final class ThreadFlowTask {
      */
     public ThreadFlowTask onComplete(Consumer<ThreadFlowResult<Object>> handler) {
         this.completeHandler = handler;
-        replay(EventType.COMPLETE, handler == null ? null : e -> handler.accept(e.result));
+        replay(EventType.COMPLETE, handler == null ? null : e -> {
+            @SuppressWarnings("unchecked")
+            ThreadFlowResult<Object> typed = (ThreadFlowResult<Object>) e.result;
+            handler.accept(typed);
+        });
         return this;
     }
 
@@ -471,6 +475,6 @@ public final class ThreadFlowTask {
      */
     @Override
     public int hashCode() {
-        return Objects.identityHashCode(this);
+        return System.identityHashCode(this);
     }
 }

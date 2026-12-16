@@ -566,11 +566,7 @@ public final class StructuredConcurrencyFlow {
      * @return Executor服务 对象
      */
     private ExecutorService resolveExecutor() {
-        ThreadFlow flow = ThreadFlow.of(name).executorType(ThreadExecutorType.VIRTUAL);
-        if (listener != null) {
-            flow.listener(listener);
-        }
-        return flow.buildVirtualPool();
+        return ThreadFlow.of(name).executorType(ThreadExecutorType.VIRTUAL).buildVirtualPool();
     }
 
     /**
@@ -608,12 +604,17 @@ public final class StructuredConcurrencyFlow {
             flow.timeout(timeout, timeUnit);
         }
         if (listener != null) {
-            flow.listener(listener);
+            flow.onStart(listener::onStart)
+                    .onTaskStart(listener::onTaskStart)
+                    .onNext(listener::onNext)
+                    .onError(listener::onError)
+                    .onProcess(listener::onProcess)
+                    .onComplete(listener::onComplete);
         }
         for (Callable<?> task : tasks) {
             flow.addCallable(task);
         }
-        return flow.execute();
+        return flow.executeSync();
     }
 
     /**

@@ -164,6 +164,11 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
         int total = tasks.size();
         List<Future<Object>> futures = submitTasks();
 
+        // FIRST_COMPLETED：按完成顺序等待（不是按提交顺序），首个落定即收口并取消其余
+        if (strategy == ThreadStrategy.FIRST_COMPLETED) {
+            return executeFirstCompleted(futures, total, start);
+        }
+
         List<Object> results = Wraps.list();
         List<Throwable> errors = Wraps.list();
         int successCount = 0;
@@ -211,6 +216,96 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
         long cost = System.currentTimeMillis() - start;
         ThreadFlowResult<Object> result =
                 new ThreadFlowResult<>(overallSuccess, results, errors, total, successCount, failCount, cost, strategy);
+        if (listener != null) {
+            listener.onComplete(result);
+        }
+        return result;
+    }
+
+    /**
+     * FIRST_COMPLETED 策略：轮询等待首个落定的任务，成功与否决定整体成败，其余立即取消。
+     *
+     * <p>同一轮多个任务都已落定时按下标取最小者（无法区分先后的近似，文档已注明）。
+     * 已配置 {@link #timeout} 时以该值为等待上限，超时记一条失败。</p>
+     *
+     * @param futures 已提交的任务句柄（提交顺序）
+     * @param total   任务总数
+     * @param start   开始时刻（毫秒）
+     * @return 聚合结果
+     * @throws Exception 中断异常
+     */
+    private ThreadFlowResult<Object> executeFirstCompleted(List<Future<Object>> futures, int total, long start)
+            throws Exception {
+        int winner = -1;
+        long deadline = timeout > 0 ? System.nanoTime() + timeUnit.toNanos(timeout) : Long.MAX_VALUE;
+        while (winner < 0) {
+            for (int i = 0; i < futures.size(); i++) {
+                if (futures.get(i).isDone()) {
+                    winner = i;
+                    break;
+                }
+            }
+            if (winner >= 0) {
+                break;
+            }
+            if (deadline != Long.MAX_VALUE && System.nanoTime() - deadline >= 0) {
+                break;
+            }
+            Thread.onSpinWait();
+        }
+
+        List<Object> results = Wraps.list();
+        List<Throwable> errors = Wraps.list();
+        int successCount = 0;
+        int failCount = 0;
+
+        if (winner < 0) {
+            // 超时内无任何任务落定：全部取消，记超时失败
+            for (Future<Object> future : futures) {
+                future.cancel(true);
+            }
+            errors.add(new java.util.concurrent.TimeoutException(
+                    "FIRST_COMPLETED 等待超时（" + timeout + " " + timeUnit + "），无任务完成"));
+            failCount = 1;
+            if (listener != null) {
+                listener.onError(0, errors.getFirst());
+                listener.onProcess(1, total);
+            }
+        } else {
+            if (listener != null) {
+                listener.onTaskStart(winner);
+            }
+            try {
+                Object result = futures.get(winner).get();
+                if (result != null) {
+                    results.add(result);
+                }
+                successCount = 1;
+                if (listener != null) {
+                    listener.onNext(winner, result);
+                }
+            } catch (Exception e) {
+                errors.add(e);
+                failCount = 1;
+                if (listener != null) {
+                    listener.onError(winner, e);
+                }
+            }
+            if (listener != null) {
+                listener.onProcess(successCount + failCount, total);
+            }
+            // 取消其余任务（含已落定但非首个者）
+            for (int i = 0; i < futures.size(); i++) {
+                if (i != winner) {
+                    futures.get(i).cancel(true);
+                }
+            }
+        }
+
+        boolean overallSuccess = evaluate(strategy, successCount, failCount, total);
+        long cost = System.currentTimeMillis() - start;
+        ThreadFlowResult<Object> result = new ThreadFlowResult<>(overallSuccess, results, errors,
+                total, successCount, failCount, cost, strategy);
         if (listener != null) {
             listener.onComplete(result);
         }

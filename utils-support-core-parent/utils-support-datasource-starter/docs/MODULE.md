@@ -48,6 +48,8 @@
 | 同上 | valkey | `ValkeyCdcEngine` | utils-support-valkey-starter | 支持 | valkey-starter 索引；整类复用 RedisCdcEngine |
 | `com.chua.datasource.support.csv.JdbcCsvLoader` | mysql | `MysqlCsvLoader` | 本模块 | 支持 | 索引 `META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader`；`JdbcCsvLoaderTest` 4/4（方言可枚举、按名取用、跨方言互斥、未注册方言返回 null）；真实 `LOAD DATA LOCAL INFILE` 落库未实测 |
 | 同上 | postgresql | `PostgresqlCsvLoader` | 本模块 | 支持 | 同上索引；pgjdbc 类型按类名反射（不携带驱动）；真实 `COPY ... FROM STDIN` 落库未实测 |
+| `com.chua.common.support.lang.datasource.kv.KvEngine` | file | `FileKvEngine` | 本模块 | 支持 | 索引 `...kv.KvEngine`；`FileKvEngineTest` 8/8（含 CAS + TTL 落盘尾段） |
+| 同上 | jdbc | `JdbcKvEngine` | 本模块 | 支持 | 索引 `...kv.KvEngine`；**需带参取用** `getNewExtension("jdbc", dataSource)`，`getExtension("jdbc")` 按契约返回 null；`JdbcKvEngineTest` 4/4（H2 真表 CAS + TTL）；宿主走 Spring 数据源时用 `bean-jdbc`（spring-support-datasource-starter） |
 
 ## 4. 任务：已完成
 
@@ -63,6 +65,7 @@
 - ~~文件表本地多格式实测~~（2026-12-14，证据：`FileFormatsProbe` 六格式 tsv/json/json5/xlsx/xls/dbf 均 5 行读出 + 只读命中 1,3,4,5 + 写拒绝 + 不变；缺 excel/dbf 实现时显式拒绝已复现；8082 宿主侧同探针待后端恢复，见报告格式矩阵）
 - ~~幂等文件模式 FileIdempotentProvider（SPI `file`）~~（2026-12-15，证据：`FileIdempotentProviderTest` 扩展后 5/5（含过期重抢）；影子编译+JUnit launcher isolated classpath 实跑（整模块 testCompile 被无关 `DslManagerTest` 的 h2-starter 依赖缺失阻断，未冒充整模块绿）；common 侧 TTL 判读回归 `IdempotentProviderTest+IdempotentFlowTest` 9/9；本模块索引登记 `file=`）
 - ~~KvEngine 能力补齐：FileKvEngine 补 TTL + JdbcKvEngine 补 CAS + 幂等侧 complete 同步 TTL~~（2026-12-15，证据：`FileKvEngineTest` 8/8、`JdbcKvEngineTest` 4/4（H2 真表；条件创建两步原子写法——`ON DUPLICATE KEY ... WHERE` 在 H2 不支持已实测改裸 INSERT+接管 UPDATE）、`FileIdempotentProviderTest` 5/5、common 幂等回归 9/9，合计 26 例 started=succeeded；编码 BOM=0/UTF8=OK/FFFD=0 六文件；整模块 `mvn test` 仍被无关 scatter 示例类与 DslManagerTest 阻断未冒充绿）
+- ~~JdbcKvEngine 登记 SPI 名 `jdbc`（带参取用）~~（2026-12-16，证据：索引 `...kv.KvEngine` 加 `jdbc=`；探针 `temp/kv-bean-spi` 断言 `getExtension("jdbc")==null` 且 `getNewExtension("jdbc", dataSource)` 返回 JdbcKvEngine；`process-resources` 后 target 索引与源码一致）
 - ~~FileEngine 支持 KvEngine~~（2026-12-14，证据：`FileKvEngineTest` 7/7，SPI `file` 经 `ServiceProvider.of(KvEngine.class)` 可取，重启回读与删除落盘均验证；续作补 CAS 原子比较更新与 8 线程并发递增不丢）
 - ~~MySQL 官方例子全 Engine 实测（本地探针）~~（2026-12-14，证据：`EmployeesFullProbe` 以官方 employees 最小子集为统一数据集，memory/file/h2/sqlite/duckdb/mariadb(200.200 Docker 3307)/postgresql(200.200 Docker 5432) 共 44/44 通过，`03-数据中心\文件表生产级验收\文件表生产级验收.md`「MySQL 官方例子全 Engine 实测」章节；8082/8848 管理台复验仍在 datapool 与前端包 §5）
 - ~~MySQL 官方例子全 Engine 子类实测~~（2026-12-15，证据：`EmployeesSubclassProbe` 经 `Engine.create(alias)` 取真实子类，h2/sqlite/duckdb/mysql(MariaDB 3308)/postgresql(5433) 子类 SQL 面各 7/7、memory/nitrite 对象面 5/5、file 只读 4/4、tablesaw `store` 读路径 3/3、lucene 读路径 4/4（删除段失败 1 项如实保留）、本地补测 parquet 4/4、rocksdb 3/3、http 2/2；16 个外部实例别名 SKIP；自有容器验后已删。证据 `employees-subclass-output.txt` 与主报告「全 Engine 子类实测」节）
