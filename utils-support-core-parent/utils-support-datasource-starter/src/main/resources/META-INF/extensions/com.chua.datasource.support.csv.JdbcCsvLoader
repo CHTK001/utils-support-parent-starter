@@ -1,0 +1,2 @@
+mysql=com.chua.datasource.support.csv.MysqlCsvLoader
+postgresql=com.chua.datasource.support.csv.PostgresqlCsvLoader

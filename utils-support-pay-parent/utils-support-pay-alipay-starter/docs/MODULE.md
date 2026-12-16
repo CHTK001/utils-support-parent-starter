@@ -1,31 +1,34 @@
-模块：utils-support-pay-alipay-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-alipay-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：utils-support-pay-alipay-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-alipay-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 
-- 一句话定位：支付宝 IJPay 实现（电脑网站/手机网站/APP/当面付），只依赖支付 SPI 契约。
-- 依赖方向：上游（`utils-support-pay-starter`、IJPay-AliPay 3.0.0，其传递 `com.alipay.sdk:alipay-sdk-java` 4.40.1067）／下游（spring-api-support-common-payment-starter 经桥接消费）
-- 边界：归本模块——支付宝渠道执行；不归——订单编排与台账（spring 支付业务）
-- 装配入口：无 Spring 装配；经索引（ali/alipay）+ `@Spi({"ali","alipay"})` 注册
-- 协作契约（与相邻模块）：IJPay 静态 API + ThreadLocal 配置策略，桥接负责配置搬运
+- 一句话定位：支付宝 IJPay 实现，覆盖电脑网站（WEB）、手机网站（WAP）、APP 与当面付扫码（FACE_TO_FACE）。
+- 依赖方向：上游（本模块依赖）`utils-support-pay-starter`、`IJPay-AliPay`（传递 `alipay-sdk-java`、`bcprov`、`dom4j`、`fastjson`、`okhttp`）；下游为 spring 支付模块（仅经契约）。
+- 边界：归本模块的是支付宝各产品下单/查单/关单/退款协议；不归属的是退款通知验签与订单状态推进（spring `PaymentNotifyServiceImpl`）。
+- 装配入口：`META-INF/extensions/com.chua.payment.spi.PaymentChannel`（`ali=` / `alipay=`）。
+- 协作契约（与相邻模块）：`PaymentChannelConfig`（appId/privateKey/publicKey/sandboxMode/extConfig.serverUrl、signType、charset）→ `PaymentResult`。
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 渠道发现 | 支持 | 探针双别名命中（classpath 含 alipay-sdk-java 时）；缺 SDK 时整实现被 SPI 静默跳过 |
-| 真实下单/退款 | 未实测 | 缺商户生产凭据与私钥，不标支持 |
+| 电脑网站支付（返回表单 HTML） | 支持 | `payWeb` 调 `AliPayApi#tradePage(model, notifyUrl, returnUrl)`；探针 `ALIPAY/WEB = true impl=AlipayPaymentChannel` |
+| 手机网站支付 | 支持 | `payWap` 调 `AliPayApi#wapPayStr`；探针 `ALIPAY/WAP = true` |
+| APP 支付 | 支持 | `payApp` 调 `AliPayApi#appPayToResponse`；探针 `ALIPAY/APP = true` |
+| 当面付（扫码，返回 qr_code） | 支持 | `payFace` 调 `AliPayApi#tradePrecreatePayToResponse`；探针 `ALIPAY/FACE_TO_FACE = true` |
+| 查单 / 关单 / 退款 / 退款查询 | 支持 | `query`（`tradeQueryToResponse`）、`close`（`tradeCloseToResponse`）、`refund`（`tradeRefundToResponse`）、`queryRefund`（`tradeRefundQueryToResponse`） |
+| 沙箱网关切换 | 支持 | `sandboxMode=1` → `openapi.alipaydev.com/gateway.do`；`extConfig.serverUrl` 优先覆盖 |
+| 真实资金闭环 | 未实测 | 缺生产/沙箱应用私钥与公钥（本轮 194 渠道 1 为沙箱位，凭据未校验），不得标已通 |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| com.chua.payment.spi.PaymentChannel | ali/alipay | com.chua.pay.alipay.support.AlipayPaymentChannel | utils-support-pay-alipay-starter | 支持 | 索引登记 ali/alipay；真探针（补 alipay-sdk 后）双命中 |
+| `com.chua.payment.spi.PaymentChannel` | `ali` / `alipay` | `com.chua.pay.alipay.support.AlipayPaymentChannel` | utils-support-pay-alipay-starter | 支持 | 索引 + 探针 `EXTENSIONS` 含 `ALI`/`ALIPAY`，四个子类型 true，`IMPL_OK` |
 
 ## 4. 任务：已完成
 
-- ~~README 建设：四类支付分派、凭据项与网关口径~~（2026-12-15，证据：README.md 与 `AlipayPaymentChannel` 源码逐项核对；编码 BOM=0/FFFD=0）
-
-- ~~MODULE.md 建架并回填~~（2026-12-15，证据：compile+install EXIT=0；定位缺 SDK 静默跳过根因）
+- ~~支付宝四产品 SPI 实现与静态 API 适配~~（2026-12-15，证据：`mvn -o install` SUCCESS；探针 `PASS=16/16` 含四个 ALIPAY 子类型，`IMPL_LOADED=7/7`）
 
 ## 5. 任务：进行中
 
@@ -33,11 +36,11 @@
 
 ## 6. 任务：未完成
 
-- 真实资金小额验证（原因：缺生产凭据；前置：商户凭据到位且宿主 classpath 带 alipay-sdk-java）
+- 生产网关小额真单未验收：前置条件是生产 AppID + 应用私钥 + 支付宝公钥到位，且回调地址公网可达。
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：`AlipayPaymentChannel`
-- 当前有效口径：IJPay 3.0.0 单源；`supports` 接受 WEB/WAP/APP/FACE_TO_FACE/SANDBOX 子类型
-- 易踩坑：类加载依赖 `com.alipay.api.*`（alipay-sdk-java），缺失时 `NoClassDefFoundError` 被 SPI 静默跳过，别名整组消失——排查先看 classpath 再查索引
-- 最近一次大任务结论：2026-12-15 支付 SPI 归 utils 复核（证据见 utils-support-pay-starter §7）
+- 关键类/入口：`AlipayPaymentChannel`；配置经 `AliPayApiConfig.builder().build()`（该类无公开构造器），调用前必须 `AliPayApiConfigKit.setThreadLocalAliPayApiConfig`，`finally` 里 `removeApiConfig`。
+- 当前有效口径：IJPay 支付宝是静态 API + ThreadLocal 配置；`AliPayApiConfig` 无 `setFormat`，不要试图设置 format。
+- 易踩坑：`AlipayTradePrecreateResponse` 没有 `getTradeNo()`（预下单无交易号），只能取 `getQrCode()`；金额按元字符串（`setScale(2)`）传。
+- 最近一次大任务结论：支付宝由 spring 原实现迁移到本模块，spring 侧只保留退款通知验签与收口。

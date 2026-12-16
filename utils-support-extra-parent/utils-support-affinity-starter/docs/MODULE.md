@@ -13,7 +13,7 @@
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | Windows 绑核（三方 WindowsJNAAffinity，JNA） | 支持 | `OpenHftThreadAffinityProvider#bindCurrent`；门户测试 `OpenHftThreadAffinityPortalTest#bindAndUnbindOnCurrentThreadWhenAvailable` 在本机 Windows 真绑核通过（2026-12-15）；三方探针 `temp/affinity-probe/OpenHftProbe.java` worker `set(0)` 后回读 `{0}` |
-| Linux 绑核（三方 LinuxJNAAffinity，JNA） | 未实测 | 三方实现就绪（`sched_setaffinity`）；本机为 Windows，未实测（需 Linux 机复跑同一门户测试） |
+| Linux 绑核（三方 LinuxJNAAffinity，JNA） | 支持 | 2026-12-16 于 `192.168.200.200` Docker（Engine 29.1.3 / Linux 7.0.0-48）真机验证：`impl=net.openhft.affinity.impl.LinuxJNAAffinity`、`available()=true`、`bindCurrent([0])` 后进程掩码 `{0,1,2,3}`→`{0}`、`unbindCurrent()` 精确恢复；探针 `temp/affinity-probe/LinuxProbe.java` 12/12，原始输出 `temp/affinity-probe/linux-verify-result.md` |
 | 解绑恢复 bind 前掩码 | 支持 | `OpenHftThreadAffinityProvider#unbindCurrent`（ThreadLocal 保存 bind 前 `BitSet` 原样恢复；不用三方 `resetToBaseAffinity`——它回进程基线而非 bind 前掩码）；同上门户测试在本机 Windows 通过 |
 | 平台探测与降级（三方不可用时不绑核） | 支持 | `probe`（`NullAffinity` / `isJNAAvailable=false` 判不可用）；`available()=false` 时上层 `ThreadFlow` 静默降级 |
 | 编号归一化 | 支持 | `normalize`；`OpenHftThreadAffinityPortalTest#normalizeDropsInvalidAndDuplicates` |
@@ -23,7 +23,7 @@
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
 | com.chua.common.support.concurrent.threadflow.ThreadAffinityProvider | openhft | com.chua.affinity.support.OpenHftThreadAffinityProvider | utils-support-affinity-starter | 支持 | META-INF/extensions 索引登记；`ServiceProvider.of(ThreadAffinityProvider.class).getPriority()` 本机真取到并 `available()=true`、bind/unbind 真调用通过（探针 `temp/affinity-probe/Probe.java` 14/14、门户测试 4/4） |
-| com.chua.common.support.concurrent.threadflow.CpuAffinityProvider | - | -（消费） | utils-support-affinity-starter | 未实测 | 本模块不直接消费该配置 SPI（由 common `ThreadFlow` 解析后传入 `bindCurrent(int[])`）；grep `CpuAffinityProvider` 在本模块源码 0 命中 |
+| com.chua.common.support.concurrent.threadflow.CpuAffinityProvider | - | -（消费） | utils-support-affinity-starter | 支持 | 本模块不直接消费该配置 SPI（由 common `ThreadFlow` 解析后传入 `bindCurrent(int[])`）；Linux 探针经 SPI 取到 `SystemPropertyCpuAffinityProvider` 且未配置时为空集（不绑核），见 `temp/affinity-probe/linux-verify-result.md` |
 
 ## 4. 任务：已完成
 
@@ -31,6 +31,7 @@
 - ~~跨平台下沉三方：Affinity 实现由 FFM 自写改为 OpenHFT affinity（JNA），删 FFM 类与测试，根 POM dependencyManagement 单源登记 2026.2~~（2026-12-15，证据：`mvn -o clean test` BUILD SUCCESS（`OpenHftThreadAffinityPortalTest` 4/4）；探针 14/14 复跑 provider=`OpenHftThreadAffinityProvider` 全过；三方探针 `OpenHftProbe` worker 绑核回读 `{0}`、主线程掩码不变；四文件 BOM=0 / U+FFFD=0）
 - ~~模块自 core-parent 迁入 extra-parent（坐标不变，父 POM 改 extra-parent，core-parent 登记删除）~~（2026-12-15，证据：新路径 `mvn -o clean test` BUILD SUCCESS（`OpenHftThreadAffinityPortalTest` 4/4）；源码五文件全在新路径（实现类 6874B、索引、测试、pom、MODULE.md））
 - ~~JNA 版本对齐（三方 affinity 传递 5.5.0 → 根单源 5.19.1）~~（2026-12-15，证据：`dependency:tree -Dincludes=net.java.dev.jna:*` 显示 `jna:5.19.1` / `jna-platform:5.19.1`；`mvn -o clean test` 4/4；安装包侧 jar 探针 `JarProbe` 以 `common-starter.jar + affinity-starter.jar + 真实依赖链` 实测 `available=true`、`bind=true unbind=true`（不只 target/classes 生效）；根 `mvn -o validate` BUILD SUCCESS）
+- ~~Linux 真机绑核验证（`192.168.200.200` Docker，安装包 jar + 真实依赖链）~~（2026-12-16，证据：Docker Engine 29.1.3 / Linux 7.0.0-48 / Temurin 25.0.5.1；`impl=LinuxJNAAffinity`、`available=true`、掩码 `{0,1,2,3}`→bind(0)→`{0}`→unbind→`{0,1,2,3}`；探针 `LinuxProbe` 12 run / 0 fail；原始输出 `temp/affinity-probe/linux-verify-result.md`；容器与镜像验后删除）
 
 ## 5. 任务：进行中
 
@@ -38,11 +39,11 @@
 
 ## 6. 任务：未完成
 
-- Linux 真机绑核未实测（原因：开发机为 Windows；前置：在 Linux 节点复跑 `OpenHftThreadAffinityPortalTest` 与探针，断言 `available()=true` 且 bind/unbind 成功）
+- 暂无（Linux 真机绑核已于 2026-12-16 验证，见 §4/§2）
 
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：`com.chua.affinity.support.OpenHftThreadAffinityProvider`（别名 `openhft`）；入口为 `ServiceProvider.of(ThreadAffinityProvider.class).getPriority()`，上层唯一调用方是 common `ThreadFlow` 的 `affinityBind/affinityUnbind`
 - 当前有效口径：跨平台系统调用全部由三方 `net.openhft:affinity`（JNA）承担，本模块不自写原生调用；亲和只在平台线程任务帧内调用（虚拟线程不绑）；bind 保存调用前 `BitSet`、unbind 原样恢复（不用三方 `resetToBaseAffinity`，它回进程基线）；系统调用失败只打日志返回 `false`，不打断任务
 - 易踩坑：三方 `Affinity.setAffinity` 无失败返回值，成败以回读 `getAffinity()` 是否等于目标为准；宿主需 `--enable-native-access=ALL-UNNAMED`（JNA 在 JDK 25 的受限方法警告），缺了只是警告、绑核本身可用。**JNA 必须显式钉 5.19.1**：`net.openhft:affinity:2026.2` 传递的是 2019 年的 JNA 5.5.0，只在模块 pom 显式声明才能套用根 POM `${jna.version}`（dependencyManagement 只管版本、不加依赖）；验活必须用「安装包 jar + 模块真实依赖链」跑 `ServiceProvider`，用 `target/classes` 或漏掉 JNA 的 classpath 都会得到 `available=false` 的假结论。
-- 最近一次大任务结论：2026-12-15 新建模块并与 common `ThreadFlow` 链式门面（`cpus/poolSize/daemon/affinity` + `buildPool/buildScheduledPool/buildThread`）同批落地；同日按用户口径把实现由 FFM 自写改为三方 OpenHFT；common 侧 `ThreadFlowPortalTest` 6/6、本模块门户测试 4/4、探针 14/14 全过（见 §4）
+- 最近一次大任务结论：2026-12-15 新建模块并与 common `ThreadFlow` 链式门面（`cpus/poolSize/daemon/affinity` + `buildPool/buildScheduledPool/buildThread`）同批落地；同日按用户口径把实现由 FFM 自写改为三方 OpenHFT；2026-12-16 在 `192.168.200.200` Docker（Linux 7.0.0-48 / Temurin 25）以**安装包 jar + 真实依赖链**完成端到端验证（`LinuxJNAAffinity`、掩码 `{0,1,2,3}`→`{0}`→恢复，探针 12/12），Linux 由「未实测」转「支持」；Windows 侧此前已 14/14 + 4/4 全过

@@ -24,6 +24,11 @@ public class PlatformThreadExecutor extends AbstractThreadExecutor {
     private final ExecutorService executor;
 
     /**
+     * 是否拥有执行器（外部注入的池不归本执行器关闭）
+     */
+    private final boolean ownsExecutor;
+
+    /**
      * 创建 PlatformThreadExecutor 实例
      * @param strategy strategy
      * @param threshold 方法入参 threshold
@@ -81,9 +86,28 @@ public class PlatformThreadExecutor extends AbstractThreadExecutor {
      */
     public PlatformThreadExecutor(ThreadStrategy strategy, int threshold, long timeout, TimeUnit timeUnit,
                                   int maxConcurrent, ExecutorService executor, AffinityHook affinityHook) {
+        this(strategy, threshold, timeout, timeUnit, maxConcurrent, executor, affinityHook, true);
+    }
+
+    /**
+     * 创建带 CPU 亲和钩子与执行器归属标志的 PlatformThreadExecutor 实例。
+     *
+     * @param strategy strategy
+     * @param threshold threshold
+     * @param timeout timeout
+     * @param timeUnit timeUnit
+     * @param maxConcurrent maxConcurrent
+     * @param executor executor
+     * @param affinityHook 亲和钩子，可为 {@code null}（不绑核）
+     * @param ownsExecutor 执行器是否归本执行器关闭（外部注入的池传 {@code false}）
+     */
+    public PlatformThreadExecutor(ThreadStrategy strategy, int threshold, long timeout, TimeUnit timeUnit,
+                                  int maxConcurrent, ExecutorService executor, AffinityHook affinityHook,
+                                  boolean ownsExecutor) {
         super(strategy, threshold, timeout, timeUnit, maxConcurrent);
         this.executor = executor;
         this.affinityHook = affinityHook;
+        this.ownsExecutor = ownsExecutor;
     }
 
     /**
@@ -99,10 +123,12 @@ public class PlatformThreadExecutor extends AbstractThreadExecutor {
     }
 
     /**
-     * 关闭
+     * 关闭（外部注入的池不关闭，生命周期归调用方）
      */
     @Override
     public void close() {
-        executor.shutdownNow();
+        if (ownsExecutor) {
+            executor.shutdownNow();
+        }
     }
 }

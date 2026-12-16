@@ -6,9 +6,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import lombok.ToString;
 
 /**
- * {@link ThreadFlow} 执行结果。
+ * {@link ThreadFlow} / {@link ThreadScope} / {@link ThreadPool} 的执行结果。
  *
- * <p>汇总所有任务的执行状态、成功结果、失败异常等信息。</p>
+ * <p>汇总所有任务的执行状态、成功结果、失败异常、计数、耗时与策略；
+ * 若配置了数据汇总（beta，{@link ThreadFlow#aggregate}），{@link #getSummary()} 返回折叠后的单值。</p>
  *
  * @param <T> 任务返回值类型
  * @author CH
@@ -58,6 +59,11 @@ public class ThreadFlowResult<T> {
     private final ThreadStrategy strategy;
 
     /**
+     * 数据汇总结果（beta）：由 {@link ThreadFlow#aggregate} 折叠成功结果得到；未配置为 {@code null}
+     */
+    private final Object summary;
+
+    /**
      * 创建 ThreadFlowResult 实例
      * @param success success
      * @param results results
@@ -71,6 +77,25 @@ public class ThreadFlowResult<T> {
     public ThreadFlowResult(boolean success, List<T> results, List<Throwable> errors,
                             int totalCount, int successCount, int failCount,
                             long costMillis, ThreadStrategy strategy) {
+        this(success, results, errors, totalCount, successCount, failCount, costMillis, strategy, null);
+    }
+
+    /**
+     * 创建带数据汇总的 ThreadFlowResult 实例（beta）。
+     *
+     * @param success      是否整体成功
+     * @param results      结果列表
+     * @param errors       异常列表
+     * @param totalCount   任务总数
+     * @param successCount 成功数
+     * @param failCount    失败数
+     * @param costMillis   耗时（毫秒）
+     * @param strategy     策略
+     * @param summary      数据汇总结果，可为 {@code null}
+     */
+    public ThreadFlowResult(boolean success, List<T> results, List<Throwable> errors,
+                            int totalCount, int successCount, int failCount,
+                            long costMillis, ThreadStrategy strategy, Object summary) {
         this.success = success;
         this.results = List.copyOf(results);
         this.errors = List.copyOf(errors);
@@ -79,6 +104,7 @@ public class ThreadFlowResult<T> {
         this.failCount = failCount;
         this.costMillis = costMillis;
         this.strategy = strategy;
+        this.summary = summary;
     }
 
     /**
@@ -154,6 +180,18 @@ public class ThreadFlowResult<T> {
     }
 
     /**
+     * 获取数据汇总结果（beta）。
+     *
+     * <p>仅当配置了 {@link ThreadFlow#aggregate(java.util.function.BinaryOperator)} 时非 {@code null}；
+     * 折叠顺序为结果收集顺序，初值为首个成功结果。</p>
+     *
+     * @return 汇总值，未配置汇总时为 {@code null}
+     */
+    public Object getSummary() {
+        return summary;
+    }
+
+    /**
      * 获取首个失败异常。
      *
      * @return 首个异常，无失败时返回 null
@@ -186,6 +224,9 @@ public class ThreadFlowResult<T> {
         map.put("strategy", strategy);
         map.put("resultSize", results.size());
         map.put("errorSize", errors.size());
+        if (summary != null) {
+            map.put("summary", summary);
+        }
         return map;
     }
 }

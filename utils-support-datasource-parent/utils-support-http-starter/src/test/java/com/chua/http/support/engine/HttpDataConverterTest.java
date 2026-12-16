@@ -113,7 +113,7 @@ class HttpDataConverterTest {
         assertEquals(Boolean.TRUE, HttpDataConverter.normalizeValue("yes", Boolean.class));
         assertEquals(Boolean.FALSE, HttpDataConverter.normalizeValue("0", boolean.class));
         assertEquals("2024-01-02", HttpDataConverter.normalizeValue("2024-01-02", LocalDate.class).toString());
-        assertEquals("text", HttpDataConverter.normalizeValue(7, String.class), "数字转字符串列");
+        assertEquals("7", HttpDataConverter.normalizeValue(7, String.class), "数字转字符串列");
     }
 
     @Test

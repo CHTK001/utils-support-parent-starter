@@ -2,19 +2,22 @@ package com.chua.http.support.engine;
 
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.lang.json.Json;
+import com.chua.common.support.network.client.ClientRequest;
+import com.chua.common.support.network.client.ClientResponse;
+import com.chua.common.support.network.client.HttpClient;
+import com.chua.common.support.network.client.HttpClientFactory;
+import com.chua.common.support.network.http.HttpMethod;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 /**
  * HTTP 传输层：只负责把请求发出去、把响应原样带回，不解析业务字段、不做实体映射。
+ *
+ * <p>底层走 {@code utils-support-common-starter} 的 {@link HttpClient} 门面（内部按
+ * {@code HttpClientExecutor} SPI 选执行器：jdk / okhttp / httpclient5 / httpclient4），
+ * 本层不直接依赖 {@code java.net.http}，也不自建连接池。</p>
  *
  * <p>线缆协议（自研 SQL-over-HTTP）：</p>
  * <pre>
@@ -46,10 +49,9 @@ public final class HttpDataTransfer implements AutoCloseable {
         this.username = parsed.username();
         this.password = parsed.password();
         this.timeoutMs = Math.max(1000, parsed.timeoutMs());
-        this.client = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(timeoutMs))
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .build();
+        // common-starter 门面：SPI 自动选执行器（本模块只依赖 common-starter，实际命中 jdk 执行器）。
+        // 该实例是全局单例，交给宿主复用，不在本层 close（关掉会波及同进程其它调用方）。
+        this.client = HttpClientFactory.getClient();
     }
 
     /**
@@ -110,18 +112,17 @@ public final class HttpDataTransfer implements AutoCloseable {
         RuntimeException last = null;
         for (int i = 0; i < attempts; i++) {
             try {
-                HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(baseUrl + path))
-                        .timeout(Duration.ofMillis(timeoutMs))
-                        .header("Content-Type", "application/json;charset=UTF-8")
-                        .header("Accept", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
-                applyAuth(b);
-                HttpResponse<String> resp = client.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-                return new RawResponse(resp.statusCode(), resp.body() == null ? "" : resp.body());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("HTTP 查询被中断: " + path, e);
+                ClientRequest request = ClientRequest.of(baseUrl + path, HttpMethod.POST);
+                request.header("Content-Type", "application/json;charset=UTF-8");
+                request.header("Accept", "application/json");
+                request.setBody(body);
+                applyOptions(request);
+                applyAuth(request);
+                return toRaw(client.execute(request));
             } catch (Exception e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new IllegalStateException("HTTP 查询被中断: " + path, e);
+                }
                 last = e instanceof IllegalStateException ise ? ise : new IllegalStateException("HTTP 请求失败: " + path + " -> " + e.getMessage(), e);
                 if (i + 1 >= attempts) {
                     throw last;
@@ -137,17 +138,15 @@ public final class HttpDataTransfer implements AutoCloseable {
         RuntimeException last = null;
         for (int i = 0; i < attempts; i++) {
             try {
-                HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(baseUrl + path))
-                        .timeout(Duration.ofMillis(timeoutMs))
-                        .header("Accept", "application/json")
-                        .GET();
-                applyAuth(b);
-                HttpResponse<String> resp = client.send(b.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-                return new RawResponse(resp.statusCode(), resp.body() == null ? "" : resp.body());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("HTTP 查询被中断: " + path, e);
+                ClientRequest request = ClientRequest.of(baseUrl + path, HttpMethod.GET);
+                request.header("Accept", "application/json");
+                applyOptions(request);
+                applyAuth(request);
+                return toRaw(client.execute(request));
             } catch (Exception e) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new IllegalStateException("HTTP 查询被中断: " + path, e);
+                }
                 last = e instanceof IllegalStateException ise ? ise : new IllegalStateException("HTTP 请求失败: " + path + " -> " + e.getMessage(), e);
                 if (i + 1 >= attempts) {
                     throw last;
@@ -157,12 +156,31 @@ public final class HttpDataTransfer implements AutoCloseable {
         throw last == null ? new IllegalStateException("HTTP 请求失败: " + path) : last;
     }
 
-    private void applyAuth(HttpRequest.Builder b) {
+    /**
+     * 把 common-starter 的响应对象收敛成本层的「原始响应」。
+     *
+     * <p>非 2xx 也会返回（由 {@link HttpDataParser} 带状态码报错），
+     * 只有传输层异常（连接失败/超时）才会抛异常并进入重试判断。</p>
+     */
+    private static RawResponse toRaw(ClientResponse response) {
+        String body = response == null ? null : response.getBodyString();
+        int status = response == null ? 0 : response.getStatusCode();
+        return new RawResponse(status, body == null ? "" : body);
+    }
+
+    /** 超时与重试口径：重试由本层显式控制，门面层必须关掉自己的重试，避免双重重试。 */
+    private void applyOptions(ClientRequest request) {
+        request.setConnectTimeout(timeoutMs);
+        request.setReadTimeout(timeoutMs);
+        request.setMaxRetries(0);
+    }
+
+    private void applyAuth(ClientRequest request) {
         if (username != null && !username.isBlank()) {
-            b.header("x-oauth-token", username);
+            request.header("x-oauth-token", username);
         }
         if (password != null && !password.isBlank()) {
-            b.header("Authorization", "Bearer " + password);
+            request.header("Authorization", "Bearer " + password);
         }
     }
 

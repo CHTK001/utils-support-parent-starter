@@ -1,31 +1,34 @@
-模块：utils-support-pay-qq-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-qq-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：utils-support-pay-qq-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-qq-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 
-- 一句话定位：QQ 钱包 IJPay 实现（统一下单、查单、关单、退款），只依赖支付 SPI 契约。
-- 依赖方向：上游（`utils-support-pay-starter`、IJPay-QQ 3.0.0）／下游（spring-api-support-common-payment-starter 经桥接消费）
-- 边界：归本模块——QQ 渠道执行；不归——订单编排与台账（spring 支付业务）
-- 装配入口：无 Spring 装配；经索引（qq/qqpay）+ `@Spi({"qq","qqpay"})` 注册
-- 协作契约（与相邻模块）：配置由桥接解密搬运
+- 一句话定位：QQ 钱包支付 IJPay 实现，覆盖统一下单、查单、关单、退款与退款查询（网关 XML 报文）。
+- 依赖方向：上游（本模块依赖）`utils-support-pay-starter`、`IJPay-QQ`（**不是** `IJPay-QQPay`，后者在 Maven 中央仓不存在）；下游为 spring 支付模块（仅经契约）。
+- 边界：归本模块的是 QQ 钱包协议实现；不归属的是订单编排、状态机与回调业务（spring）。
+- 装配入口：`META-INF/extensions/com.chua.payment.spi.PaymentChannel`（`qq=` / `qqpay=`）。
+- 协作契约（与相邻模块）：`PaymentChannelConfig`（appId/merchantNo/apiKey(支付密钥)/certPath/extConfig.domain）→ `PaymentResult`。
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 渠道发现 | 支持 | 探针 `get(qq)` 命中 |
-| 真实下单/退款 | 未实测 | 缺生产凭据，不标支持 |
+| 统一下单（NATIVE/JSAPI/MINI_PROGRAM/APP/H5） | 支持 | `pay` 组参数后调 `QqPayApi#unifiedOrder(params)`，trade_type 按子类型映射（NATIVE/JSAPI/APP/MWEB）；探针 `QQ/NATIVE = true impl=QqPaymentChannel` |
+| 查单 | 支持 | `query` 调 `QqPayApi#orderQuery` |
+| 关单 | 支持 | `close` 调 `QqPayApi#closeOrder`（判 `return_code=SUCCESS`） |
+| 退款 | 支持 | `refund` 调 `QqPayApi#orderRefund(params, certPath, null)`（需要证书时传 `certPath`） |
+| 退款查询 | 支持 | `queryRefund` 调 `QqPayApi#refundQuery`，读 `refund_status_0` |
+| 红包 / 转账 | 不支持 | 设计排除：本契约只覆盖收单四件套，`createReadPack`/`transfer` 不接入 |
+| 真实资金闭环 | 未实测 | 缺 QQ 钱包商户号、AppID 与支付密钥，属凭据前置 |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| com.chua.payment.spi.PaymentChannel | qq/qqpay | com.chua.pay.qq.support.QqPaymentChannel | utils-support-pay-qq-starter | 支持 | 索引登记 qq/qqpay；真探针命中（真实坐标 IJPay-QQ，非 IJPay-QQPay） |
+| `com.chua.payment.spi.PaymentChannel` | `qq` / `qqpay` | `com.chua.pay.qq.support.QqPaymentChannel` | utils-support-pay-qq-starter | 支持 | 索引 + 探针 `EXTENSIONS` 含 `QQ`/`QQPAY`，`QQ/NATIVE = true`，`IMPL_OK` |
 
 ## 4. 任务：已完成
 
-- ~~README 建设：QQ 钱包凭据项、子类型映射与 IJPay-QQ 坐标口径~~（2026-12-15，证据：README.md 与 `QqPaymentChannel` 源码逐项核对；编码 BOM=0/FFFD=0）
-
-- ~~MODULE.md 建架并回填~~（2026-12-15，证据：compile+install EXIT=0；门户探针命中）
+- ~~QQ 钱包 SPI 实现与坐标校正~~（2026-12-15，证据：`mvn -o install` SUCCESS；探针 16/16、`IMPL_LOADED=7/7`；坐标经中央仓核实为 `IJPay-QQ`）
 
 ## 5. 任务：进行中
 
@@ -33,11 +36,11 @@
 
 ## 6. 任务：未完成
 
-- 真实资金小额验证（原因：缺生产凭据；前置：商户凭据到位）
+- 真实资金链路未验收：前置条件为 QQ 钱包商户凭据；红包/转账能力未纳入本契约，如需另行扩展。
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：`QqPaymentChannel`
-- 当前有效口径：IJPay 3.0.0 单源于 pay-parent 根 POM；执行在 utils、编排在 spring
-- 易踩坑：上游坐标是 `IJPay-QQ`，没有 `IJPay-QQPay`，新加依赖别写错
-- 最近一次大任务结论：2026-12-15 支付 SPI 归 utils 复核（证据见 utils-support-pay-starter §7）
+- 关键类/入口：`QqPaymentChannel`（`baseParams` 统一 appid/mch_id/nonce_str/sign_type）。
+- 当前有效口径：`QqPayApiConfig` 的支付密钥字段是 `partnerKey`（由 `apiKey` 映射），签名类型 MD5；金额按分。
+- 易踩坑：坐标名极易写错成 `IJPay-QQPay`（下载会拿到 554 字节的 404 页面）；`QqPayApi` 全部方法接收 `Map<String,String>` 参数，不接收模型对象。
+- 最近一次大任务结论：新增模块，编译与 SPI 目录通过；资金链路待凭据。

@@ -20,6 +20,8 @@
 
 通用工具（HTTP、JSON、缓存、SPI、脚本/迁移、渠道上游契约如 `MagpieSupport` / `ChannelUpstreamProvider` / `ChannelHttp` 等）。新增能力先查本层是否已有同类实现。
 
+**CSV 直灌 SPI 归本层（2026-12-16 定版）**：`com.chua.datasource.support.csv.JdbcCsvLoader`（`mysql` = `LOAD DATA LOCAL INFILE`、`postgresql` = `COPY ... FROM STDIN`，入参 `JdbcCsvTarget`）与索引 `META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader` 在 `utils-support-datasource-starter`；上层（datapool 的 bulkImport）只按方言取用并把台账连接转成 `JdbcCsvTarget`，不得在业务模块留第二份实现。新增方言 = 同包一个 `@Spi` 实现 + 索引一行。
+
 ## 数据库/表备份 SPI（2026-12-02 用户定版）
 
 - 基础文件/目录备份 SPI 由 `BackupStrategy` 改名 **`BackupProvider`**（`EnhanceBackupStrategyProvider` → `EnhanceBackupProvider`），文件名与 SPI index 同步；不是新能力，不保留旧别名。

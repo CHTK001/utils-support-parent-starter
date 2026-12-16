@@ -76,6 +76,15 @@ public class JdkUdpServer extends AbstractServer {
     private final Map<String, UdpHandler> handlers = new ConcurrentHashMap<>();
 
     /**
+     * 通配处理器（{@link #registerHandler(String, UdpHandler)} 注册 {@code "*"} 时同步写入）。
+     *
+     * <p>{@link #findHandler()} 的语义只认 {@code "*"}，而它每包都要遍历
+     * {@code ConcurrentHashMap.entrySet()}——每包一次迭代器与节点包装分配。
+     * 缓存后热路径退化为一次字段读；重新注册直接覆盖，语义完全等价。</p>
+     */
+    private volatile UdpHandler anyHandler;
+
+    /**
      * 创建 JdkUdpServer 实例
      * @param setting setting
      */
@@ -262,11 +271,17 @@ public class JdkUdpServer extends AbstractServer {
             try {
                 byte[] response = handler.handle(data, sender);
                 if (ArrayUtils.isNotEmpty(response)) {
+                    // 回包必须从「收到该包的套接字」发出，源端口才是监听端口。
+                    // 这里不再套 synchronized (socket)：worker 池多线程共用同一接收套接字，
+                    // 外层监视器只是把本就串行的 send 再多串一层，而它的临界区里含一次
+                    // send 系统调用（1~3µs），8 worker 下会在锁上 parking。
+                    // JDK 25 的 DatagramSocket 是 DatagramSocketAdaptor（channel 适配器）：
+                    // send 内部 synchronized (packet) + DatagramChannelImpl#writeLock 已保证
+                    // 发送状态线程安全（sun.nio.ch.DatagramChannelImpl「cached objects for send,
+                    // protected by writeLock」），外层锁属重复加锁。
                     DatagramPacket responsePacket = new DatagramPacket(
                             response, response.length, sender);
-                    synchronized (socket) {
-                        socket.send(responsePacket);
-                    }
+                    socket.send(responsePacket);
                 }
             } catch (Exception e) {
                 log.error("UDP 处理异常: {}", e.getMessage(), e);
@@ -279,6 +294,10 @@ public class JdkUdpServer extends AbstractServer {
      * @return Udp处理器 对象
      */
     private UdpHandler findHandler() {
+        UdpHandler cached = anyHandler;
+        if (cached != null) {
+            return cached;
+        }
         for (Map.Entry<String, UdpHandler> entry : handlers.entrySet()) {
             if ("*".equals(entry.getKey())) {
                 return entry.getValue();
@@ -296,6 +315,9 @@ public class JdkUdpServer extends AbstractServer {
      */
     public JdkUdpServer registerHandler(String name, UdpHandler handler) {
         handlers.put(name, handler);
+        if ("*".equals(name)) {
+            anyHandler = handler;
+        }
         return this;
     }
 

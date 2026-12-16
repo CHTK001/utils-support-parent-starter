@@ -137,6 +137,11 @@ public final class HttpDataParser {
     private static JsonNode requireEnvelope(HttpDataTransfer.RawResponse raw) {
         Objects.requireNonNull(raw, "raw 不能为 null");
         String body = raw.body() == null ? "" : raw.body().trim();
+        // 信封必须是 JSON 对象：宽松 JSON 解析会把 HTML 错误页 / 裸字符串当成文本节点，
+        // 若不先拦住，网关地址配错时会静默变成「0 行结果」。
+        if (!body.isEmpty() && body.charAt(0) != '{') {
+            throw new HttpDataException(raw.status(), "INVALID_JSON", "HTTP 响应不是合法 JSON 对象: " + abbreviate(body));
+        }
         String errorCode = null;
         String errorMsg = null;
         JsonNode root = null;
@@ -182,6 +187,12 @@ public final class HttpDataParser {
         }
         if (root == null || root.isMissingValue()) {
             throw new HttpDataException(raw.status(), "EMPTY_RESPONSE", "HTTP 响应为空");
+        }
+        // 信封必须是 JSON 对象。宽松 JSON 解析会把 HTML 错误页/裸字符串当成文本节点返回，
+        // 若不拦住，网关配错地址时会静默变成「0 行结果」，掩盖真实故障。
+        if (!root.isObject()) {
+            throw new HttpDataException(raw.status(), "INVALID_ENVELOPE",
+                    "HTTP 响应不是对象信封: " + abbreviate(body));
         }
         // ReturnResult 风格信封 {code,data:{...}}：data 即业务信封本身
         JsonNode data = root.get("data");

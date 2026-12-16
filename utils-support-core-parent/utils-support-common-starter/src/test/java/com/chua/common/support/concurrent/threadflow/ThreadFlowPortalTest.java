@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.Future;
@@ -148,6 +149,13 @@ class ThreadFlowPortalTest {
         Thread started = ThreadFlow.of("portal-started").startThread(() -> startedRan.set(true));
         started.join(5000);
         assertTrue(startedRan.get() && !started.isAlive(), "startThread 建后即启并执行完毕");
+
+        // daemon(true)：平台线程应为守护线程（虚拟线程无守护语义，故用 buildThread 断言）
+        Thread daemonThread = ThreadFlow.of("portal-daemon").daemon(true).buildThread(() -> {
+        });
+        assertTrue(daemonThread.isDaemon(), "daemon(true) 应产出守护线程");
+        assertFalse(ThreadFlow.of("portal-nondaemon").buildThread(() -> {
+        }).isDaemon(), "默认应产出非守护线程");
     }
 
     @Test
@@ -249,6 +257,278 @@ class ThreadFlowPortalTest {
                 "流程名保留（防止误判空流程）");
     }
 
+    // ==================== 策略五档 ====================
+
+    @Test
+    void strategyAnySuccessSucceedsWhenOneTaskOk() throws Exception {
+        ThreadFlowResult<Object> result = ThreadFlow.of("portal-any-success")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .strategy(ThreadStrategy.ANY_SUCCESS)
+                .addCallable(() -> {
+                    throw new IllegalStateException("first-fails");
+                })
+                .addCallable(() -> "win")
+                .execute();
+        assertTrue(result.isSuccess(), "ANY_SUCCESS：有任一成功即整体成功");
+        assertTrue(result.getResults().contains("win"), "成功任务的结果应入列");
+        assertTrue(result.getFailCount() >= 1, "失败任务应被计为失败");
+    }
+
+    @Test
+    void strategyAnyFailSucceedsOnlyWhenNoFailure() throws Exception {
+        ThreadFlowResult<Object> allOk = ThreadFlow.of("portal-any-fail-ok")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .strategy(ThreadStrategy.ANY_FAIL)
+                .addCallable(() -> "a")
+                .addCallable(() -> "b")
+                .execute();
+        assertTrue(allOk.isSuccess(), "ANY_FAIL：无失败（failCount==0）应成功");
+
+        ThreadFlowResult<Object> withFail = ThreadFlow.of("portal-any-fail-bad")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .strategy(ThreadStrategy.ANY_FAIL)
+                .addCallable(() -> "a")
+                .addCallable(() -> {
+                    throw new IllegalStateException("boom");
+                })
+                .execute();
+        assertFalse(withFail.isSuccess(), "ANY_FAIL：出现失败即整体失败");
+        assertNotNull(withFail.firstError(), "应能取到首个失败异常");
+    }
+
+    @Test
+    void strategyNThresholdDrivesVerdict() throws Exception {
+        ThreadFlowResult<Object> nSuccessOk = ThreadFlow.of("portal-n-success-ok")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .strategy(ThreadStrategy.N_SUCCESS)
+                .threshold(2)
+                .addCallable(() -> "a")
+                .addCallable(() -> "b")
+                .addCallable(() -> {
+                    throw new IllegalStateException("boom");
+                })
+                .execute();
+        assertTrue(nSuccessOk.isSuccess(), "N_SUCCESS(2)：两个成功达到阈值即成功（允许失败）");
+
+        ThreadFlowResult<Object> nSuccessBad = ThreadFlow.of("portal-n-success-bad")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .strategy(ThreadStrategy.N_SUCCESS)
+                .threshold(3)
+                .addCallable(() -> "a")
+                .addCallable(() -> {
+                    throw new IllegalStateException("boom-1");
+                })
+                .addCallable(() -> {
+                    throw new IllegalStateException("boom-2");
+                })
+                .execute();
+        assertFalse(nSuccessBad.isSuccess(), "N_SUCCESS(3)：成功数不足阈值应整体失败");
+
+        ThreadFlowResult<Object> nFailOk = ThreadFlow.of("portal-n-fail-ok")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .strategy(ThreadStrategy.N_FAIL)
+                .threshold(2)
+                .addCallable(() -> "a")
+                .addCallable(() -> "b")
+                .addCallable(() -> {
+                    throw new IllegalStateException("boom");
+                })
+                .execute();
+        assertTrue(nFailOk.isSuccess(), "N_FAIL(2)：失败数未达阈值应整体成功");
+
+        ThreadFlowResult<Object> nFailBad = ThreadFlow.of("portal-n-fail-bad")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .strategy(ThreadStrategy.N_FAIL)
+                .threshold(2)
+                .addCallable(() -> {
+                    throw new IllegalStateException("boom-1");
+                })
+                .addCallable(() -> {
+                    throw new IllegalStateException("boom-2");
+                })
+                .addCallable(() -> "a")
+                .execute();
+        assertFalse(nFailBad.isSuccess(), "N_FAIL(2)：失败数达到阈值应整体失败");
+    }
+
+    // ==================== 超时与并发上限 ====================
+
+    @Test
+    void timeoutMarksSlowTaskAsFailure() throws Exception {
+        ThreadFlowResult<Object> result = ThreadFlow.of("portal-timeout")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .timeout(50, TimeUnit.MILLISECONDS)
+                .addCallable(() -> {
+                    Thread.sleep(2000);
+                    return "slow";
+                })
+                .execute();
+        assertFalse(result.isSuccess(), "单任务超时（timeout 50ms / 任务 2s）应判定失败");
+        assertEquals(1, result.getFailCount(), "超时任务应计为失败");
+        assertTrue(result.firstError() != null, "应能取到超时异常");
+    }
+
+    @Test
+    void maxConcurrentCapsParallelism() throws Exception {
+        AtomicInteger current = new AtomicInteger();
+        AtomicInteger peak = new AtomicInteger();
+        Runnable task = () -> {
+            int now = current.incrementAndGet();
+            peak.accumulateAndGet(now, Math::max);
+            try {
+                Thread.sleep(40);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                current.decrementAndGet();
+            }
+        };
+        ThreadFlow.of("portal-concurrency")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .maxConcurrent(2)
+                .addTask(task).addTask(task).addTask(task).addTask(task).addTask(task).addTask(task)
+                .execute();
+        assertTrue(peak.get() <= 2, "maxConcurrent(2) 下同时在跑的任务不得超过 2，实际峰值=" + peak.get());
+        assertTrue(peak.get() >= 1, "至少应有任务被并行执行，实际峰值=" + peak.get());
+        assertEquals(0, current.get(), "全部任务结束后在跑数应归零");
+    }
+
+    // ==================== 其余执行器模型 ====================
+
+    @Test
+    void virtualSyncReactiveExecutorsAllRun() throws Exception {
+        Thread caller = Thread.currentThread();
+        AtomicBoolean sameThread = new AtomicBoolean(false);
+        ThreadFlowResult<Object> sync = ThreadFlow.of("portal-sync")
+                .executorType(ThreadExecutorType.SYNC)
+                .addTask(() -> sameThread.set(Thread.currentThread() == caller))
+                .execute();
+        assertTrue(sync.isSuccess(), "SYNC 执行器应成功");
+        assertTrue(sameThread.get(), "SYNC 必须在调用线程上顺序执行");
+
+        ThreadFlowResult<Object> virtual = ThreadFlow.of("portal-exec-virtual")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .addCallable(() -> "v")
+                .execute();
+        assertTrue(virtual.isSuccess(), "VIRTUAL 执行器应成功");
+        assertTrue(virtual.getResults().contains("v"), "VIRTUAL 应返回任务结果");
+
+        ThreadFlowResult<Object> reactive = ThreadFlow.of("portal-exec-reactive")
+                .executorType(ThreadExecutorType.REACTIVE)
+                .addCallable(() -> "r")
+                .execute();
+        assertTrue(reactive.isSuccess(), "REACTIVE 执行器应成功");
+        assertTrue(reactive.getResults().contains("r"), "REACTIVE 应返回任务结果");
+    }
+
+    @Test
+    void listenerReceivesAllPhasesOnExecute() throws Exception {
+        RecordingListener listener = new RecordingListener();
+        ThreadFlow.of("portal-listener")
+                .executorType(ThreadExecutorType.VIRTUAL)
+                .listener(listener)
+                .addCallable(() -> "a")
+                .addCallable(() -> "b")
+                .execute();
+        assertEquals(1, listener.starts.get(), "onStart 应触发一次");
+        assertEquals(2, listener.taskStarts.get(), "onTaskStart 应按任务数触发");
+        assertEquals(2, listener.nexts.get(), "onNext 应按成功任务数触发");
+        assertEquals(2, listener.procs.get(), "onProcess 应按任务数触发进度");
+        assertEquals(1, listener.completes.get(), "onComplete 应触发一次");
+        assertEquals(0, listener.errs.get(), "全成功时不应有 onError");
+    }
+
+    // ==================== 作用域入口与拒绝语义 ====================
+
+    @Test
+    void scopeAliasAndInScopeSugarWork() throws Exception {
+        // scope(别名) 语法糖：等价 scopeType(别名).openScope()
+        ThreadFlowResult<Object> viaAlias;
+        try (ThreadScope scope = ThreadFlow.of("portal-alias").scope("self")) {
+            scope.fork(() -> "s1");
+            scope.fork(() -> "s2");
+            viaAlias = scope.join();
+        }
+        assertTrue(viaAlias.isSuccess(), "scope(\"self\") 应等价于 scopeType+openScope");
+        assertTrue(viaAlias.getResults().containsAll(List.of("s1", "s2")), "应收集两个子任务结果");
+
+        // inScope(body) 语法糖：body 内 fork 并 join，返回值即 body 返回值
+        String summary = ThreadFlow.of("portal-inscope").inScope(scope -> {
+            scope.fork(() -> "x");
+            scope.join();
+            return "body-returned";
+        });
+        assertEquals("body-returned", summary, "inScope 应返回作用域体的返回值");
+    }
+
+    @Test
+    void scopeRejectsReuseAndForkAfterClose() throws Exception {
+        ThreadScope scope = ThreadFlow.of("portal-scope-reuse").scope("self");
+        try {
+            scope.fork(() -> "a");
+            scope.join();
+            IllegalStateException rejoin = assertThrows(IllegalStateException.class, scope::join,
+                    "重复 join 应被拒绝");
+            assertTrue(rejoin.getMessage().contains("已收口"), "重复 join 应提示已收口：" + rejoin.getMessage());
+        } finally {
+            scope.close();
+        }
+        assertThrows(IllegalStateException.class, () -> scope.fork(() -> "late"),
+                "关闭后 fork 应被拒绝");
+    }
+
+    @Test
+    void injectedExecutorIsUsedAndNotClosedByScope() throws Exception {
+        ExecutorService pool = ThreadFlow.of("portal-injected").poolSize(2).buildPool();
+        String threadName;
+        try {
+            try (ThreadScope scope = ThreadFlow.of("portal-injected-scope")
+                    .scopeType("self")
+                    .executorService(pool)
+                    .openScope()) {
+                Future<String> future = scope.fork(() -> Thread.currentThread().getName());
+                scope.join();
+                threadName = future.get();
+            }
+            assertNotNull(threadName, "外部池应真实执行子任务");
+            assertFalse(pool.isShutdown(), "外部注入的池不归作用域关闭");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void startVirtualThreadRuns() throws Exception {
+        AtomicBoolean ran = new AtomicBoolean(false);
+        Thread thread = ThreadFlow.of("portal-start-virtual").startVirtualThread(() -> ran.set(true));
+        assertTrue(thread.isVirtual(), "startVirtualThread 应产出虚拟线程");
+        thread.join(5000);
+        assertTrue(ran.get(), "startVirtualThread 建后即启并执行完毕");
+    }
+
+    @Test
+    void threadFlowResultExposesAggregates() throws Exception {
+        ThreadFlowResult<Object> result = ThreadFlow.of("portal-result")
+                .executorType(ThreadExecutorType.SYNC)
+                .strategy(ThreadStrategy.ALL_SUCCESS)
+                .addCallable(() -> "first")
+                .addCallable(() -> "second")
+                .execute();
+        assertTrue(result.isSuccess(), "结果应判定成功");
+        assertEquals("first", result.firstResult(), "firstResult 应取首个结果");
+        assertEquals(2, result.getTotalCount(), "总任务数应为 2");
+        assertEquals(2, result.getSuccessCount(), "成功数应为 2");
+        assertEquals(0, result.getFailCount(), "失败数应为 0");
+        assertEquals(ThreadStrategy.ALL_SUCCESS, result.getStrategy(), "策略应回显为 ALL_SUCCESS");
+        assertTrue(result.getCostMillis() >= 0, "耗时应非负");
+        Map<String, Object> snapshot = result.toMap();
+        assertNotNull(snapshot, "toMap 快照不应为 null");
+        assertEquals(2, snapshot.get("resultSize"), "快照应记录结果条数");
+        assertEquals(0, snapshot.get("errorSize"), "快照应记录错误条数");
+        assertTrue(snapshot.containsKey("successCount") && snapshot.containsKey("failCount"),
+                "快照应含成功/失败计数");
+    }
+
     /**
      * 记录型监听器：只计数，不 mock 产品逻辑；断言落在回调次数这一业务结论上。
      */
@@ -258,6 +538,11 @@ class ThreadFlowPortalTest {
          * 整体启动次数
          */
         final AtomicInteger starts = new AtomicInteger();
+
+        /**
+         * 单任务开始次数
+         */
+        final AtomicInteger taskStarts = new AtomicInteger();
 
         /**
          * 单任务成功次数
@@ -270,6 +555,11 @@ class ThreadFlowPortalTest {
         final AtomicInteger errs = new AtomicInteger();
 
         /**
+         * 进度回调次数
+         */
+        final AtomicInteger procs = new AtomicInteger();
+
+        /**
          * 整体完成次数
          */
         final AtomicInteger completes = new AtomicInteger();
@@ -280,6 +570,11 @@ class ThreadFlowPortalTest {
         }
 
         @Override
+        public void onTaskStart(int index) {
+            taskStarts.incrementAndGet();
+        }
+
+        @Override
         public void onNext(int index, Object result) {
             nexts.incrementAndGet();
         }
@@ -287,6 +582,11 @@ class ThreadFlowPortalTest {
         @Override
         public void onError(int index, Throwable error) {
             errs.incrementAndGet();
+        }
+
+        @Override
+        public void onProcess(int completed, int total) {
+            procs.incrementAndGet();
         }
 
         @Override

@@ -3,6 +3,7 @@ package com.chua.common.support.nativeapi;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
@@ -26,6 +27,47 @@ class NmapPortProtocolTest {
         assertEquals(PortProtocol.HTTP_PROXY, PortProtocol.forPort(8080));
         assertEquals(PortProtocol.UNKNOWN, PortProtocol.forPort(9999));
         assertEquals(PortProtocol.UNKNOWN, PortProtocol.forPort(0));
+    }
+
+    @Test
+    void portProtocolCoversEveryTableEntry() {
+        int[] ports = {21, 22, 23, 25, 53, 80, 110, 143, 443, 445, 993, 995,
+                1433, 3306, 3389, 5432, 6379, 8080, 8443};
+        PortProtocol[] expected = {
+                PortProtocol.FTP, PortProtocol.SSH, PortProtocol.TELNET, PortProtocol.SMTP,
+                PortProtocol.DNS, PortProtocol.HTTP, PortProtocol.POP3, PortProtocol.IMAP,
+                PortProtocol.HTTPS, PortProtocol.SMB, PortProtocol.IMAPS, PortProtocol.POP3S,
+                PortProtocol.MSSQL, PortProtocol.MYSQL, PortProtocol.RDP,
+                PortProtocol.POSTGRESQL, PortProtocol.REDIS, PortProtocol.HTTP_PROXY,
+                PortProtocol.HTTPS_ALT};
+        for (int i = 0; i < ports.length; i++) {
+            assertEquals(expected[i], PortProtocol.forPort(ports[i]), "端口 " + ports[i] + " 映射不符");
+        }
+        assertEquals(ports.length, expected.length, "端口与期望表长度必须一致");
+    }
+
+    @Test
+    void smbEntryIsConsistent() {
+        assertEquals(PortProtocol.SMB, PortProtocol.forPort(445), "445 惯例为 SMB");
+        assertEquals("smb", PortProtocol.SMB.wireName());
+        assertEquals(PortProtocol.SMB, PortProtocol.fromWireName("smb"));
+        assertEquals(PortProtocol.SMB, PortProtocol.fromWireName("SMB"));
+
+        NmapScanner.PortInfo info = new NmapScanner.PortInfo();
+        info.setPort(445);
+        info.setProtocol("TCP");
+        assertEquals(PortProtocol.SMB, info.getServiceProtocol(), "PortInfo(445) 应推断为 SMB 而非 HTTPS");
+    }
+
+    @Test
+    void serviceProtocolDistinguishesSmbFromHttpsByPort() {
+        NmapScanner.PortInfo smb = new NmapScanner.PortInfo();
+        smb.setPort(445);
+        NmapScanner.PortInfo https = new NmapScanner.PortInfo();
+        https.setPort(443);
+        assertEquals(PortProtocol.SMB, smb.getServiceProtocol());
+        assertEquals(PortProtocol.HTTPS, https.getServiceProtocol());
+        assertNotEquals(smb.getServiceProtocol(), https.getServiceProtocol(), "445 与 443 不得同值");
     }
 
     @Test

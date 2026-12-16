@@ -294,12 +294,15 @@ public final class HttpDataConverter {
         if (column == null) {
             return null;
         }
-        Field direct = fields.get(column.toLowerCase(Locale.ROOT));
+        String lower = column.toLowerCase(Locale.ROOT);
+        Field direct = fields.get(lower);
         if (direct != null) {
             return direct;
         }
-        String camel = toCamel(column.toLowerCase(Locale.ROOT));
-        return fields.get(camel);
+        // 字段索引键是「字段名小写」，列名转驼峰后必须再小写才能命中（userId -> userid），
+        // 否则 user_id / USER_ID 一律映射失败且不报错（静默留空）。
+        String camel = toCamel(lower);
+        return fields.get(camel.toLowerCase(Locale.ROOT));
     }
 
     static String toCamel(String snake) {

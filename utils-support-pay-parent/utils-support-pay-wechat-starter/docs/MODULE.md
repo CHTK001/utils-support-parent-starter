@@ -1,31 +1,36 @@
-模块：utils-support-pay-wechat-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-wechat-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：utils-support-pay-wechat-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-wechat-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 
-- 一句话定位：微信支付 IJPay 实现（v2/v3，NATIVE/JSAPI/小程序/H5/APP），只依赖支付 SPI 契约。
-- 依赖方向：上游（`utils-support-pay-starter`、IJPay-WxPay 3.0.0）／下游（spring-api-support-common-payment-starter 经桥接消费）
-- 边界：归本模块——微信渠道执行（下单/查单/关单/退款）；不归——订单编排、状态机、回调收口与台账（spring 支付业务）
-- 装配入口：无 Spring 装配；经 `META-INF/extensions/com.chua.payment.spi.PaymentChannel` 索引（wx/wechat）+ `@Spi({"wx","wechat"})` 注册
-- 协作契约（与相邻模块）：`supports(WECHAT,子类型)` 决定路由；配置由桥接 `PaymentChannelBridge.toConfig` 解密搬运
+- 一句话定位：微信支付 IJPay 实现，同一实现内支持 API v3（默认）与 API v2（`extConfig.apiVersion=v2`），覆盖 NATIVE/JSAPI/小程序/H5/APP/付款码。
+- 依赖方向：上游（本模块依赖）`utils-support-pay-starter` 契约、`IJPay-WxPay`（传递 `IJPay-Core`）；下游为 spring 支付模块（仅经契约调用）。
+- 边界：归本模块的是微信下单/查单/关单/退款/退款查询的协议实现；不归属的是订单落库、状态机与回调业务处理（spring）。
+- 装配入口：`META-INF/extensions/com.chua.payment.spi.PaymentChannel`（`wx=` / `wechat=`）。
+- 协作契约（与相邻模块）：入参 `PaymentChannelConfig`（appId/merchantNo/apiKey/privateKey/certPath/notifyUrl/extConfig），出参 `PaymentResult`/`RefundResult`。
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 渠道发现 | 支持 | 探针 `get(wx)/get(wechat)` 命中、`supports(WECHAT,NATIVE)=true` |
-| 真实下单/退款 | 未实测 | 缺商户生产凭据，不标支持 |
+| NATIVE 扫码下单（v3 默认 / v2 MWEB 之外 NATIVE） | 支持 | `WechatPaymentChannel#payV3` 调 `WxPayV3Api#nativePay`；v2 走 `WxPayApi.pushOrder`；探针 `WECHAT/NATIVE = true` |
+| JSAPI / 小程序下单 | 支持 | `payV3` 调 `jsapiPay` / `miniProgramPay`，v2 `trade_type=JSAPI` + `openid`；探针 `WECHAT/JSAPI`、`MINI_PROGRAM` = true |
+| H5 下单 | 支持 | `payV3` 调 `h5Pay`，v2 `trade_type=MWEB`；探针 `WECHAT/H5 = true` |
+| APP 下单 | 支持 | `payV3` 调 `appPay`，v2 `trade_type=APP`；探针 `WECHAT/APP = true` |
+| 查单 / 关单 | 支持 | `query`（`queryByOutTradeNo` / `WxPayApi.orderQuery`）、`close`（`closeOrder` / `WxPayApi.closeOrder`） |
+| 退款 / 退款查询 | 支持 | `refundV3`（`RefundModel`）、`refundV2`（`orderRefund` 需 certPath）、`queryRefund`（`refundQueryByOutRefundNo` / `orderRefundQuery`） |
+| 易支付（EPAY）复用本实现 | 支持 | `supports` 同时接受 `EPAY`，与既有「易支付走微信通道」口径一致；探针 `EPAY/JSAPI = true impl=WechatPaymentChannel` |
+| 真实资金闭环（下单→付款→回调→退款） | 未实测 | 缺微信商户号与 APIv3 密钥/证书，属凭据前置；不得据编译通过声称已通 |
+| 平台证书自动下载/轮换 | 不支持 | 设计排除：`WxPayV3ApiConfig` 只接受已提供的私钥与证书序列号，不做证书下载 |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| com.chua.payment.spi.PaymentChannel | wx/wechat | com.chua.pay.wechat.support.WechatPaymentChannel | utils-support-pay-wechat-starter | 支持 | 索引登记 wx/wechat；真探针命中 |
+| `com.chua.payment.spi.PaymentChannel` | `wx` / `wechat` | `com.chua.pay.wechat.support.WechatPaymentChannel` | utils-support-pay-wechat-starter | 支持 | 索引 `META-INF/extensions/com.chua.payment.spi.PaymentChannel`；探针 `EXTENSIONS` 含 `WX`/`WECHAT`，`IMPL_OK` |
 
 ## 4. 任务：已完成
 
-- ~~README 建设：v2/v3 协议选择、子类型到接口映射与凭据项~~（2026-12-15，证据：README.md 与 `WechatPaymentChannel` 源码逐项核对；编码 BOM=0/FFFD=0）
-
-- ~~MODULE.md 建架并回填~~（2026-12-15，证据：compile+install EXIT=0；门户探针命中）
+- ~~微信 v2/v3 双协议实现与 SPI 注册~~（2026-12-15，证据：`mvn -o install` SUCCESS；`temp/payment-ui-accept/spi-probe-result.txt` 五个子类型均 true、实现可加载）
 
 ## 5. 任务：进行中
 
@@ -33,11 +38,12 @@
 
 ## 6. 任务：未完成
 
-- 真实资金小额验证（原因：缺生产凭据；前置：商户凭据到位）
+- 小程序端调起接口未提供：需要小程序 SDK（`wx.requestPayment` 封装），后续版本给；本模块当前只产出服务端下单参数（`prepay_id`），客户端调起能力未标支持。
+- v2 退款依赖 `certPath`（`WxPayApi.orderRefund(..., certPath, null)`）：未提供证书时 v2 退款会失败，需在渠道配置里显式给出证书路径；真实退款未实测。
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：`WechatPaymentChannel`
-- 当前有效口径：IJPay 3.0.0 单源于 pay-parent 根 POM；执行在 utils、编排在 spring
-- 易踩坑：
-- 最近一次大任务结论：2026-12-15 支付 SPI 归 utils 复核（证据见 utils-support-pay-starter §7）
+- 关键类/入口：`WechatPaymentChannel`（唯一实现类，协议分支集中在 `payV3`/`payV2`/`refundV3`/`refundV2`）。
+- 当前有效口径：v3 需 `appId + merchantNo + privateKey(PEM) + extConfig.merchantSerialNo`；v2 需 `appId + merchantNo + apiKey`。`apiVersion` 缺省为 v3。
+- 易踩坑：v3 私钥必须是 PEM 且能被 PKCS8 解析（`parsePrivateKey` 只识别含 `PRIVATE KEY` 的文本）；金额一律按分传（`movePointRight(2)`，非整分抛异常）。
+- 最近一次大任务结论：协议实现完成并通过 SPI 目录验证，资金链路待凭据。

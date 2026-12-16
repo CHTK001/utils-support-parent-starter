@@ -14,43 +14,43 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import java.util.function.BinaryOperator;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
 /**
- * 线程流程门面，提供链式 API 配置并发执行策略。
+ * 线程统一门面：任务聚合执行、线程/线程池创建、线程作用域，全部走本类链式配置。
  *
- * <p>支持四种执行器类型：
- * <ul>
- *     <li>{@link ThreadExecutorType#PLATFORM}：平台线程池</li>
- *     <li>{@link ThreadExecutorType#VIRTUAL}：虚拟线程</li>
- *     <li>{@link ThreadExecutorType#REACTIVE}：响应式异步</li>
- *     <li>{@link ThreadExecutorType#SYNC}：同步顺序执行</li>
- * </ul>
- * </p>
+ * <p><b>执行</b>：{@link #execute()} 默认<b>异步</b>，返回 {@link ThreadFlowTask}（可链式
+ * {@code onNext/onError/onComplete/onProcess/onStart/onTaskStart}，再 {@code await()} 收口）；
+ * {@link #executeSync()} 同步阻塞直接返回 {@link ThreadFlowResult}。执行受
+ * {@link #cpus(int...)}/{@link #affinity(boolean)}（CPU 亲和）、{@link #strategy}/{@link #threshold}
+ * （合并策略）、{@link #timeout}（单任务取结果超时）、{@link #maxConcurrent}（并发上限）影响，
+ * {@link #aggregate}（beta）把成功结果折叠为单值。</p>
  *
- * <p>本类同时是线程与线程池的统一创建门面：{@link #cpus(int...)} 指定逻辑 CPU 编号
- * （未显式指定时走 {@link CpuAffinityProvider} SPI 解析，默认实现读系统属性
- * {@code chua.threadflow.cpus}），{@link #buildPool()} / {@link #buildCachedPool()} /
- * {@link #buildVirtualPool()} / {@link #buildScheduledPool()} / {@link #buildSingle()} /
- * {@link #buildForkJoin()} / {@link #buildThread(Runnable)} / {@link #startThread(Runnable)}
- * 按当前链式配置创建池与线程；平台线程池的线程经 {@link ThreadAffinityProvider} SPI
- * 绑核（无实现时降级为不绑核，任务照常执行）。虚拟线程、响应式与同步执行不绑核
- * （虚拟线程无固定载体线程，绑核无意义）。创建一律经本类，不再直调
- * {@code ThreadUtils} / {@code Executors}；{@code ThreadUtils} 保留为亲和钩子与
- * 处理器数口径的统一来源，不另维护第二套创建代码。</p>
+ * <p><b>创建</b>：{@link #pool()} 进入池化构建器；也可直接用 {@link #buildPool()} /
+ * {@link #buildCachedPool()} / {@link #buildVirtualPool()} / {@link #buildScheduledPool()} /
+ * {@link #buildSingle()} / {@link #buildForkJoin()} 取池，用 {@link #buildThread}/{@link #buildVirtualThread}/
+ * {@link #startThread}/{@link #startVirtualThread} 起线程。平台线程的任务帧内通过
+ * {@link ThreadAffinityProvider} SPI 绑核（无实现时静默降级）。</p>
  *
- * <p>线程作用域走 {@link #scopeType}/{@link #scope}/{@link #openScope()}：
- * 作用域实现经 {@link ThreadScopeProvider} SPI 按运行时版本自动切换
- * （JDK25 内置实现优先，低版本回落自研实现），策略枚举 {@link ThreadStrategy}
- * 与回调 {@link ThreadFlowListener} 在作用域契约层统一。</p>
+ * <p><b>作用域</b>：{@link #scopeType(String)} / {@link #scope(String)} / {@link #openScope()} /
+ * {@link #inScope(SupplierWithScope)}，实现经 {@link ThreadScopeProvider} SPI 按运行时版本自动切换
+ * （{@code jdk25} 内置 ↔ {@code self} 自研）。</p>
  *
  * <pre>{@code
- * ThreadFlow.of("example")
- *     .executorType(ThreadExecutorType.VIRTUAL)
- *     .strategy(ThreadStrategy.ANY_SUCCESS)
- *     .addTask(() -> System.out.println("task1"))
- *     .addCallable(() -> "result")
- *     .execute();
+ * // 异步 + 回调
+ * ThreadFlow.of("batch").strategy(ThreadStrategy.MAJORITY)
+ *     .addCallable(() -> fetchA()).addCallable(() -> fetchB())
+ *     .execute()
+ *     .onNext((i, r) -> log.info("done {}", i))
+ *     .onComplete(r -> log.info("success={}", r.isSuccess()))
+ *     .await();
+ *
+ * // 同步
+ * ThreadFlowResult<Object> r = ThreadFlow.of("batch").addTask(this::work).executeSync();
  * }</pre>
  *
  * @author CH
@@ -74,7 +74,7 @@ public class ThreadFlow {
     private ThreadStrategy strategy = ThreadStrategy.ALL_SUCCESS;
 
     /**
-     * 阈值（用于 N_FAIL / N_SUCCESS）
+     * 阈值（N_FAIL / N_SUCCESS 为个数，SUCCESS_PERCENT 为百分数）
      */
     private int threshold = 1;
 
@@ -94,9 +94,9 @@ public class ThreadFlow {
     private int maxConcurrent = -1;
 
     /**
-     * 生命周期事件回调
+     * 数据汇总（beta）：把成功结果折叠为单值
      */
-    private ThreadFlowListener listener;
+    private BinaryOperator<Object> aggregate;
 
     /**
      * 是否启用 CPU 亲和，默认启用；关闭后即使配置了 CPU 编号也不绑核。
@@ -126,9 +126,19 @@ public class ThreadFlow {
     private String scopeType;
 
     /**
-     * 显式注入的任务执行器（作用域/兼容层用）；{@code null} 表示按模型自建并由作用域关闭。
+     * 显式注入的任务执行器；{@code null} 表示按模型自建并由执行器关闭。
      */
     private ExecutorService executor;
+
+    /**
+     * 流程级回调（{@code onXxx} 注册；直接字段，避免多实例监听器对象）
+     */
+    private Consumer<ThreadExecutor<?>> onStart;
+    private IntConsumer onTaskStart;
+    private BiConsumer<Integer, Object> onNext;
+    private BiConsumer<Integer, Throwable> onError;
+    private BiConsumer<Integer, Integer> onProcess;
+    private Consumer<ThreadFlowResult<Object>> onComplete;
 
     /**
      * Runnable 任务列表
@@ -158,6 +168,8 @@ public class ThreadFlow {
         return new ThreadFlow(name);
     }
 
+    // ==================== 执行参数 ====================
+
     /**
      * 设置执行器类型。
      *
@@ -170,14 +182,27 @@ public class ThreadFlow {
     }
 
     /**
-     * 注入外部任务执行器（兼容层专用，见 {@link #executor(ExecutorService)}）。
-     * 位置紧邻 executorType 便于链式阅读；重复注入以最后一次为准。
+     * 注入外部任务执行器（池化对象绑定用）：注入后执行走该池，且不归本流程关闭。
      *
      * @param executor 外部执行器，不可为 {@code null}
      * @return this
      */
     public ThreadFlow executorService(ExecutorService executor) {
         return executor(executor);
+    }
+
+    /**
+     * 注入外部任务执行器（同 {@link #executorService(ExecutorService)}）。
+     *
+     * @param executor 外部执行器，不可为 {@code null}
+     * @return this
+     */
+    public ThreadFlow executor(ExecutorService executor) {
+        if (executor == null) {
+            throw new IllegalArgumentException("执行器不能为空");
+        }
+        this.executor = executor;
+        return this;
     }
 
     /**
@@ -192,7 +217,8 @@ public class ThreadFlow {
     }
 
     /**
-     * 设置阈值（用于 N_FAIL / N_SUCCESS）。
+     * 设置阈值（{@link ThreadStrategy#N_SUCCESS}/{@link ThreadStrategy#N_FAIL} 为个数，
+     * {@link ThreadStrategy#SUCCESS_PERCENT} 为百分数 1~100）。
      *
      * @param threshold 阈值
      * @return this
@@ -203,7 +229,7 @@ public class ThreadFlow {
     }
 
     /**
-     * 设置超时时间。
+     * 设置单任务取结果超时（超时计为失败）。
      *
      * @param timeout 超时值，0 表示无限等待
      * @param unit    时间单位
@@ -216,7 +242,7 @@ public class ThreadFlow {
     }
 
     /**
-     * 设置最大并发数（>0 生效），超过该数量的任务排队等待。
+     * 设置最大并发数（&gt;0 生效），超过该数量的任务排队等待。
      *
      * @param maxConcurrent 并发上限
      * @return this
@@ -227,15 +253,112 @@ public class ThreadFlow {
     }
 
     /**
-     * 注册生命周期事件回调。
+     * 配置数据汇总（beta）：执行结束后把成功结果按给定函数逐个折叠为单值，
+     * 通过 {@link ThreadFlowResult#getSummary()} 取用。
      *
-     * @param listener 事件回调，见 {@link ThreadFlowListener}
+     * @param aggregate 折叠函数（不可为 null），如 {@code Integer::sum} 求总和
      * @return this
      */
-    public ThreadFlow listener(ThreadFlowListener listener) {
-        this.listener = listener;
+    public ThreadFlow aggregate(BinaryOperator<Object> aggregate) {
+        this.aggregate = aggregate;
         return this;
     }
+
+    // ==================== 回调（直接 onXxx） ====================
+
+    /**
+     * 整体开始回调。
+     *
+     * @param handler 回调，可为 {@code null}（取消注册）
+     * @return this
+     */
+    public ThreadFlow onStart(Consumer<ThreadExecutor<?>> handler) {
+        this.onStart = handler;
+        return this;
+    }
+
+    /**
+     * 单任务开始回调。
+     *
+     * @param handler 回调（任务下标），可为 {@code null}
+     * @return this
+     */
+    public ThreadFlow onTaskStart(IntConsumer handler) {
+        this.onTaskStart = handler;
+        return this;
+    }
+
+    /**
+     * 单任务成功回调。
+     *
+     * @param handler 回调（下标, 结果），可为 {@code null}
+     * @return this
+     */
+    public ThreadFlow onNext(BiConsumer<Integer, Object> handler) {
+        this.onNext = handler;
+        return this;
+    }
+
+    /**
+     * 单任务失败回调。
+     *
+     * @param handler 回调（下标, 异常），可为 {@code null}
+     * @return this
+     */
+    public ThreadFlow onError(BiConsumer<Integer, Throwable> handler) {
+        this.onError = handler;
+        return this;
+    }
+
+    /**
+     * 进度回调。
+     *
+     * @param handler 回调（已完成数, 总数），可为 {@code null}
+     * @return this
+     */
+    public ThreadFlow onProcess(BiConsumer<Integer, Integer> handler) {
+        this.onProcess = handler;
+        return this;
+    }
+
+    /**
+     * 整体完成回调（同步与异步路径都会触发）。
+     *
+     * @param handler 回调，可为 {@code null}
+     * @return this
+     */
+    public ThreadFlow onComplete(Consumer<ThreadFlowResult<Object>> handler) {
+        this.onComplete = handler;
+        return this;
+    }
+
+    /**
+     * 注册生命周期事件回调（兼容层：内部转为等价的 {@code onXxx}）。
+     *
+     * @param listener 回调对象，{@code null} 表示清空
+     * @return this
+     */
+    @Deprecated
+    public ThreadFlow listener(ThreadFlowListener listener) {
+        if (listener == null) {
+            this.onStart = null;
+            this.onTaskStart = null;
+            this.onNext = null;
+            this.onError = null;
+            this.onProcess = null;
+            this.onComplete = null;
+            return this;
+        }
+        this.onStart = listener::onStart;
+        this.onTaskStart = listener::onTaskStart;
+        this.onNext = listener::onNext;
+        this.onError = listener::onError;
+        this.onProcess = listener::onProcess;
+        this.onComplete = listener::onComplete;
+        return this;
+    }
+
+    // ==================== 任务 ====================
 
     /**
      * 添加无返回值的任务。
@@ -258,6 +381,8 @@ public class ThreadFlow {
         callableTasks.add((Callable<Object>) task);
         return this;
     }
+
+    // ==================== 亲和 / 线程配置 ====================
 
     /**
      * 设置是否启用 CPU 亲和，默认启用。关闭后即使配置了 CPU 编号也不绑核（降级路径）。
@@ -380,10 +505,6 @@ public class ThreadFlow {
     /**
      * 按当前链式配置创建线程工厂（平台线程）。
      *
-     * <p>工厂创建的线程在启动前不做处理，绑核通过包装任务实现：
-     * 绑核在任务帧内执行（见 {@link #affinityBind()}），线程本身不预绑，
-     * 这样线程池复用 / 切换任务时绑核状态始终随任务走，不会污染下一个任务。</p>
-     *
      * @return 平台线程工厂
      */
     ThreadFactory threadFactory() {
@@ -392,9 +513,6 @@ public class ThreadFlow {
 
     /**
      * 绑核钩子：任务开始时调用。在当前线程绑定 {@link #resolvedCpus()} 命中的集合。
-     *
-     * <p>SPI 无实现 / 不可用 / 绑核失败时静默降级（任务照常执行），返回 {@code false}；
-     * 成功返回 {@code true}，任务结束时应配对调用 {@link #affinityUnbind()}。</p>
      *
      * @return 是否已真正绑核
      */
@@ -450,12 +568,19 @@ public class ThreadFlow {
         }
     }
 
+    // ==================== 池化构建器 ====================
+
     /**
-     * 按当前链式配置创建平台线程池（核心 = 最大 = {@link #resolvedPoolSize()}，
-     * 无界队列，绑核在任务帧内按 {@link #affinityBind()} 执行）。
+     * 进入池化构建器：链式配置类型/线程数/队列/回收/守护/亲和/策略/超时/汇总后 {@code build()}。
      *
-     * <p>仅当执行器类型为 {@link ThreadExecutorType#PLATFORM} 时任务真正走该池；
-     * 本方法独立于 {@link #execute()}，可直接取池提交自有任务。</p>
+     * @return 池化构建器
+     */
+    public ThreadPoolBuilder pool() {
+        return new ThreadPoolBuilder(name);
+    }
+
+    /**
+     * 按当前链式配置创建平台线程池（核心 = 最大 = {@link #resolvedPoolSize()}，无界队列）。
      *
      * @return 平台线程池（调用方负责关闭）
      */
@@ -477,7 +602,6 @@ public class ThreadFlow {
 
     /**
      * 按当前链式配置创建缓存线程池（核心 0，最大无界，60s 空闲回收，同步队列）。
-     * 绑核在任务帧内按 {@link #affinityBind()} 执行，与 {@link #buildPool()} 同口径。
      *
      * @return 缓存线程池（调用方负责关闭）
      */
@@ -488,8 +612,6 @@ public class ThreadFlow {
 
     /**
      * 按当前链式配置创建虚拟线程池（每任务一虚拟线程，本模型不绑核）。
-     *
-     * <p>亲和配置在本池上不生效（虚拟线程无固定载体），{@link #cpus(int...)} 仅记录不缚绑。</p>
      *
      * @return 虚拟线程执行器（调用方负责关闭）
      */
@@ -519,9 +641,6 @@ public class ThreadFlow {
     /**
      * 按当前链式配置创建平台线程（未启动）。
      *
-     * <p>虚拟线程执行器下本方法仍创建平台线程（绑核需要真实载体线程）；
-     * 亲和绑核在线程运行任务帧内完成，见 {@link AbstractThreadExecutor}。</p>
-     *
      * @param task 任务
      * @return 未启动的线程
      */
@@ -549,7 +668,7 @@ public class ThreadFlow {
     }
 
     /**
-     * 按当前链式配置创建并启动平台线程（建后即 {@code start()}）。
+     * 按当前链式配置创建并启动平台线程。
      *
      * @param task 任务
      * @return 已启动的线程
@@ -561,7 +680,7 @@ public class ThreadFlow {
     }
 
     /**
-     * 按当前链式配置创建并启动虚拟线程（建后即启动）。
+     * 按当前链式配置创建并启动虚拟线程。
      *
      * @param task 任务
      * @return 已启动的虚拟线程
@@ -570,11 +689,10 @@ public class ThreadFlow {
         return Thread.ofVirtual().name(name).start(task);
     }
 
+    // ==================== 作用域 ====================
+
     /**
      * 指定线程作用域实现别名（显式指定时优先，如 {@code "jdk25"} / {@code "self"}）。
-     *
-     * <p>未调用本方法时按 {@link ThreadScopeProvider} SPI 自动切换：
-     * 首个 {@link ThreadScopeProvider#available()} 为真的实现（JDK25 为高优先级）。</p>
      *
      * @param scopeType 作用域实现别名，不可为 {@code null}
      * @return this
@@ -588,11 +706,10 @@ public class ThreadFlow {
     }
 
     /**
-     * 按别名打开线程作用域（{@link #scopeType(String)} 的显式入口，等价于
-     * {@code scopeType(alias).openScope()}）。
+     * 按别名打开线程作用域（{@code scopeType(alias).openScope()} 的简写）。
      *
-     * @param alias 作用域实现别名，如 {@code "jdk25"} / {@code "self"}
-     * @return 已打开的作用域（调用方负责 {@code close()}）
+     * @param alias 作用域实现别名
+     * @return 已打开的作用域
      */
     public ThreadScope scope(String alias) {
         return scopeType(alias).openScope();
@@ -601,45 +718,23 @@ public class ThreadFlow {
     /**
      * 按当前链式配置打开线程作用域。
      *
-     * <p>实现选择：显式 {@link #scopeType(String)} 优先，否则经
-     * {@link ThreadScopeProvider} SPI 取首个可用实现（按版本自动切换：
-     * JDK25 内置 ↔ 自研）。策略用 {@link #strategy}/{@link #threshold}，
-     * 回调用 {@link #listener}，线程模型用 {@link #executorType}（PLATFROM 走
-     * 平台池并绑核，其余走虚拟线程池）；作用域内亲和仅在平台模型生效。</p>
-     *
      * @return 已打开的作用域（调用方负责 {@code close()}）
      */
-    /**
-     * 注入外部任务执行器（兼容层用）：作用域不再自建池，外部池不归作用域关闭。
-     *
-     * @param executor 外部执行器，不可为 {@code null}
-     * @return this
-     */
-    public ThreadFlow executor(ExecutorService executor) {
-        if (executor == null) {
-            throw new IllegalArgumentException("执行器不能为空");
-        }
-        this.executor = executor;
-        return this;
-    }
-
     public ThreadScope openScope() {
         ThreadScopeProvider provider = resolveScopeProvider();
         ExecutorService effectiveExecutor = executor;
         if (effectiveExecutor == null && executorType == ThreadExecutorType.PLATFORM) {
-            // 平台作用域：自建绑核池并注入（作用域 close 时一并关闭）
             effectiveExecutor = buildPool();
         }
         ThreadFactory factory = executorType == ThreadExecutorType.PLATFORM || effectiveExecutor != null
                 ? null : threadFactory();
-        return provider.open(name, effectiveExecutor, factory, strategy, threshold, listener);
+        return provider.open(name, effectiveExecutor, factory, strategy, threshold, listenerAdapter());
     }
 
     /**
      * 解析生效的作用域提供者：显式别名优先，否则按优先级取首个可用实现。
      *
      * @return 作用域提供者
-     * @throws IllegalStateException 显式别名未注册或无可用实现
      */
     private ThreadScopeProvider resolveScopeProvider() {
         ServiceProvider<ThreadScopeProvider> serviceProvider = ServiceProvider.of(ThreadScopeProvider.class);
@@ -664,7 +759,6 @@ public class ThreadFlow {
                 // 判活失败按不可用处理，继续找下一个
             }
         }
-        // 首个不可用时枚举全部取首个可用（低版本回落 self）
         for (ThreadScopeProvider candidate : serviceProvider.collect()) {
             try {
                 if (candidate.available()) {
@@ -679,9 +773,9 @@ public class ThreadFlow {
     }
 
     /**
-     * 按当前链式配置创建自定义作用域并执行给定体（try-with-resources 收口的语法糖）。
+     * 按当前链式配置创建自定义作用域并执行给定体。
      *
-     * @param body 作用域体（在作用域内 fork 并自行 join）
+     * @param body 作用域体
      * @param <T>  返回值类型
      * @return 作用域体返回值
      * @throws Exception 作用域体异常
@@ -693,7 +787,7 @@ public class ThreadFlow {
     }
 
     /**
-     * 作用域体接口（{@link #inScope(SupplierWithScope)} 入参）。
+     * 作用域体接口。
      */
     @FunctionalInterface
     public interface SupplierWithScope<T> {
@@ -708,56 +802,213 @@ public class ThreadFlow {
         T apply(ThreadScope scope) throws Exception;
     }
 
+    // ==================== 执行 ====================
+
     /**
-     * 执行所有任务并返回聚合结果。
+     * 异步执行（默认入口）：立即返回句柄，业务在句柄上注册 {@code onXxx} 或用 {@code await()} 收口。
      *
-     * @return 执行结果 {@link ThreadFlowResult}
+     * @return 异步执行句柄
+     */
+    public ThreadFlowTask execute() {
+        ThreadFlowTask task = new ThreadFlowTask(name);
+        ThreadFlowListener flowListener = listenerAdapter();
+        ThreadFlowListener taskListener = task.asListener();
+        ThreadFlowListener composite = listener(flowListener, taskListener);
+        task.start(() -> executeInternal(composite));
+        return task;
+    }
+
+    /**
+     * 同步执行：阻塞到全部任务按策略收口，直接返回聚合结果。
+     *
+     * @return 聚合结果
      * @throws Exception 执行异常
      */
-    public ThreadFlowResult<Object> execute() throws Exception {
-        AbstractThreadExecutor executor = createExecutor();
+    public ThreadFlowResult<Object> executeSync() throws Exception {
+        return executeInternal(listenerAdapter());
+    }
+
+    /**
+     * 用给定监听器执行一遍同步逻辑（异步路径复用同一实现）。
+     *
+     * @param listener 监听器，可为 {@code null}
+     * @return 聚合结果
+     * @throws Exception 执行异常
+     */
+    private ThreadFlowResult<Object> executeInternal(ThreadFlowListener listener) throws Exception {
+        AbstractThreadExecutor executorImpl = createExecutor();
         try {
             if (listener != null) {
-                executor.listener(listener);
+                executorImpl.listener(listener);
             }
             for (Runnable r : runnableTasks) {
-                executor.addTask(r);
+                executorImpl.addTask(r);
             }
             for (Callable<Object> c : callableTasks) {
-                executor.addCallable(c);
+                executorImpl.addCallable(c);
             }
-            return executor.execute();
+            return withSummary(executorImpl.execute());
         } finally {
-            executor.close();
+            executorImpl.close();
         }
     }
 
     /**
-     * 根据 executorType 创建对应的执行器。
+     * 数据汇总（beta）：把成功结果按 {@link #aggregate} 折叠进结果。
+     *
+     * @param result 原始结果
+     * @return 带 summary 的结果（未配置汇总或结果为空时原样返回）
+     */
+    private ThreadFlowResult<Object> withSummary(ThreadFlowResult<Object> result) {
+        BinaryOperator<Object> folder = aggregate;
+        if (folder == null || result.getResults().isEmpty()) {
+            return result;
+        }
+        Object acc = null;
+        for (Object value : result.getResults()) {
+            acc = acc == null ? value : folder.apply(acc, value);
+        }
+        return new ThreadFlowResult<>(result.isSuccess(), result.getResults(), result.getErrors(),
+                result.getTotalCount(), result.getSuccessCount(), result.getFailCount(),
+                result.getCostMillis(), result.getStrategy(), acc);
+    }
+
+    /**
+     * 把流程级 {@code onXxx} 组装成执行器可用的监听器。
+     *
+     * @return 监听器；未注册任何回调时返回 {@code null}
+     */
+    private ThreadFlowListener listenerAdapter() {
+        if (onStart == null && onTaskStart == null && onNext == null
+                && onError == null && onProcess == null && onComplete == null) {
+            return null;
+        }
+        return new ThreadFlowListener() {
+            @Override
+            public void onStart(ThreadExecutor<?> executorImpl) {
+                safe(onStart == null ? null : () -> onStart.accept(executorImpl));
+            }
+
+            @Override
+            public void onTaskStart(int index) {
+                safe(onTaskStart == null ? null : () -> onTaskStart.accept(index));
+            }
+
+            @Override
+            public void onNext(int index, Object result) {
+                safe(onNext == null ? null : () -> onNext.accept(index, result));
+            }
+
+            @Override
+            public void onError(int index, Throwable error) {
+                safe(onError == null ? null : () -> onError.accept(index, error));
+            }
+
+            @Override
+            public void onProcess(int completed, int total) {
+                safe(onProcess == null ? null : () -> onProcess.accept(completed, total));
+            }
+
+            @Override
+            public void onComplete(ThreadFlowResult<?> result) {
+                if (onComplete != null && result instanceof ThreadFlowResult<Object> typed) {
+                    safe(() -> onComplete.accept(typed));
+                }
+            }
+        };
+    }
+
+    /**
+     * 组合两个监听器（流程级先、句柄级后）。
+     */
+    private ThreadFlowListener listener(ThreadFlowListener first, ThreadFlowListener second) {
+        if (first == null) {
+            return second;
+        }
+        if (second == null) {
+            return first;
+        }
+        return new ThreadFlowListener() {
+            @Override
+            public void onStart(ThreadExecutor<?> executorImpl) {
+                first.onStart(executorImpl);
+                second.onStart(executorImpl);
+            }
+
+            @Override
+            public void onTaskStart(int index) {
+                first.onTaskStart(index);
+                second.onTaskStart(index);
+            }
+
+            @Override
+            public void onNext(int index, Object result) {
+                first.onNext(index, result);
+                second.onNext(index, result);
+            }
+
+            @Override
+            public void onError(int index, Throwable error) {
+                first.onError(index, error);
+                second.onError(index, error);
+            }
+
+            @Override
+            public void onProcess(int completed, int total) {
+                first.onProcess(completed, total);
+                second.onProcess(completed, total);
+            }
+
+            @Override
+            public void onComplete(ThreadFlowResult<?> result) {
+                first.onComplete(result);
+                second.onComplete(result);
+            }
+        };
+    }
+
+    /**
+     * 回调异常不影响执行。
+     */
+    private void safe(Runnable action) {
+        if (action == null) {
+            return;
+        }
+        try {
+            action.run();
+        } catch (Throwable ignored) {
+            // 回调异常吞掉，业务结论以 ThreadFlowResult 为准
+        }
+    }
+
+    /**
+     * 根据 executorType / 注入执行器创建对应的执行器。
      *
      * @return 执行器实例
      */
     private AbstractThreadExecutor createExecutor() {
+        // 注入的外部执行器优先：绑定池化对象时，任务必须跑在该池上
+        if (executor != null) {
+            return new PlatformThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent,
+                    executor, affinityHook(), false);
+        }
         return switch (executorType) {
             case PLATFORM -> {
                 int size = resolvedPoolSize();
                 yield new PlatformThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent,
                         new ThreadPoolExecutor(size, size, 0L, TimeUnit.MILLISECONDS,
                                 new LinkedBlockingQueue<>(), threadFactory()),
-                        affinityHook());
+                        affinityHook(), true);
             }
             case VIRTUAL -> new VirtualThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent);
             case REACTIVE -> new ReactiveThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent);
             case SYNC -> new SyncThreadExecutor(strategy, threshold, timeout, timeUnit);
-            default -> {
-                // 兜底：未知执行器类型无法创建实例，直接失败并说明原因
-                throw new IllegalStateException("未预期的取值: " + executorType);
-            }
+            default -> throw new IllegalStateException("未预期的取值: " + executorType);
         };
     }
 
     /**
-     * 构建绑核钩子（任务帧内调用），仅平台执行器使用。
+     * 构建绑核钩子（任务帧内调用）。
      *
      * @return 钩子实例
      */

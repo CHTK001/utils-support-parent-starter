@@ -1,31 +1,34 @@
-模块：utils-support-pay-unionpay-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-unionpay-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：utils-support-pay-unionpay-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-unionpay-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 
-- 一句话定位：银联支付 IJPay 实现（统一订单、查单、退款），只依赖支付 SPI 契约。
-- 依赖方向：上游（`utils-support-pay-starter`、IJPay-UnionPay 3.0.0）／下游（spring-api-support-common-payment-starter 经桥接消费）
-- 边界：归本模块——银联渠道执行；不归——订单编排与台账（spring 支付业务）
-- 装配入口：无 Spring 装配；经索引（unionpay/union）+ `@Spi({"unionpay","union"})` 注册
-- 协作契约（与相邻模块）：配置由桥接解密搬运
+- 一句话定位：银联支付 IJPay 实现，覆盖统一下单、查单、关单、退款与退款查询（网关 XML 报文）。
+- 依赖方向：上游（本模块依赖）`utils-support-pay-starter`、`IJPay-UnionPay`；下游为 spring 支付模块（仅经契约）。
+- 边界：归本模块的是银联网关协议实现（service 代码、签名参数、XML 解析）；不归属的是商户台账与订单编排（spring）。
+- 装配入口：`META-INF/extensions/com.chua.payment.spi.PaymentChannel`（`unionpay=` / `union=`）。
+- 协作契约（与相邻模块）：`PaymentChannelConfig`（merchantNo/apiKey/extConfig.serverUrl）→ `PaymentResult`。
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 渠道发现 | 支持 | 探针 `get(unionpay)` 命中；空子类型 `supports` 为 false 属子类型敏感语义 |
-| 真实下单/退款 | 未实测 | 缺生产凭据，不标支持 |
+| 统一下单（NATIVE/JSAPI/APP/H5） | 支持 | `pay` 按子类型映射 `ServiceEnum`（NATIVE / WEI_XIN_JS_PAY / WEI_XIN_APP_PAY / UNION_JS_PAY），调 `UnionPayApi#execution(gateway, params)`；探针 `UNIONPAY/NATIVE = true impl=UnionPayPaymentChannel` |
+| service 代码映射（禁止拿枚举名当网关值） | 支持 | `serviceCode(ServiceEnum)` 显式映射 16 个 `unified.trade.*` / `pay.*` 字符串（IJPay 只暴露 `toString`=枚举名） |
+| 查单 / 关单 | 支持 | `query` 用 `QUERY` 服务、`close` 用 `CLOSE` 服务 |
+| 退款 / 退款查询 | 支持 | `refund`（`RefundModel` + `REFUND` 服务）、`queryRefund`（`REFUND_QUERY` 服务） |
+| 网关地址覆盖 | 支持 | `extConfig.serverUrl` 优先，缺省 `https://gateway.95516.com/gateway/api/payTrans.do` |
+| 对账单下载 | 不支持 | 设计排除：本模块不实现 BILL_* 服务；对账归 spring `ReconciliationServiceImpl` 自行下载解析 |
+| 真实资金闭环 | 未实测 | 缺银联商户号与 API 密钥，属凭据前置 |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| com.chua.payment.spi.PaymentChannel | unionpay/union | com.chua.pay.unionpay.support.UnionPayPaymentChannel | utils-support-pay-unionpay-starter | 支持 | 索引登记 unionpay/union；真探针命中 |
+| `com.chua.payment.spi.PaymentChannel` | `unionpay` / `union` | `com.chua.pay.unionpay.support.UnionPayPaymentChannel` | utils-support-pay-unionpay-starter | 支持 | 索引 + 探针 `EXTENSIONS` 含 `UNIONPAY`/`UNION`，`UNIONPAY/NATIVE = true`，`IMPL_OK` |
 
 ## 4. 任务：已完成
 
-- ~~README 建设：子类型到网关服务代码映射与凭据项~~（2026-12-15，证据：README.md 与 `UnionPayPaymentChannel` 源码逐项核对；编码 BOM=0/FFFD=0）
-
-- ~~MODULE.md 建架并回填~~（2026-12-15，证据：compile+install EXIT=0；门户探针命中）
+- ~~银联 SPI 实现（含 service 代码映射修正）~~（2026-12-15，证据：`mvn -o install` SUCCESS；探针 16/16、`IMPL_LOADED=7/7`）
 
 ## 5. 任务：进行中
 
@@ -33,11 +36,11 @@
 
 ## 6. 任务：未完成
 
-- 真实资金小额验证（原因：缺生产凭据；前置：商户凭据到位）
+- 真实下单/退款未验收：前置条件为银联商户凭据；对账服务（BILL_*）如需接入要单独补实现，当前不支持。
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：`UnionPayPaymentChannel`
-- 当前有效口径：IJPay 3.0.0 单源于 pay-parent 根 POM；执行在 utils、编排在 spring
-- 易踩坑：
-- 最近一次大任务结论：2026-12-15 支付 SPI 归 utils 复核（证据见 utils-support-pay-starter §7）
+- 关键类/入口：`UnionPayPaymentChannel`（`toParams` 反射把模型 getter 摊平成网关参数）。
+- 当前有效口径：`ServiceEnum.toString()` 返回枚举名，**不是**网关 service 值，必须走 `serviceCode(...)` 映射表；签名类型固定 MD5，版本 2.0，charset UTF-8。
+- 易踩坑：`UnionPayApi` 只有 `execution(url, params)` 与 `buildAuthUrl`，没有便捷下单方法；网关地址必须显式给 `payTrans.do`，否则会打到错误端点。
+- 最近一次大任务结论：新增模块，编译与 SPI 目录通过；资金链路待凭据。

@@ -196,7 +196,7 @@ while (page.hasNext()) {
 
 ## SPI 扩展点
 
-注册文件位于 `src/main/resources/META-INF/extensions/`，共 11 个：
+注册文件位于 `src/main/resources/META-INF/extensions/`，共 12 个：
 
 | 接口全名（注册文件名） | 本模块注册项 |
 |---|---|
@@ -211,6 +211,7 @@ while (page.hasNext()) {
 | `com.chua.common.support.lang.document.DocumentTemplate` | `default=DefaultDocumentTemplate`、`swagger=SwaggerDocumentTemplate`、`aurora=AuroraDocumentTemplate`、`stripe=StripeDocumentTemplate`、`screw=ScrewDocumentTemplate` |
 | `com.chua.common.support.lang.document.DocumentParser` | `database=DatabaseDocumentParser`、`swagger=SwaggerOpenApiParser`、`openapi=SwaggerOpenApiParser` |
 | `com.chua.common.support.lang.datasource.flyway.ScriptConverter` | `derby=DerbyScriptConverter`、`hive=HiveScriptConverter` |
+| `com.chua.datasource.support.csv.JdbcCsvLoader` | `mysql=MysqlCsvLoader`（`LOAD DATA LOCAL INFILE`，自动补 `allowLoadLocalInfile=true`）、`postgresql=PostgresqlCsvLoader`（`COPY ... FROM STDIN`，pgjdbc 类型按类名反射，不携带驱动）；入参 `JdbcCsvTarget(url, username, password, driverClassName)`，`load(...)` 返回实际写入行数 |
 
 **接口在本模块、实现由外部按方言协议注册**的能力点：`meta.MetaData`（`JdbcEngine.meta()` 按 `Dialect.protocol()` 查找，回退 `JdbcMetaData`）；`user.UserManager` / `index.IndexManager` / `permission.PermissionManager`（`JdbcEngine.user()/index()/permission()` 经 `resolveManager` 按协议解析，实现为 `DataSourceAware` 时注入 `DataSource`，无实现返回 null）；`process.ProcessManager` / `slowquery.SlowQueryManager`（本模块仅定义接口，引擎内未提供调用入口，由外部按协议注册后自行按 `ServiceProvider` 取用）。接口示例（`UserManager`）：`listUsers()`、`createUser(name).withPassword(pwd).withHost(host).execute()`、`alterUser(name).withGrant(priv, db).withRevoke(priv, db).execute()`、`dropUser(name)`。
 

@@ -1,6 +1,6 @@
 # utils-support-datasource-starter
 
-模块：utils-support-datasource-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-core-parent/utils-support-datasource-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-datasource-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-core-parent/utils-support-datasource-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 
@@ -36,6 +36,8 @@
 
 ## 3. SPI 支持矩阵
 
+> CDC 的逐协议实测、能力边界与未实测清单见能力矩阵：`D:\ch\验收报告\07-平台能力\Engine CDC能力矩阵\Engine CDC能力矩阵.md`
+
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
 | `com.chua.common.support.lang.datasource.engine.Engine` | memory | `InMemoryEngine` | 本模块 | 支持 | `META-INF/extensions/...Engine` 索引；`EngineTest#createResolvesLocalEngines` |
@@ -44,6 +46,8 @@
 | `com.chua.common.support.lang.datasource.engine.cdc.CdcEngine` | mysql/postgresql/sqlserver | `DebeziumCdcEngine` | utils-support-debezium-starter | 支持 | debezium-starter 索引三行；探针查变量 + 订阅复用 `DebeziumPassiveCollector` 归一化；**MariaDB 11 binlog 真实订阅 PASS**（`CDC_LIVE_PASS`）与 **PostgreSQL 16 真实订阅 PASS**（`PG_CDC_LIVE_PASS`，2026-12-15）；SQL Server / Oracle 真实订阅未实测 |
 | 同上 | redis | `RedisCdcEngine` | utils-support-redis-starter | 支持 | redis-starter 索引；键空间通知探针 + psubscribe 订阅 |
 | 同上 | valkey | `ValkeyCdcEngine` | utils-support-valkey-starter | 支持 | valkey-starter 索引；整类复用 RedisCdcEngine |
+| `com.chua.datasource.support.csv.JdbcCsvLoader` | mysql | `MysqlCsvLoader` | 本模块 | 支持 | 索引 `META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader`；`JdbcCsvLoaderTest` 4/4（方言可枚举、按名取用、跨方言互斥、未注册方言返回 null）；真实 `LOAD DATA LOCAL INFILE` 落库未实测 |
+| 同上 | postgresql | `PostgresqlCsvLoader` | 本模块 | 支持 | 同上索引；pgjdbc 类型按类名反射（不携带驱动）；真实 `COPY ... FROM STDIN` 落库未实测 |
 
 ## 4. 任务：已完成
 
@@ -78,14 +82,15 @@
 - ~~CDC 三家真实订阅同版复跑~~（2026-12-16，证据：修完 `database.include.list` 与 `CdcEvent` 两处缺陷后，在同一份 `target/classes` 上重跑三家——MariaDB 11（200.200 Docker 3309，`--log-bin/--binlog-format=ROW/--binlog-row-image=FULL`）`CDC_LIVE_PASS`（`EVENTS=5`，含 INSERT/UPDATE/DELETE，`events=5 failures=0`）；Redis 7（6382，`notify-keyspace-events=KEA`）`REDIS_CDC_LIVE_PASS`（`EVENTS=2`，INSERT/DELETE）；PostgreSQL 16（5434）`PG_CDC_LIVE_PASS`（`EVENTS=3`，INSERT/UPDATE/DELETE）；两个容器验后已删，回读只剩他会话的 `charming_lamport`/`datalake-mysql`）
 - ~~PostgreSQL CDC 订阅复验（含历史零事件翻案）~~（2026-12-15，结论：**通过**；`PG_CDC_LIVE_PASS`，INSERT/UPDATE/DELETE 三事件全到、`events=3 failures=0`，探针 `temp/cdc-live/PgCdcLiveProbe.java`，容器验后已删）。**根因订正（以实测为准）**：零事件的真凶是 `DebeziumCdcEngine` 给 PG 下发了 `database.include.list` —— pgoutput 解码 RELATION 时构造的 `TableId` 其 catalog 为 null，而库白名单过滤器按 catalog 判定，`PostgresSchema.isFilteredOut` 于是把所有表判为「已过滤」并跳过 `applySchemaChangesForTable`，变更在进入 handler 前被丢弃（表象只有 `Relation '<oid>' is unknown, cannot resolve to table`）。对照证据：同一容器、同发布 `pg_recvlogical` 能收到 204 字节 Relation+元组；仅删掉 `database.include.list` 后首条插入 600ms 内到达。第二处真缺陷：`CdcEvent` 用 `Map.copyOf` 拷贝 before/after，遇 null 列值（DELETE 的非键列）抛 NPE 让回调失败，已改为保留 null 的不可变拷贝。`table.include.list` 三段式不匹配是另一条独立约束（已改为 `schema.table`），与零事件无因果关系。另 `snapshot.mode=no_data` 从最新 LSN 起流，探针须持续写入以免把时序误判成零事件。**2026-12-16 重验**：新起临时 PG 16（5434）后 `PgEngineProbe`（订阅后每 2s 持续写入，避开起流时序）收到 3 条 INSERT、位点推进 `{"lsn_proc":27341384,...}`、`PG_ENGINE_PASS`；`table.include.list` 现为裸名 + `public.<表>` 两段式。临时容器验后已删）
 
+- ~~CSV 直灌 SPI 下沉到本模块~~（2026-12-16，证据：`JdbcCsvLoader` / `JdbcCsvTarget` / `MysqlCsvLoader` / `PostgresqlCsvLoader` 及索引迁入 `com.chua.datasource.support.csv`，datapool 侧旧包与索引已删除、只保留 `DatasourceJdbcInfo → JdbcCsvTarget` 转换；`mvn -o -q clean install -pl utils-support-datasource-starter -DskipTests` EXIT=0，`JdbcCsvLoaderTest` 4/4（可枚举、按名取用、跨方言互斥、未注册方言 null），发布 jar 实测 `EXTENSIONS=[MYSQL, POSTGRESQL]`、`getExtension("oracle")=null`；`spring-support-datapool-starter` `mvn -o -q compile` EXIT=0；7 个文件 BOM=0/NOT_UTF8=0/FFFD=0。真实 LOAD/COPY 落库未实测，见 §6）
+
 ## 5. 任务：进行中
-
-
 
 - MySQL 官方例子全 Engine 实测（管理台复验，2026-12-14 开始；范围：8082/8848 管理台对 employees 示例库的复验；本地基类探针 44/44 与子类实测已落，管理台复验仍未实测）
 
 ## 6. 任务：未完成
 
+- CSV 直灌（`LOAD DATA LOCAL INFILE` / `COPY ... FROM STDIN`）真实落库回归（原因：需可用的 MySQL/PostgreSQL 目标，本轮不允许私自起容器/进程；前置：目标库可用后经 `spring-support-datapool-starter` 的 `/ms/monitor/bulkimport` 真实调用，断言写入行数与目标表行数）
 - 功能矩阵与 SPI 矩阵待随全仓引擎电池复跑逐行更新依据（原因：`src/acceptance/harness` 历史探针本次未复跑；前置：各数据库 starter 编译与外部服务可用性）
 - ShardingSphere 复合分库分表（MOD/INTERVAL 多库）运行时验收待 spring 层模块覆盖（原因：归 `spring-support-datasource-starter` 运行时管理，非本模块契约）
 

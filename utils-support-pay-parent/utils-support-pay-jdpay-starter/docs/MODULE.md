@@ -1,31 +1,33 @@
-模块：utils-support-pay-jdpay-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-jdpay-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：utils-support-pay-jdpay-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-jdpay-starter｜构建：pom.xml｜最后更新：2026-12-16
 
 ## 1. 模块说明
 
-- 一句话定位：京东支付 IJPay 实现（下单、查单、退款），只依赖支付 SPI 契约。
-- 依赖方向：上游（`utils-support-pay-starter`、IJPay-JDPay 3.0.0）／下游（spring-api-support-common-payment-starter 经桥接消费）
-- 边界：归本模块——京东渠道执行；不归——订单编排与台账（spring 支付业务）
-- 装配入口：无 Spring 装配；经索引（jd/jdpay）+ `@Spi({"jd","jdpay"})` 注册
-- 协作契约（与相邻模块）：配置由桥接解密搬运
+- 一句话定位：京东支付 IJPay 实现，覆盖下单（PC/H5/APP）、查单、撤销与退款。
+- 依赖方向：上游（本模块依赖）`utils-support-pay-starter`、`IJPay-JDPay`；下游为 spring 支付模块（仅经契约）。
+- 边界：归本模块的是京东网关 JSON 协议与签名参数组装；不归属的是订单编排与状态机（spring）。
+- 装配入口：`META-INF/extensions/com.chua.payment.spi.PaymentChannel`（`jd=` / `jdpay=`）。
+- 协作契约（与相邻模块）：`PaymentChannelConfig`（appId/merchantNo/privateKey/publicKey/apiKey(DES)/extConfig.domain）→ `PaymentResult`。
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 渠道发现 | 支持 | 探针 `get(jd)` 命中 |
-| 真实下单/退款 | 未实测 | 缺生产凭据，不标支持 |
+| 下单（PC/H5/APP，按子类型映射 tradeType） | 支持 | `pay` 用 `UniOrderModel.builder()` + `JdPayApi#uniOrder(json)`；探针 `JDPAY/WEB = true impl=JdPayPaymentChannel` |
+| 查单 | 支持 | `query` 用 `QueryOrderModel` + `JdPayApi#queryOrder` |
+| 撤销（关单语义） | 支持 | `close` 用 `JdPayApi#revoke`（京东无独立关单，撤销即关单） |
+| 退款 | 支持 | `refund` 用 `RefundModel` + `JdPayApi#refund` |
+| 退款查询 | 降级 | `queryRefund` 复用 `query` 的订单状态，不是独立退款查询接口（京东 IJPay 无 refundQuery） |
+| 真实资金闭环 | 未实测 | 缺京东商户号、RSA 密钥对与 DES 密钥，属凭据前置 |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| com.chua.payment.spi.PaymentChannel | jd/jdpay | com.chua.pay.jdpay.support.JdPayPaymentChannel | utils-support-pay-jdpay-starter | 支持 | 索引登记 jd/jdpay；真探针命中 |
+| `com.chua.payment.spi.PaymentChannel` | `jd` / `jdpay` | `com.chua.pay.jdpay.support.JdPayPaymentChannel` | utils-support-pay-jdpay-starter | 支持 | 索引 + 探针 `EXTENSIONS` 含 `JD`/`JDPAY`，`JDPAY/WEB = true`，`IMPL_OK` |
 
 ## 4. 任务：已完成
 
-- ~~README 建设：元金额口径、RSA/DES 凭据与 queryRefund 近似实现说明~~（2026-12-15，证据：README.md 与 `JdPayPaymentChannel` 源码逐项核对；编码 BOM=0/FFFD=0）
-
-- ~~MODULE.md 建架并回填~~（2026-12-15，证据：compile+install EXIT=0；门户探针命中）
+- ~~京东支付 SPI 实现~~（2026-12-15，证据：`mvn -o install` SUCCESS；探针 16/16、`IMPL_LOADED=7/7`）
 
 ## 5. 任务：进行中
 
@@ -33,11 +35,12 @@
 
 ## 6. 任务：未完成
 
-- 真实资金小额验证（原因：缺生产凭据；前置：商户凭据到位）
+- 独立退款查询：京东 IJPay 3.0.0 只提供 `queryOrder/refund/revoke`，无退款查询端点，当前按降级方式复用查单；如需精确退款状态需上游补接口。
+- 真实资金链路未验收（凭据前置）。
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：`JdPayPaymentChannel`
-- 当前有效口径：IJPay 3.0.0 单源于 pay-parent 根 POM；执行在 utils、编排在 spring
-- 易踩坑：
-- 最近一次大任务结论：2026-12-15 支付 SPI 归 utils 复核（证据见 utils-support-pay-starter §7）
+- 关键类/入口：`JdPayPaymentChannel`（`toJson` 反射把模型 getter 拼成扁平 JSON）。
+- 当前有效口径：`JdPayApi` 的全部方法是 `doPost` + 静态 URL 常量（`UNI_ORDER_URL`/`QUERY_ORDER_URL`/`REFUND_URL`/`REVOKE_URL`），只有 `uniOrder/queryOrder/refund/revoke` 是便捷入口。
+- 易踩坑：`RefundModel` 的订单号字段是 `oTradeNum`（原单）+ `tradeNum`（退款单），两者别写反；金额按元字符串。
+- 最近一次大任务结论：新增模块，编译与 SPI 目录通过；退款查询为降级实现。
