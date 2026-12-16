@@ -36,6 +36,8 @@
 | CDC 位点闭环与 TRUNCATE（五处缺陷） | 支持 | 2026-12-16 `CDC_RESUME_PASS`（MariaDB 与 PG 各一次：停采期间写入的事件补发、恢复后事件到达）与 `CDC_TRUNCATE_PASS`（collector 层）。修掉五处：① 偏移键必须是 `[连接器名, 分区]` 复合键（只写裸分区键恒 `hit=0`→从当前位置起流，停采事件全丢）；② MySQL `file/pos` 值必须是字符串；③ PG `lsn` 必须是数字（`Loader` 用 `(Number)` 强转，字符串 `ClassCastException`）；④ MySQL schema history 必须按 `topic.prefix` 持久化（临时文件时带位点重启报 `The db history topic is missing`）；⑤ `t→TRUNCATE` op 映射（需 `skipped.operations=none`，默认 `t` 跳过、空串配置无效） |
 | CSV 分段分批导入（全量同步「文件导入」通道底层） | 支持 | `JdbcCsvSpooler`（每 `rowsPerFile` 行落一段、立即 `JdbcCsvLoader` 导入、成功删段、失败留段可 `importPending()` 补导）+ `JdbcCsvLoaders`（按 URL 遍历 SPI、由实现自声明 `supports`，上层不写方言分支）；`JdbcCsvSpoolerTest` 4/4（真实 H2：2500 行分 3 段、跨段顺序、NULL/空串/逗号引号换行往返、新实例补导遗留段、同实例 `close()` 后补导不漏段） |
 
+| 实体↔列映射（注解驱动，JDBC/HTTP 共用） | 支持 | `EntityFieldMapper` 是唯一映射入口：`@TableName`（utils 或 MyBatis-Plus）定表名，`@TableField("col")`/`@TableId("col")` 定列名，`@TableField(exist=false)`/utils `@ColumnIgnore` 排除字段；注解优先、名称匹配兜底 |
+
 ## 3. SPI 支持矩阵
 
 > CDC 的逐协议实测、能力边界与未实测清单见能力矩阵：`D:\ch\验收报告\07-平台能力\Engine CDC能力矩阵\Engine CDC能力矩阵.md`
@@ -57,6 +59,8 @@
 | 同上 | jdbc | `JdbcKvEngine` | 本模块 | 支持 | 索引 `...kv.KvEngine`；**需带参取用** `getNewExtension("jdbc", dataSource)`，`getExtension("jdbc")` 按契约返回 null；`JdbcKvEngineTest` 4/4（H2 真表 CAS + TTL）；宿主走 Spring 数据源时用 `bean-jdbc`（spring-support-datasource-starter） |
 
 ## 4. 任务：已完成
+
+- ~~实体映射注解化（`@TableName` / `@TableField` / `@TableId` / `@ColumnIgnore`，JDBC 与 HTTP 共用一份规则）~~（2026-12-16，证据：`EntityFieldMapper` 公开并注解化、`AbstractEngine.resolveTableName/entityRow` 改为注解优先；`HttpEntityMappingTest` 5/5；datasource-starter 回归 `Tests run: 141, Failures: 0, Errors: 0, Skipped: 6`（skip 为既有真实库探针），BUILD SUCCESS）
 
 - ~~Engine 分表/分库/多数据源验收~~（2026-12-14，证据：`EngineShardAndMultiDataSourceTest` 7/7 本机 H2 全过；修复负数片号 `num_event_-1` 非法物理名与未实现引擎注册放行）
 - ~~Engine 真实数据库复验（200.200 Docker MariaDB 11）~~（2026-12-14，证据：`EngineRealDbProbeTest` 2/2 双容器真实链路；并发探针 200 行分表写入 + 双库交叉读写无串库；全局/项目规则已改至 200.200 Docker）
@@ -106,8 +110,14 @@
 - CSV 直灌真实落库回归（原因：本轮只实测 H2；MySQL `LOAD DATA LOCAL INFILE`、MariaDB、PostgreSQL `COPY FROM STDIN`、DuckDB `COPY` 需各自可用目标库，本轮不允许私自起容器/进程；前置：目标库可用后经 `spring-support-datapool-starter` 的全量同步「文件导入」通道真实调用，断言写入行数与目标表行数）
 - 功能矩阵与 SPI 矩阵待随全仓引擎电池复跑逐行更新依据（原因：`src/acceptance/harness` 历史探针本次未复跑；前置：各数据库 starter 编译与外部服务可用性）
 - ShardingSphere 复合分库分表（MOD/INTERVAL 多库）运行时验收待 spring 层模块覆盖（原因：归 `spring-support-datasource-starter` 运行时管理，非本模块契约）
+- InMemoryEngine 二级索引重建与分页下推（原因：`buildIndex` 只在 `store()` 触发，写后索引被 `invalidateIndexes` 摘除且不再重建，`tryIndexLookup` 恒回落全表扫描；`evaluatePage` 先全量过滤 + 全量排序再 `subList`；索引 `Map<Object, List<Object>>` 对高基数字段内存放大 3~5 倍。前置：先按真实写查比例定策略——惰性重建还是增量维护，再改索引结构与分页契约）
 
 ## 7. 上下文说明（大任务后必更新）
+
+- 实体映射统一入口（2026-12-16）：`EntityFieldMapper` 从包内私有升级为 **public**，并成为「行/Map → 实体」与「实体 → 列」的唯一规则源。查找顺序 = 注解列名（`@TableField`/`@TableId`）→ 列名原样 → 全小写 → 下划线转驼峰 → 忽略大小写与下划线的宽松匹配；`@ColumnIgnore` 与 `@TableField(exist=false)` 的字段既不读也不写。JDBC/HTTP 两条链路共用，不要再各写一份 `setFieldValue`。
+- 表名解析（2026-12-16）：`AbstractEngine.resolveTableName` 改为**注解优先**（MyBatis-Plus `@TableName` 优先，其次 utils `@TableName`，再回落驼峰转下划线）；`AbstractEngine.entityRow` 改用 `EntityFieldMapper.persistentFields/columnOf`，所以 INSERT 的列名也跟随注解。
+- MyBatis-Plus 是**可选依赖**：主代码只按 FQN 反射读取 `@TableName`/`@TableId`/`@TableField`，classpath 没有它们时整条注解规则自动跳过（纯名称匹配继续工作）。**反射读注解必须吞 `Throwable`**——`@TableField` 的 `jdbcType()` 指向 `org.apache.ibatis.type.JdbcType`，只带注解 jar、不带 mybatis 时会抛 `NoClassDefFoundError`，不能让它把整条查询打崩。
+- 测试口径：注解驱动映射的门户测试在 `utils-support-http-starter` 的 `HttpEntityMappingTest`（5/5，真实 HTTP 网关 + H2），http-starter 的测试作用域额外声明 `mybatis-plus-annotation` + `org.mybatis:mybatis`（只为让注解值可反射读取）。
 
 - 关键类/入口：`Engine`（契约）、`AbstractEngine`（数据源注册/分表规则表，含 `supportsSharding` 注册闸门）、`JdbcEngine`（命名执行器、连接获取、分表扇出实现）、`JdbcSqlExecutor`（按名取连接）、`ShardRule/ShardKey/ShardTable`（纯值对象，common 模块）。
 - 当前有效口径：命名执行器必须传数据源名，否则走默认；分表未注册规则退化单表；缺分片列整批拒绝不猜片；`supportsSharding()` 仅 JdbcEngine 为 true，未实现引擎 `registerShardRule` 抛 `UnsupportedOperationException`。
@@ -119,4 +129,5 @@
 - PG CDC 口径（2026-12-15）：`table.include.list` 对 PG connector 只认 `schema.table`，下发 `库.schema.表` 三段会让该正则整条不匹配 → 恒零事件（已修）；`snapshot.mode=no_data` 从启动时刻最新 LSN 起流，探针须按固定节奏持续写入，避免「插入早于流建立」的假失败。真实链路 3 条 INSERT + 位点推进已过（`PG_ENGINE_PASS`）。
 - MySQL 官方例子全 Engine 实测（2026-12-14）：官方 employees 最小子集（departments/employees/titles）为统一数据集，memory 对象门户 5/5、file 只读 4/4、h2/sqlite/duckdb JDBC 各 7/7、MariaDB 11（200.200 Docker 3307）7/7、PostgreSQL 16（200.200 Docker 5432）7/7，共 44/44（证据 `D:\ch\验收报告\03-数据中心\文件表生产级验收\employees-full-output.txt`）；分表按日计数断言须在干净库跑，旧库残留行会假红（实测二次运行 42/44）；MySQL 8.0 镜像仍因 CPU 指令集不可运行，真实库以 MariaDB 11 走 MySQL 协议替代、PostgreSQL 16 另行真实验证；8082/8848 管理台复验未实测（后端间歇不可达）。
 - CDC 位点续读的三条硬口径（2026-12-16，最容易被「看起来能用」骗过去）：① **偏移键是 `[连接器名, 分区]` 复合键**（实测字节 `["debezium-passive",{"server":"cdc_test-cdc"}]`），只写裸分区键会恒 `hit=0`、连接器 `No previous offsets found` 后从当前位置起流，停采期间事件静默丢失；② **值类型按协议相反**——MySQL/MariaDB 的 `file/pos` 必须是字符串，PG 的 `lsn` 必须是数字（`PostgresOffsetContext.Loader` 用 `(Number)` 强转，写字符串直接 `ClassCastException`）；③ **MySQL schema history 必须按 `topic.prefix` 持久化**（临时文件时带位点重启报 `The db history topic is missing`）。位点语义是「最后提交的偏移」（`offset.flush.interval.ms` 默认 1s），恢复会重放最近若干事件，属 at-least-once，消费侧必须幂等。**断言写法也要注意**：停采期间写入的事件在种子点之后、必须补发，早期把「不该出现」当断言会得到假阳性。
+- InMemoryEngine 查询热路径口径（2026-12-16，已优化三处 + 两处待办）：谓词与排序项在**查询期预解析**——`MethodCache.getterHandle(clazz, field)` 一次取到 `MethodHandle`，热路径经 `read(row, getter, field)` 取值，不再每行每条件做「类 + 字段名」两次 ConcurrentHashMap 查找；`ORDER BY` 片段由 `compileOrderBys` 解析成 `OrderKey(field, desc, getter)`，比较器里不再出现 `split("\\s+")` 与方向解析（原实现每次比较都重新正则切分）；`IN` / `NOT IN` 的集合常量经 `lookupOf` 在构建期转 `HashSet`（阈值 `IN_SET_THRESHOLD=8`，`Set` 与小集合原样使用）。**仍未做**（§6 跟踪）：① 二级索引只在 `store()` 时 `buildIndex`，此后任何 insert/update/delete 都 `invalidateIndexes` 且**永不重建**，所以「先写后查」的负载下 `tryIndexLookup` 恒回落全表扫描（且只认第一个条件为 `=`）；② `evaluatePage` 先全量过滤 + 全量排序再 `subList`，翻页重做整轮排序（无 limit/offset 下推）；③ 索引结构 `Map<String, Map<Object, List<Object>>>` 对高基数字段是 O(2N) 装箱 + 每键一个单元素列表，内存放大 3~5 倍。**不要再往这条链路加 GPU/向量化**：行对象 + 反射取字段 + `compareTo` 排序 + 字符串 LIKE 都不可向量化，瓶颈是反射与索引缺失而非算力。
 - CDC 真实订阅三家的实测边界（2026-12-15）：**MariaDB binlog、Redis 键空间、PostgreSQL 逻辑复制三家全部 PASS**（`CDC_LIVE_PASS` / `REDIS_CDC_LIVE_PASS` / `PG_CDC_LIVE_PASS`）。PG 曾是「流在跑、探针无事件」的假死现场，判它之前必须分两层取证：① PG 侧用 `pg_recvlogical -S <slot> --start -o proto_version=1 -o publication_names=<pub>` 抓原始字节（能收到 `R` Relation 帧与元组即证明 WAL/逻辑解码/pgoutput/发布/槽位全正常，实测 204 字节）；② 再跑裸 `DebeziumEngine`（不经任何本仓包装）对照，若同样零事件，说明丢在连接器侧而不是本模块包装。**真因是给 PG 下发了 `database.include.list`**：pgoutput 解码 RELATION 时 `TableId` 的 catalog 为 null，库白名单过滤器按 catalog 判定 → `PostgresSchema.isFilteredOut` 把所有表判「已过滤」→ 跳过关系登记 → 变更在进 handler 前丢弃（日志只有 `Relation '<oid>' is unknown`）。同一容器只删这个属性，首条插入 600ms 内即到。禁用「等待时间加长 / 换 slot 名 / 改 snapshot.mode」这类猜法，它们一条都不是原因。另两条硬口径：`publication.autocreate.mode=filtered` 遇到已存在的 FOR ALL TABLES 发布会让引擎启动失败（要么先 `DROP PUBLICATION`，要么用 `all_tables`）；Debezium 缺少 `name` 与 `topic.prefix` 时只报配置无效、看起来像「跑起来了但没事件」。第三处口径：`CdcEvent` 的行拷贝必须容忍 null 值——`Map.copyOf` 遇到 DELETE 的非键列（值为 null）直接 NPE，会让「插入更新都正常、删除永远收不到」。

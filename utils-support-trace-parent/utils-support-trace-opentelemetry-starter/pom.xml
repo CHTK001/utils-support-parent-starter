@@ -13,11 +13,28 @@
     <name>Utils Support Trace Opentelemetry Starter</name>
     <description>追踪数据来源：OpenTelemetry（反射读取 Span.current()，零硬依赖）</description>
 
+    <properties>
+        <maven.test.skip>false</maven.test.skip>
+        <skipTests>false</skipTests>
+    </properties>
+
     <dependencies>
-        <!-- 门户契约 -->
+        <!-- 门户契约：TraceSource/TraceContext/TraceFlow（本模块对外零 OTel 硬依赖） -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-trace-starter</artifactId>
+        </dependency>
+        <!-- 单元测试用：真实 OTel API 注入活动 Span（生产路径仍走反射，不引入运行时依赖） -->
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 单元测试：JUnit 5（版本由根 POM BOM 托管） -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

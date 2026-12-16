@@ -1,8 +1,10 @@
 package com.chua.asynctask.dispatch;
 
 import com.chua.common.support.lang.json.Json;
+import com.chua.common.support.taskdistribution.manager.TaskManager;
 import com.chua.common.support.taskdistribution.node.NodeMeta;
 import com.chua.common.support.taskdistribution.node.NodeTable;
+import com.chua.common.support.taskdistribution.task.Task;
 import com.chua.common.support.taskdistribution.task.TaskStatus;
 
 import java.net.URI;
@@ -95,7 +97,7 @@ public final class HttpTaskDispatchClient implements TaskDispatchClient {
     /**
      * 派发节点本地任务台账（远端任务在本地建影子任务，状态：待接受/处理中/完成）
      */
-    private volatile com.chua.common.support.taskdistribution.manager.TaskManager shadow;
+    private volatile TaskManager shadow;
 
     /**
      * 设置派发节点本地任务台账（远端提交时建影子任务，供结果写回收口）。
@@ -103,7 +105,7 @@ public final class HttpTaskDispatchClient implements TaskDispatchClient {
      * @param value 任务台账
      * @return 自身
      */
-    public HttpTaskDispatchClient shadowTaskManager(com.chua.common.support.taskdistribution.manager.TaskManager value) {
+    public HttpTaskDispatchClient shadowTaskManager(TaskManager value) {
         this.shadow = value;
         return this;
     }
@@ -202,7 +204,41 @@ public final class HttpTaskDispatchClient implements TaskDispatchClient {
         }
         String actualTaskId = String.valueOf(taskId);
         submittedNodes.put(actualTaskId, node);
+        registerShadow(request, actualTaskId);
         return actualTaskId;
+    }
+
+    /**
+     * 在派发节点本地建「影子任务」，使派发侧也有 待接受 → 处理中 → 完成 的台账与持久化。
+     *
+     * <p>收到工作端写回结果后由控制器 {@code handleResult} 收口；超时宽限 30 秒，
+     * 执行超时以工作端为准。</p>
+     *
+     * @param request 派发请求
+     * @param taskId  工作端返回的任务标识
+     */
+    private void registerShadow(TaskDispatchRequest request, String taskId) {
+        TaskManager manager = shadow;
+        if (manager == null) {
+            return;
+        }
+        if (manager.getTask(taskId) != null) {
+            return;
+        }
+        Task<String> mirror = Task.<String>builder()
+                .taskId(taskId)
+                .traceId(request.traceId() == null ? taskId : request.traceId())
+                .taskType(request.taskType())
+                .payload(request.payload())
+                .tags(request.tags())
+                .timeoutMs(request.timeoutMs() + 30_000L)
+                .maxRetries(request.maxRetries())
+                .priority(request.priority())
+                .sourceNodeId(sourceNodeId)
+                .build();
+        manager.addTask(mirror, null);
+        // 已受理（工作端返回 200 + taskId）即进入「处理中」
+        manager.updateStatus(taskId, TaskStatus.RUNNING);
     }
 
     /**

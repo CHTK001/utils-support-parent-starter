@@ -19,6 +19,7 @@
 | 五层分工（`HttpDataParamterParser` 解析入参、`HttpDataCollector` 采集、`HttpDataTransfer` 传输、`HttpDataParser` 解析响应、`HttpDataConverter` 格式/实体转换） | 支持 | 逐层 JUnit：`HttpDataParamterParserTest` 10、`HttpDataTransferCollectorTest` 7（真实网关 + 裸 socket 重试口径）、`HttpDataParserTest` 13、`HttpDataConverterTest` 11；合计 41，与 surefire 41 相等 |
 | 传输底层走 `utils-support-common-starter` 的 `HttpClient` 门面（`HttpClientExecutor` SPI 选 jdk/okhttp/httpclient5/httpclient4） | 支持 | `HttpDataTransfer` 已改 `HttpClientFactory.getClient()` + `ClientRequest/ClientResponse`，模块内 `java.net.http` 引用归零（仅 javadoc 提及）；传输层测试 7/7 走该门面仍全绿 |
 | `HttpEngine` 天气预报示例（把远端天气服务当 SQL-over-HTTP 数据源） | 支持 | `HttpEngineWeatherTest` 4/4：按城市取两天预报、当天最冷城市、`count` 统计零下天数、`like`/`between` 过滤；真实网关 + H2 执行真实 SQL，不访问外网 |
+| 注解驱动对象映射（与 JDBC 共用 `EntityFieldMapper`） | 支持 | `@TableName`（utils/MyBatis-Plus）定表名、`@TableId`/`@TableField("col")` 定列名、`@TableField(exist=false)`/`@ColumnIgnore` 排除字段；`HttpEntityMappingTest` 5/5（查询、插入、忽略字段、无注解实体回落名称匹配、`resolveTableName`） |
 | 元数据（`getTables/getColumns/getPrimaryKeys` 走 `INFORMATION_SCHEMA` 下推） | 支持 | `HttpDatabaseMetaData.queryMeta`（服务端 H2 兼容）；占用型元数据（外键/索引/存储过程）明确抛 `SQLFeatureNotSupportedException` |
 | 事务（`setAutoCommit(false)` 累积写、`commit/rollback`） | 降级 | `HttpConnection` 客户端累积（关自动提交时写先入队，`commit` 时刷网关）；无服务端单连接事务绑定 |
 | CallableStatement / 生成键 / Savepoint / 大对象 | 不支持 | `HttpConnection/HttpStatement/HttpResultSet` 明确抛 `SQLFeatureNotSupportedException`（原因：协议不支持） |
@@ -43,6 +44,7 @@
 - ~~修复宽松 JSON 把 HTML 错误页当空结果的静默失败~~（2026-12-16，证据：`parseQuery("<html>…")` 原返回 0 行；`HttpDataParser` 增「信封首字符必须是 `{`」与「解析结果必须是对象」两道闸，非法体抛 `INVALID_JSON` / `INVALID_ENVELOPE`；`HttpDataParserTest` 13/13）
 - ~~传输层改用 common-starter 的 `HttpClient`（SPI 选执行器）~~（2026-12-16，证据：`HttpDataTransfer` 换 `HttpClientFactory.getClient()` + `ClientRequest/ClientResponse`，`java.net.http` 引用归零；门面自身重试关掉（`setMaxRetries(0)`）以免与本层「查询 2 次 / 写 1 次」双重重试；`HttpDataTransferCollectorTest` 7/7 全绿）
 - ~~新增 `HttpEngine` 天气预报 JUnit 示例~~（2026-12-16，证据：`HttpEngineWeatherTest` 4/4，真实网关 + H2 执行 `forecast` 表的按城市取预报 / 当天最冷 / `count` 零下天数 / `like+between` 过滤；模块合计 `Tests run: 56, Failures: 0, Errors: 0, Skipped: 0`，`MVN_EXIT=0`）
+- ~~注解驱动对象映射（`@TableName`/`@TableId`/`@TableField`/`@ColumnIgnore`，与 JDBC 同一份规则）~~（2026-12-16，证据：`HttpDataConverter.toEntity` 字段解析改走 `EntityFieldMapper.fieldFor`、`AbstractEngine.resolveTableName/entityRow` 注解优先；`HttpEntityMappingTest` 5/5；模块合计 `Tests run: 61, Failures: 0, Errors: 0, Skipped: 0`）
 
 ## 5. 任务：进行中
 
@@ -69,3 +71,6 @@
 - 单模块跑测试必须同时关两个开关：`mvn -o test -pl utils-support-datasource-parent/utils-support-http-starter "-Dmaven.test.skip=false" "-DskipTests=false"`（根 POM 与 `dev` profile 默认 `maven.test.skip=true`/`skipTests=true`，PowerShell 下 `-D` 参数必须带引号，否则被拆成 lifecycle phase）。
 - 2026-12-16 传输层改门面后的口径与坑：① `HttpDataTransfer` 只依赖 common-starter 的 `HttpClient`（`HttpClientFactory.getClient()` 返回**全局单例**，内部按 `HttpClientExecutor` SPI 选 jdk/okhttp/httpclient5），**本层 close 只置标志、不关客户端**，否则会波及同进程其它调用方；② 门面自带按状态码的重试（`HttpRetrySupport`），必须 `request.setMaxRetries(0)` 关掉，否则「查询 2 次 / 写 1 次」会变成门面重试叠加本层重试；③ `ClientResponse` 对 4xx/5xx **不抛异常**（抛的是连接失败/超时），所以状态码仍能原样带回交给 `HttpDataParser` 带码报错——那条「裸 socket 接受即关才触发重试」的断言继续成立；④ `ClientResponse.getBodyString()` 可能为 null，收敛成 `RawResponse` 时必须回落空串。
 - **天气预报示例的两个口径（都属测试夹具，与 HttpEngine 协议无关）**：① `forecast` 表用 `forecast_day` 而不是 `day`——`DAY` 是**网关后端 H2** 的保留字（日期时间单位），建表直接 `Syntax error ... expected "identifier"`；换 MySQL/其它后端通常可用，所以这是「每个后端方言各自决定」的事，HttpEngine 只把 SQL 原样下发、不解析标识符，也就没有方言约束；② 示例走真实 HTTP 网关 + 真实 SQL（H2 执行 DDL/INSERT/查询），**不访问外网**，避免用例依赖第三方天气服务的可用性与配额。
+- **实体映射与 JDBC 同源（2026-12-16）**：`HttpDataConverter.toEntity` 只保留「值转换」（含 `$bytes`），**字段解析改由 `EntityFieldMapper.fieldFor` 统一**（注解列名优先，其次原样/小写/驼峰/宽松匹配）。所以 `@TableField("city_label")` 这类「字段名与列名不同」的实体在 HTTP 路径上同样能映射；`@TableField(exist=false)` / `@ColumnIgnore` 的字段既不读也不写（`HttpEntityMappingTest.ignoredFieldsAreNeverBound` 用两个同名列故意探它）。**不要再给 Http 单独写一套 setFieldValue/字段索引**——那是两条链路各修各的历史缺陷来源。
+- **表名与 INSERT 列名也走注解**：`AbstractEngine.resolveTableName` 先看 `@TableName`（MyBatis-Plus 优先，其次 utils），`entityRow` 用 `EntityFieldMapper.persistentFields/columnOf` 生成列名；`HttpEntityMappingTest.insertUsesAnnotatedTableAndColumns` 用「类名 `Station` 但表是 `weather_station`」证明注解生效（不复用注解会插到不存在的 `station` 表）。
+- **MyBatis-Plus 注解是可选依赖，且必须容忍其成员类型缺失**：主代码按 FQN 反射，classpath 无 MP 时整条注解规则跳过；测试要真正读到注解值，除 `mybatis-plus-annotation` 还要 `org.mybatis:mybatis`——`@TableField.jdbcType()` 的返回类型是 `org.apache.ibatis.type.JdbcType`，缺它会在反射取注解时抛 `NoClassDefFoundError`（产品代码已按「无注解」吞掉，探针里踩过）。

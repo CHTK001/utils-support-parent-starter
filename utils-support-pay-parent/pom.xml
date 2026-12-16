@@ -19,6 +19,7 @@
         <module>utils-support-pay-jdpay-starter</module>
         <module>utils-support-pay-paypal-starter</module>
         <module>utils-support-pay-qq-starter</module>
+        <module>utils-support-pay-wallet-starter</module>
     </modules>
     <properties>
         <ijpay.version>3.0.0</ijpay.version>

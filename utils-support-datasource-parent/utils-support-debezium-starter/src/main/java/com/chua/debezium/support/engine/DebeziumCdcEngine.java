@@ -215,6 +215,24 @@ public class DebeziumCdcEngine implements CdcEngine {
                 props.setProperty("database.include.list", parsed.database());
             }
         }
+        // SQL Server 的 JDBC 驱动（10.x+）默认 encrypt=true，自签证书下连接校验必失败；
+        // Debezium 不接受整条 JDBC URL，只认 database.encrypt / database.trustServerCertificate，
+        // 所以要把 URL 里的这两个参数透传给连接器（2026-12-16 修）
+        if ("sqlserver".equals(protocol) && parsed.tail() != null && !parsed.tail().isBlank()) {
+            for (String part : parsed.tail().split(";")) {
+                int eq = part.indexOf('=');
+                if (eq <= 0) {
+                    continue;
+                }
+                String key = part.substring(0, eq).trim();
+                String value = part.substring(eq + 1).trim();
+                if ("encrypt".equalsIgnoreCase(key)) {
+                    props.setProperty("database.encrypt", value);
+                } else if ("trustServerCertificate".equalsIgnoreCase(key)) {
+                    props.setProperty("database.trustServerCertificate", value);
+                }
+            }
+        }
         // PG 默认走 pgoutput（PG10+ 内置插件，官方镜像自带）；decoderbufs 已不在默认镜像且需白名单
         if ("postgresql".equals(protocol)) {
             props.putIfAbsent("plugin.name", "pgoutput");
