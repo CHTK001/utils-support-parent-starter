@@ -26,6 +26,8 @@ import com.chua.common.support.utils.StringUtils;
  * // 注册文件：META-INF/extensions/com.chua.common.support.lang.datasource.kv.KvEngine
  * // 内容格式：别名=实现类全限定名，例如
  * // redis=com.chua.redis.support.client.RedisClient
+ * // zookeeper=com.chua.zookeeper.support.kv.ZookeeperKvEngine   (utils-support-zookeeper-starter，incr 原子)
+ * // nacos=com.chua.nacos.support.kv.NacosKvEngine               (utils-support-nacos-starter，incr 非原子)
  *
  * Properties props = new Properties();
  * props.setProperty("host", "127.0.0.1");

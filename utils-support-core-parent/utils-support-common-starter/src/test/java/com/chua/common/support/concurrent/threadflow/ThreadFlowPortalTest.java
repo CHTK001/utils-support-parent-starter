@@ -769,6 +769,11 @@ class ThreadFlowPortalTest {
             pool.executeSync(() -> {
             }, () -> {
             });
+            // completedTaskCount 由 worker 在任务结束后累加，可能晚于 future 完成一拍，轮询到稳定
+            long deadline = System.currentTimeMillis() + 2000;
+            while (pool.completedTaskCount() < 2 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10);
+            }
             ThreadPoolStats stats = pool.stats();
             assertEquals("portal-pool-ops", stats.name(), "快照应带池名称");
             assertEquals(ThreadPoolType.FIXED, stats.type(), "快照应带池形态");

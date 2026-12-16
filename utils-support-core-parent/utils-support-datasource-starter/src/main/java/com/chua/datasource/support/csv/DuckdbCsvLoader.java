@@ -55,6 +55,24 @@ public class DuckdbCsvLoader implements JdbcCsvLoader {
     }
 
     /**
+     * DuckDB 不支持 {@code TRUNCATE TABLE}，用 {@code DELETE FROM} 清空。
+     *
+     * @param target      目标库连接信息
+     * @param targetTable 目标表名
+     * @throws Exception 清空失败
+     */
+    @Override
+    public void truncate(JdbcCsvTarget target, String targetTable) throws Exception {
+        Properties props = new Properties();
+        props.setProperty("user", target.username());
+        props.setProperty("password", target.password());
+        try (Connection connection = JdbcUtils.getConnection(target.url(), props);
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate("DELETE FROM " + targetTable.trim());
+        }
+    }
+
+    /**
      * DuckDB 的文件路径用正斜杠；单引号按 SQL 字面量翻倍。
      *
      * @param file CSV 文件

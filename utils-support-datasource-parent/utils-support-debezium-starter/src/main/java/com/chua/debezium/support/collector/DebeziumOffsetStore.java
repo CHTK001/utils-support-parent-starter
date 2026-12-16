@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -165,6 +166,47 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
     }
 
     /**
+     * 把 {@code position()} 的偏移 JSON 抽成连接器认可的规范位点。
+     *
+     * <p>MySQL 族取 {@code file+pos}，PostgreSQL 族取 {@code lsn}（数字按 hi/lo 十六进制还原）。
+     * 完整 offset JSON 里的 {@code ts_sec/row/server_id/txId} 等键不属于可预置键集，
+     * 原样回灌会被连接器当成无效位点后静默从当前位置起流。</p>
+     *
+     * @param json 偏移 JSON
+     * @return 规范位点 JSON；无法识别时原样返回
+     */
+    private static String offsetFromJson(String json) {
+        try {
+            JsonNode node = MAPPER.readTree(json);
+            if (node == null || !node.isObject()) {
+                return json;
+            }
+            String file = node.path("file").asText("");
+            if (!file.isBlank() && node.hasNonNull("pos")) {
+                return "{\"file\":\"" + file + "\",\"pos\":\"" + node.get("pos").asText() + "\"}";
+            }
+            if (node.hasNonNull("lsn")) {
+                JsonNode lsn = node.get("lsn");
+                String text = lsn.isNumber() ? formatPgLsn(lsn.asLong()) : lsn.asText();
+                return "{\"lsn\":\"" + text + "\"}";
+            }
+        } catch (Exception e) {
+            log.warn("[debezium-collector] 偏移 JSON 解析失败，按原值预置: {}", e.getMessage());
+        }
+        return json;
+    }
+
+    /**
+     * 数字 LSN 还原成 PostgreSQL 的 {@code hi/lo} 十六进制串。
+     *
+     * @param lsn 原始 LSN
+     * @return 形如 {@code 0/19AC4C8} 的字符串
+     */
+    private static String formatPgLsn(long lsn) {
+        return Long.toHexString(lsn >>> 32).toUpperCase() + "/" + Long.toHexString(lsn & 0xFFFFFFFFL).toUpperCase();
+    }
+
+    /**
      * 以「文件:位点」或 LSN 预置位点。
      *
      * <p>Debezium 的 offset 是 Kafka Connect 的分区→JSON 字节。MySQL 需要
@@ -181,14 +223,15 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
         String value;
         String trimmed = position.trim();
         if (trimmed.startsWith("{")) {
-            // position() 返回的正是 Debezium 自己的偏移 JSON（MySQL 族为 file/pos/gtids，
-            // PostgreSQL 族为 lsn/lsn_proc/txId），原样回填即可，消费者不必自己拆格式。
-            // 2026-12-16 修：旧实现把 JSON 当裸 LSN，拼出 {"lsn":"{...}"}，position → fromPosition 闭环断裂
-            value = trimmed;
+            // position() 返回的是 Debezium 完整 offset JSON（含 ts_sec/row/server_id/gtids 或 txId/ts_usec），
+            // 连接器只认自己的最小键集，原样回灌会被判无效（表现为「从当前位置开始」、停采期间事件丢失）。
+            // 这里抽成 MySQL 的 file/pos 或 PostgreSQL 的 lsn 两种规范形态（2026-12-16 修）
+            value = offsetFromJson(trimmed);
         } else {
             Matcher matcher = MYSQL_POSITION.matcher(trimmed);
             if (matcher.matches()) {
-                value = "{\"file\":\"" + matcher.group(1) + "\",\"pos\":" + matcher.group(2) + "}";
+                // 位点值同样必须是字符串（Kafka Connect 偏移表要求）
+                value = "{\"file\":\"" + matcher.group(1) + "\",\"pos\":\"" + matcher.group(2) + "\"}";
             } else {
                 value = "{\"lsn\":\"" + trimmed + "\"}";
             }
@@ -254,6 +297,9 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
             if (registered != null) {
                 this.delegate = registered;
             }
+            log.debug("[debezium-collector] 偏移表注入: key={}, 命中={}", key, registered != null);
+        } else {
+            log.debug("[debezium-collector] 偏移表注入失败: 缺少 {}", KEY_PROPERTY);
         }
     }
 
@@ -301,6 +347,7 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
                 result.put(key, value);
             }
         }
+        log.debug("[debezium-collector] 偏移查询: 请求 {} 个 key, 命中 {} 个", keys.size(), result.size());
         return CompletableFuture.completedFuture(result);
     }
 

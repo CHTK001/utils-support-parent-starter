@@ -642,9 +642,9 @@ boolean allow = CircuitBreaker.evaluate("age > 18 AND status == 'active'",
 | `BulkheadFlow` | 舱壁隔离（信号量） |
 | `CollapseFlow` | 请求合并（同一 key 的并发请求合并为一次） |
 | `StructuredConcurrencyFlow` | **兼容层**：旧失败策略门面，内部已委托 `ThreadScope`；新代码直接用 `ThreadFlow` 作用域 |
-| `ThreadFlow` | **线程/线程池/线程作用域统一链式门面**：默认异步 `execute()`、同步 `executeSync()`、池化 `pool()`（见 5.2.1） |
-| `ThreadFlowTask` | 异步执行句柄：`onStart/onTaskStart/onNext/onError/onProcess/onComplete`、`await()`、`result()`、`cancel()`、`summary()` |
-| `ThreadPool` / `ThreadPoolBuilder` / `ThreadPoolType` | 池化对象（支持 `execute`/`executeSync`/`batch`）与构建器（类型/线程数/队列/回收/守护/亲和/策略/超时/汇总） |
+| `ThreadFlow` | **线程/线程池/线程作用域统一链式门面**：默认异步 `execute()`、同步 `executeSync()`、池化 `pool()`、批量装配 `forEach/map/addTasks/addCallables`、失败重试 `retry`（见 5.2.1） |
+| `ThreadFlowTask` | 异步执行句柄：`onXxx`、`await()`、`awaitQuietly()`、`result()`、`cancel()`、`summary()` |
+| `ThreadPool` / `ThreadPoolBuilder` / `ThreadPoolType` / `ThreadPoolStats` | 池化对象（`execute`/`executeSync`/`batch`/`resize`/`stats`）与构建器（类型/线程数/队列/回收/守护/亲和/策略/超时/汇总） |
 | `ThreadScope` / `ThreadScopeProvider` | 作用域契约与 SPI：`jdk25`（JDK25 内置 `StructuredTaskScope`）/ `self`（虚拟线程+Future），按运行时版本自动切换 |
 | `ThreadStrategy` / `ThreadStrategySupport` | **九档策略**（全部成功/任一成功/有失败即失败/N 成功/N 失败/全部跑完/多数决/成功百分比/首个完成）与统一判定 |
 | `ThreadFlowListener` | 六段生命周期回调契约（`ThreadFlow` 上直接用 `onXxx`，无需实现该接口） |
@@ -690,7 +690,8 @@ try (ThreadPool pool = ThreadFlow.of("svc").pool()
     pool.execute(() -> { });                          // 默认异步，返回 ThreadFlowTask
     pool.executeSync(() -> { });                      // 同步，返回 ThreadFlowResult
     pool.batch().addCallable(() -> "x").executeSync();// 绑定本池的完整 ThreadFlow
-    System.out.println(pool.poolSize() + "/" + pool.queueSize());
+    ThreadPoolStats s = pool.stats();                 // 名称/形态/线程数/活跃/队列/完成数/关闭态
+    pool.resize(16, 32);                              // 运行时扩容（ThreadPoolExecutor）
 }
 
 // ④ 直接创建：池与线程
@@ -709,6 +710,19 @@ try (ThreadScope scope = ThreadFlow.of("scope")
 // ⑥ CPU 亲和：仅平台线程任务帧内生效；未显式指定时读 -Dchua.threadflow.cpus
 ThreadFlow.of("pinned").executorType(ThreadExecutorType.PLATFORM).cpus(0, 2)
         .addTask(() -> { }).executeSync();
+
+// ⑦ 批量装配 + 重试：集合逐元素并行、失败原地重试
+ThreadFlowResult<Object> batch = ThreadFlow.of("bulk")
+        .retry(2).retryDelay(50, TimeUnit.MILLISECONDS)
+        .forEach(List.of("a", "b"), item -> handle(item))     // 每元素一个任务
+        .map(List.of(1, 2, 3), v -> v * 2)                    // 每元素一个 Callable
+        .addTasks(List.of(() -> { }))                         // 批量 Runnable
+        .addCallables(List.of(() -> "x"))                     // 批量 Callable
+        .executeSync();
+
+// ⑧ 异步收口三态：await（抛异常）/ awaitQuietly（吞异常）/ result（非阻塞）
+ThreadFlowTask quietTask = ThreadFlow.of("q").addCallable(() -> "v").execute();
+ThreadFlowResult<Object> maybe = quietTask.awaitQuietly();    // 失败/取消时返回 null，不抛异常
 ```
 
 **策略九档**：`ALL_SUCCESS` 全部成功、`ANY_SUCCESS` 任一成功、`ANY_FAIL` 有失败即失败、`N_SUCCESS`/`N_FAIL` 达个数阈值、

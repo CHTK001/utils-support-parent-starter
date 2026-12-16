@@ -1,0 +1,23 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-algorithm-parent</artifactId>
+    <packaging>pom</packaging>
+    <name>Utils Support Algorithm Parent</name>
+    <description>算法能力父模块：加解密与密钥管理、国密算法、动态口令(OTP)、验证码图形算法、汉字转拼音</description>
+    <modules>
+        <module>utils-support-crypto-starter</module>
+        <module>utils-support-jdk15on-starter</module>
+        <module>utils-support-otp-starter</module>
+        <module>utils-support-captcha-starter</module>
+        <module>utils-support-tinypinyin-starter</module>
+    </modules>
+</project>

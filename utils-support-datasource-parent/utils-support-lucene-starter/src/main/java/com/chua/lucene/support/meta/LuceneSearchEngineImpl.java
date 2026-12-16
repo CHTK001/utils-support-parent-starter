@@ -79,7 +79,7 @@ public class LuceneSearchEngineImpl implements SearchEngine {
                 throw new IllegalStateException("列出 Lucene 索引目录失败: " + root, e);
             }
         }
-        List<String> result = Wraps.list(names);
+        List<String> result = new java.util.ArrayList<>(names);
         result.sort(null);
         return result;
     }
@@ -105,7 +105,7 @@ public class LuceneSearchEngineImpl implements SearchEngine {
         String name = requireIndexName(indexDef.getName());
         List<SearchFieldDef> fields = indexDef.getFields() == null ? List.of() : indexDef.getFields();
         validateFields(name, fields);
-        engine.getOrCreateDirectory(name);
+        engine.ensureIndexDirectory(name);
         if (!fields.isEmpty()) {
             Map<String, String> types = new LinkedHashMap<>();
             for (SearchFieldDef field : fields) {
@@ -158,18 +158,22 @@ public class LuceneSearchEngineImpl implements SearchEngine {
                 merged.put(fieldName, field);
             }
         });
-        return Wraps.list(merged.values());
+        List<SearchFieldDef> result = new java.util.ArrayList<>(merged.values());
+        return result;
     }
 
-    /** 遍历已落盘索引的字段并回调（字段名, 推断类型）。 */
+    /** 遍历已落盘索引的字段并回调（字段名, 推断类型）。空索引（无 segments）直接跳过。 */
     private void forEachCommittedField(Directory directory, java.util.function.BiConsumer<String, String> sink) {
-        if (directory == null) {
+        if (directory == null || !engine.hasCommittedSegments(directory)) {
             return;
         }
         try (DirectoryReader reader = DirectoryReader.open(directory)) {
-            FieldInfos infos = reader.getFieldInfos();
-            for (FieldInfo info : infos) {
-                sink.accept(info.name, inferType(info));
+            // FieldInfos 只在叶子读器上可取；跨段需要逐叶子遍历
+            for (org.apache.lucene.index.LeafReaderContext leaf : reader.leaves()) {
+                org.apache.lucene.index.FieldInfos infos = leaf.reader().getFieldInfos();
+                for (FieldInfo info : infos) {
+                    sink.accept(info.name, inferType(info));
+                }
             }
         } catch (IOException e) {
             throw new IllegalStateException("读取 Lucene 索引字段失败", e);
@@ -220,7 +224,7 @@ public class LuceneSearchEngineImpl implements SearchEngine {
             return;
         }
         try (Stream<Path> walk = Files.walk(dir)) {
-            List<Path> paths = Wraps.list(walk.sorted(Comparator.reverseOrder()));
+            List<Path> paths = new java.util.ArrayList<>(walk.sorted(Comparator.reverseOrder()).toList());
             for (Path path : paths) {
                 Files.deleteIfExists(path);
             }

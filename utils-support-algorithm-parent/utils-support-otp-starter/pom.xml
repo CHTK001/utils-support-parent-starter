@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.chua</groupId>
-        <artifactId>utils-support-extra-parent</artifactId>
+        <artifactId>utils-support-algorithm-parent</artifactId>
         <version>4.0.0.51</version>
         <relativePath>../pom.xml</relativePath>
     </parent>

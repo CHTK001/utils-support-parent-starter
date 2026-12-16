@@ -9,8 +9,8 @@
         <version>4.0.0.51</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
-    <artifactId>utils-support-delta-lake-starter</artifactId>
-    <name>Utils Support Delta Lake Starter</name>
+    <artifactId>utils-support-deltalake-starter</artifactId>
+    <name>Utils Support Deltalake Starter</name>
     <description>deltaLake：数据历史版本与时间旅行存储门户（append-only 事件日志 + 配置版本）</description>
     <!-- 门户单元测试随模块执行：对外入口是 DeltaHistoryStore -->
     <properties>

@@ -44,6 +44,19 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- 门户测试：ZooKeeper 3.9 服务端内部用 com.codahale.metrics.Reservoir 统计请求分位，
+             只在内嵌服务端（测试）路径触发，生产客户端不需要，故 test 作用域。 -->
+        <dependency>
+            <groupId>io.dropwizard.metrics</groupId>
+            <artifactId>metrics-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 门户测试：内嵌服务端的事务日志默认启用 Snappy 压缩，缺它会 NoClassDefFoundError。 -->
+        <dependency>
+            <groupId>org.xerial.snappy</groupId>
+            <artifactId>snappy-java</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
 

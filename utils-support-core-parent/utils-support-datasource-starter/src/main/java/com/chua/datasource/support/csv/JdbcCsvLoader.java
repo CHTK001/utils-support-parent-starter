@@ -1,7 +1,10 @@
 package com.chua.datasource.support.csv;
 
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.util.List;
+import java.util.Properties;
 
 /**
  * 数据库 CSV 快速导入 SPI（「LOAD 直灌」路径，与逐行 insert 的批量写入分离）。
@@ -51,6 +54,27 @@ public interface JdbcCsvLoader {
      */
     long load(JdbcCsvTarget target, String targetTable, List<String> columns, Path csvFile, String encoding)
             throws Exception;
+
+    /**
+     * 清空目标表（OVERWRITE 通道在导入前调用）。
+     *
+     * <p>默认用标准 {@code TRUNCATE TABLE}；大表上比逐行 {@code DELETE} 快得多。
+     * 语义是「不可回滚的整表清空」，调用方必须在全量覆盖场景才用。
+     * 不支持 {@code TRUNCATE} 的方言（如 DuckDB）由实现覆写。</p>
+     *
+     * @param target      目标库连接信息
+     * @param targetTable 目标表名（可带一段 {@code 库.表}，不带引号）
+     * @throws Exception 清空失败
+     */
+    default void truncate(JdbcCsvTarget target, String targetTable) throws Exception {
+        Properties props = new Properties();
+        props.setProperty("user", target.username());
+        props.setProperty("password", target.password());
+        try (Connection connection = com.chua.common.support.database.JdbcUtils.getConnection(target.url(), props);
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate("TRUNCATE TABLE " + targetTable.trim());
+        }
+    }
 
     /**
      * 写入 CSV 时，{@code null} 值对应的字面量。

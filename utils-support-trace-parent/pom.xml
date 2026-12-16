@@ -1,0 +1,24 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-trace-parent</artifactId>
+    <packaging>pom</packaging>
+    <name>Utils Support Trace Parent</name>
+    <description>链路追踪门户父模块：trace-starter(门户/契约) + mdc/arthas/skywalking/opentelemetry 数据来源</description>
+
+    <modules>
+        <module>utils-support-trace-starter</module>
+        <module>utils-support-trace-mdc-starter</module>
+        <module>utils-support-trace-arthas-starter</module>
+        <module>utils-support-trace-skywalking-starter</module>
+        <module>utils-support-trace-opentelemetry-starter</module>
+    </modules>
+</project>

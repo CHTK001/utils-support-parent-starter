@@ -7,15 +7,16 @@
     <version>4.0.0.51</version>
       <modules>
           <module>utils-support-core-parent</module>
+    <module>utils-support-trace-parent</module>
           <module>utils-support-filesystem-parent</module>
           <module>utils-support-datatask-parent</module>
           <module>utils-support-datasource-parent</module>
           <module>utils-support-network-parent</module>
-          <module>utils-support-webrtc-parent</module>
             <module>utils-support-deeplearning-parent</module>            <module>utils-support-cloud-parent</module>
           <module>utils-support-datalake-parent</module>
            <module>utils-support-middleware-parent</module>
              <module>utils-support-extra-parent</module>
+              <module>utils-support-algorithm-parent</module>
               <module>utils-support-runtime-parent</module>
               <module>utils-support-pay-parent</module>
 	        </modules>
@@ -387,7 +388,7 @@
             <!-- DeltaLake 历史版本与时间旅行（门户 + JDBC 存储） -->
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-delta-lake-starter</artifactId>
+                <artifactId>utils-support-deltalake-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- 数据同步核心 -->

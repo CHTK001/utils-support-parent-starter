@@ -98,8 +98,11 @@ import com.chua.common.support.utils.StringUtils;
 
     /**
      * 门户侧声明的字段类型（Lucene 不保存字段类型），键为表名，值为「字段名 → 类型」。
+     * <p>必须保序：门户按声明顺序回读字段，`ConcurrentHashMap` 会打乱顺序，
+     * 因此用同步的 `LinkedHashMap`（写入极少，读多写少）。</p>
      */
-    private final Map<String, Map<String, String>> declaredFields = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, String>> declaredFields =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>());
 
     /**
      * 默认索引目录名称。
@@ -1376,6 +1379,26 @@ import com.chua.common.support.utils.StringUtils;
         });
     }
 
+    /**
+     * 取或创建索引目录（对外入口，供搜索引擎门户使用）。
+     *
+     * @param tableName 表名
+     * @return 索引目录
+     */
+    public Directory ensureIndexDirectory(String tableName) {
+        return getOrCreateDirectory(tableName);
+    }
+
+    /**
+     * 判断索引目录内是否存在已提交索引段（对外入口，供搜索引擎门户使用）。
+     *
+     * @param directory 索引目录
+     * @return 有已提交段返回 {@code true}
+     */
+    public boolean hasCommittedSegments(Directory directory) {
+        return directory != null && hasCommittedIndex(directory);
+    }
+
     // ==================== 元数据门户支持（SearchEngine 实现使用） ====================
 
     /**
@@ -1437,7 +1460,8 @@ import com.chua.common.support.utils.StringUtils;
         if (types == null || types.isEmpty()) {
             return;
         }
-        declaredFields.computeIfAbsent(tableName, k -> new ConcurrentHashMap<>()).putAll(types);
+        declaredFields.computeIfAbsent(tableName,
+                k -> java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>())).putAll(types);
     }
 
     /**

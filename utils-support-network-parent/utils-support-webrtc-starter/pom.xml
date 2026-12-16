@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.chua</groupId>
-        <artifactId>utils-support-webrtc-parent</artifactId>
+        <artifactId>utils-support-network-parent</artifactId>
         <version>4.0.0.51</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
@@ -12,6 +12,19 @@
     <packaging>jar</packaging>
     <name>Utils Support WebRTC Starter</name>
     <description>基于 webrtc-java 的 WebRTC 远控实现：Java 服务端 + 浏览器客户端</description>
+    <!-- 原 utils-support-webrtc-parent 的版本声明随模块并入（该 parent 已删除，避免一个模块独占一个 parent） -->
+    <properties>
+        <webrtc-java.version>0.14.0</webrtc-java.version>
+    </properties>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>dev.onvoid.webrtc</groupId>
+                <artifactId>webrtc-java</artifactId>
+                <version>${webrtc-java.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
     <dependencies>
         <dependency>
             <groupId>com.chua</groupId>

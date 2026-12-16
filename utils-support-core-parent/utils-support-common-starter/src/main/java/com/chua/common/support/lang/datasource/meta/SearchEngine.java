@@ -46,6 +46,7 @@ import java.util.List;
  *   <li>{@code elasticsearch} → 构造参数为所属 Elasticsearch 引擎</li>
  *   <li>{@code solr} → 构造参数为所属 Solr 引擎</li>
  *   <li>{@code redis} → 构造参数为所属 RediSearch 引擎</li>
+ *   <li>{@code lucene} → 构造参数为所属 Lucene 引擎</li>
  *   <li>{@code mysql} → 构造参数为 {@code DataSource}（而非引擎）</li>
  * </ul>
  * </p>

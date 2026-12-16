@@ -34,6 +34,7 @@ class LuceneSearchEngineTest {
     private static Path tempDir;
     private static LuceneEngine engine;
     private static SearchEngine search;
+    private static LuceneSearchEngineImpl portal;
 
     @BeforeAll
     static void setUp() throws IOException {
@@ -44,6 +45,7 @@ class LuceneSearchEngineTest {
         engine = new LuceneEngine(tempDir);
         search = ServiceProvider.of(SearchEngine.class).getNewExtension("lucene", engine);
         assertNotNull(search, "SPI 门户必须能按 lucene 构造搜索引擎");
+        portal = (LuceneSearchEngineImpl) search;
     }
 
     @AfterAll
@@ -75,15 +77,18 @@ class LuceneSearchEngineTest {
 
     @Test
     void createListGetDeleteRoundTrip() {
-        SearchIndexDef def = SearchIndexDef.builder()
-                .name("product")
-                .fields(List.of(
-                        SearchFieldDef.builder().name("title").type("text").build(),
-                        SearchFieldDef.builder().name("price").type("double").build()))
-                .build();
+        SearchFieldDef title = new SearchFieldDef();
+        title.setName("title");
+        title.setType("text");
+        SearchFieldDef price = new SearchFieldDef();
+        price.setName("price");
+        price.setType("double");
+        SearchIndexDef def = new SearchIndexDef();
+        def.setName("product");
+        def.setFields(List.of(title, price));
 
         assertTrue(search.createIndex(def));
-        assertTrue(search.indexExists("product"), "建完后索引必须存在");
+        assertTrue(portal.indexExists("product"), "建完后索引必须存在");
         assertTrue(search.listIndexes().contains("product"), "listIndexes 必须列出该索引");
         assertTrue(Files.isDirectory(tempDir.resolve("product")), "文件形态必须真正建出目录");
 
@@ -95,7 +100,7 @@ class LuceneSearchEngineTest {
         assertEquals("double", readBack.getFields().get(1).getType(), "声明类型必须精确保留");
 
         assertTrue(search.deleteIndex("product"), "删除已有索引必须返回 true");
-        assertFalse(search.indexExists("product"), "删除后索引必须不存在");
+        assertFalse(portal.indexExists("product"), "删除后索引必须不存在");
         assertFalse(listIndexesContains("product"), "删除后 listIndexes 不得再列出");
         assertFalse(Files.exists(tempDir.resolve("product")), "文件形态必须物理删除目录");
         assertNull(search.getIndex("product"), "删除后读定义必须为空");
@@ -105,25 +110,30 @@ class LuceneSearchEngineTest {
     @Test
     void invalidArgumentsAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> search.createIndex(null));
-        assertThrows(IllegalArgumentException.class,
-                () -> search.createIndex(SearchIndexDef.builder().name(" ").build()));
-        assertThrows(IllegalArgumentException.class,
-                () -> search.createIndex(SearchIndexDef.builder().name("bad/name").build()));
-        assertThrows(IllegalArgumentException.class,
-                () -> search.createIndex(SearchIndexDef.builder().name("dup")
-                        .fields(List.of(
-                                SearchFieldDef.builder().name("a").build(),
-                                SearchFieldDef.builder().name("a").build()))
-                        .build()));
+        SearchIndexDef blankName = new SearchIndexDef();
+        blankName.setName(" ");
+        assertThrows(IllegalArgumentException.class, () -> search.createIndex(blankName));
+        SearchIndexDef badName = new SearchIndexDef();
+        badName.setName("bad/name");
+        assertThrows(IllegalArgumentException.class, () -> search.createIndex(badName));
+        SearchFieldDef a1 = new SearchFieldDef();
+        a1.setName("a");
+        SearchFieldDef a2 = new SearchFieldDef();
+        a2.setName("a");
+        SearchIndexDef dup = new SearchIndexDef();
+        dup.setName("dup");
+        dup.setFields(List.of(a1, a2));
+        assertThrows(IllegalArgumentException.class, () -> search.createIndex(dup));
         assertThrows(IllegalArgumentException.class, () -> search.getIndex(null));
         assertThrows(IllegalArgumentException.class, () -> search.deleteIndex(" "));
     }
 
     @Test
     void emptyIndexIsCreatable() {
-        assertTrue(search.createIndex(SearchIndexDef.builder().name("empty-idx").build()),
-                "不声明字段的空索引必须可创建");
-        assertTrue(search.indexExists("empty-idx"));
+        SearchIndexDef empty = new SearchIndexDef();
+        empty.setName("empty-idx");
+        assertTrue(search.createIndex(empty), "不声明字段的空索引必须可创建");
+        assertTrue(portal.indexExists("empty-idx"));
         SearchIndexDef readBack = search.getIndex("empty-idx");
         assertNotNull(readBack);
         assertTrue(readBack.getFields() == null || readBack.getFields().isEmpty(),

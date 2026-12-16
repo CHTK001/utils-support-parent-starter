@@ -165,7 +165,10 @@ class ZookeeperKvEngineTest {
 
         assertEquals(String.valueOf(threads * perThread), engine.get("counter"),
                 "版本号 CAS 必须保证并发计数不丢：" + threads * perThread + " 次自增");
-        assertEquals(threads * perThread, engine.incr("counter"), "自增返回值是自增后的值");
+        assertEquals(threads * perThread + 1, engine.incr("counter"),
+                "自增返回值是本次自增后的值（第 101 次返回 101）");
+        assertEquals(String.valueOf(threads * perThread + 1), engine.get("counter"),
+                "自增结果必须落盘，重新读取一致");
     }
 
     @Test
