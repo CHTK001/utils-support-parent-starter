@@ -108,11 +108,11 @@ public class ArthasTraceSource implements TraceSource {
             if (type == null) {
                 continue;
             }
-            Object traceId = ReflectUtils.invokeStatic(type, "getTraceId", Object.class);
+            Object traceId = ReflectUtils.invokeStatic(type, "getTraceId", String.class);
             if (traceId == null || traceId.toString().isBlank()) {
                 continue;
             }
-            Object spanId = ReflectUtils.invokeStatic(type, "getSpanId", Object.class);
+            Object spanId = ReflectUtils.invokeStatic(type, "getSpanId", String.class);
             return new TraceContext(traceId.toString(), null,
                     spanId == null || spanId.toString().isBlank() ? traceId.toString() : spanId.toString(),
                     null, "arthas", true);

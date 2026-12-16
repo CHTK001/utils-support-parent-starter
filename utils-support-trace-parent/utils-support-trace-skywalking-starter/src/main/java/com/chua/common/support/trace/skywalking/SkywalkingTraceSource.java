@@ -53,12 +53,12 @@ public class SkywalkingTraceSource implements TraceSource {
         if (!available()) {
             return null;
         }
-        String traceId = call("traceId");
+        String traceId = call("traceId", String.class);
         if (traceId == null || traceId.isBlank()) {
             return null;
         }
-        String spanId = call("spanId");
-        String segmentId = call("segmentId");
+        String spanId = call("spanId", int.class);
+        String segmentId = call("segmentId", String.class);
         return new TraceContext(traceId, segmentId,
                 spanId == null || spanId.isBlank() ? traceId : spanId, null, "skywalking", true);
     }
@@ -66,16 +66,19 @@ public class SkywalkingTraceSource implements TraceSource {
     /**
      * 调用 Toolkit 静态方法。
      *
-     * @param method 方法名
+     * <p>MethodHandle 按「精确返回类型 + 参数类型」查找，必须给出真实声明类型。</p>
+     *
+     * @param method     方法名
+     * @param returnType 声明返回类型
      * @return 返回值字符串，失败返回 {@code null}
      */
-    private static String call(String method) {
+    private static String call(String method, Class<?> returnType) {
         try {
             Class<?> type = ReflectUtils.forName(TOOLKIT);
             if (type == null) {
                 return null;
             }
-            Object value = ReflectUtils.invokeStatic(type, method, Object.class);
+            Object value = ReflectUtils.invokeStatic(type, method, returnType);
             return value == null ? null : value.toString();
         } catch (Throwable e) {
             return null;

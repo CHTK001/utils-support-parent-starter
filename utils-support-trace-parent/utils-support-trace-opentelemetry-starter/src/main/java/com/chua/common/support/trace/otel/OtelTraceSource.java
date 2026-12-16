@@ -24,6 +24,11 @@ public class OtelTraceSource implements TraceSource {
     private static final String SPAN = "io.opentelemetry.api.trace.Span";
 
     /**
+     * SpanContext 类型（MethodHandle 查找需要精确声明类型）
+     */
+    private static final String SPAN_CONTEXT = "io.opentelemetry.api.trace.SpanContext";
+
+    /**
      * 入口类缓存（-1 未探测，0 不存在，1 存在）
      */
     private static volatile int present = -1;
@@ -55,20 +60,28 @@ public class OtelTraceSource implements TraceSource {
         }
         try {
             Class<?> spanType = ReflectUtils.forName(SPAN);
-            Object span = ReflectUtils.invokeStatic(spanType, "current", Object.class);
+            if (spanType == null) {
+                return null;
+            }
+            Class<?> spanContextType = ReflectUtils.forName(SPAN_CONTEXT);
+            if (spanContextType == null) {
+                return null;
+            }
+            // MethodHandle 按「精确返回类型 + 参数类型」查找，必须给出真实声明类型（不能用 Object.class）
+            Object span = ReflectUtils.invokeStatic(spanType, "current", spanType);
             if (span == null) {
                 return null;
             }
-            Object spanContext = ReflectUtils.invoke(span, "getSpanContext", Object.class);
+            Object spanContext = ReflectUtils.invoke(span, "getSpanContext", spanContextType);
             if (spanContext == null) {
                 return null;
             }
-            String traceId = text(ReflectUtils.invoke(spanContext, "getTraceId", Object.class));
+            String traceId = text(ReflectUtils.invoke(spanContext, "getTraceId", String.class));
             if (traceId == null || traceId.isBlank()) {
                 return null;
             }
-            String spanId = text(ReflectUtils.invoke(spanContext, "getSpanId", Object.class));
-            Object sampled = ReflectUtils.invoke(spanContext, "isSampled", Object.class);
+            String spanId = text(ReflectUtils.invoke(spanContext, "getSpanId", String.class));
+            Object sampled = ReflectUtils.invoke(spanContext, "isSampled", boolean.class);
             boolean isSampled = !(sampled instanceof Boolean flag) || flag;
             return new TraceContext(traceId, null,
                     spanId == null || spanId.isBlank() ? traceId : spanId, null, "opentelemetry", isSampled);
