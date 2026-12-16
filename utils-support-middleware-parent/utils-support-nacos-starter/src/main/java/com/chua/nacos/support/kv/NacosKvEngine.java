@@ -27,6 +27,10 @@ import java.util.Set;
  * <p><b>原子性</b>：{@code incr} 是「读-改-写」，Nacos 没有 CAS，<b>不是原子操作</b>，并发自增可能丢计数；
  * 需要原子计数请用 Redis / ZooKeeper 实现。</p>
  *
+ * <p><b>故障语义</b>：配置中心不可达时 {@code get/put/delete} 直接抛
+ * {@code NacosClientException}（带「获取配置失败 / 发布配置失败」文案），
+ * <b>不把故障伪装成「key 不存在」</b>——静默返回 null 会让上层把断链当成空数据。</p>
+ *
  * <p><b>SPI</b>：{@code ServiceProvider.of(KvEngine.class).getNewExtension("nacos", props)}，
  * props 支持 {@code serverAddr/address}、{@code namespace}、{@code username}、{@code password}、
  * {@code group}（默认 DEFAULT_GROUP）、{@code prefix}（dataId 前缀，默认 {@code chua-kv:}）、
@@ -89,6 +93,15 @@ public class NacosKvEngine implements KvEngine, AutoCloseable {
             throw new IllegalStateException("Nacos 客户端启动失败: " + serverAddr, e);
         }
         this.ownsClient = true;
+    }
+
+    /**
+     * 无参构造：从系统属性取连接（{@code kv.nacos.server} / {@code kv.nacos.namespace} /
+     * {@code kv.nacos.group} / {@code kv.nacos.prefix}），缺省 {@code 127.0.0.1:8848}。
+     * SPI 的 {@code getExtension("nacos")} 走此构造。
+     */
+    public NacosKvEngine() {
+        this(systemProperties());
     }
 
     /**
@@ -254,6 +267,29 @@ public class NacosKvEngine implements KvEngine, AutoCloseable {
             }
         }
         return null;
+    }
+
+    private static Properties systemProperties() {
+        Properties properties = new Properties();
+        copyProperty(properties, "serverAddr", "kv.nacos.server", "nacos.server");
+        copyProperty(properties, "namespace", "kv.nacos.namespace");
+        copyProperty(properties, "group", "kv.nacos.group");
+        copyProperty(properties, "prefix", "kv.nacos.prefix");
+        copyProperty(properties, "indexDataId", "kv.nacos.indexDataId");
+        copyProperty(properties, "username", "kv.nacos.username");
+        copyProperty(properties, "password", "kv.nacos.password");
+        copyProperty(properties, "timeoutMs", "kv.nacos.timeoutMs");
+        return properties;
+    }
+
+    private static void copyProperty(Properties target, String key, String... systemKeys) {
+        for (String systemKey : systemKeys) {
+            String value = System.getProperty(systemKey);
+            if (value != null && !value.isBlank()) {
+                target.setProperty(key, value);
+                return;
+            }
+        }
     }
 
     private static long longProperty(Properties properties, long fallback, String... keys) {

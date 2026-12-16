@@ -333,12 +333,14 @@ public class ThreadFlow {
     }
 
     /**
-     * 注册生命周期事件回调（兼容层：内部转为等价的 {@code onXxx}）。
+     * 注册生命周期事件回调（已<b>移除</b>：请直接使用 {@code onStart/onTaskStart/onNext/onError/onProcess/onComplete}）。
      *
-     * @param listener 回调对象，{@code null} 表示清空
+     * @param listener 回调对象
      * @return this
+     * @deprecated 改用 {@link #onStart}/{@link #onTaskStart}/{@link #onNext}/{@link #onError}/
+     *             {@link #onProcess}/{@link #onComplete}；本方法仅为二进制兼容保留，将在下个大版本删除
      */
-    @Deprecated
+    @Deprecated(forRemoval = true)
     public ThreadFlow listener(ThreadFlowListener listener) {
         if (listener == null) {
             this.onStart = null;
@@ -874,11 +876,11 @@ public class ThreadFlow {
     }
 
     /**
-     * 把流程级 {@code onXxx} 组装成执行器可用的监听器。
+     * 转为执行器可用的监听器（供作用域 SPI 传参；调用方用 {@code onXxx} 即可）。
      *
      * @return 监听器；未注册任何回调时返回 {@code null}
      */
-    private ThreadFlowListener listenerAdapter() {
+    ThreadFlowListener listenerAdapter() {
         if (onStart == null && onTaskStart == null && onNext == null
                 && onError == null && onProcess == null && onComplete == null) {
             return null;

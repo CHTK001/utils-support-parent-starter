@@ -295,6 +295,26 @@ public class ZookeeperKvEngine implements KvEngine, AutoCloseable {
         return null;
     }
 
+    private static Properties systemProperties() {
+        Properties properties = new Properties();
+        copyProperty(properties, "connectString", "kv.zookeeper.connect", "zookeeper.connect");
+        copyProperty(properties, "root", "kv.zookeeper.root");
+        copyProperty(properties, "sessionTimeoutMs", "kv.zookeeper.sessionTimeoutMs");
+        copyProperty(properties, "connectionTimeoutMs", "kv.zookeeper.connectionTimeoutMs");
+        copyProperty(properties, "namespace", "kv.zookeeper.namespace");
+        return properties;
+    }
+
+    private static void copyProperty(Properties target, String key, String... systemKeys) {
+        for (String systemKey : systemKeys) {
+            String value = System.getProperty(systemKey);
+            if (value != null && !value.isBlank()) {
+                target.setProperty(key, value);
+                return;
+            }
+        }
+    }
+
     private static int intProperty(Properties properties, int fallback, String... keys) {
         for (String key : keys) {
             String raw = properties.getProperty(key);
