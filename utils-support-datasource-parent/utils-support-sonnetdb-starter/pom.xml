@@ -1,0 +1,37 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-datasource-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-sonnetdb-starter</artifactId>
+    <name>SonnetDB Starter</name>
+    <description>SonnetDB 多模型数据库集成：SQL 经 HTTP `/v1/db/{db}/sql` 的 NDJSON 流执行，时序写入经 InfluxDB 兼容的 `/write` 行协议；提供 Engine SPI 实现（别名 sonnetdb）与 HTTP 客户端 SonnetdbClient</description>
+
+    <dependencies>
+        <!-- Engine / EngineDataSource / SqlExecutor / Json / Wraps / SqlName 契约：本模块直接使用 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+
+        <!-- AbstractEngine / EntityFieldMapper：由宿主或上层提供，故 provided -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datasource-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Engine 与 Client 门户测试：JUnit 5，版本由 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>
