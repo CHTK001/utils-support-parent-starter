@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-network-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-s7-starter</artifactId>
+    <name>Utils Support S7 Starter - S7comm（ISO-on-TCP）客户端与主动采集器</name>
+    <description>
+        自带 ISO-on-TCP（RFC1006）/ S7comm 报文编解码的 S7 客户端：连接协商（COTP CR/CC）、
+        通信参数协商（Setup Communication）与 Read Var（DB/M/I/Q 区按字节/字/双字/浮点读取）。
+        数据湖侧以 ActiveCollector SPI（别名 s7）提供轮询采集；S7 设备本身即从站，
+        协议没有可由本进程实现的「设备写我方」标准服务端，因此不提供被动采集器。
+    </description>
+    <dependencies>
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- 数据湖采集契约（ActiveCollector / DataHandler / ConfigurableCollector）：
+             契约型依赖以 provided 声明（不传递给消费方）；datalake 宿主运行时显式引入 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 门户单元测试：本模块自建最小 S7 应答器走真实 TCP 回环，不 mock 协议 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

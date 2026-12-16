@@ -543,6 +543,9 @@ public class EntitySchemaDriver implements SchemaDriver {
      */
     @SuppressWarnings("unchecked")
     private static Class<? extends Annotation> mpAnnotationClass(String className) {
+        // 表名解析已统一到 AbstractEngine.resolveTableName（注解优先在 EntityFieldMapper 里），
+        // MP_TABLE_NAME 分支只保留在缓存注册表里：类加载器仍是「按 FQN 加载一次」的唯一入口，
+        // 删掉它并不会减少任何逻辑，只是让这张注册表不完整。
         Class<? extends Annotation> cached = switch (className) {
             case MP_TABLE_NAME -> mpTableNameClass;
             case MP_TABLE_ID -> mpTableIdClass;

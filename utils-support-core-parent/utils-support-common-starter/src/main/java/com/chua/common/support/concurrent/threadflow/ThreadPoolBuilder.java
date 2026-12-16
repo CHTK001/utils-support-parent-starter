@@ -98,6 +98,16 @@ public final class ThreadPoolBuilder {
     /**
      * 默认并发上限，<1 表示不限
      */
+    /**
+     * 整体执行超时（毫秒），0 表示不限
+     */
+    private long overallTimeoutMillis = 0;
+
+    /**
+     * 是否透传链路追踪上下文（默认开启）
+     */
+    private boolean traceEnabled = true;
+
     private int maxConcurrent = -1;
 
     /**
@@ -254,6 +264,35 @@ public final class ThreadPoolBuilder {
      * @param maxConcurrent 并发上限，&lt;1 表示不限
      * @return this
      */
+    /**
+     * 设置整体执行超时（到点取消剩余任务并计失败）。
+     *
+     * @param overallTimeout 整体超时值，0 表示不限
+     * @param unit           时间单位
+     * @return this
+     */
+    public ThreadPoolBuilder overallTimeout(long overallTimeout, TimeUnit unit) {
+        this.overallTimeoutMillis = overallTimeout <= 0 ? 0 : unit.toMillis(overallTimeout);
+        return this;
+    }
+
+    /**
+     * 开关链路追踪透传（默认开启，未装配追踪模块时无行为）。
+     *
+     * @param enabled {@code false} 表示本池任务不传播追踪上下文
+     * @return this
+     */
+    public ThreadPoolBuilder trace(boolean enabled) {
+        this.traceEnabled = enabled;
+        return this;
+    }
+
+    /**
+     * 设置最大并发数（&gt;0 生效）。
+     *
+     * @param maxConcurrent 并发上限
+     * @return this
+     */
     public ThreadPoolBuilder maxConcurrent(int maxConcurrent) {
         this.maxConcurrent = maxConcurrent;
         return this;
@@ -321,7 +360,8 @@ public final class ThreadPoolBuilder {
             }
         }
         return new ThreadPool(name, type, executor, owns, affinity, cpus,
-                strategy, threshold, timeoutMillis, maxConcurrent, aggregate);
+                strategy, threshold, timeoutMillis, maxConcurrent, aggregate,
+                overallTimeoutMillis, traceEnabled);
     }
 
     /**

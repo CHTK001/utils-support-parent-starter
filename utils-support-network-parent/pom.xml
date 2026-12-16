@@ -45,6 +45,7 @@
         <module>utils-support-git-starter</module>
         <module>utils-support-kcp-starter</module>
         <module>utils-support-modbus-starter</module>
+        <module>utils-support-s7-starter</module>
         <module>utils-support-rfid-starter</module>
         <module>utils-support-webrtc-starter</module>
         <!-- utils-support-kcp-starter 依赖 io.github.kcp-jvm:kcp-jvm:1.6.0，

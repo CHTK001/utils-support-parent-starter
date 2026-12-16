@@ -810,6 +810,30 @@ class ThreadFlowPortalTest {
         assertNull(cancelled.awaitQuietly(), "取消后 awaitQuietly 应返回 null 而不抛异常");
     }
 
+    @Test
+    void poolHonoursOverallTimeoutAndTraceSwitch() throws Exception {
+        try (ThreadPool pool = ThreadFlow.of("portal-pool-deadline").pool()
+                .type(ThreadPoolType.FIXED).coreSize(2).maxSize(2)
+                .overallTimeout(300, TimeUnit.MILLISECONDS)
+                .build()) {
+            long start = System.currentTimeMillis();
+            ThreadFlowResult<Object> result = pool.executeSync(() -> {
+                Thread.sleep(2000);
+            }, () -> {
+                Thread.sleep(2000);
+            });
+            long cost = System.currentTimeMillis() - start;
+            assertFalse(result.isSuccess(), "池级整体超时应判定失败");
+            assertTrue(cost < 1800, "池级整体超时应及时收口，实际=" + cost + "ms");
+        }
+        try (ThreadPool pool = ThreadFlow.of("portal-pool-notrace").pool()
+                .type(ThreadPoolType.FIXED).coreSize(1).maxSize(1).trace(false).build()) {
+            ThreadFlowResult<Object> result = pool.batch().addCallable(() -> "ok").executeSync();
+            assertTrue(result.isSuccess(), "关闭链路透传不得影响任务执行");
+            assertEquals("ok", result.firstResult(), "结果应原样返回");
+        }
+    }
+
     // ==================== 旧入口兼容 ====================
 
     @Test

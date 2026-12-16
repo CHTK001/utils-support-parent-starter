@@ -90,9 +90,20 @@ public final class ThreadPool implements AutoCloseable {
      */
     private final ThreadFlow affinityFlow;
 
+    /**
+     * 整体执行超时（毫秒），0 表示不限
+     */
+    private final long overallTimeoutMillis;
+
+    /**
+     * 是否透传链路追踪上下文（默认开启）
+     */
+    private final boolean traceEnabled;
+
     ThreadPool(String name, ThreadPoolType type, ExecutorService executor, boolean ownsExecutor,
                boolean affinity, int[] cpus, ThreadStrategy strategy, int threshold,
-               long timeoutMillis, int maxConcurrent, BinaryOperator<Object> aggregate) {
+               long timeoutMillis, int maxConcurrent, BinaryOperator<Object> aggregate,
+               long overallTimeoutMillis, boolean traceEnabled) {
         this.name = name;
         this.type = type;
         this.executor = executor;
@@ -104,6 +115,8 @@ public final class ThreadPool implements AutoCloseable {
         this.timeoutMillis = timeoutMillis;
         this.maxConcurrent = maxConcurrent;
         this.aggregate = aggregate;
+        this.overallTimeoutMillis = overallTimeoutMillis;
+        this.traceEnabled = traceEnabled;
         ThreadFlow probe = ThreadFlow.of(name + "-affinity").affinity(affinity);
         if (cpus != null) {
             probe.cpus(cpus);
@@ -206,7 +219,10 @@ public final class ThreadPool implements AutoCloseable {
         if (timeoutMillis > 0) {
             flow.timeout(timeoutMillis, TimeUnit.MILLISECONDS);
         }
-        flow.maxConcurrent(maxConcurrent);
+        if (overallTimeoutMillis > 0) {
+            flow.overallTimeout(overallTimeoutMillis, TimeUnit.MILLISECONDS);
+        }
+        flow.maxConcurrent(maxConcurrent).trace(traceEnabled);
         if (aggregate != null) {
             flow.aggregate(aggregate);
         }
