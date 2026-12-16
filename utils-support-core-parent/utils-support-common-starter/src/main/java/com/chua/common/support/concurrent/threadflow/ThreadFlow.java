@@ -99,6 +99,16 @@ public class ThreadFlow {
     private BinaryOperator<Object> aggregate;
 
     /**
+     * 失败重试次数（不含首次），0 表示不重试
+     */
+    private int retryAttempts = 0;
+
+    /**
+     * 重试间隔（毫秒）
+     */
+    private long retryDelayMillis = 0L;
+
+    /**
      * 是否启用 CPU 亲和，默认启用；关闭后即使配置了 CPU 编号也不绑核。
      */
     private boolean affinity = true;
@@ -353,6 +363,97 @@ public class ThreadFlow {
      */
     public ThreadFlow addCallable(Callable<?> task) {
         callableTasks.add((Callable<Object>) task);
+        return this;
+    }
+
+    /**
+     * 批量添加无返回值任务。
+     *
+     * @param tasks 任务集合，{@code null} 忽略
+     * @return this
+     */
+    public ThreadFlow addTasks(java.util.Collection<? extends Runnable> tasks) {
+        if (tasks != null) {
+            for (Runnable task : tasks) {
+                addTask(task);
+            }
+        }
+        return this;
+    }
+
+    /**
+     * 批量添加有返回值任务。
+     *
+     * @param tasks 任务集合，{@code null} 忽略
+     * @return this
+     */
+    public ThreadFlow addCallables(java.util.Collection<? extends Callable<?>> tasks) {
+        if (tasks != null) {
+            for (Callable<?> task : tasks) {
+                addCallable(task);
+            }
+        }
+        return this;
+    }
+
+    /**
+     * 对集合逐元素并行执行（每个元素一个任务）。
+     *
+     * @param items  元素集合，{@code null} 忽略
+     * @param action 逐元素动作
+     * @param <T>    元素类型
+     * @return this
+     */
+    public <T> ThreadFlow forEach(java.lang.Iterable<T> items, java.util.function.Consumer<T> action) {
+        if (items != null && action != null) {
+            for (T item : items) {
+                addTask(() -> action.accept(item));
+            }
+        }
+        return this;
+    }
+
+    /**
+     * 对集合逐元素并行映射（每个元素一个 Callable，结果进聚合列表）。
+     *
+     * @param items  元素集合，{@code null} 忽略
+     * @param mapper 映射函数
+     * @param <T>    元素类型
+     * @param <R>    结果类型
+     * @return this
+     */
+    public <T, R> ThreadFlow map(java.lang.Iterable<T> items, java.util.function.Function<T, R> mapper) {
+        if (items != null && mapper != null) {
+            for (T item : items) {
+                addCallable(() -> mapper.apply(item));
+            }
+        }
+        return this;
+    }
+
+    /**
+     * 设置失败重试：每个任务失败后重跑，最多 {@code maxAttempts} 次（不含首次）。
+     *
+     * <p>重试发生在任务帧内（同一线程），仍受 {@link #timeout} 限制；
+     * 重试用尽仍失败则该任务计为失败。默认不重试。</p>
+     *
+     * @param maxAttempts 最大重试次数，&lt;0 按 0 处理
+     * @return this
+     */
+    public ThreadFlow retry(int maxAttempts) {
+        this.retryAttempts = Math.max(0, maxAttempts);
+        return this;
+    }
+
+    /**
+     * 设置重试间隔（配合 {@link #retry(int)}）。
+     *
+     * @param delay 间隔，0 表示立即重试
+     * @param unit  时间单位
+     * @return this
+     */
+    public ThreadFlow retryDelay(long delay, TimeUnit unit) {
+        this.retryDelayMillis = Math.max(0L, unit.toMillis(delay));
         return this;
     }
 
@@ -816,15 +917,54 @@ public class ThreadFlow {
                 executorImpl.listener(listener);
             }
             for (Runnable r : runnableTasks) {
-                executorImpl.addTask(r);
+                executorImpl.addTask(wrapRetry(() -> {
+                    r.run();
+                    return null;
+                }));
             }
             for (Callable<Object> c : callableTasks) {
-                executorImpl.addCallable(c);
+                executorImpl.addCallable(wrapRetry(c));
             }
             return withSummary(executorImpl.execute());
         } finally {
             executorImpl.close();
         }
+    }
+
+    /**
+     * 按 {@link #retry(int)}/{@link #retryDelay(long, TimeUnit)} 包装任务：失败后原地重试。
+     *
+     * @param task 原始任务
+     * @return 带重试的任务（未配置重试时原样返回）
+     */
+    private Callable<Object> wrapRetry(Callable<Object> task) {
+        final int attempts = retryAttempts;
+        if (attempts <= 0) {
+            return task;
+        }
+        final long delay = retryDelayMillis;
+        return () -> {
+            Throwable last = null;
+            for (int i = 0; i <= attempts; i++) {
+                try {
+                    return task.call();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                } catch (Throwable e) {
+                    last = e;
+                    if (i < attempts && delay > 0) {
+                        try {
+                            Thread.sleep(delay);
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            throw interrupted;
+                        }
+                    }
+                }
+            }
+            throw last instanceof Exception exception ? exception : new IllegalStateException(last);
+        };
     }
 
     /**

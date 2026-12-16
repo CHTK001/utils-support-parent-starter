@@ -196,6 +196,24 @@ public final class ThreadFlowTask {
     }
 
     /**
+     * 阻塞等待并吞掉异常（失败/取消/中断返回 {@code null}）。
+     *
+     * <p>适用于「执行失败不该打断调用方流程」的收口场景；需要区分失败原因时用 {@link #await()}。</p>
+     *
+     * @return 聚合结果；异常结束或中断时返回 {@code null}
+     */
+    public ThreadFlowResult<Object> awaitQuietly() {
+        try {
+            return future.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (ExecutionException e) {
+            return null;
+        }
+    }
+
+    /**
      * 是否已结束（成功 / 失败 / 取消）。
      *
      * @return 已结束返回 {@code true}

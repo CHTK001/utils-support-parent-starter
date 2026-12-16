@@ -30,8 +30,8 @@ import java.util.Set;
  * <p><b>故障语义</b>：读路径（{@code get}/{@code containsKey}/{@code findAllByPrefix}）在服务端不可达且
  * 无本地快照时，Nacos 客户端返回 {@code null}——与「key 不存在」<b>不可区分</b>，因此
  * <b>不能用 {@code get()==null} 判服务健康</b>（要判活用配置中心自身的健康检查）。
- * 写路径（{@code put}/{@code incr}）不可达时抛 {@code NacosClientException}（「发布配置失败」），
- * <b>不假装写成功</b>。</p>
+ * 写路径不可达时 {@code publishConfig} 返回 {@code false}（客户端抛 {@code NacosException} 时则转成
+ * {@code NacosClientException}），本层统一抛可读异常，<b>不假装写成功</b>。</p>
  *
  * <p><b>SPI</b>：{@code ServiceProvider.of(KvEngine.class).getNewExtension("nacos", props)}，
  * props 支持 {@code serverAddr/address}、{@code namespace}、{@code username}、{@code password}、

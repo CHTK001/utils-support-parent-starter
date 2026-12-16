@@ -331,6 +331,52 @@ public final class ThreadPool implements AutoCloseable {
     }
 
     /**
+     * 池快照：一次性取名称/形态/线程数/活跃数/队列/完成数/历史最大线程数/关闭态。
+     *
+     * @return 不可变快照
+     */
+    public ThreadPoolStats stats() {
+        if (executor instanceof ThreadPoolExecutor pool) {
+            return new ThreadPoolStats(name, type, pool.getPoolSize(), pool.getActiveCount(),
+                    pool.getQueue().size(), pool.getCompletedTaskCount(), pool.getLargestPoolSize(),
+                    pool.isShutdown());
+        }
+        return new ThreadPoolStats(name, type, -1, -1, -1, -1L, -1, isShutdown());
+    }
+
+    /**
+     * 运行时调整池容量（仅 {@link ThreadPoolExecutor} 生效）。
+     *
+     * <p>先把最大值抬到目标值再设核心值，避免「核心 &gt; 最大」被拒绝；缩容时顺序相反。</p>
+     *
+     * @param coreSize 目标核心线程数，&lt;1 表示不调整
+     * @param maxSize  目标最大线程数，&lt;1 表示不调整
+     * @return 调整成功返回 {@code true}；非 {@link ThreadPoolExecutor} 或非法值返回 {@code false}
+     */
+    public boolean resize(int coreSize, int maxSize) {
+        if (!(executor instanceof ThreadPoolExecutor pool)) {
+            return false;
+        }
+        try {
+            if (maxSize >= 1 && coreSize >= 1) {
+                pool.setMaximumPoolSize(Math.max(maxSize, coreSize));
+                pool.setCorePoolSize(coreSize);
+            } else if (coreSize >= 1) {
+                // 只缩核心：先降最大到与核心一致（若原来更小则抬到核心）
+                pool.setMaximumPoolSize(Math.max(pool.getMaximumPoolSize(), coreSize));
+                pool.setCorePoolSize(coreSize);
+            } else if (maxSize >= 1) {
+                pool.setMaximumPoolSize(Math.max(maxSize, pool.getCorePoolSize()));
+            } else {
+                return false;
+            }
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
      * 优雅关闭：不再接收新任务，等待已提交任务完成。
      */
     public void shutdown() {

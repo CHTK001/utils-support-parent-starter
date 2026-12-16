@@ -54,19 +54,22 @@ class NacosKvEngineTest {
             // 这是实现事实，不是本层的取舍；断言它，是为了防止有人把 get()==null 当成健康判据。
             assertNull(engine.get("any:key"), "不可达/不存在都返回 null（Nacos 客户端语义）");
             // 自增需要写回，不可达时同样在写路径失败
-            assertThrows(NacosClient.NacosClientException.class, () -> engine.incr("counter"),
+            IllegalStateException incrError = assertThrows(IllegalStateException.class,
+                    () -> engine.incr("counter"),
                     "自增读不到值会按 0→1 写回，写失败必须抛异常");
+            assertTrue(String.valueOf(incrError.getMessage()).contains("写入失败"),
+                    "异常文案应指明写入失败: " + incrError.getMessage());
         }
     }
 
     @Test
     void unreachableServerFailsWrites() {
         try (NacosKvEngine engine = new NacosKvEngine(unreachable())) {
-            NacosClient.NacosClientException writeError = assertThrows(NacosClient.NacosClientException.class,
+            IllegalStateException writeError = assertThrows(IllegalStateException.class,
                     () -> engine.put("any:key", "v"),
                     "写不可达必须抛异常，不能假装写成功");
-            assertTrue(String.valueOf(writeError.getMessage()).contains("发布配置失败"),
-                    "异常文案应指明是发布配置失败: " + writeError.getMessage());
+            assertTrue(String.valueOf(writeError.getMessage()).contains("Nacos KV 写入失败"),
+                    "异常文案应指明 Nacos KV 写入失败: " + writeError.getMessage());
         }
     }
 
