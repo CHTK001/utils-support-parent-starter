@@ -12,8 +12,10 @@ import ai.djl.modality.cv.Image;
 import ai.djl.modality.cv.output.DetectedObjects;
 import ai.djl.ndarray.NDList;
 import com.chua.deeplearning.support.audio.AudioFingerprinter;
+import com.chua.deeplearning.support.face.FaceAttributeAnalyzer;
 import com.chua.deeplearning.support.face.FaceDetector;
 import com.chua.deeplearning.support.feature.FeatureExtractor;
+import com.chua.deeplearning.support.model.FaceAttributeInfo;
 import com.chua.deeplearning.support.image.ActionDetector;
 import com.chua.deeplearning.support.image.ImageClassifier;
 import com.chua.deeplearning.support.image.ImageDetector;
@@ -396,6 +398,31 @@ public class OnnxModelRegistrar implements ModelRegistrar {
             DetectedObjects.class, ImageDetector.class, "face/detection/scrfd/2.5g_bnkps.onnx",
             "https://huggingface.co/chtk/chua-dl-models/resolve/main/face/detection/scrfd/2.5g_bnkps.onnx",
             List.of("https://hf-mirror.com/chtk/chua-dl-models/resolve/main/face/detection/scrfd/2.5g_bnkps.onnx"),
+            false, null);
+        // 人脸检测(cface det)：anchor-free 单阶段 + 解耦头，one2one 部署免 NMS；2.50M 参数，
+        // 输出 640 画布绝对 [x1,y1,x2,y2,score]（非中心点偏移）；适用轻量 CPU 人脸检测
+        reg("cface-face-detector", "com.chua.deeplearning.support.onnx.face.CfaceFaceDetectorTranslator", Image.class,
+            DetectedObjects.class, ImageDetector.class, "face/detection/cface/det.onnx",
+            "https://gitee.com/beixiaocai/cface/raw/main/models/det.onnx",
+            List.of("https://cdn.jsdelivr.net/gh/beixiaocai/cface@main/models/det.onnx",
+                    "https://raw.githubusercontent.com/beixiaocai/cface/main/models/det.onnx"),
+            false, null);
+        // 人脸识别(cface rec)：轻量 128 维 L2 归一化嵌入，LFW 10 折 0.9898；112 直接 resize（不 letterbox）。
+        // 128 维与 arc-face 的 512 维不同，必须独立建索引，禁止混库。
+        // 下载地址只给 jsDelivr / raw.githubusercontent：gitee raw 对 >10MB 文件回 200 文本
+        // 「large file require login for access」，会被当成下载成功并写入损坏模型。
+        reg("cface-face-recognizer", "com.chua.deeplearning.support.onnx.face.CfaceFaceRecognizerTranslator",
+            Image.class, float[].class, FeatureExtractor.class, "face/recognition/cface/rec.onnx",
+            "https://cdn.jsdelivr.net/gh/beixiaocai/cface@main/models/rec.onnx",
+            List.of("https://raw.githubusercontent.com/beixiaocai/cface/main/models/rec.onnx"),
+            false, null);
+        // 人脸属性(cface attr)：单次推理 8 个头（性别/年龄/表情/口罩/眼镜/帽子/胡子/肤色）；
+        // 0.54M 参数，112 输入，图内已含 /255（推理端直接喂 0~255）
+        reg("cface-face-attribute", "com.chua.deeplearning.support.onnx.face.CfaceAttributeTranslator", Image.class,
+            FaceAttributeInfo.class, FaceAttributeAnalyzer.class, "face/attribute/cface/attr.onnx",
+            "https://gitee.com/beixiaocai/cface/raw/main/models/attr.onnx",
+            List.of("https://cdn.jsdelivr.net/gh/beixiaocai/cface@main/models/attr.onnx",
+                    "https://raw.githubusercontent.com/beixiaocai/cface/main/models/attr.onnx"),
             false, null);
         // 人脸检测(OpenCV UltraFace)：超轻量人脸检测（~1MB），适合嵌入式/移动端；适用快速人脸检测
         reg("opencv-face", "com.chua.deeplearning.support.onnx.face.UltraFaceTranslator", Image.class,

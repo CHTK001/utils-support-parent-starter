@@ -77,7 +77,7 @@ public final class WalletLedger {
                 change.bizNo()), () -> applyChange(change));
         return outcome.repeated
                 ? store.requireOrCreate(change.merchantId(), change.userId())
-                : outcome.account();
+                : outcome.account;
     }
 
     /**
@@ -96,7 +96,7 @@ public final class WalletLedger {
             // 与既有提现链路一致：同一提现单重复提交属并发重复，直接拒绝而不是返回旧余额。
             throw new WalletException("请求正在处理中，请勿重复提交");
         }
-        return outcome.account();
+        return outcome.account;
     }
 
     /**
@@ -114,7 +114,7 @@ public final class WalletLedger {
         if (outcome.repeated) {
             throw new WalletException("提现已取消，请勿重复操作");
         }
-        return outcome.account();
+        return outcome.account;
     }
 
     /**
@@ -132,7 +132,7 @@ public final class WalletLedger {
         if (outcome.repeated) {
             throw new WalletException("提现已确认到账，请勿重复操作");
         }
-        return outcome.account();
+        return outcome.account;
     }
 
     /**
@@ -149,7 +149,7 @@ public final class WalletLedger {
                 refund.amount());
         Outcome outcome = runOnce(idempotentKey(WalletBizTypes.WITHDRAW_REFUND, refund.merchantId(),
                 refund.userId(), refund.bizNo()), () -> applyRefundAfterFailed(refund));
-        return outcome.repeated ? account(refund.merchantId(), refund.userId()) : outcome.account();
+        return outcome.repeated ? account(refund.merchantId(), refund.userId()) : outcome.account;
     }
 
     // ------------------------------------------------------------------ 业务体
