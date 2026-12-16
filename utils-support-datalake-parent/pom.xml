@@ -19,7 +19,7 @@
         <module>utils-support-datalake-sink-starter</module>
         <module>utils-support-datalake-query-starter</module>
         <module>utils-support-datalake-webhook-starter</module>
-        <module>utils-support-deltalake-starter</module>
+        <module>utils-support-datalake-delta-starter</module>
     </modules>
 </project>
 

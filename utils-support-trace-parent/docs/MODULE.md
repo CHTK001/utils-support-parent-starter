@@ -1,0 +1,60 @@
+模块：utils-support-trace-parent｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-trace-parent｜构建：pom.xml｜最后更新：2026-12-16
+
+# utils-support-trace-parent
+
+## 1. 模块说明
+
+- 定位：链路追踪能力的**聚合父模块**，自身不产出代码，只登记子模块与版本。
+- 依赖方向：上层（`spring-support-*`、`spring-api-support-*`）→ 门户 `utils-support-trace-starter` → `utils-support-common-starter`；数据来源模块只依赖门户。
+- 边界：只负责「链路标识的生成、传递、读写」；日志采集/存储归 `spring-support-logger-starter`，APM 导出归 `utils-support-opentelemetry-starter` / `utils-support-skywalking-starter`。
+- 装配入口：无自动配置（纯 Java）；SPI 索引由各子模块 `META-INF/extensions` 提供。
+- 协作契约：`TraceFlow` / `TraceContext` / `TraceSource` / `TraceParser` / `TraceConverter` / `TraceIdGenerator`（门户），`ThreadTraceHook`（门面侧透传钩子，实现在门户）。
+
+## 2. 功能矩阵
+
+| 功能 | 状态 | 依据 |
+|---|---|---|
+| 子模块登记与版本单源（门户 + 4 个数据来源） | 支持 | `pom.xml` 的 `<modules>` 与 `<dependencyManagement>` |
+| 聚合构建（`mvn -o compile -f utils-support-trace-parent/pom.xml`） | 支持 | 2026-12-16 实测 EXIT=0；6 个模块全部 SUCCESS |
+| 门户能力（traceId/绑定/传递/解析/转化） | 支持 | `utils-support-trace-starter` 的 `TraceFlow` 与 `TraceFlowPortalTest`（9/9） |
+| 线程链路透传 | 支持 | 门户 `ThreadTraceHookBridge` + common 的 `ThreadFlow`（`TraceFlowPortalTest` 断言任务继承 traceId、`trace(false)` 关闭） |
+| Spring 装配与配置绑定 | 不支持 | 设计排除：订阅方在 `spring-support-logger-*` 做 Bean 装配，本层保持纯 Java |
+
+## 3. SPI 支持矩阵
+
+| SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
+|---|---|---|---|---|---|
+| `com.chua.common.support.trace.TraceSource` | flow / local | `TraceFlowSource` | utils-support-trace-starter | 支持 | `META-INF/extensions/com.chua.common.support.trace.TraceSource` |
+| `com.chua.common.support.trace.TraceSource` | mdc | `MdcTraceSource` | utils-support-trace-mdc-starter | 支持 | 同接口索引（多 jar 合并） |
+| `com.chua.common.support.trace.TraceSource` | arthas | `ArthasTraceSource` | utils-support-trace-arthas-starter | 未实测 | 索引登记齐；本机未安装 Arthas，反射路径未实测（MDC/系统属性回退由门户测试覆盖） |
+| `com.chua.common.support.trace.TraceSource` | skywalking | `SkywalkingTraceSource` | utils-support-trace-skywalking-starter | 未实测 | 索引登记齐；需宿主挂 SkyWalking Agent 才有活动上下文 |
+| `com.chua.common.support.trace.TraceSource` | opentelemetry / otel / opnl | `OtelTraceSource` | utils-support-trace-opentelemetry-starter | 未实测 | 索引登记齐；需业务线程 Span 处于 current 状态 |
+| `com.chua.common.support.trace.TraceParser` | w3c / key-value / skywalking | `W3cTraceParser` / `KeyValueTraceParser` / `SkywalkingTraceParser` | utils-support-trace-starter | 支持 | `TraceFlowPortalTest` 三种载体解析 + 无关文本返回 null |
+| `com.chua.common.support.trace.TraceConverter` | hex / base64 | `HexTraceConverter` / `Base64TraceConverter` | utils-support-trace-starter | 支持 | `TraceFlowPortalTest` 归一与往返；未注册名回落恒等 |
+| `com.chua.common.support.trace.TraceIdGenerator` | default | `DefaultTraceIdGenerator` | utils-support-trace-starter | 支持 | `TraceFlowPortalTest` 32 hex 唯一性 |
+| `com.chua.common.support.concurrent.threadflow.ThreadTraceHook`（消费） | trace | `ThreadTraceHookBridge` | utils-support-trace-starter | 支持 | 索引登记；`ThreadFlow` 经 `ServiceProvider` 取用，跨线程继承 traceId 已断言 |
+
+## 4. 任务：已完成
+
+- ~~新建 `utils-support-trace-parent` 与门户 `utils-support-trace-starter`（`TraceFlow` / `TraceContext` / `TraceContextHolder` / `TraceIdGenerator` / `DefaultTraceIdGenerator`，W3C 跨进程传递、KV 头解析）~~（2026-12-16，证据：`mvn -o -q compile -f utils-support-trace-parent/pom.xml` EXIT=0；`TraceFlowPortalTest` 9 run / 0 fail / 0 error / 0 skipped）
+- ~~新建 4 个数据来源模块 `trace-mdc` / `trace-arthas` / `trace-skywalking` / `trace-opentelemetry`（各带 SPI 索引）~~（2026-12-16，证据：聚合编译 SUCCESS；`TraceFlow.sources()` 含 `flow`）
+- ~~`TraceContextProvider` / `TraceContextSnapshot` 从 common-starter 下沉到门户（消除跨模块 split package），旧 middleware 实现与索引删除~~（2026-12-16，证据：common 与 middleware 两模块 `mvn -o -q compile` EXIT=0）
+- ~~修 `SkywalkingTraceParser` 误把 `segmentId=` 当 `TID=` 解析（正则加标识符前置断言）~~（2026-12-16，证据：`TraceFlowPortalTest` 从 8/9 转 9/9）
+
+## 5. 任务：进行中
+
+- （无）
+
+## 6. 任务：未完成
+
+- Arthas / SkyWalking / OpenTelemetry 三个来源的**真实链路**未实测：需要宿主挂对应 Agent 或 SDK（本机不具备），文档已如实标注「未实测」，不得据静态反射路径声称支持。
+- `spring-support-*` 侧的 `TraceContextProvider` 兼容读取已切到门户，但 middleware 模块 `README` / `docs/MODULE.md` 里仍有过期的 `TraceContextProvider` 行，待随下次文档同步清理。
+
+## 7. 上下文说明（大任务后必更新）
+
+- 门面入口只有 `TraceFlow`（静态门面）；业务不得 `new` 任何实现，`TraceSource` / `TraceParser` / `TraceConverter` / `TraceIdGenerator` 一律经 SPI 按名取用。
+- 包名统一 `com.chua.common.support.trace`（门户），数据来源在 `.trace.mdc` / `.trace.arthas` / `.trace.skywalking` / `.trace.otel` 子包。
+- `attach(ctx)` = 绑当前线程 + 对**每个**可写来源 `inject`（含 MDC）；`detach()` = 清线程 + 清各来源。`run` / `supply` / `wrap` 是「用完自动还原」，池化线程必须用它或成对的 attach/detach。
+- `ThreadFlow` 的追踪透传：`AbstractThreadExecutor.addTask/addCallable` 在**提交线程**捕获、执行线程 `restore` 后 `detach`；`ThreadFlow.trace(false)` 可关闭；未装配本模块时门面行为完全不变。
+- `TraceContextSnapshot`（只读三元组）保留在门户；`TraceContext.snapshot()` 是它与门户上下文的桥。
+- 易踩坑：SkyWalking 的 `TID/SID` 提取必须带「前置非标识符字符」断言，否则 `segmentId=xxx` 会被误命中（已修，`TraceFlowPortalTest` 锁定）。

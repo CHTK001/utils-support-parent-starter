@@ -618,7 +618,12 @@ public class TraceHandler implements Plugin, RuntimeSpy.Interceptor {
      * @return traceId
      */
     private String generateTraceId() {
-        return hex(32);
+        // 全局唯一 traceId 统一由追踪门户生成：当前线程已在链路中时直接复用该标识（加入同一条链路）
+        String current = com.chua.common.support.trace.TraceFlow.traceId();
+        if (current != null && !current.isBlank()) {
+            return current;
+        }
+        return com.chua.common.support.trace.TraceFlow.generator(null).newTraceId();
     }
 
     /**
@@ -627,7 +632,7 @@ public class TraceHandler implements Plugin, RuntimeSpy.Interceptor {
      * @return spanId
      */
     private String generateSpanId() {
-        return hex(16);
+        return com.chua.common.support.trace.TraceFlow.generator(null).newSpanId();
     }
 
     /**

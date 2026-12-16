@@ -187,8 +187,10 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
             }
             if (node.hasNonNull("lsn")) {
                 JsonNode lsn = node.get("lsn");
-                String text = lsn.isNumber() ? formatPgLsn(lsn.asLong()) : lsn.asText();
-                return "{\"lsn\":\"" + text + "\"}";
+                // PostgreSQL 的 PostgresOffsetContext.Loader 用 (Number) 强转读取 lsn，
+                // 写成字符串会 ClassCastException；MySQL 相反，file/pos 必须是字符串
+                long value = lsn.isNumber() ? lsn.asLong() : parsePgLsn(lsn.asText());
+                return "{\"lsn\":" + value + "}";
             }
         } catch (Exception e) {
             log.warn("[debezium-collector] 偏移 JSON 解析失败，按原值预置: {}", e.getMessage());
@@ -197,13 +199,19 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
     }
 
     /**
-     * 数字 LSN 还原成 PostgreSQL 的 {@code hi/lo} 十六进制串。
+     * PostgreSQL 的 LSN 文本（{@code hi/lo} 十六进制，如 {@code 0/19D9B98}）还原成数字。
      *
-     * @param lsn 原始 LSN
-     * @return 形如 {@code 0/19AC4C8} 的字符串
+     * @param text LSN 文本
+     * @return 原始 LSN
      */
-    private static String formatPgLsn(long lsn) {
-        return Long.toHexString(lsn >>> 32).toUpperCase() + "/" + Long.toHexString(lsn & 0xFFFFFFFFL).toUpperCase();
+    private static long parsePgLsn(String text) {
+        int slash = text.indexOf('/');
+        if (slash < 0) {
+            return Long.parseLong(text.trim());
+        }
+        long hi = Long.parseLong(text.substring(0, slash).trim(), 16);
+        long lo = Long.parseLong(text.substring(slash + 1).trim(), 16);
+        return (hi << 32) | lo;
     }
 
     /**
@@ -217,6 +225,21 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
      * @param position   位点串，可为空
      */
     public void seedFromPosition(String listenPath, String position) {
+        seedFromPosition(null, listenPath, position);
+    }
+
+    /**
+     * 以连接器名 + 分区预置位点。
+     *
+     * <p>Debezium 的 {@code OffsetStorageReader} 用 {@code [连接器名, 分区]} 复合键读取位点
+     * （实测字节形如 {@code ["debezium-passive",{"server":"cdc_test-cdc"}]}），
+     * 只写裸分区键会永远 miss、静默从当前位置起流（2026-12-16 实测定因）。</p>
+     *
+     * @param connectorName 连接器名（Debezium 的 {@code name}），可为空
+     * @param listenPath    分区键里的 server / topic prefix
+     * @param position      位点串
+     */
+    public void seedFromPosition(String connectorName, String listenPath, String position) {
         if (position == null || position.isBlank() || listenPath == null) {
             return;
         }
@@ -233,13 +256,23 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
                 // 位点值同样必须是字符串（Kafka Connect 偏移表要求）
                 value = "{\"file\":\"" + matcher.group(1) + "\",\"pos\":\"" + matcher.group(2) + "\"}";
             } else {
-                value = "{\"lsn\":\"" + trimmed + "\"}";
+                // 裸值按 PostgreSQL LSN 文本（hi/lo 十六进制）还原成数字；解析不了再退回字符串
+                try {
+                    value = "{\"lsn\":" + parsePgLsn(trimmed) + "}";
+                } catch (RuntimeException e) {
+                    value = "{\"lsn\":\"" + trimmed + "\"}";
+                }
             }
         }
-        String key = "{\"server\":\"" + listenPath + "\"}";
+        String partition = "{\"server\":\"" + listenPath + "\"}";
         Map<ByteBuffer, ByteBuffer> seed = new HashMap<>();
-        seed.put(ByteBuffer.wrap(key.getBytes(StandardCharsets.UTF_8)),
+        seed.put(ByteBuffer.wrap(partition.getBytes(StandardCharsets.UTF_8)),
                 ByteBuffer.wrap(value.getBytes(StandardCharsets.UTF_8)));
+        if (connectorName != null && !connectorName.isBlank()) {
+            String composite = "[\"" + connectorName + "\"," + partition + "]";
+            seed.put(ByteBuffer.wrap(composite.getBytes(StandardCharsets.UTF_8)),
+                    ByteBuffer.wrap(value.getBytes(StandardCharsets.UTF_8)));
+        }
         seed(seed);
     }
 
@@ -340,14 +373,20 @@ public class DebeziumOffsetStore implements OffsetBackingStore {
         if (target != this) {
             return target.get(keys);
         }
+        StringBuilder requested = new StringBuilder();
         Map<ByteBuffer, ByteBuffer> result = new HashMap<>();
         for (ByteBuffer key : keys) {
             ByteBuffer value = data.get(key);
             if (value != null) {
                 result.put(key, value);
             }
+            if (requested.length() > 0) {
+                requested.append(" | ");
+            }
+            requested.append(StandardCharsets.UTF_8.decode(key.duplicate()));
         }
-        log.debug("[debezium-collector] offset get: requested={} hit={}", keys.size(), result.size());
+        log.debug("[debezium-collector] offset get: requested={} hit={} keys=[{}]",
+                keys.size(), result.size(), requested);
         return CompletableFuture.completedFuture(result);
     }
 

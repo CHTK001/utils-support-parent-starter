@@ -202,15 +202,22 @@ public class DebeziumPassiveCollector implements PassiveCollector {
         // Debezium 3.x：旧 snapshot.mode 名字会被校验拒绝，MySQL 还要求显式 server id
         DebeziumConnectorDefaults.apply(props, null,
                 props.getProperty("database.include.list", props.getProperty("topic.prefix", "debezium-passive")));
-        if ("io.debezium.connector.mysql.MySqlConnector".equals(props.getProperty("connector.class"))
+        String connector = props.getProperty("connector.class", "");
+        if ((connector.contains("MySqlConnector") || connector.contains("SqlServerConnector")
+                || connector.contains("OracleConnector"))
                 && !props.containsKey("schema.history.internal")) {
+            // schema history 必须按 topic.prefix 持久化：用一次性临时文件时，
+            // 带位点重启会因「offset 存在但没有 schema history」被判
+            // `The db history topic is missing` 直接启动失败（2026-12-16 实测）
             java.nio.file.Path history;
             try {
-                history = java.nio.file.Files.createTempFile("debezium-schema-history", ".json");
-                history.toFile().deleteOnExit();
-                // 引擎持有它直到 stop；进程退出时由 JVM 清理临时目录
+                java.nio.file.Path dir = java.nio.file.Paths.get(
+                        System.getProperty("java.io.tmpdir"), "chua-debezium-schema-history");
+                java.nio.file.Files.createDirectories(dir);
+                String name = props.getProperty("topic.prefix", props.getProperty("name", "debezium-passive"));
+                history = dir.resolve(name.replaceAll("[^A-Za-z0-9_.-]", "_") + ".history");
             } catch (java.io.IOException e) {
-                throw new IllegalStateException("无法创建 schema history 临时文件", e);
+                throw new IllegalStateException("无法创建 schema history 目录", e);
             }
             props.setProperty("schema.history.internal",
                     "io.debezium.storage.file.history.FileSchemaHistory");
@@ -256,7 +263,7 @@ public class DebeziumPassiveCollector implements PassiveCollector {
         props.setProperty("offset.storage", DebeziumOffsetStore.class.getName());
         props.setProperty(DebeziumOffsetStore.KEY_PROPERTY, offsetStoreKey);
         if (resumePosition != null && !resumePosition.isBlank()) {
-            offsetStore.seedFromPosition(listenPath, resumePosition);
+            offsetStore.seedFromPosition(props.getProperty("name"), listenPath, resumePosition);
         }
         engine = DebeziumEngine.create(Json.class)
                 .using(props)

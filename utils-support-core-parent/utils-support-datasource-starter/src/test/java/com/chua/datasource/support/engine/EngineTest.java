@@ -130,6 +130,43 @@ class EngineTest {
     }
 
     /**
+     * 条件与排序算子：等值走索引、IN 走集合查找、范围走预转换比较、LIKE 走 SQL 语义、排序按方向反号。
+     *
+     * <p>这几条正好覆盖查询期的取值句柄与排序项预编译，断言落在「查出来的行集合与顺序」上，
+     * 不关心内部是否命中索引或是否用了哈希集合。</p>
+     */
+    @Test
+    void memoryEngineOperatorsStayCorrect() {
+        Engine engine = Engine.create("memory");
+        assertNotNull(engine);
+        for (int i = 1; i <= 12; i++) {
+            engine.insert(OpSample.class, new OpSample((long) i, "row-" + i));
+        }
+
+        List<OpSample> desc = engine.query(OpSample.class).orderByDesc(OpSample::getId).list();
+        assertEquals(12, desc.size(), "插入 12 行必须查到 12 行，实际 " + desc.size());
+        assertEquals(12L, desc.get(0).getId(), "降序首行必须最大");
+        assertEquals(1L, desc.get(desc.size() - 1).getId(), "降序末行必须最小");
+
+        List<Long> inHits = engine.query(OpSample.class)
+                .in(OpSample::getId, List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L))
+                .list().stream().map(OpSample::getId).sorted().toList();
+        assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L), inHits, "IN 必须精确命中给定集合");
+
+        List<Long> likeHits = engine.query(OpSample.class).like(OpSample::getName, "row-1%")
+                .list().stream().map(OpSample::getId).sorted().toList();
+        assertEquals(List.of(1L, 10L, 11L, 12L), likeHits, "LIKE 的 % 必须匹配任意长度字符序列");
+
+        List<Long> rangeHits = engine.query(OpSample.class).between(OpSample::getId, 3L, 5L)
+                .list().stream().map(OpSample::getId).sorted().toList();
+        assertEquals(List.of(3L, 4L, 5L), rangeHits, "BETWEEN 上下界都必须包含");
+
+        List<Long> greater = engine.query(OpSample.class).gt(OpSample::getId, 9L)
+                .orderByAsc(OpSample::getId).list().stream().map(OpSample::getId).toList();
+        assertEquals(List.of(10L, 11L, 12L), greater, "范围比较 + 升序必须同时生效");
+    }
+
+    /**
      * 测试用实体：字段名即列名。
      */
     public static final class Sample {
@@ -273,6 +310,45 @@ class EngineTest {
 
         public void setName(String name) {
             this.name = name;
+        }
+    }
+
+    /**
+     * 条件与排序算子用例实体（独立表，避免与分页用例共用同一张内存表）。
+     */
+    public static final class OpSample {
+
+        private Long id;
+
+        private String name;
+
+        public OpSample() {
+        }
+
+        public OpSample(Long id, String name) {
+            this.id = id;
+            this.name = name;
+        }
+
+        public Long getId() {
+            return id;
+        }
+
+        public void setId(Long id) {
+            this.id = id;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String toString() {
+            return "OpSample(" + id + "," + name + ")";
         }
     }
 }

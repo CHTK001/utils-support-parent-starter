@@ -12,6 +12,7 @@
           <module>utils-support-datatask-parent</module>
           <module>utils-support-datasource-parent</module>
           <module>utils-support-network-parent</module>
+          <module>utils-support-browser-parent</module>
             <module>utils-support-deeplearning-parent</module>            <module>utils-support-cloud-parent</module>
           <module>utils-support-datalake-parent</module>
            <module>utils-support-middleware-parent</module>
@@ -255,6 +256,32 @@
                 <artifactId>utils-support-common-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- 链路追踪门户与数据来源：TraceFlow/TraceSource/TraceParser/TraceConverter + mdc/arthas/skywalking/opentelemetry -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-trace-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-trace-mdc-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-trace-arthas-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-trace-skywalking-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-trace-opentelemetry-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-groovy-starter</artifactId>
@@ -388,7 +415,7 @@
             <!-- DeltaLake 历史版本与时间旅行（门户 + JDBC 存储） -->
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-deltalake-starter</artifactId>
+                <artifactId>utils-support-datalake-delta-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- 数据同步核心 -->
@@ -1325,6 +1352,20 @@
                 <groupId>com.baomidou</groupId>
                 <artifactId>mybatis-plus</artifactId>
                 <version>3.5.17</version>
+            </dependency>
+            <!-- 仅注解制品：utils 侧不依赖 MyBatis-Plus 运行时，只在测试里用 @TableName/@TableId/@TableField
+                 验证「注解驱动的对象映射」；主代码按 FQN 反射读取，无此依赖也能跑 -->
+            <dependency>
+                <groupId>com.baomidou</groupId>
+                <artifactId>mybatis-plus-annotation</artifactId>
+                <version>3.5.17</version>
+            </dependency>
+            <!-- 仅测试用到：@TableField 的 jdbcType 成员指向 org.apache.ibatis.type.JdbcType，
+                 反射读注解值需要该类在 classpath，否则抛 NoClassDefFoundError（主代码已按「无注解」兜底） -->
+            <dependency>
+                <groupId>org.mybatis</groupId>
+                <artifactId>mybatis</artifactId>
+                <version>3.5.19</version>
             </dependency>
             <dependency>
                 <groupId>com.github.yulichang</groupId>

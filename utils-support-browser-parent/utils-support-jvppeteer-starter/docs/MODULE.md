@@ -1,0 +1,49 @@
+模块：utils-support-jvppeteer-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-browser-parent/utils-support-jvppeteer-starter｜构建：pom.xml｜最后更新：2026-12-16
+
+## 1. 模块说明
+
+- 一句话定位：Jvppeteer 浏览器自动化：JS 渲染抓取 + 页面截图 + 浏览器反代对话客户端，与 playwright-starter 对等（utils-support-jvppeteer-starter，utils-support-parent-starter/utils-support-network-parent/utils-support-jvppeteer-starter）
+- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
+- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
+- 装配入口：SPI 索引 META-INF/extensions 提供 4 个接口、6 条实现登记
+- 协作契约：提供 SPI：com.chua.common.support.ai.chat.ChatClient、com.chua.common.support.browser.BrowserEngine、com.chua.crawler.support.SpiderFetcher、com.chua.crawler.support.SpiderParser；消费 SPI：无（ServiceProvider.of 命中 0 处）
+- 协作契约（与相邻模块）：
+
+## 2. 功能矩阵
+
+| 功能 | 状态 | 依据 |
+| --- | --- | --- |
+| SPI 实现组 com.chua.common.support.ai.chat.ChatClient（2 个实现） | 支持 | META-INF/extensions/com.chua.common.support.ai.chat.ChatClient 索引（实现明细见 §3） |
+| SPI 实现组 com.chua.common.support.browser.BrowserEngine（2 个实现） | 支持 | META-INF/extensions/com.chua.common.support.browser.BrowserEngine 索引（实现明细见 §3） |
+| SPI 实现组 com.chua.crawler.support.SpiderFetcher（1 个实现） | 支持 | META-INF/extensions/com.chua.crawler.support.SpiderFetcher 索引（实现明细见 §3） |
+| SPI 实现组 com.chua.crawler.support.SpiderParser（1 个实现） | 支持 | META-INF/extensions/com.chua.crawler.support.SpiderParser 索引（实现明细见 §3） |
+
+## 3. SPI 支持矩阵
+
+| SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
+| --- | --- | --- | --- | --- | --- |
+| com.chua.common.support.ai.chat.ChatClient | jvppeteer-doubao-proxy | com.chua.common.support.browser.chat.DoubaoProxyChatClient | utils-support-jvppeteer-starter | 未实测 | META-INF/extensions/com.chua.common.support.ai.chat.ChatClient 索引登记；本模块未找到实现类文件 |
+| com.chua.common.support.ai.chat.ChatClient | jvppeteer-qwen-proxy | com.chua.common.support.browser.chat.QwenProxyChatClient | utils-support-jvppeteer-starter | 未实测 | META-INF/extensions/com.chua.common.support.ai.chat.ChatClient 索引登记；本模块未找到实现类文件 |
+| com.chua.common.support.browser.BrowserEngine | pupper | com.chua.jvppeteer.support.browser.PupperBrowserEngine | utils-support-jvppeteer-starter | 支持 | META-INF/extensions/com.chua.common.support.browser.BrowserEngine 索引登记；本模块源码含实现类 |
+| com.chua.common.support.browser.BrowserEngine | jvppeteer | com.chua.jvppeteer.support.browser.PupperBrowserEngine | utils-support-jvppeteer-starter | 支持 | META-INF/extensions/com.chua.common.support.browser.BrowserEngine 索引登记；本模块源码含实现类 |
+| com.chua.crawler.support.SpiderFetcher | jvppeteer | com.chua.jvppeteer.support.spider.JvppeteerFetcher | utils-support-jvppeteer-starter | 支持 | META-INF/extensions/com.chua.crawler.support.SpiderFetcher 索引登记；本模块源码含实现类 |
+| com.chua.crawler.support.SpiderParser | jvppeteer | com.chua.jvppeteer.support.spider.JvppeteerParser | utils-support-jvppeteer-starter | 支持 | META-INF/extensions/com.chua.crawler.support.SpiderParser 索引登记；本模块源码含实现类 |
+
+## 4. 任务：已完成
+
+- ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+
+## 5. 任务：进行中
+
+- 暂无
+
+## 6. 任务：未完成
+
+- 暂无
+
+## 7. 上下文说明（大任务后必更新）
+
+- 关键类/入口：DoubaoProxyChatClient、JvppeteerFetcher、JvppeteerParser、PupperBrowserEngine、QwenProxyChatClient
+- 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 2 个内部模块
+- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
+- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）

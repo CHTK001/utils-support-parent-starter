@@ -25,6 +25,7 @@ import com.chua.datasource.support.wrapper.EngineQueryWrapper;
 import com.chua.datasource.support.wrapper.EngineUpdateWrapper;
 import lombok.extern.slf4j.Slf4j;
 
+import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Field;
 import java.util.Collection;
 import java.util.Collections;
@@ -96,6 +97,11 @@ public class InMemoryEngine extends AbstractEngine {
     private static final Object NULL_IDX_KEY = new Object();
 
     /**
+     * IN / NOT IN 的集合常量规模达到该值才复制成哈希结构，小集合线性扫描更快。
+     */
+    private static final int IN_SET_THRESHOLD = 8;
+
+    /**
      * indexes
     */
     private final Map<String, TableIndex> indexes = new ConcurrentHashMap<>();
@@ -105,6 +111,10 @@ public class InMemoryEngine extends AbstractEngine {
 
     /** 索引与实际存储行集合绑定，防止换表期间读到其他版本的候选行。 */
     private record TableIndex(List<?> rows, Map<String, Map<Object, List<Object>>> fields) {
+    }
+
+    /** 预编译排序项：字段名 + 方向 + 取值句柄，比较器里只做取值与比较。 */
+    private record OrderKey(String field, boolean desc, MethodHandle getter) {
     }
 
     /* ==================== 容量保护 ==================== */
@@ -1358,13 +1368,16 @@ public class InMemoryEngine extends AbstractEngine {
             if (candidates.isEmpty()) {
                 return candidates;
             }
-            Predicate<T> predicate = buildPredicate(conditions);
+            Predicate<T> predicate = buildPredicate(wrapper.getEntityClass(), conditions);
             result = candidates.stream().filter(predicate).toList();
         }
         List<String> orderBys = wrapper.getOrderBys();
         if (!orderBys.isEmpty()) {
             result = Wraps.list(result);
-            result.sort((a, b) -> compareOrdered(a, b, orderBys));
+            List<OrderKey> keys = compileOrderBys(wrapper.getEntityClass(), orderBys);
+            if (!keys.isEmpty()) {
+                result.sort((a, b) -> compareOrdered(a, b, keys));
+            }
         }
         return result;
     }
@@ -1456,7 +1469,7 @@ public class InMemoryEngine extends AbstractEngine {
         }
         // 逐行改写字段，索引引用随之失效，先摘除目标表索引
         invalidateIndexes(getTableName(wrapper.getEntityClass()));
-        Predicate<T> predicate = buildPredicate(wrapper.getConditions());
+        Predicate<T> predicate = buildPredicate(wrapper.getEntityClass(), wrapper.getConditions());
         Map<String, Object> setValues = wrapper.getSetValues();
         if (setValues.isEmpty()) {
             return 0;
@@ -1501,7 +1514,7 @@ public class InMemoryEngine extends AbstractEngine {
         }
         // 删除会整体替换目标表行集合，索引指向旧集合引用，先摘除目标表索引
         invalidateIndexes(getTableName(wrapper.getEntityClass()));
-        Predicate<T> predicate = buildPredicate(wrapper.getConditions());
+        Predicate<T> predicate = buildPredicate(wrapper.getEntityClass(), wrapper.getConditions());
         int before = data.size();
         // 必须包成可变列表：toList() 产出不可变列表，替换进 dataStores 后，
         // 任何结构性写操作（executeSql DELETE 的 removeIf、内存通道 insert 的 add）都会抛 UOE。
@@ -1538,21 +1551,22 @@ public class InMemoryEngine extends AbstractEngine {
     /**
      * 构建Predicate
      *
+     * @param clazz      行类型，用于一次解析全部字段取值句柄
      * @param conditions 条件
      * @return 构建predicate的结果
      */
-    private static <T> Predicate<T> buildPredicate(List<Condition> conditions) {
+    private static <T> Predicate<T> buildPredicate(Class<?> clazz, List<Condition> conditions) {
         if (conditions.isEmpty()) {
             return t -> true;
         }
         // 与 AbstractLambdaWrapper.buildWhere 的连接规则保持一致：
         // OR 嵌套分组与前文以 OR 连接，其余条件一律 AND。
-        Predicate<T> result = toPredicate(conditions.getFirst());
+        Predicate<T> result = toPredicate(clazz, conditions.getFirst());
         for (int i = 1; i < conditions.size(); i++) {
             Condition current = conditions.get(i);
             boolean leadingOr = current.isNested()
                     && "OR".equalsIgnoreCase(current.getNestedOperator());
-            Predicate<T> next = toPredicate(current);
+            Predicate<T> next = toPredicate(clazz, current);
             result = leadingOr ? result.or(next) : result.and(next);
         }
         return result;
@@ -1561,11 +1575,12 @@ public class InMemoryEngine extends AbstractEngine {
     /**
      * 转为predicate
      *
+     * @param clazz 行类型，用于一次解析字段取值句柄
      * @param c c
      * @return 转为predicate的结果
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static <T> Predicate<T> toPredicate(Condition c) {
+    private static <T> Predicate<T> toPredicate(Class<?> clazz, Condition c) {
         // 嵌套条件（{@code and(Consumer)} / {@code or(Consumer)} 产生）没有 operator，
         // 必须先按 nestedOperator 折叠子条件，否则 switch(null) 抛 NPE。
         if (c.isNested()) {
@@ -1576,7 +1591,7 @@ public class InMemoryEngine extends AbstractEngine {
             boolean any = "OR".equalsIgnoreCase(c.getNestedOperator());
             Predicate<T> result = null;
             for (Condition child : nested) {
-                Predicate<T> childPredicate = toPredicate(child);
+                Predicate<T> childPredicate = toPredicate(clazz, child);
                 if (result == null) {
                     result = childPredicate;
                 } else {
@@ -1588,12 +1603,14 @@ public class InMemoryEngine extends AbstractEngine {
         String field = c.getColumnName();
         String op = c.getOperator();
         Object val = c.getValue();
+        // 取值句柄在条件构建期解析一次：热路径按行反射会为每行每条件付两次哈希查找
+        MethodHandle getter = MethodCache.getterHandle(clazz, field);
         return switch (op) {
-            case "=" -> t -> Objects.equals(MethodCache.getValue(t, field), val);
-            case "!=", "<>" -> t -> !Objects.equals(MethodCache.getValue(t, field), val);
+            case "=" -> t -> Objects.equals(read(t, getter, field), val);
+            case "!=", "<>" -> t -> !Objects.equals(read(t, getter, field), val);
             // 字段或参数不可比较时不抛 ClassCastException，默认不命中
             case ">", ">=", "<", "<=" -> t -> {
-                Object fieldVal = MethodCache.getValue(t, field);
+                Object fieldVal = read(t, getter, field);
                 Comparable fv = asComparable(fieldVal);
                 if (fv == null) {
                     return false;
@@ -1610,20 +1627,29 @@ public class InMemoryEngine extends AbstractEngine {
                     default -> fv.compareTo(cv) <= 0;
                 };
             };
-            case "LIKE" -> t -> like(MethodCache.getValue(t, field), val);
-            case "IS NULL" -> t -> MethodCache.getValue(t, field) == null;
-            case "IS NOT NULL" -> t -> MethodCache.getValue(t, field) != null;
-            case "IN" -> t -> val instanceof Collection<?> col
-                    && col.contains(MethodCache.getValue(t, field));
-            case "NOT IN" -> t -> !(val instanceof Collection<?> col)
-                    || !col.contains(MethodCache.getValue(t, field));
+            case "LIKE" -> t -> like(read(t, getter, field), val);
+            case "IS NULL" -> t -> read(t, getter, field) == null;
+            case "IS NOT NULL" -> t -> read(t, getter, field) != null;
+            case "IN" -> {
+                // 集合常量在查询期固定：大集合转哈希，避免每行 O(|集合|) 线性查找
+                Collection<?> values = val instanceof Collection<?> col ? lookupOf(col) : null;
+                yield values == null
+                        ? t -> false
+                        : t -> values.contains(read(t, getter, field));
+            }
+            case "NOT IN" -> {
+                Collection<?> values = val instanceof Collection<?> col ? lookupOf(col) : null;
+                yield values == null
+                        ? t -> true
+                        : t -> !values.contains(read(t, getter, field));
+            }
             case "BETWEEN" -> {
                 Object[] range = val instanceof Object[] arr ? arr : null;
                 if (range == null || range.length < 2) {
                     yield t -> false;
                 }
                 yield t -> {
-                    Object fieldVal = MethodCache.getValue(t, field);
+                    Object fieldVal = read(t, getter, field);
                     Comparable fv = asComparable(fieldVal);
                     if (fv == null) {
                         return false;
@@ -1639,6 +1665,38 @@ public class InMemoryEngine extends AbstractEngine {
             }
             default -> t -> true;
         };
+    }
+
+    /**
+     * 按预解析句柄读取字段值，句柄缺失或调用失败时回退到按字段名反射。
+     *
+     * @param row    行对象
+     * @param getter 预解析的取值句柄，可为 {@code null}
+     * @param field  字段名，回退路径使用
+     * @return 字段值
+     */
+    private static Object read(Object row, MethodHandle getter, String field) {
+        if (getter != null) {
+            try {
+                return getter.invoke(row);
+            } catch (Throwable ignored) {
+                // 句柄调用失败（跨模块访问受限等），降级到按字段名反射
+            }
+        }
+        return MethodCache.getValue(row, field);
+    }
+
+    /**
+     * 集合常量转查找结构：已是 {@link Set} 或规模很小时原样使用，否则复制成哈希表。
+     *
+     * @param values 集合常量
+     * @return 可做 O(1) 成员判定的集合
+     */
+    private static Collection<?> lookupOf(Collection<?> values) {
+        if (values instanceof Set<?> || values.size() < IN_SET_THRESHOLD) {
+            return values;
+        }
+        return new HashSet<Object>(values);
     }
 
     /**
@@ -1733,19 +1791,16 @@ public class InMemoryEngine extends AbstractEngine {
      *
      * @param a a
      * @param b b
-     * @param orderBys 订单bys
+     * @param keys 预编译排序项
      * @return compare订单的结果
      * @author CH
      * @since 4.0.0
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static <T> int compareOrdered(T a, T b, List<String> orderBys) {
-        for (String ob : orderBys) {
-            String[] parts = ob.trim().split("\\s+");
-            String field = parts[0];
-            boolean desc = parts.length > 1 && "DESC".equalsIgnoreCase(parts[1]);
-            Object va = MethodCache.getValue(a, field);
-            Object vb = MethodCache.getValue(b, field);
+    private static <T> int compareOrdered(T a, T b, List<OrderKey> keys) {
+        for (OrderKey key : keys) {
+            Object va = read(a, key.getter(), key.field());
+            Object vb = read(b, key.getter(), key.field());
             int cmp;
             if (va == null && vb == null) {
                 cmp = 0;
@@ -1759,10 +1814,36 @@ public class InMemoryEngine extends AbstractEngine {
                 cmp = va.toString().compareTo(vb.toString());
             }
             if (cmp != 0) {
-                return desc ? -cmp : cmp;
+                return key.desc() ? -cmp : cmp;
             }
         }
         return 0;
+    }
+
+    /**
+     * 预编译排序项。
+     *
+     * <p>原实现把 {@code split("\\s+")} 与字段名查找放在比较器里，N log N 次比较
+     * 每次都要重新解析方向并做两次哈希查找；这里在查询期解析一次。</p>
+     *
+     * @param clazz    行类型
+     * @param orderBys ORDER BY 片段（{@code 字段 [ASC|DESC]}）
+     * @return 预编译排序项，空片段被忽略
+     */
+    private static List<OrderKey> compileOrderBys(Class<?> clazz, List<String> orderBys) {
+        List<OrderKey> keys = Wraps.list(orderBys.size());
+        for (String ob : orderBys) {
+            if (ob == null) {
+                continue;
+            }
+            String[] parts = ob.trim().split("\\s+");
+            if (parts.length == 0 || parts[0].isEmpty()) {
+                continue;
+            }
+            keys.add(new OrderKey(parts[0], parts.length > 1 && "DESC".equalsIgnoreCase(parts[1]),
+                    MethodCache.getterHandle(clazz, parts[0])));
+        }
+        return keys;
     }
 
     private class InMemQueryWrapper<T> extends EngineQueryWrapper<T> {

@@ -23,6 +23,12 @@ public class NodeMeta {
     private String nodeId;
 
     /**
+     * 节点类型（派发 / 执行 / 两者），缺省 {@link NodeType#BOTH}
+     */
+    @Builder.Default
+    private NodeType nodeType = NodeType.BOTH;
+
+    /**
      * 能力标签（{"cap": "cpu", "群体": "prod"}）
      */
     @Builder.Default

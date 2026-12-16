@@ -2,6 +2,7 @@ package com.chua.http.support.engine;
 
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.reflection.ReflectUtils;
+import com.chua.datasource.support.engine.EntityFieldMapper;
 
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
@@ -247,7 +248,13 @@ public final class HttpDataConverter {
     }
 
     /**
-     * 把一行 `Map` 映射到实体对象：按列名找字段（原样 → 小写 → 下划线转驼峰），值先归一再赋值。
+     * 把一行 `Map` 映射到实体对象。
+     *
+     * <p>字段解析统一交给 {@link EntityFieldMapper#fieldFor(Class, String)}：<b>注解列名优先</b>
+     * （MyBatis-Plus {@code @TableField("col")} / {@code @TableId("col")}，以及 utils
+     * {@code @ColumnIgnore} 排除），未命中再走「原样 → 小写 → 下划线转驼峰 → 宽松匹配」，
+     * 与 JDBC 链路是同一份实现，不再各写一套。值转换仍由本类 {@link #normalizeValue} 负责
+     * （含 HTTP 协议特有的 {@code $bytes} 标记还原）。</p>
      *
      * @param row 行数据
      * @param rowType 实体类型
@@ -258,12 +265,11 @@ public final class HttpDataConverter {
         if (row == null || row.isEmpty()) {
             return instance;
         }
-        Map<String, Field> fields = fieldIndex(rowType);
         for (Map.Entry<String, Object> e : row.entrySet()) {
             if (e.getValue() == null) {
                 continue;
             }
-            Field field = findField(fields, e.getKey());
+            Field field = EntityFieldMapper.fieldFor(rowType, e.getKey());
             if (field == null) {
                 continue;
             }
@@ -276,49 +282,5 @@ public final class HttpDataConverter {
             }
         }
         return instance;
-    }
-
-    private static Map<String, Field> fieldIndex(Class<?> type) {
-        Map<String, Field> out = new LinkedHashMap<>();
-        Class<?> c = type;
-        while (c != null && c != Object.class) {
-            for (Field f : c.getDeclaredFields()) {
-                out.putIfAbsent(f.getName().toLowerCase(Locale.ROOT), f);
-            }
-            c = c.getSuperclass();
-        }
-        return out;
-    }
-
-    private static Field findField(Map<String, Field> fields, String column) {
-        if (column == null) {
-            return null;
-        }
-        String lower = column.toLowerCase(Locale.ROOT);
-        Field direct = fields.get(lower);
-        if (direct != null) {
-            return direct;
-        }
-        // 字段索引键是「字段名小写」，列名转驼峰后必须再小写才能命中（userId -> userid），
-        // 否则 user_id / USER_ID 一律映射失败且不报错（静默留空）。
-        String camel = toCamel(lower);
-        return fields.get(camel.toLowerCase(Locale.ROOT));
-    }
-
-    static String toCamel(String snake) {
-        StringBuilder sb = new StringBuilder(snake.length());
-        boolean upper = false;
-        for (int i = 0; i < snake.length(); i++) {
-            char ch = snake.charAt(i);
-            if (ch == '_') {
-                upper = true;
-            } else if (upper) {
-                sb.append(Character.toUpperCase(ch));
-                upper = false;
-            } else {
-                sb.append(ch);
-            }
-        }
-        return sb.toString();
     }
 }

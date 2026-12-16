@@ -30,6 +30,11 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
+        <!-- 追踪门户：traceId/spanId 唯一生成器与当前链路复用 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-starter</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.ow2.asm</groupId>
             <artifactId>asm</artifactId>

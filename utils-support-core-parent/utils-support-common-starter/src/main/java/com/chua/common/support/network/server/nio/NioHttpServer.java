@@ -675,8 +675,9 @@ public class NioHttpServer extends AbstractServer {
             }
             drained++;
             if (!accepting) {
-                // 优雅关闭中：不再接纳，直接关闭（存量连接不受影响）
-                closeQuietly(accepted);
+                // 优雅关闭中：不再接纳。回 503 + Connection: close（而非静默断连），
+                // 让上游/负载均衡立刻把流量改投其它实例。
+                writeDrainingAndClose(accepted);
                 continue;
             }
             if (!tryAcquireConnection()) {
@@ -730,6 +731,33 @@ public class NioHttpServer extends AbstractServer {
      *
      * @param channel 刚 accept 的连接
      */
+    /**
+     * 排空期拒绝新连接：回 503 + {@code Connection: close}，随后关闭。
+     *
+     * <p>与 {@link #writeOverloadAndClose(SocketChannel)} 分开：过载语义是「连接数超限」，
+     * 排空语义是「实例正在下线」，上游据此决定是摘一台还是缩容——返回笼统的过载文案
+     * 会让运维误判容量问题。</p>
+     *
+     * @param channel 刚 accept 的连接
+     */
+    private void writeDrainingAndClose(SocketChannel channel) {
+        try {
+            byte[] body = "Service Unavailable: server is shutting down".getBytes(StandardCharsets.UTF_8);
+            ByteBuffer resp = ByteBuffer.wrap((
+                    "HTTP/1.1 503 Service Unavailable\r\n"
+                            + "Content-Type: text/plain; charset=utf-8\r\n"
+                            + "Content-Length: " + body.length + "\r\n"
+                            + "Retry-After: 1\r\n"
+                            + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            channel.configureBlocking(false);
+            channel.write(new ByteBuffer[]{resp, ByteBuffer.wrap(body)});
+        } catch (Exception e) {
+            log.debug("[nio] 写 503 排空响应失败，直接关闭: {}", e.getMessage());
+        } finally {
+            closeQuietly(channel);
+        }
+    }
+
     private void writeOverloadAndClose(SocketChannel channel) {
         try {
             if (setting.isRejectWith503()) {
@@ -2218,6 +2246,12 @@ public class NioHttpServer extends AbstractServer {
      */
     private boolean shouldKeepAlive(NioServerRequest request, NioServerResponse response) {
         if (response.isChannelClosed()) {
+            return false;
+        }
+        // 优雅关闭排空期：存量 keep-alive 连接必须收到 Connection: close 并就此断开，
+        // 否则客户端会一直复用这条连接，排空永远等不到 activeRequests==0（只能吃满
+        // shutdownQuietPeriod 后被硬关，在途请求反而更容易被腰斩）。
+        if (!accepting) {
             return false;
         }
         // 判定口径已收敛到 ServerRequest#isKeepAlivePreferred：NioServerRequest 在首次

@@ -25,6 +25,8 @@ import java.util.Map;
  * @param traceId        链路标识，空由客户端生成
  * @param idempotencyKey 幂等键：发布端重试复用同键，工作端先查同键已有任务再决定是否新建，避免重复建任务
  * @param waitTimeoutMs  等待结果的超时（毫秒），只影响客户端等待，不影响工作端执行
+ * @param sourceNodeId   派发节点标识（工作端据此记录结果来源）
+ * @param sourceUrl      派发节点地址（工作端执行完成后据此写回结果；空表示不写回）
  * @since 4.0.0.51
  * @author CH
  */
@@ -40,7 +42,9 @@ public record TaskDispatchRequest(
         String targetNodeId,
         String traceId,
         String idempotencyKey,
-        long waitTimeoutMs) {
+        long waitTimeoutMs,
+        String sourceNodeId,
+        String sourceUrl) {
 
     /**
      * 紧凑构造器：补默认值并校验必填项。
@@ -60,6 +64,8 @@ public record TaskDispatchRequest(
         traceId = blankToNull(traceId);
         idempotencyKey = blankToNull(idempotencyKey);
         waitTimeoutMs = waitTimeoutMs > 0 ? waitTimeoutMs : timeoutMs;
+        sourceNodeId = blankToNull(sourceNodeId);
+        sourceUrl = blankToNull(sourceUrl);
     }
 
     /**
@@ -81,7 +87,30 @@ public record TaskDispatchRequest(
                                int maxRetries, TaskPriority priority, DispatchStrategy strategy, boolean remote,
                                String targetNodeId, String traceId, long waitTimeoutMs) {
         this(taskType, payload, tags, timeoutMs, maxRetries, priority, strategy, remote, targetNodeId, traceId,
-                null, waitTimeoutMs);
+                null, waitTimeoutMs, null, null);
+    }
+
+    /**
+     * 兼容构造器（无派发节点来源信息）。
+     *
+     * @param taskType       执行器类型
+     * @param payload        业务负载
+     * @param tags           节点标签
+     * @param timeoutMs      执行超时
+     * @param maxRetries     最大重试次数
+     * @param priority       优先级
+     * @param strategy       多节点选择策略
+     * @param remote         是否允许路由到远端
+     * @param targetNodeId   指定工作端节点标识
+     * @param traceId        链路标识
+     * @param idempotencyKey 幂等键
+     * @param waitTimeoutMs  等待超时
+     */
+    public TaskDispatchRequest(String taskType, String payload, Map<String, String> tags, long timeoutMs,
+                               int maxRetries, TaskPriority priority, DispatchStrategy strategy, boolean remote,
+                               String targetNodeId, String traceId, String idempotencyKey, long waitTimeoutMs) {
+        this(taskType, payload, tags, timeoutMs, maxRetries, priority, strategy, remote, targetNodeId, traceId,
+                idempotencyKey, waitTimeoutMs, null, null);
     }
 
     /**
@@ -131,7 +160,9 @@ public record TaskDispatchRequest(
                 firstNonBlank(stringOf(map.get("targetNodeId")), stringOf(map.get("nodeId"))),
                 stringOf(map.get("traceId")),
                 firstNonBlank(stringOf(map.get("idempotencyKey")), stringOf(map.get("idempotentKey"))),
-                longOf(map.get("waitTimeoutMs"), 0L));
+                longOf(map.get("waitTimeoutMs"), 0L),
+                firstNonBlank(stringOf(map.get("sourceNodeId")), stringOf(map.get("dispatcherNodeId"))),
+                firstNonBlank(stringOf(map.get("sourceUrl")), stringOf(map.get("dispatcherUrl"))));
     }
 
     /**
@@ -303,6 +334,16 @@ public record TaskDispatchRequest(
         private long waitTimeoutMs;
 
         /**
+         * 派发节点标识
+         */
+        private String sourceNodeId;
+
+        /**
+         * 派发节点地址（结果写回用）
+         */
+        private String sourceUrl;
+
+        /**
          * 构造。
          *
          * @param taskType 执行器类型
@@ -433,13 +474,36 @@ public record TaskDispatchRequest(
         }
 
         /**
+         * 设置派发节点标识。
+         *
+         * @param value 节点标识
+         * @return 构造器
+         */
+        public Builder sourceNodeId(String value) {
+            this.sourceNodeId = value;
+            return this;
+        }
+
+        /**
+         * 设置派发节点地址（工作端结果写回用）。
+         *
+         * @param value 地址
+         * @return 构造器
+         */
+        public Builder sourceUrl(String value) {
+            this.sourceUrl = value;
+            return this;
+        }
+
+        /**
          * 构造。
          *
          * @return 派发请求
          */
         public TaskDispatchRequest build() {
             return new TaskDispatchRequest(taskType, payload, tags, timeoutMs, maxRetries,
-                    priority, strategy, remote, targetNodeId, traceId, idempotencyKey, waitTimeoutMs);
+                    priority, strategy, remote, targetNodeId, traceId, idempotencyKey, waitTimeoutMs,
+                    sourceNodeId, sourceUrl);
         }
     }
 }

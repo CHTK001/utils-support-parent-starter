@@ -669,6 +669,10 @@ public class AioHttpServer extends AbstractServer {
         if (response.isChannelClosed()) {
             return false;
         }
+        // 优雅关闭排空期：与 NIO 同口径，回 Connection: close 并断开，避免客户端继续复用。
+        if (!accepting) {
+            return false;
+        }
         // 与 NIO 收敛到同一口径：支持 Connection 多 token（如 "keep-alive, Upgrade"），
         // 并对 close / 其它 token / HTTP 版本做完整判定。旧实现只做整串 equalsIgnoreCase，
         // 会把 "keep-alive, Upgrade" 误判为不复用，与 NIO 行为不一致。

@@ -165,10 +165,13 @@ public class NodeTable {
      */
     public List<NodeMeta> matchByTags(Map<String, String> tags) {
         if (CollectionUtils.isEmpty(tags)) {
-            return getAllNodes();
+            return getAllNodes().stream()
+                    .filter(meta -> canExecute(meta))
+                    .collect(Collectors.toList());
         }
         return nodes.values().stream()
                 .filter(NodeMeta::isOnline)
+                .filter(meta -> canExecute(meta))
                 .filter(meta -> {
                     Map<String, String> nodeTags = meta.getTags();
                     for (Map.Entry<String, String> entry : tags.entrySet()) {
@@ -183,6 +186,17 @@ public class NodeTable {
                 .sorted(Comparator.comparingInt(
                         meta -> registrationOrder.indexOf(meta.getNodeId())))
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * 节点是否可作为工作端执行任务。
+     *
+     * @param meta 节点元数据
+     * @return true 表示可执行
+     */
+    private boolean canExecute(NodeMeta meta) {
+        NodeType type = meta.getNodeType();
+        return type == null || type.canExecute();
     }
 
     /**

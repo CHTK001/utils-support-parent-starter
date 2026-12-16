@@ -201,13 +201,17 @@ public class DebeziumCdcEngine implements CdcEngine {
         props.setProperty("database.user", username == null || username.isBlank() ? "root" : username);
         props.setProperty("database.password", password == null ? "" : password);
         if (parsed.database() != null && !parsed.database().isBlank()) {
-            props.setProperty("database.dbname", parsed.database());
-            // PostgreSQL 是单库连接器，**不得**下发 database.include.list：
-            // pgoutput 解码 RELATION 时构造的 TableId 其 catalog 为 null，而库白名单过滤器按 catalog 判定，
-            // 一旦配了库白名单，PostgresSchema.isFilteredOut 会把所有表判为「已过滤」→ 关系永不登记、
-            // 变更在进入 handler 前被丢弃。表象是 running=true 却零事件，日志只有
-            // `Relation '<oid>' is unknown, cannot resolve to table`（2026-12-15 实测定因）
-            if (!"postgresql".equals(protocol)) {
+            if ("sqlserver".equals(protocol)) {
+                // SQL Server 的库清单属性是 database.names（逗号分隔），
+                // database.dbname/database.include.list 对它无效（2026-12-16 修）
+                props.setProperty("database.names", parsed.database());
+            } else if ("postgresql".equals(protocol)) {
+                // PostgreSQL 是单库连接器，**不得**下发 database.include.list：pgoutput 解码 RELATION 时
+                // TableId 的 catalog 为 null，库白名单过滤器按 catalog 判定 → 所有表被判「已过滤」、
+                // 关系永不登记、变更在进 handler 前丢弃（表象 running=true 零事件，2026-12-15 定因）
+                props.setProperty("database.dbname", parsed.database());
+            } else {
+                props.setProperty("database.dbname", parsed.database());
                 props.setProperty("database.include.list", parsed.database());
             }
         }

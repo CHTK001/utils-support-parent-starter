@@ -1052,9 +1052,10 @@ public abstract class AbstractEngine implements Engine {
      * @return 表名
      */
     public static <T> String resolveTableName(Class<T> entityClass) {
-        TableName annotation = entityClass.getAnnotation(TableName.class);
-        if (annotation != null && !annotation.value().isEmpty()) {
-            return annotation.value();
+        // 注解优先：MyBatis-Plus @TableName 与 utils 自有 @TableName 都认（见 EntityFieldMapper#annotatedTableName）
+        String annotatedTable = EntityFieldMapper.annotatedTableName(entityClass);
+        if (annotatedTable != null && !annotatedTable.isEmpty()) {
+            return annotatedTable;
         }
         String simpleName = entityClass.getSimpleName();
         StringBuilder sb = new StringBuilder();
@@ -1186,8 +1187,8 @@ public abstract class AbstractEngine implements Engine {
      */
     protected Map<String, Object> entityRow(Object entity) {
         Map<String, Object> row = Wraps.linkedMap();
-        for (java.lang.reflect.Field field : ReflectUtils.getPersistentFields(entity.getClass())) {
-            row.put(SqlName.checkSimple(field.getName(), "列名"), MethodCache.getValue(entity, field.getName()));
+        for (java.lang.reflect.Field field : EntityFieldMapper.persistentFields(entity.getClass())) {
+            row.put(SqlName.checkSimple(EntityFieldMapper.columnOf(field), "列名"), MethodCache.getValue(entity, field.getName()));
         }
         if (row.isEmpty()) {
             throw new IllegalArgumentException("实体无可持久化字段: " + entity.getClass().getName());

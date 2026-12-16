@@ -134,14 +134,13 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-weaviate-starter](utils-support-datasource-parent/utils-support-weaviate-starter/README.md)：Weaviate 向量库检索适配。
 - [utils-support-zvec-starter](utils-support-datasource-parent/utils-support-zvec-starter/README.md)：Zvec JNI 嵌入式向量数据库。
 
-### 网络、浏览器与协议（39）
+### 网络与协议（34）
 
 父模块：[utils-support-network-parent](utils-support-network-parent/README.md)。
 
 - [utils-support-acme-starter](utils-support-network-parent/utils-support-acme-starter/README.md)：ACME 证书申请、验证与管理。
 - [utils-support-agnes-starter](utils-support-network-parent/utils-support-agnes-starter/README.md)：Agnes AI 自动注册（**仅 pom、无源码**，pom 描述的能力未落地）。
 - [utils-support-armeria-starter](utils-support-network-parent/utils-support-armeria-starter/README.md)：Armeria HTTP 服务实现。
-- [utils-support-cdp-starter](utils-support-network-parent/utils-support-cdp-starter/README.md)：JDK CDP 浏览器抓取与截图适配。
 - [utils-support-cloudflared-starter](utils-support-network-parent/utils-support-cloudflared-starter/README.md)：cloudflared Quick Tunnel / 命名隧道进程管理。
 - [utils-support-dht-starter](utils-support-network-parent/utils-support-dht-starter/README.md)：BitTorrent DHT 协议与节点处理。
 - [utils-support-duckduckgo-starter](utils-support-network-parent/utils-support-duckduckgo-starter/README.md)：Duck.ai 浏览器通道对话。
@@ -149,15 +148,12 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-git-starter](utils-support-network-parent/utils-support-git-starter/README.md)：JGit 链式操作、异步拉取与仓库监听。
 - [utils-support-httpclient-starter](utils-support-network-parent/utils-support-httpclient-starter/README.md)：Apache HttpClient5 HTTP 执行器。
 - [utils-support-jrebel-starter](utils-support-network-parent/utils-support-jrebel-starter/README.md)：JRebel 许可证协议服务实现。
-- [utils-support-jvppeteer-starter](utils-support-network-parent/utils-support-jvppeteer-starter/README.md)：Jvppeteer 浏览器渲染、截图与网页对话。
 - [utils-support-kcp-starter](utils-support-network-parent/utils-support-kcp-starter/README.md)：KCP 可靠 UDP 客户端与服务器。
 - [utils-support-kimi-starter](utils-support-network-parent/utils-support-kimi-starter/README.md)：Kimi 网页会话协议适配。
 - [utils-support-kitesurf-starter](utils-support-network-parent/utils-support-kitesurf-starter/README.md)：Kitesurf 截图、PDF、HTML 与 MCP 客户端。
 - [utils-support-modbus-starter](utils-support-network-parent/utils-support-modbus-starter/README.md)：Modbus TCP/UDP/RTU/ASCII 客户端与服务端。
 - [utils-support-ngrok-starter](utils-support-network-parent/utils-support-ngrok-starter/README.md)：Ngrok HTTP/TCP/TLS 隧道。
 - [utils-support-okhttp-starter](utils-support-network-parent/utils-support-okhttp-starter/README.md)：OkHttp HTTP 执行器。
-- [utils-support-playwright-starter](utils-support-network-parent/utils-support-playwright-starter/README.md)：默认 reactor 的 Playwright 抓取、解析与截图实现。
-- [utils-support-playwright-osgi-bundle](utils-support-network-parent/utils-support-playwright-osgi-bundle/README.md)：Playwright 的 OSGi bundle（内嵌 jar 并导出 `com.microsoft.playwright.*`）。
 - [utils-support-quarkus-starter](utils-support-network-parent/utils-support-quarkus-starter/README.md)：基于 Vert.x 的 Quarkus HTTP 服务适配（**未登记**）。
 - [utils-support-retrofit-starter](utils-support-network-parent/utils-support-retrofit-starter/README.md)：Retrofit HTTP 调用器。
 - [utils-support-rfid-starter](utils-support-network-parent/utils-support-rfid-starter/README.md)：RFID 读写器协议适配。
@@ -174,15 +170,19 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-tailscale-starter](utils-support-network-parent/utils-support-tailscale-starter/README.md)：Tailscale Funnel 进程管理。
 - [utils-support-tshark-starter](utils-support-network-parent/utils-support-tshark-starter/README.md)：TShark 抓包、过滤与协议解析。
 - [utils-support-webdav-starter](utils-support-network-parent/utils-support-webdav-starter/README.md)：Sardine WebDAV 文件存储。
-- [utils-support-webview-jcef-starter](utils-support-network-parent/utils-support-webview-jcef-starter/README.md)：JCEF WebView 与 IPC。
-- [utils-support-webview-starter](utils-support-network-parent/utils-support-webview-starter/README.md)：WebView2/WKWebView/WebKitGTK 原生窗口。
+- [utils-support-webrtc-starter](utils-support-network-parent/utils-support-webrtc-starter/README.md)：Java 服务端与浏览器客户端的屏幕共享、信令及数据通道控制。
 - [utils-support-winrm-starter](utils-support-network-parent/utils-support-winrm-starter/README.md)：WinRM 远程命令执行。
 
-### WebRTC（1）
+### 浏览器（6）
 
-父模块：[utils-support-webrtc-parent](utils-support-webrtc-parent/README.md)。
+父模块：[utils-support-browser-parent](utils-support-browser-parent/README.md)。
 
-- [utils-support-webrtc-starter](utils-support-webrtc-parent/utils-support-webrtc-starter/README.md)：Java 服务端与浏览器客户端的屏幕共享、信令及数据通道控制。
+- [utils-support-cdp-starter](utils-support-browser-parent/utils-support-cdp-starter/README.md)：JDK CDP 浏览器抓取与截图适配。
+- [utils-support-jvppeteer-starter](utils-support-browser-parent/utils-support-jvppeteer-starter/README.md)：Jvppeteer 浏览器渲染、截图与网页对话。
+- [utils-support-playwright-starter](utils-support-browser-parent/utils-support-playwright-starter/README.md)：默认 reactor 的 Playwright 抓取、解析与截图实现。
+- [utils-support-playwright-osgi-bundle](utils-support-browser-parent/utils-support-playwright-osgi-bundle/README.md)：Playwright 的 OSGi bundle（内嵌 jar 并导出 `com.microsoft.playwright.*`）。
+- [utils-support-webview-jcef-starter](utils-support-browser-parent/utils-support-webview-jcef-starter/README.md)：JCEF WebView 与 IPC。
+- [utils-support-webview-starter](utils-support-browser-parent/utils-support-webview-starter/README.md)：WebView2/WKWebView/WebKitGTK 原生窗口。
 
 ### 深度学习与本地推理（17）
 
@@ -243,7 +243,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 
 父模块：[utils-support-datalake-parent](utils-support-datalake-parent/README.md)。
 
-- [utils-support-delta-lake-starter](utils-support-datalake-parent/utils-support-delta-lake-starter/README.md)：数据历史版本与时间旅行（append-only 事件日志 + 配置版本）。
+- [utils-support-datalake-delta-starter](utils-support-datalake-parent/utils-support-datalake-delta-starter/README.md)：数据历史版本与时间旅行（append-only 事件日志 + 配置版本）。
 - [utils-support-datalake-query-starter](utils-support-datalake-parent/utils-support-datalake-query-starter/README.md)：数据湖查询实现。
 - [utils-support-datalake-sink-starter](utils-support-datalake-parent/utils-support-datalake-sink-starter/README.md)：数据输出端与持久化适配。
 - [utils-support-datalake-starter](utils-support-datalake-parent/utils-support-datalake-starter/README.md)：数据湖运行时与公共模型。
@@ -277,15 +277,13 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-valkey-starter](utils-support-middleware-parent/utils-support-valkey-starter/README.md)：Valkey 引擎与客户端（复用 Redis 协议实现，SPI `valkey`）。
 - [utils-support-zookeeper-starter](utils-support-middleware-parent/utils-support-zookeeper-starter/README.md)：ZooKeeper 服务发现。
 
-### 扩展工具（24）
+### 扩展工具（19）
 
 父模块：[utils-support-extra-parent](utils-support-extra-parent/README.md)。
 
 - [utils-support-affinity-starter](utils-support-extra-parent/utils-support-affinity-starter/README.md)：CPU 亲和绑定（三方 OpenHFT/JNA 跨平台，ThreadAffinityProvider 实现）。
 - [utils-support-asm-starter](utils-support-extra-parent/utils-support-asm-starter/README.md)：ASM/Javassist 字节码代理与生成。
 - [utils-support-ast-starter](utils-support-extra-parent/utils-support-ast-starter/README.md)：javac AST 编译期注解处理。
-- [utils-support-captcha-starter](utils-support-extra-parent/utils-support-captcha-starter/README.md)：图片验证码生成。
-- [utils-support-crypto-starter](utils-support-extra-parent/utils-support-crypto-starter/README.md)：密钥策略、加密存储、配置加密与加密狗。
 - [utils-support-date-starter](utils-support-extra-parent/utils-support-date-starter/README.md)：自然语言日期时间解析。
 - [utils-support-desktop-starter](utils-support-extra-parent/utils-support-desktop-starter/README.md)：跨平台桌面通知。
 - [utils-support-enhance-starter](utils-support-extra-parent/utils-support-enhance-starter/README.md)：Emoji 与增强工具实现。
@@ -293,18 +291,25 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-flow-starter](utils-support-extra-parent/utils-support-flow-starter/README.md)：流程编排、节点注册与 Spring Boot 装配。
 - [utils-support-fory-starter](utils-support-extra-parent/utils-support-fory-starter/README.md)：Apache Fory 序列化。
 - [utils-support-gson-starter](utils-support-extra-parent/utils-support-gson-starter/README.md)：Gson JSON SPI 实现。
-- [utils-support-jdk15on-starter](utils-support-extra-parent/utils-support-jdk15on-starter/README.md)：BouncyCastle 国密算法实现。
 - [utils-support-metrics-starter](utils-support-extra-parent/utils-support-metrics-starter/README.md)：Rust 原生系统指标采集。
 - [utils-support-mock-starter](utils-support-extra-parent/utils-support-mock-starter/README.md)：姓名、电话、地址等字符串生成 SPI。
 - [utils-support-multipart-starter](utils-support-extra-parent/utils-support-multipart-starter/README.md)：Multipart 请求解析。
 - [utils-support-oshi-starter](utils-support-extra-parent/utils-support-oshi-starter/README.md)：OSHI 硬件与系统指标采集。
-- [utils-support-otp-starter](utils-support-extra-parent/utils-support-otp-starter/README.md)：OTP 消息推送与记录查询。
 - [utils-support-protobuf-starter](utils-support-extra-parent/utils-support-protobuf-starter/README.md)：Protostuff Protobuf 序列化。
 - [utils-support-serialize-starter](utils-support-extra-parent/utils-support-serialize-starter/README.md)：Kryo、JSON、Java 序列化适配。
 - [utils-support-tika-starter](utils-support-extra-parent/utils-support-tika-starter/README.md)：Tika 文档文本提取。
 - [utils-support-video-processor-starter](utils-support-extra-parent/utils-support-video-processor-starter/README.md)：Rust JNI 视频转 HLS。
-- [utils-support-tinypinyin-starter](utils-support-extra-parent/utils-support-tinypinyin-starter/README.md)：TinyPinyin 汉字转拼音 SPI 实现。
 - [utils-support-zstd-starter](utils-support-extra-parent/utils-support-zstd-starter/README.md)：Zstd 流压缩 SPI；**未登记**。
+
+### 算法能力（5）
+
+父模块：[utils-support-algorithm-parent](utils-support-algorithm-parent/README.md)。
+
+- [utils-support-crypto-starter](utils-support-algorithm-parent/utils-support-crypto-starter/README.md)：密钥策略、加密存储、配置加密与加密狗。
+- [utils-support-jdk15on-starter](utils-support-algorithm-parent/utils-support-jdk15on-starter/README.md)：BouncyCastle 国密算法实现。
+- [utils-support-otp-starter](utils-support-algorithm-parent/utils-support-otp-starter/README.md)：OTP 消息推送与记录查询。
+- [utils-support-captcha-starter](utils-support-algorithm-parent/utils-support-captcha-starter/README.md)：图片验证码生成。
+- [utils-support-tinypinyin-starter](utils-support-algorithm-parent/utils-support-tinypinyin-starter/README.md)：TinyPinyin 汉字转拼音 SPI 实现。
 
 ### 运行时与插桩（8）
 

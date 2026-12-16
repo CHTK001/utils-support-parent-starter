@@ -83,6 +83,54 @@ public final class HttpTaskDispatchClient implements TaskDispatchClient {
     private final Map<String, NodeMeta> submittedNodes = new ConcurrentHashMap<>();
 
     /**
+     * 派发节点标识（随提交带给工作端，供结果写回记录来源）
+     */
+    private volatile String sourceNodeId;
+
+    /**
+     * 派发节点地址（随提交带给工作端，工作端完成后据此写回；空表示不写回）
+     */
+    private volatile String sourceUrl;
+
+    /**
+     * 派发节点本地任务台账（远端任务在本地建影子任务，状态：待接受/处理中/完成）
+     */
+    private volatile com.chua.common.support.taskdistribution.manager.TaskManager shadow;
+
+    /**
+     * 设置派发节点本地任务台账（远端提交时建影子任务，供结果写回收口）。
+     *
+     * @param value 任务台账
+     * @return 自身
+     */
+    public HttpTaskDispatchClient shadowTaskManager(com.chua.common.support.taskdistribution.manager.TaskManager value) {
+        this.shadow = value;
+        return this;
+    }
+
+    /**
+     * 设置派发节点标识。
+     *
+     * @param value 节点标识
+     * @return 自身
+     */
+    public HttpTaskDispatchClient sourceNodeId(String value) {
+        this.sourceNodeId = value;
+        return this;
+    }
+
+    /**
+     * 设置派发节点地址（工作端结果写回用）。
+     *
+     * @param value 如 {@code http://192.168.1.10:8082}
+     * @return 自身
+     */
+    public HttpTaskDispatchClient sourceUrl(String value) {
+        this.sourceUrl = value;
+        return this;
+    }
+
+    /**
      * 构造。
      *
      * @param nodeTable      节点注册表
@@ -128,6 +176,14 @@ public final class HttpTaskDispatchClient implements TaskDispatchClient {
         body.put("traceId", request.traceId());
         if (request.idempotencyKey() != null) {
             body.put("idempotencyKey", request.idempotencyKey());
+        }
+        String srcNode = request.sourceNodeId() != null ? request.sourceNodeId() : sourceNodeId;
+        String srcUrl = request.sourceUrl() != null ? request.sourceUrl() : sourceUrl;
+        if (srcNode != null && !srcNode.isBlank()) {
+            body.put("sourceNodeId", srcNode);
+        }
+        if (srcUrl != null && !srcUrl.isBlank()) {
+            body.put("sourceUrl", srcUrl);
         }
         HttpRequest httpRequest = newRequest(baseUrl(node) + SUBMIT_PATH)
                 .header("Content-Type", "application/json; charset=UTF-8")

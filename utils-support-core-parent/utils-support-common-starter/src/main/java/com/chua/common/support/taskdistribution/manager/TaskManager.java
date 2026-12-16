@@ -269,7 +269,8 @@ private long cleanExpireMs = 60000;
             }
         }
         if (store != null) {
-            store.saveResult(result);
+            // 终态即清在途持久化（重启恢复只需要 PENDING/RUNNING，完成记录不再保留）
+            store.removeTask(result.getTaskId());
         }
         notifyCompleted(result);
     }

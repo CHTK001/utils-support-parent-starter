@@ -139,6 +139,10 @@ public final class JdbcUrl {
                 }
             }
         }
+        // SQL Server 用分号分隔的属性串：jdbc:sqlserver://host:1433;databaseName=db;encrypt=false
+        if ("sqlserver".equals(protocol)) {
+            return parseSqlServer(protocol, rest.startsWith("//") ? rest.substring(2) : rest);
+        }
         if (rest.startsWith("//")) {
             rest = rest.substring(2);
         }
@@ -187,6 +191,50 @@ public final class JdbcUrl {
         }
         checkHost(host);
         return new Parsed(protocol, host, port, database, tail);
+    }
+
+    /**
+     * 解析 SQL Server 的分号属性串。
+     *
+     * <p>{@code jdbc:sqlserver://host:1433;databaseName=db;encrypt=false} 里主机段以 {@code ;}
+     * 结束而不是 {@code /}，库名在 {@code databaseName=}（旧写法 {@code database=}）属性里；
+     * 去掉这一段再按 {@code /} 拆会连端口都解析失败（2026-12-16 修）。</p>
+     *
+     * @param protocol 协议名
+     * @param rest     去掉 {@code jdbc:<protocol>://} 之后的剩余串
+     * @return 解析结果
+     */
+    private static Parsed parseSqlServer(String protocol, String rest) {
+        String[] parts = rest.split(";");
+        String hostPort = parts.length > 0 ? parts[0].trim() : "";
+        if (hostPort.isEmpty()) {
+            throw new IllegalArgumentException("Illegal JDBC url (empty host): " + rest);
+        }
+        String database = "";
+        StringBuilder tail = new StringBuilder();
+        for (int i = 1; i < parts.length; i++) {
+            String part = parts[i];
+            int eq = part.indexOf('=');
+            if (eq > 0) {
+                String key = part.substring(0, eq).trim();
+                if ("databaseName".equalsIgnoreCase(key) || "database".equalsIgnoreCase(key)) {
+                    database = part.substring(eq + 1).trim();
+                }
+            }
+            if (tail.length() > 0) {
+                tail.append(';');
+            }
+            tail.append(part);
+        }
+        int port = -1;
+        String host = hostPort;
+        int pc = hostPort.lastIndexOf(':');
+        if (pc > 0) {
+            host = hostPort.substring(0, pc);
+            port = parsePort(hostPort.substring(pc + 1), rest);
+        }
+        checkHost(host);
+        return new Parsed(protocol, host, port, database, tail.toString());
     }
 
     private static int parsePort(String text, String url) {

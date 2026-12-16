@@ -1,5 +1,6 @@
 package com.chua.common.support.concurrent.threadflow;
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.spi.ServiceProvider;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -65,6 +66,48 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
     protected AffinityHook affinityHook;
 
     /**
+     * 整体超时（毫秒），0 表示不限；与单任务 {@link #timeout} 同时生效时取先到者
+     */
+    protected long overallTimeoutMillis;
+
+    /**
+     * 是否透传链路追踪上下文（默认开启；未装配追踪模块时无任何行为）
+     */
+    protected boolean traceEnabled = true;
+
+    /**
+     * 追踪透传钩子（按执行器实例懒解析一次，避免每次提交都做 SPI 查找）
+     */
+    private ThreadTraceHook traceHook;
+
+    /**
+     * 追踪钩子是否已解析（含解析为「无实现」）
+     */
+    private boolean traceHookResolved;
+
+    /**
+     * 开关链路追踪透传。
+     *
+     * @param enabled {@code false} 表示本次执行不传播追踪上下文
+     * @return this
+     */
+    public AbstractThreadExecutor trace(boolean enabled) {
+        this.traceEnabled = enabled;
+        return this;
+    }
+
+    /**
+     * 设置整体超时（毫秒）。{@code 0} 表示不限。
+     *
+     * @param overallTimeoutMillis 整体超时
+     * @return this
+     */
+    public AbstractThreadExecutor overallTimeout(long overallTimeoutMillis) {
+        this.overallTimeoutMillis = Math.max(0L, overallTimeoutMillis);
+        return this;
+    }
+
+    /**
      * 创建 AbstractThreadExecutor 实例
      * @param strategy strategy
      * @param threshold 方法入参 threshold
@@ -98,10 +141,10 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
      */
     @Override
     public ThreadExecutor<Object> addTask(Runnable runnable) {
-        tasks.add(wrapWithAffinity(wrapWithConcurrency(wrapWithContext(() -> {
+        tasks.add(wrapWithTrace(wrapWithAffinity(wrapWithConcurrency(wrapWithContext(() -> {
             runnable.run();
             return null;
-        }))));
+        })))));
         return this;
     }
 
@@ -110,8 +153,60 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
      */
     @Override
     public ThreadExecutor<Object> addCallable(Callable<Object> callable) {
-        tasks.add(wrapWithAffinity(wrapWithConcurrency(wrapWithContext(callable))));
+        tasks.add(wrapWithTrace(wrapWithAffinity(wrapWithConcurrency(wrapWithContext(callable)))));
         return this;
+    }
+
+    /**
+     * 包装任务以透传链路追踪上下文。
+     *
+     * <p>快照在<b>提交线程</b>捕获，执行线程内绑定并在结束后解除；池化线程必须解除，
+     * 否则下一个任务会继承上一个链路的标识。未装配追踪模块（{@link ThreadTraceHook}
+     * 无实现）、关闭透传或当前无链路时直接执行原任务。</p>
+     *
+     * @param callable 原始任务（已含上下文 / 并发 / 亲和包装）
+     * @return 追踪感知任务
+     */
+    private Callable<Object> wrapWithTrace(Callable<Object> callable) {
+        if (!traceEnabled) {
+            return callable;
+        }
+        ThreadTraceHook hook = traceHook();
+        if (hook == null) {
+            return callable;
+        }
+        Object snapshot = hook.capture();
+        if (snapshot == null) {
+            return callable;
+        }
+        return () -> {
+            hook.restore(snapshot);
+            try {
+                return callable.call();
+            } finally {
+                hook.detach();
+            }
+        };
+    }
+
+    /**
+     * 解析追踪透传钩子（同一执行器实例只查一次）。
+     *
+     * @return 钩子，未装配追踪模块时返回 {@code null}
+     */
+    private ThreadTraceHook traceHook() {
+        if (traceHookResolved) {
+            return traceHook;
+        }
+        traceHookResolved = true;
+        try {
+            ServiceProvider<ThreadTraceHook> provider = ServiceProvider.of(ThreadTraceHook.class);
+            traceHook = provider == null ? null : provider.getPriority();
+        } catch (Throwable ignored) {
+            // 追踪是可选项，任何解析失败都退化为「不传播」
+            traceHook = null;
+        }
+        return traceHook;
     }
 
     /**
@@ -175,13 +270,30 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
         int failCount = 0;
         int index = 0;
         boolean done = false;
+        long overallDeadline = overallTimeoutMillis > 0
+                ? System.currentTimeMillis() + overallTimeoutMillis : Long.MAX_VALUE;
 
         for (Future<Object> future : futures) {
+            if (System.currentTimeMillis() >= overallDeadline) {
+                // 整体超时：取消剩余（含当前），记一条整体超时失败后收口
+                cancelRemaining(futures, index);
+                TimeoutException timeoutError = new TimeoutException(
+                        "整体执行超时（" + overallTimeoutMillis + " ms），已完成 " + (successCount + failCount)
+                                + "/" + total);
+                errors.add(timeoutError);
+                failCount++;
+                if (listener != null) {
+                    listener.onError(index, timeoutError);
+                    listener.onProcess(successCount + failCount, total);
+                }
+                done = true;
+                break;
+            }
             if (listener != null) {
                 listener.onTaskStart(index);
             }
             try {
-                Object result = getFutureResult(future);
+                Object result = getFutureResult(future, overallDeadline);
                 if (result != null) {
                     results.add(result);
                 }
@@ -190,6 +302,10 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
                     listener.onNext(index, result);
                 }
             } catch (Exception e) {
+                // 单任务超时：中断该任务本身，避免继续占用线程
+                if (e instanceof TimeoutException) {
+                    future.cancel(true);
+                }
                 errors.add(e);
                 failCount++;
                 if (listener != null) {
@@ -238,6 +354,10 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
             throws Exception {
         int winner = -1;
         long deadline = timeout > 0 ? System.nanoTime() + timeUnit.toNanos(timeout) : Long.MAX_VALUE;
+        if (overallTimeoutMillis > 0) {
+            long overall = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(overallTimeoutMillis);
+            deadline = Math.min(deadline, overall);
+        }
         while (winner < 0) {
             for (int i = 0; i < futures.size(); i++) {
                 if (futures.get(i).isDone()) {
@@ -384,7 +504,7 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
     }
 
     /**
-     * 获取 Future 结果，支持超时配置。
+     * 获取 Future 结果，支持单任务超时与整体超时（取先到者）。
      *
      * @param future Future 实例
      * @return 任务结果
@@ -394,10 +514,30 @@ public abstract class AbstractThreadExecutor implements ThreadExecutor<Object> {
      */
     protected Object getFutureResult(Future<Object> future) throws InterruptedException, ExecutionException,
             TimeoutException {
-        if (timeout > 0) {
-            return future.get(timeout, timeUnit);
+        return getFutureResult(future, Long.MAX_VALUE);
+    }
+
+    /**
+     * 获取 Future 结果：单任务超时 {@link #timeout} 与整体截止时刻取较小等待量。
+     *
+     * @param future          Future 实例
+     * @param overallDeadline 整体截止时刻（毫秒时间戳），{@code Long.MAX_VALUE} 表示不限
+     * @return 任务结果
+     * @throws InterruptedException 中断异常
+     * @throws ExecutionException 执行异常
+     * @throws TimeoutException 超时异常
+     */
+    protected Object getFutureResult(Future<Object> future, long overallDeadline)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        long waitMillis = timeout > 0 ? timeUnit.toMillis(timeout) : Long.MAX_VALUE;
+        if (overallDeadline != Long.MAX_VALUE) {
+            long remaining = overallDeadline - System.currentTimeMillis();
+            waitMillis = Math.min(waitMillis, Math.max(0L, remaining));
         }
-        return future.get();
+        if (waitMillis == Long.MAX_VALUE) {
+            return future.get();
+        }
+        return future.get(waitMillis, TimeUnit.MILLISECONDS);
     }
 
     /**

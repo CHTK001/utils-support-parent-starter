@@ -204,11 +204,16 @@ public final class JdbcCsvSpooler implements AutoCloseable {
     /**
      * 关闭当前分段文件（只落盘、不导入）。可重复调用。
      *
+     * <p>关闭后把当前分段交回「遗留」集合（{@code currentPart} 置空），
+     * 这样同一实例再调 {@link #importPending()} 也能补导它；否则关掉再补导会漏掉这一段。</p>
+     *
      * @throws IOException 关闭失败
      */
     @Override
     public void close() throws IOException {
         closeWriter();
+        currentPart = null;
+        currentRows = 0L;
     }
 
     /**

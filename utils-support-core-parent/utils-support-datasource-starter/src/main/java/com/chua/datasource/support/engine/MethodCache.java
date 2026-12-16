@@ -91,6 +91,20 @@ final class MethodCache {
     }
 
     /**
+     * 取字段的取值句柄（缓存命中即返回，字段无可用方法时返回 {@code null}）。
+     *
+     * <p>供查询期一次性预解析：{@link #getValue(Object, String)} 每行都要付一次
+     * 类与字段名的哈希查找，条件数 × 行数放大后是内存引擎的主要开销。</p>
+     *
+     * @param clazz 行类型
+     * @param field 字段名
+     * @return 取值句柄，不可用时返回 {@code null}
+     */
+    static MethodHandle getterHandle(Class<?> clazz, String field) {
+        return getter(clazz, field);
+    }
+
+    /**
      * 设置值
      *
      * <p>值会先按目标 setter 的形参类型收敛：SQL 字面量解析出的整数统一是 {@link Long}，

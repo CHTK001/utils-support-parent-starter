@@ -744,6 +744,21 @@ public abstract class AbstractServer implements ConfigServer {
     }
 
     /**
+     * 是否处于「已摘接纳、正在排空在途请求」的优雅关闭窗口。
+     *
+     * <p>排空期语义：① 新连接被拒（{@link #doStopAccepting()} 已关监听）；
+     * ② 存量 keep-alive 连接上，响应必须带 {@code Connection: close}，让客户端/上游
+     * 把后续请求改投其它实例，而不是继续复用本实例——否则持续复用的连接会让排空
+     * 永远等不到 {@code activeRequests == 0}，只能吃满静默期后被硬关。
+     * 各 HTTP 实现的 {@code shouldKeepAlive} 都读这个标志。</p>
+     *
+     * @return true 表示正在排空
+     */
+    public boolean isDraining() {
+        return running && !accepting;
+    }
+
+    /**
      * 开关连接接纳
      */
     @Override

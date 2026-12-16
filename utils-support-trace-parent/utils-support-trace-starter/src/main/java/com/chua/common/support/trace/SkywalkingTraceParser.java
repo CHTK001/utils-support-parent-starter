@@ -18,15 +18,15 @@ import java.util.regex.Pattern;
 public class SkywalkingTraceParser implements TraceParser {
 
     /**
-     * TID 提取
+     * TID 提取（前置不得为标识符字符，避免 {@code segmentId=} 这类键名被当成 TID）
      */
-    private static final Pattern TID = Pattern.compile("TID[:=]\\s*([A-Za-z0-9._\\-+/=]+)",
+    private static final Pattern TID = Pattern.compile("(?<![A-Za-z0-9_])TID[:=]\\s*([A-Za-z0-9._\\-+/=]+)",
             Pattern.CASE_INSENSITIVE);
 
     /**
-     * SID 提取
+     * SID 提取（同一前置约束）
      */
-    private static final Pattern SID = Pattern.compile("SID[:=]\\s*([A-Za-z0-9._\\-+/=]+)",
+    private static final Pattern SID = Pattern.compile("(?<![A-Za-z0-9_])SID[:=]\\s*([A-Za-z0-9._\\-+/=]+)",
             Pattern.CASE_INSENSITIVE);
 
     @Override

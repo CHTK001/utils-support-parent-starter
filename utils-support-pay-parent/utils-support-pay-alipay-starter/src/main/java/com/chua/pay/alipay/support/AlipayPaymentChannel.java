@@ -211,20 +211,22 @@ public class AlipayPaymentChannel implements PaymentChannel {
     }
 
     private AliPayApiConfig apiConfig(PaymentChannelConfig channel) {
-        AliPayApiConfig config = AliPayApiConfig.builder().build();
-        config.setAppId(requireText(channel.appId(), "支付宝应用ID不能为空"));
-        config.setPrivateKey(requireText(channel.privateKey(), "支付宝应用私钥不能为空"));
-        config.setAliPayPublicKey(requireText(channel.publicKey(), "支付宝应用公钥不能为空"));
-        config.setCharset(channel.ext("charset", "UTF-8"));
-        config.setSignType(channel.ext("signType", "RSA2"));
+        // IJPay 的 build() 在内部用当前字段构造 DefaultAlipayClient：
+        // 必须在 build 之前把 serviceUrl 等字段设好，build 之后再 set 不会重建客户端（实测报「serviceUrl 未被赋值」）。
         String serverUrl = channel.ext("serverUrl", null);
-        if (serverUrl != null && !serverUrl.isBlank()) {
-            config.setServiceUrl(serverUrl);
-        } else if (channel.sandbox()) {
-            config.setServiceUrl("https://openapi.alipaydev.com/gateway.do");
-        } else {
-            config.setServiceUrl("https://openapi.alipay.com/gateway.do");
-        }
+        String serviceUrl = serverUrl != null && !serverUrl.isBlank()
+                ? serverUrl
+                : channel.sandbox()
+                    ? "https://openapi.alipaydev.com/gateway.do"
+                    : "https://openapi.alipay.com/gateway.do";
+        AliPayApiConfig config = AliPayApiConfig.builder()
+                .setAppId(requireText(channel.appId(), "支付宝应用ID不能为空"))
+                .setPrivateKey(requireText(channel.privateKey(), "支付宝应用私钥不能为空"))
+                .setAliPayPublicKey(requireText(channel.publicKey(), "支付宝应用公钥不能为空"))
+                .setCharset(channel.ext("charset", "UTF-8"))
+                .setSignType(channel.ext("signType", "RSA2"))
+                .setServiceUrl(serviceUrl);
+        config.build();
         return config;
     }
 

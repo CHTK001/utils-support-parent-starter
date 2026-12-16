@@ -82,11 +82,20 @@ public class ThreadFlow {
      * 超时时间，0 表示无限等待
      */
     private long timeout = 0;
-
     /**
      * 超时单位
      */
     private TimeUnit timeUnit = TimeUnit.MILLISECONDS;
+
+    /**
+     * 整体执行超时（毫秒），0 表示不限
+     */
+    private long overallTimeoutMillis = 0;
+
+    /**
+     * 是否透传链路追踪上下文（默认开启）
+     */
+    private boolean traceEnabled = true;
 
     /**
      * 并发上限，小于 1 表示不限
@@ -248,6 +257,33 @@ public class ThreadFlow {
     public ThreadFlow timeout(long timeout, TimeUnit unit) {
         this.timeout = timeout;
         this.timeUnit = unit;
+        return this;
+    }
+
+    /**
+     * 设置整体执行超时（到点取消剩余任务，超时计入失败）。
+     *
+     * <p>与 {@link #timeout(long, TimeUnit)} 的单任务超时同时生效时取先到者。</p>
+     *
+     * @param overallTimeout 整体超时值，0 表示不限
+     * @param unit           时间单位
+     * @return this
+     */
+    public ThreadFlow overallTimeout(long overallTimeout, TimeUnit unit) {
+        this.overallTimeoutMillis = overallTimeout <= 0 ? 0 : unit.toMillis(overallTimeout);
+        return this;
+    }
+
+    /**
+     * 开关链路追踪透传（默认开启）。
+     *
+     * <p>开启时把提交线程的追踪上下文带到任务执行线程；未装配追踪模块时无任何行为。</p>
+     *
+     * @param enabled {@code false} 表示本次执行不传播追踪上下文
+     * @return this
+     */
+    public ThreadFlow trace(boolean enabled) {
+        this.traceEnabled = enabled;
         return this;
     }
 
@@ -1104,23 +1140,27 @@ public class ThreadFlow {
      */
     private AbstractThreadExecutor createExecutor() {
         // 注入的外部执行器优先：绑定池化对象时，任务必须跑在该池上
+        AbstractThreadExecutor created;
         if (executor != null) {
-            return new PlatformThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent,
+            created = new PlatformThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent,
                     executor, affinityHook(), false);
+        } else {
+            created = switch (executorType) {
+                case PLATFORM -> {
+                    int size = resolvedPoolSize();
+                    yield new PlatformThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent,
+                            new ThreadPoolExecutor(size, size, 0L, TimeUnit.MILLISECONDS,
+                                    new LinkedBlockingQueue<>(), threadFactory()),
+                            affinityHook(), true);
+                }
+                case VIRTUAL -> new VirtualThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent);
+                case REACTIVE -> new ReactiveThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent);
+                case SYNC -> new SyncThreadExecutor(strategy, threshold, timeout, timeUnit);
+            };
         }
-        return switch (executorType) {
-            case PLATFORM -> {
-                int size = resolvedPoolSize();
-                yield new PlatformThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent,
-                        new ThreadPoolExecutor(size, size, 0L, TimeUnit.MILLISECONDS,
-                                new LinkedBlockingQueue<>(), threadFactory()),
-                        affinityHook(), true);
-            }
-            case VIRTUAL -> new VirtualThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent);
-            case REACTIVE -> new ReactiveThreadExecutor(strategy, threshold, timeout, timeUnit, maxConcurrent);
-            case SYNC -> new SyncThreadExecutor(strategy, threshold, timeout, timeUnit);
-            default -> throw new IllegalStateException("未预期的取值: " + executorType);
-        };
+        // 整体超时与追踪透传作用于所有执行器，语义由基类统一实现
+        created.overallTimeout(overallTimeoutMillis);
+        return created.trace(traceEnabled);
     }
 
     /**

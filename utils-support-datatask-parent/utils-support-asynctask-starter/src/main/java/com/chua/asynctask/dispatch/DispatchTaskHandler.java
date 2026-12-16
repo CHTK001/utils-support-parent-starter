@@ -89,7 +89,8 @@ public final class DispatchTaskHandler implements TaskHandler {
             request = new TaskDispatchRequest(request.taskType(), request.payload(), request.tags(),
                     request.timeoutMs(), request.maxRetries(), request.priority(), request.strategy(),
                     request.remote(), request.targetNodeId(), request.traceId(),
-                    context.spec().idempotencyKey(), request.waitTimeoutMs());
+                    context.spec().idempotencyKey(), request.waitTimeoutMs(),
+                    request.sourceNodeId(), request.sourceUrl());
         }
         String taskId;
         try {

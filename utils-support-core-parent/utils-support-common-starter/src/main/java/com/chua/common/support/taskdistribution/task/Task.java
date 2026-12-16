@@ -105,4 +105,11 @@ public class Task<T> {
      * 发布端节点 标识
      */
     private String sourceNodeId;
+
+    /**
+     * 发布端回调地址（http(s)://host:port），结果写回时使用。
+     *
+     * <p>工作端执行完成后把结果写回该地址；地址为空表示本机派发，不需要写回。</p>
+     */
+    private String sourceUrl;
 }

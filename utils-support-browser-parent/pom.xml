@@ -1,0 +1,24 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-browser-parent</artifactId>
+    <packaging>pom</packaging>
+    <name>Utils Support Browser Parent</name>
+    <description>浏览器能力父模块：自动化抓取内核（Playwright / Jvppeteer / JDK CDP）与内嵌 WebView 宿主（WebView2 / WKWebView / WebKitGTK / JCEF）</description>
+    <modules>
+        <module>utils-support-playwright-starter</module>
+        <module>utils-support-playwright-osgi-bundle</module>
+        <module>utils-support-jvppeteer-starter</module>
+        <module>utils-support-cdp-starter</module>
+        <module>utils-support-webview-starter</module>
+        <module>utils-support-webview-jcef-starter</module>
+    </modules>
+</project>

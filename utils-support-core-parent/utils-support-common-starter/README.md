@@ -723,6 +723,14 @@ ThreadFlowResult<Object> batch = ThreadFlow.of("bulk")
 // ⑧ 异步收口三态：await（抛异常）/ awaitQuietly（吞异常）/ result（非阻塞）
 ThreadFlowTask quietTask = ThreadFlow.of("q").addCallable(() -> "v").execute();
 ThreadFlowResult<Object> maybe = quietTask.awaitQuietly();    // 失败/取消时返回 null，不抛异常
+
+// ⑨ 双级超时 + 链路透传
+ThreadFlow.of("deadline")
+        .timeout(200, TimeUnit.MILLISECONDS)              // 单任务取结果超时：到点中断该任务本身
+        .overallTimeout(2, TimeUnit.SECONDS)              // 整体超时：到点取消剩余任务，超时计失败
+        .trace(true)                                      // 透传提交线程 traceId（未装追踪模块时零行为）
+        .addCallable(() -> work())
+        .executeSync();
 ```
 
 **策略九档**：`ALL_SUCCESS` 全部成功、`ANY_SUCCESS` 任一成功、`ANY_FAIL` 有失败即失败、`N_SUCCESS`/`N_FAIL` 达个数阈值、

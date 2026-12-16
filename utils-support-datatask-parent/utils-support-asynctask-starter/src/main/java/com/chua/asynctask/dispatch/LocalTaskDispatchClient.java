@@ -115,7 +115,8 @@ public final class LocalTaskDispatchClient implements TaskDispatchClient {
                 .timeoutMs(request.timeoutMs())
                 .maxRetries(request.maxRetries())
                 .priority(request.priority())
-                .sourceNodeId(nodeId)
+                .sourceNodeId(request.sourceNodeId() == null ? nodeId : request.sourceNodeId())
+                .sourceUrl(request.sourceUrl())
                 .build();
         // 占位抢占：并发同键只有一个建任务，失败者读回胜者标识。
         if (scopeKey != null) {

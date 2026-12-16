@@ -150,6 +150,30 @@ class JdbcCsvSpoolerTest {
     }
 
     @Test
+    void closeThenImportPendingOnSameInstanceShouldStillRetry() throws Exception {
+        try (JdbcCsvSpooler spooler = new JdbcCsvSpooler(loader, target, "spool_retry",
+                java.util.List.of("id", "name"), spoolDir, 1000, "UTF-8")) {
+            for (int i = 1; i <= 3; i++) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", i);
+                row.put("name", "same-" + i);
+                spooler.append(row);
+            }
+            spooler.close();
+            assertEquals(1L, countFiles(spoolDir), "close() 应留下 1 个待导分段");
+            assertEquals(3L, spooler.importPending(),
+                    "close() 之后同实例补导必须包含刚关闭的分段，不能被 currentPart 排除掉");
+            assertEquals(0L, countFiles(spoolDir));
+        }
+        try (Connection connection = java.sql.DriverManager.getConnection(URL, "sa", "");
+             Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM spool_retry")) {
+            rs.next();
+            assertEquals(3, rs.getInt(1));
+        }
+    }
+
+    @Test
     void loadersShouldResolveByUrlWithoutCallerBranching() {
         assertEquals("h2", JdbcCsvLoaders.find("jdbc:h2:mem:any").name());
         assertEquals("mysql", JdbcCsvLoaders.find("jdbc:mysql://127.0.0.1:3306/db").name());
