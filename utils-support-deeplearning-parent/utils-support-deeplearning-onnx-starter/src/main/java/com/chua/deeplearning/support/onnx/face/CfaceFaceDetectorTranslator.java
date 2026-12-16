@@ -181,7 +181,9 @@ public class CfaceFaceDetectorTranslator implements Translator<Image, DetectedOb
 
         List<Candidate> candidates = Wraps.list();
         for (int i = 0; i < anchors; i++) {
-            float score = raw[CHANNELS * anchors + i];
+            // 输出布局 [1,5,8400]：前 4 个平面是 x1/y1/x2/y2，第 5 个平面才是 score。
+            // 分数平面起点 = (CHANNELS-1)*anchors（写成 CHANNELS*anchors 会越界）。
+            float score = raw[(CHANNELS - 1) * anchors + i];
             if (score < threshold) {
                 continue;
             }

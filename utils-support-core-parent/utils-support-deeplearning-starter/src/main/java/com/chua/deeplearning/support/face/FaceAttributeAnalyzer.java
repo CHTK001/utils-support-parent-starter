@@ -85,10 +85,18 @@ public interface FaceAttributeAnalyzer {
     /**
      * 查询该能力下全部可用模型。
      *
+     * <p>首次调用时先触发一次注册表发现：否则在"谁都没先碰过引擎"的进程里会返回空目录，
+     * 调用方据此以为"没有多标签属性模型"，而模型其实只是还没登记。</p>
+     *
      * @return 模型标识列表
      */
     static List<String> listModels() {
-        return ModelRegistry.getModelIdsByCapability(FaceAttributeAnalyzer.class);
+        List<String> models = ModelRegistry.getModelIdsByCapability(FaceAttributeAnalyzer.class);
+        if (models == null || models.isEmpty()) {
+            ModelRegistry.discoverAll();
+            models = ModelRegistry.getModelIdsByCapability(FaceAttributeAnalyzer.class);
+        }
+        return models;
     }
 
     /**
