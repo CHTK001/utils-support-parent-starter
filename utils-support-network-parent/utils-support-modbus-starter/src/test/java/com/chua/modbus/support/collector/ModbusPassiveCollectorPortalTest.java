@@ -72,30 +72,35 @@ class ModbusPassiveCollectorPortalTest {
             assertEquals(0, events.size(), "被拒绝的写不能产生采集事件");
 
             client.writeMultipleRegisters(1, 0, new int[]{11, 22});
-            await(() -> events.size() >= 1, 5_000, "寄存器写入事件");
+            // 过程映像按单元逐个写数据区：一次写 2 个寄存器 → 2 条事件（各自地址与值）
+            await(() -> events.size() >= 2, 5_000, "寄存器写入事件");
             client.writeSingleCoil(1, 8, true);
-            await(() -> events.size() >= 2, 5_000, "线圈写入事件");
+            await(() -> events.size() >= 3, 5_000, "线圈写入事件");
         }
 
-        DataEnvelope holdingEnv = events.get(0);
-        Map<String, Object> holding = holdingEnv.getParsed();
-        assertEquals("holding", holding.get("_modbus_area"));
-        assertEquals(0, holding.get("_modbus_address"));
-        assertEquals(1, holding.get("_modbus_unit"));
-        assertEquals(List.of(11, 22), holding.get("values"));
-        assertEquals(11, holding.get("value0"));
-        assertEquals(22, holding.get("value1"));
-        assertEquals("pipe-modbus", holdingEnv.getPipelineId());
+        DataEnvelope firstEnv = events.get(0);
+        Map<String, Object> first = firstEnv.getParsed();
+        assertEquals("holding", first.get("_modbus_area"));
+        assertEquals(0, first.get("_modbus_address"));
+        assertEquals(1, first.get("_modbus_unit"));
+        assertEquals(List.of(11), first.get("values"));
+        assertEquals(11, first.get("value0"));
+        assertEquals("pipe-modbus", firstEnv.getPipelineId());
         assertEquals("pipe-modbus", pipelines.get(0));
 
-        Map<String, Object> coil = events.get(1).getParsed();
+        Map<String, Object> second = events.get(1).getParsed();
+        assertEquals("holding", second.get("_modbus_area"));
+        assertEquals(1, second.get("_modbus_address"), "第二个寄存器必须带自己的地址");
+        assertEquals(List.of(22), second.get("values"));
+
+        Map<String, Object> coil = events.get(2).getParsed();
         assertEquals("coil", coil.get("_modbus_area"));
         assertEquals(8, coil.get("_modbus_address"));
         assertEquals(List.of(true), coil.get("values"));
 
         Map<String, Object> status = collector.getStatus();
-        assertTrue(((Number) status.get("received")).intValue() >= 2, "接收计数应记录全部写入事件");
-        assertEquals(2, ((Number) status.get("delivered")).intValue(), "投递计数应等于成功事件数");
+        assertEquals(3, ((Number) status.get("received")).intValue(), "接收计数应记录全部写入事件");
+        assertEquals(3, ((Number) status.get("delivered")).intValue(), "投递计数应等于成功事件数");
         assertEquals("MODBUS", status.get("protocol"));
 
         collector.stop();
@@ -103,8 +108,9 @@ class ModbusPassiveCollectorPortalTest {
         assertThrows(Exception.class, () -> {
             try (ModbusClient after = ModbusClient.create(ModbusSetting.of("127.0.0.1", port).setUnitId(1))) {
                 after.connect();
+                after.writeSingleRegister(1, 0, 1);
             }
-        }, "停止后端口应释放，客户端无法再连");
+        }, "停止后端口应释放，客户端连接或写入应失败");
     }
 
     private static int freePort() throws Exception {

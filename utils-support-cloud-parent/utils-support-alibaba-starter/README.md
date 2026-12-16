@@ -1,6 +1,6 @@
 # utils-support-alibaba-starter
 
-阿里云官方 SDK 的 SPI 实现集合：通义千问对话、通义万相生图、OSS 对象存储、短信、语音电话，以及 ACME/CAS 数字证书。业务代码从公共契约进入，不直接依赖实现类。支付宝支付已并入 API 层 `spring-api-support-common-payment-starter`，本模块不再提供支付通道。
+阿里云官方 SDK 的 SPI 实现集合：通义千问对话、通义万相生图、OSS 对象存储、语音电话，以及 ACME/CAS 数字证书。业务代码从公共契约进入，不直接依赖实现类。短信统一由 `utils-support-sms-starter`（sms4j 多厂商门面）提供；支付宝支付已并入 API 层 `spring-api-support-common-payment-starter`，本模块不再提供支付通道。
 
 ## 安装
 
@@ -19,7 +19,6 @@
 | `ChatClient` | `alibaba` | `AlibabaChatClient` | DashScope API Key |
 | `ImageClient` | `alibaba` | `AlibabaImageClient` | DashScope API Key |
 | `FileStorage` | `oss` | `AliYunFileStorage` | OSS AccessKey/Secret、Bucket、Endpoint |
-| `MessagePush` | `alibaba-sms` | `AlibabaSmsMessagePush` | `sms.accessKey` / `sms.secretKey` / `sms.signName` / `sms.templateCode` |
 | `VoiceCall` | `alibaba-voice` | `AlibabaVoiceCall` | 阿里云语音服务参数 |
 | `AcmeProvider` | `cas` | `AlibabaCasProvider` | CAS SDK（provided，见下文） |
 
@@ -82,23 +81,14 @@ try (FileStorage storage = FileStorage.createStorage("oss", bucket)) {
 
 `endpoint` 必须是 OSS 服务地址；不同地域的 endpoint 不能混用。`FileStorage` 的失败通过 `ResultCode.FAILURE` 返回，不抛异常，调用方需要检查结果码。
 
-### 短信与语音
+### 语音电话
 
-短信与语音使用 `MessageEnvironment` 传凭据；SPI 实例由公共门面按名称新建：
+语音电话使用 `MessageEnvironment` 传凭据；SPI 实例由公共门面按名称新建：
 
 ```java
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.task.message.MessageEnvironment;
-import com.chua.common.support.task.message.MessagePush;
 import com.chua.common.support.network.voice.VoiceCall;
-
-MessageEnvironment smsEnv = new MessageEnvironment()
-        .set("sms.accessKey", System.getenv("ALIYUN_ACCESS_KEY_ID"))
-        .set("sms.secretKey", System.getenv("ALIYUN_ACCESS_KEY_SECRET"))
-        .set("sms.signName", System.getenv("ALIYUN_SMS_SIGN"))
-        .set("sms.templateCode", System.getenv("ALIYUN_SMS_TEMPLATE"));
-MessagePush sms = ServiceProvider.of(MessagePush.class)
-        .getNewExtension("alibaba-sms", smsEnv);
 
 MessageEnvironment voiceEnv = new MessageEnvironment()
         .set("voice.accessKey", System.getenv("ALIYUN_ACCESS_KEY_ID"))
@@ -109,11 +99,14 @@ VoiceCall voice = ServiceProvider.of(VoiceCall.class)
         .getNewExtension("alibaba-voice", voiceEnv);
 ```
 
-`MessagePush.send(MessageRequest)`、`VoiceCall.call(CallRequest)` 的具体参数以契约与阿里云控制台配置为准；未开通短信/语音服务时，SDK 会返回对应业务错误。
+`VoiceCall.call(CallRequest)` 的具体参数以契约与阿里云控制台配置为准；未开通语音服务时，SDK 会返回对应业务错误。
+
+短信已收敛到 `utils-support-sms-starter`：`MessagePush.create("sms")` 或
+`ServiceProvider.of(MessagePush.class).getNewExtension("sms", env)`，用 `sms.supplier=alibaba` 选择阿里云。
 
 ### 支付宝支付
 
-支付宝支付通道已从本模块移除：`PaymentChannel` 契约与 `AlipayProvider` / `AlipayConfig` 一并并入 API 层 `spring-api-support-common-payment-starter`。本模块只保留阿里云 SDK 的对话、生图、存储、短信、语音与 CAS 证书能力。
+支付宝支付通道已从本模块移除：`PaymentChannel` 契约与 `AlipayProvider` / `AlipayConfig` 一并并入 API 层 `spring-api-support-common-payment-starter`。本模块只保留阿里云 SDK 的对话、生图、存储、语音与 CAS 证书能力。
 
 ---
 

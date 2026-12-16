@@ -60,7 +60,12 @@ public record SonnetdbSettings(
      */
     public SonnetdbSettings {
         url = normalizeUrl(url);
-        database = StringUtils.isBlank(database) ? null : database.trim();
+        if (StringUtils.isBlank(database)) {
+            database = pathDatabase(url);
+        } else {
+            database = database.trim();
+        }
+        url = stripPath(url);
         token = StringUtils.isBlank(token) ? null : token.trim();
         username = StringUtils.isBlank(username) ? null : username.trim();
         password = password == null ? null : password;
@@ -87,9 +92,7 @@ public record SonnetdbSettings(
      * @return 连接配置
      */
     public static SonnetdbSettings of(String url) {
-        String normalized = normalizeUrl(url);
-        String database = pathDatabase(normalized);
-        return new SonnetdbSettings(stripPath(normalized), database, null, null, null, null, null);
+        return new SonnetdbSettings(url, null, null, null, null, null, null);
     }
 
     /**
@@ -136,7 +139,7 @@ public record SonnetdbSettings(
      * @param url 已归一化地址
      * @return 数据库名；无路径段返回 null
      */
-    static String pathDatabase(String url) {
+    public static String pathDatabase(String url) {
         String path = pathOf(url);
         if (path == null) {
             return null;
@@ -155,7 +158,7 @@ public record SonnetdbSettings(
      * @param url 已归一化地址
      * @return 不含路径的地址
      */
-    static String stripPath(String url) {
+    public static String stripPath(String url) {
         if (url == null) {
             return null;
         }

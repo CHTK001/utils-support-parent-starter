@@ -54,6 +54,7 @@
       <module>utils-support-qdrant-starter</module>
       <module>utils-support-weaviate-starter</module>
       <module>utils-support-http-starter</module>
+      <module>utils-support-sonnetdb-starter</module>
     </modules>
     <properties>
         <rocksdb.version>9.7.3</rocksdb.version>

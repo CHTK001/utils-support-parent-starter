@@ -118,6 +118,30 @@ server.start();
 
 串口是独占资源，同一端口同时只能有一个从站实例。ASCII 编码通过 `ModbusSetting.ofSerial("COM3").setProtocol(ModbusProtocol.ASCII)` 切换。
 
+### 5. 数据湖采集：主动 / 被动
+
+本模块向 datalake 提供**同一份 Modbus 协议**的两个方向，二者都通过 `META-INF/extensions` 注册、由采集运行时按名取用：
+
+| 方向 | SPI | 别名 | 实现 | 数据流向 |
+|---|---|---|---|---|
+| 主动 | `com.chua.datalake.support.spi.collection.ActiveCollector` | `modbus` | `ModbusActiveCollector` | 采集器轮询设备四区 → 管线 |
+| 被动 | `com.chua.datalake.support.spi.collection.PassiveCollector` | `modbus` | `ModbusPassiveCollector` | 本进程做从站，设备写入 → 管线 |
+
+被动采集配置键（`ConfigurableCollector#configure`）：`host`（缺省 `127.0.0.1`，局域网设备接入需显式改 `0.0.0.0`）、`port`（502）、`protocol`（`tcp`/`udp`）、`unitId`（1）、`source`（映射键，缺省 `modbus`）、`dataSize`（数据区大小，缺省 65536）。
+
+事件粒度是**单个寄存器/位**：j2mod 过程映像按单元逐个写数据区，设备一次写 2 个寄存器会产生 2 条事件（各自 `_modbus_address`，`values` 长度 1）。只有成功写入才产事件——越界等被从站拒绝的写不会进入管线。
+
+```java
+import com.chua.modbus.support.collector.ModbusPassiveCollector;
+import java.util.Map;
+
+ModbusPassiveCollector collector = new ModbusPassiveCollector();
+collector.configure(Map.of("host", "0.0.0.0", "port", 502, "protocol", "tcp", "unitId", 1, "source", "modbus"));
+collector.setHandler((pipelineId, envelope) -> {/* 交管线 */});
+collector.registerMapping("modbus", "pipe-modbus");
+collector.start();
+```
+
 ## 配置项（ModbusSetting）
 
 本模块没有 Spring Boot 配置文件键（源码未提供），全部配置通过 `com.chua.modbus.support.ModbusSetting` 以代码方式给出。所有 setter 返回 `this`，支持链式配置。
@@ -182,6 +206,10 @@ server.start();
 - 默认实现：`MemoryModbusDataStore`，默认分配完整 65536 个地址（四类数据区各一份，单个实例约 384KB），可构造时指定 1~65536 缩小空间；所有方法 `synchronized`，可被多连接线程共享。
 - 自定义实现要求：支持多连接线程并发访问；地址越界时抛出异常码为 `ModbusException.ILLEGAL_DATA_ADDRESS`（0x02）的异常，服务端会据此回 0x02 异常响应。通过 `server.setDataStore(...)` 注入，运行中替换立即生效。
 - 地址均为 0 基址（与 Modbus PDU 一致），业务侧使用 4xxxx / 0xxxx 编号时需自行换算。
+
+### ListeningModbusDataStore（数据区写入事件装饰）
+
+`ListeningModbusDataStore(ModbusDataStore delegate, Consumer<WriteEvent> listener)`：读路径直通，写路径在**委托写成功之后**回调 `WriteEvent(area, address, values, timestamp)`。用于把「设备写从站」变成可投递事件（`ModbusPassiveCollector` 的底座）；失败写（越界等）不会触发回调，监听器异常也不会把异常回给设备。自定义被动逻辑可直接复用它，无需重写数据区。
 
 ## 构建与依赖
 

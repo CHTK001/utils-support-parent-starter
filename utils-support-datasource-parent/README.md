@@ -33,6 +33,7 @@
 | [influxdb](utils-support-influxdb-starter/README.md) | InfluxDB 时序写入/查询 |
 | [supabase](utils-support-supabase-starter/README.md) | Supabase 表数据（经 PostgREST） |
 | [questdb](utils-support-questdb-starter/README.md) | ILP 写入与 HTTP 时序查询 |
+| [sonnetdb](utils-support-sonnetdb-starter/README.md) | REST NDJSON SQL 执行、行协议写入与 Engine 适配 |
 | [greptimedb](utils-support-greptimedb-starter/README.md) | gRPC 写入与 MySQL 协议时序查询 |
 | [debezium](utils-support-debezium-starter/README.md) | Debezium 嵌入式 CDC |
 

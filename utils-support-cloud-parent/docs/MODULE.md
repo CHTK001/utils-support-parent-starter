@@ -28,7 +28,7 @@
 | 聚合子模块 utils-support-huggingface-starter | 支持 | 构建清单 modules/workspaces：utils-support-huggingface-starter |
 | 聚合子模块 utils-support-modelscope-starter | 支持 | 构建清单 modules/workspaces：utils-support-modelscope-starter |
 | 聚合子模块 utils-support-hunyuan-starter | 支持 | 构建清单 modules/workspaces：utils-support-hunyuan-starter |
-| 聚合子模块 utils-support-tencentcloud-starter | 支持 | 构建清单 modules/workspaces：utils-support-tencentcloud-starter |
+| 聚合子模块 utils-support-sms-starter | 支持 | 构建清单 modules/workspaces：utils-support-sms-starter |
 | 聚合子模块 utils-support-xunfei-starter | 支持 | 构建清单 modules/workspaces：utils-support-xunfei-starter |
 | 聚合子模块 utils-support-zai-starter | 支持 | 构建清单 modules/workspaces：utils-support-zai-starter |
 | 聚合子模块 utils-support-zhipu-starter | 支持 | 构建清单 modules/workspaces：utils-support-zhipu-starter |

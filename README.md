@@ -2,7 +2,7 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **248 个 reactor 模块：本根模块、13 个分组父模块、234 个叶子模块**（含 `utils-support-affinity-starter`：亲和模块自 core 迁入 extra 后总数不变；支付渠道分组为后加入的第 13 个分组）。另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注），因此叶子条目共 238 个。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
+当前源码目录包含 **249 个 reactor 模块：本根模块、13 个分组父模块、235 个叶子模块**（含 `utils-support-affinity-starter`：亲和模块自 core 迁入 extra 后总数不变；支付渠道分组为后加入的第 13 个分组）。另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注），因此叶子条目共 239 个。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
 ## 安装与选择
 
@@ -94,7 +94,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-retry-starter](utils-support-datatask-parent/utils-support-retry-starter/README.md)：重试 SPI 实现。
 - [utils-support-ueba-starter](utils-support-datatask-parent/utils-support-ueba-starter/README.md)：异常流量、行为序列分析与语义解释。
 
-### 数据库与查询引擎（35）
+### 数据库与查询引擎（36）
 
 父模块：[utils-support-datasource-parent](utils-support-datasource-parent/README.md)。
 
@@ -125,6 +125,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-rocksdb-starter](utils-support-datasource-parent/utils-support-rocksdb-starter/README.md)：RocksDB KV、文档与全文检索领域 API。
 - [utils-support-shardingv5-starter](utils-support-datasource-parent/utils-support-shardingv5-starter/README.md)：ShardingSphere 分库分表适配。
 - [utils-support-solr-starter](utils-support-datasource-parent/utils-support-solr-starter/README.md)：Solr 搜索引擎适配。
+- [utils-support-sonnetdb-starter](utils-support-datasource-parent/utils-support-sonnetdb-starter/README.md)：SonnetDB REST NDJSON SQL 执行、行协议写入与 Engine 适配。
 - [utils-support-sqlite-starter](utils-support-datasource-parent/utils-support-sqlite-starter/README.md)：SQLite 方言、目录轮询与响应式引擎。
 - [utils-support-sqlserver-starter](utils-support-datasource-parent/utils-support-sqlserver-starter/README.md)：SQL Server JDBC/R2DBC 适配。
 - [utils-support-supabase-starter](utils-support-datasource-parent/utils-support-supabase-starter/README.md)：Supabase 表数据访问（经 PostgREST）；**源码缺失、未在 reactor，仅剩旧 jar 产物**。
@@ -210,9 +211,9 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 
 父模块：[utils-support-cloud-parent](utils-support-cloud-parent/README.md)。
 
-- [utils-support-alibaba-starter](utils-support-cloud-parent/utils-support-alibaba-starter/README.md)：阿里云存储、短信、证书与 AI 接口。
+- [utils-support-alibaba-starter](utils-support-cloud-parent/utils-support-alibaba-starter/README.md)：阿里云存储、语音、证书与 AI 接口。
 - [utils-support-amazon-starter](utils-support-cloud-parent/utils-support-amazon-starter/README.md)：Bedrock 对话/图像生成（S3 存储已归口 `utils-support-s3-starter`）。
-- [utils-support-baidu-starter](utils-support-cloud-parent/utils-support-baidu-starter/README.md)：百度 BOS、短信与文心 AI 接口。
+- [utils-support-baidu-starter](utils-support-cloud-parent/utils-support-baidu-starter/README.md)：百度 BOS 与文心 AI 接口。
 - [utils-support-bilibili-starter](utils-support-cloud-parent/utils-support-bilibili-starter/README.md)：Index-Translate 翻译客户端。
 - [utils-support-claude-starter](utils-support-cloud-parent/utils-support-claude-starter/README.md)：Anthropic Claude 对话。
 - [utils-support-cloudflare-starter](utils-support-cloud-parent/utils-support-cloudflare-starter/README.md)：Cloudflare API v4 全量客户端（Zone/DNS/D1/KV/R2/Workers/Pages/Tunnel/User/Cache）、D1 引擎与 DNS 管理。
@@ -231,7 +232,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-openai-starter](utils-support-cloud-parent/utils-support-openai-starter/README.md)：OpenAI 兼容对话、工具、嵌入、翻译、图像、视频与音频。
 - [utils-support-qiniu-starter](utils-support-cloud-parent/utils-support-qiniu-starter/README.md)：七牛 Kodo 存储；对话实现为提示桩，见模块边界。
 - [utils-support-qq-starter](utils-support-cloud-parent/utils-support-qq-starter/README.md)：QQ 开放平台 Bot。
-- [utils-support-tencentcloud-starter](utils-support-cloud-parent/utils-support-tencentcloud-starter/README.md)：腾讯云短信推送与模板查询。
+- [utils-support-sms-starter](utils-support-cloud-parent/utils-support-sms-starter/README.md)：基于 sms4j 的短信推送（阿里云/腾讯云/百度云/华为云等）。
 - [utils-support-webhook-starter](utils-support-cloud-parent/utils-support-webhook-starter/README.md)：通用 Webhook 消息推送。
 - [utils-support-wechat-starter](utils-support-cloud-parent/utils-support-wechat-starter/README.md)：微信模板/订阅消息、企业机器人与个人微信 Hook。
 - [utils-support-whatsapp-starter](utils-support-cloud-parent/utils-support-whatsapp-starter/README.md)：WhatsApp Cloud API Bot。
@@ -243,7 +244,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 
 父模块：[utils-support-datalake-parent](utils-support-datalake-parent/README.md)。
 
-- [utils-support-datalake-delta-starter](utils-support-datalake-parent/utils-support-datalake-delta-starter/README.md)：数据历史版本与时间旅行（append-only 事件日志 + 配置版本）。
+- [utils-support-datalake-deltalake-starter](utils-support-datalake-parent/utils-support-datalake-deltalake-starter/README.md)：数据历史版本与时间旅行（append-only 事件日志 + 配置版本）。
 - [utils-support-datalake-query-starter](utils-support-datalake-parent/utils-support-datalake-query-starter/README.md)：数据湖查询实现。
 - [utils-support-datalake-sink-starter](utils-support-datalake-parent/utils-support-datalake-sink-starter/README.md)：数据输出端与持久化适配。
 - [utils-support-datalake-starter](utils-support-datalake-parent/utils-support-datalake-starter/README.md)：数据湖运行时与公共模型。

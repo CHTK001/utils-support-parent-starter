@@ -1,8 +1,8 @@
 # utils-support-baidu-starter
 
-> 百度云集成模块：通过 `utils-support-common-starter` 的 SPI 契约，提供**文心一言对话、文心一格图片生成、百度云短信、百度云 BOS 对象存储**四类能力的实现。
+> 百度云集成模块：通过 `utils-support-common-starter` 的 SPI 契约，提供**文心一言对话、文心一格图片生成、百度云 BOS 对象存储**三类能力的实现。短信统一由 `utils-support-sms-starter`（sms4j 多厂商门面）提供。
 >
-> 版本：`4.0.0.51`｜JDK：`25`（`maven.compiler.release=25`）｜包名：`com.chua.baidu.support`（及 `.image`、`.sms`、`.storage` 子包）
+> 版本：`4.0.0.51`｜JDK：`25`（`maven.compiler.release=25`）｜包名：`com.chua.baidu.support`（及 `.image`、`.storage` 子包）
 
 ---
 
@@ -35,17 +35,17 @@
 
 | 维度 | 是 | 不是 |
 | --- | --- | --- |
-| 定位 | 百度云四类能力的 SPI **实现模块**：AI 对话、图片生成、短信推送、对象存储 | 不是 SPI 契约定义方（接口在 `utils-support-common-starter`） |
-| 实现方式 | 对话走百度千帆 SDK（`qianfan`），存储走百度云 BOS SDK（`bce-java-sdk`），短信走百度云 SMS HTTP API + v3 SDK，图片走文心一格 HTTP API | 不提供百度云其他产品（如计算、NLP、语音等）的实现，源码未提供 |
+| 定位 | 百度云三类能力的 SPI **实现模块**：AI 对话、图片生成、对象存储 | 不是 SPI 契约定义方（接口在 `utils-support-common-starter`） |
+| 实现方式 | 对话走百度千帆 SDK（`qianfan`），存储走百度云 BOS SDK（`bce-java-sdk`），图片走文心一格 HTTP API | 不提供百度云其他产品（如计算、NLP、语音、短信等）的实现，源码未提供 |
 | 依赖形态 | 纯 SPI 实现，无 Spring 依赖，无 Spring Boot 自动装配 | 不含配置文件键绑定，所有配置通过代码内 `Setting` / `MessageEnvironment` 传入 |
 | 注册方式 | `META-INF/extensions/` 与 `META-INF/services/` 登记文件 + GraalVM native-image 配置 | 不提供运行期自动扫描业务包的能力 |
 
 ### 1.3 规模
 
-- Java 源文件 **4** 个：`BaiduChatClient`、`BaiduImageClient`、`BaiduSmsMessagePush`、`BaiduBosFileStorage`。
-- SPI 扩展登记 **3** 个（`META-INF/extensions/`）+ 服务登记 **1** 个（`META-INF/services/`）。
+- Java 源文件 **3** 个：`BaiduChatClient`、`BaiduImageClient`、`BaiduBosFileStorage`。
+- SPI 扩展登记 **2** 个（`META-INF/extensions/`）+ 服务登记 **1** 个（`META-INF/services/`）。
 - 内置 GraalVM `native-image` 配置：`reflect-config.json`、`proxy-config.json`、`resource-config.json`。
-- 四个实现类均为 `@since 4.0.0.42`。
+- 三个实现类均为 `@since 4.0.0.42`。
 
 ---
 
@@ -57,12 +57,10 @@
 | 文心一言对话（回调/流式状态） | `chat(prompt, consumer)` / `chat(prompt, consumer, onComplete, onError)` | `baidu` | 回调收到 `START` / `STOP` / `ERROR` 状态与 `AiUsage` 用量 |
 | 深度思考 / 联网搜索 | `thinking(true)` / `smartSearch(true)` | `baidu` | 链式开关；`thinking` 走千帆扩展参数 |
 | 文心一格图片生成 | `ImageClient.create(setting)` → `generate(prompt)` | `baidu` | 同步生成，返回 `BufferedImage`，默认尺寸 1024x1024 |
-| 百度云短信发送 | `MessagePush.create("baidu-sms")` → `send(request)` | `baidu-sms` | HTTP API，AK/SK 签名认证 |
-| 百度云短信模板同步 | `BaiduSmsMessagePush#listTemplates()` | `baidu-sms` | 拉取已审核通过（READY）的模板 |
 | BOS 对象存储 | `FileStorage.createStorage("baidu", bucketSetting)` | `baidu`（别名 `bos`） | 上传 / 下载 / 删除 / 存在判断 / 列表 |
 | BOS 对象列表与分页 | `listObject(ListObjectRequest)` | `baidu`（别名 `bos`） | 支持 prefix、limit、marker 分页 |
 
-> 速查表中的 `ChatClient` / `ImageClient` / `MessagePush` / `FileStorage` 均为 common-starter 的契约接口；`create(...)` 静态工厂内部按 SPI 名称实例化本模块实现。
+> 速查表中的 `ChatClient` / `ImageClient` / `FileStorage` 均为 common-starter 的契约接口；`create(...)` 静态工厂内部按 SPI 名称实例化本模块实现。短信见 `utils-support-sms-starter`。
 
 ---
 
@@ -125,32 +123,30 @@ ImageClient client = ImageClient.create(setting);
 BufferedImage image = client.generate("一只戴眼镜的柴犬，像素风");
 ```
 
-### 3.4 百度云短信
+### 3.4 百度云短信（已移至 utils-support-sms-starter）
+
+本模块不再提供短信实现。百度云短信通过 sms4j 统一通道发送：
 
 ```java
+import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.task.message.MessageEnvironment;
 import com.chua.common.support.task.message.MessagePush;
 import com.chua.common.support.task.message.MessageRequest;
-import com.chua.common.support.task.message.MessageResponse;
-import com.chua.baidu.support.sms.BaiduSmsMessagePush;
 
-MessageEnvironment env = new MessageEnvironment();
-env.set("sms.accessKey", "你的 AccessKey");   // 必填
-env.set("sms.secretKey", "你的 SecretKey");   // 必填
+MessageEnvironment env = new MessageEnvironment()
+        .set("sms.supplier", "baidu")
+        .set("sms.accessKey", "你的 AccessKey")     // 必填
+        .set("sms.secretKey", "你的 SecretKey")     // 必填
+        .set("sms.signName", "你的签名");
 
-BaiduSmsMessagePush push = new BaiduSmsMessagePush(env);
-
-MessageResponse resp = push.send(MessageRequest.builder()
+MessagePush push = ServiceProvider.of(MessagePush.class).getNewExtension("sms", env);
+push.send(MessageRequest.builder()
         .to("13800000000")
-        .content("您的验证码是 123456")
         .templateId("你的模板ID")
         .build());
-
-System.out.println(resp.isSuccess());
-
-// 拉取百度云已审核通过的模板列表
-push.listTemplates().forEach(t -> System.out.println(t.id() + " " + t.name()));
 ```
+
+配置键与发送语义见 `utils-support-sms-starter/README.md`。
 
 ### 3.5 百度云 BOS 对象存储
 
@@ -215,16 +211,10 @@ try (FileStorage storage = FileStorage.createStorage("baidu", bucketSetting)) {
 - 默认值：地址 `https://aip.baidubce.com`；尺寸 `1024x1024`。
 - 链式配置：`model` / `size(width, height)` / `prompt` / `style`。
 
-### 4.3 BaiduSmsMessagePush（百度云短信）
+### 4.3 百度云短信（已移至 utils-support-sms-starter）
 
-`com.chua.baidu.support.sms.BaiduSmsMessagePush`，`@Spi("baidu-sms")`，实现 `com.chua.common.support.task.message.MessagePush`。
-
-- 构造：`new BaiduSmsMessagePush()` 或 `new BaiduSmsMessagePush(MessageEnvironment)`；配置通过 `environment.get("sms.accessKey")`、`environment.get("sms.secretKey")` 读取，缺失时抛 `IllegalArgumentException`。
-- `getProvider()` 返回 `"baidu-sms"`。
-- `send(MessageRequest)`：POST `https://sms.bce.baidu.com/api/v2/sms`，JSON 体为 `phoneNumbers` / `content` / `templateId`；`Authorization` 头为 `bce-auth-v1/{ak}/{时间戳}/1800/host;x-bce-date/{HMAC-SHA256 签名}`，并携带 `X-Bce-Date` 头；HTTP 200 且响应体包含 `"code":0` 视为成功。
-- `listTemplates()`：走百度云 SMS v3 SDK（`SmsClient`，endpoint `sms.bj.baidubce.com`），每页 50 条分页拉取，仅保留审核状态 `READY` 的模板；查询失败时抛 `RuntimeException`。
-- `getTemplate(templateId)` / `registerTemplate(TemplateInfo)`：内存模板表，可手工登记模板码作为兜底。
-- `sendTemplate(templateId, to, params)`：组装 `MessageRequest` 后走 `send`。
+`com.chua.baidu.support.sms.BaiduSmsMessagePush` 已删除；百度云短信由 `utils-support-sms-starter` 的
+`com.chua.sms.support.SmsMessagePush`（`sms.supplier=baidu`）通过 sms4j 发送。能力边界见 sms-starter README。
 
 ### 4.4 BaiduBosFileStorage（百度云 BOS 对象存储）
 
@@ -269,13 +259,9 @@ try (FileStorage storage = FileStorage.createStorage("baidu", bucketSetting)) {
 | `baseUrl` | API 地址 | 否 | `https://aip.baidubce.com` |
 | `width` / `height` | 图片宽高 | 否 | `1024 x 1024` |
 
-### 5.3 MessageEnvironment 键（BaiduSmsMessagePush）
+### 5.3 短信配置（已移至 utils-support-sms-starter）
 
-| 键 | 说明 | 必填 | 依据 |
-| --- | --- | --- | --- |
-| `sms.accessKey` | 百度云 AccessKey | 是 | 缺失时抛 `IllegalArgumentException("sms.accessKey 配置项必填")` |
-| `sms.secretKey` | 百度云 SecretKey | 是 | 缺失时抛 `IllegalArgumentException("sms.secretKey 配置项必填")` |
-| `sms.signName` | 短信签名 | 否 | `@SpiDescribe` 声明的可选参数；发送逻辑源码未读取该键 |
+本模块不再读取 `sms.*` 键；百度云短信的 `sms.accessKey` / `sms.secretKey` / `sms.signName` / `sms.templateCode` 等由 `utils-support-sms-starter` 读取，见该模块 README §4。
 
 ### 5.4 BucketSetting（BaiduBosFileStorage 读取的字段）
 
@@ -297,13 +283,11 @@ try (FileStorage storage = FileStorage.createStorage("baidu", bucketSetting)) {
 | --- | --- | --- | --- |
 | `com.chua.common.support.ai.chat.ChatClient` | `baidu` | `com.chua.baidu.support.BaiduChatClient` | `META-INF/extensions/com.chua.common.support.ai.chat.ChatClient` |
 | `com.chua.common.support.ai.image.ImageClient` | `baidu` | `com.chua.baidu.support.image.BaiduImageClient` | `META-INF/extensions/com.chua.common.support.ai.image.ImageClient` |
-| `com.chua.common.support.task.message.MessagePush` | `baidu-sms` | `com.chua.baidu.support.sms.BaiduSmsMessagePush` | `META-INF/extensions/com.chua.common.support.task.message.MessagePush` |
 | `com.chua.common.support.storage.FileStorage` | `baidu` / `bos`（来自 `@Spi` 注解） | `com.chua.baidu.support.storage.BaiduBosFileStorage` | `META-INF/services/com.chua.common.support.storage.FileStorage` |
 
 说明：
 
 - `META-INF/extensions/` 由 common-starter 的 `CustomServiceResolver` 读取（格式 `名称=实现类全名`）；`META-INF/services/` 由 `ServiceLoaderServiceResolver` 读取（每行一个实现类全名），两者都会被 `ServiceProvider` 发现。
-- `BaiduSmsMessagePush` 额外标注 `@SpiDescribe`（`type="SMS"`，名称「百度云短信」），供 SPI 元数据展示与参数提示。
 - GraalVM native-image 配置位于 `META-INF/native-image/com.chua/utils-support-baidu-starter/`：`reflect-config.json` 注册三个实现类的全部构造器/方法/字段，`proxy-config.json` 注册 `FileStorage` 代理，`resource-config.json` 放行 `META-INF/services/.*` 与 `META-INF/extensions/.*` 资源。
 
 ---
@@ -318,7 +302,7 @@ try (FileStorage storage = FileStorage.createStorage("baidu", bucketSetting)) {
 | 依赖 | 版本 | 用途 |
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | `${project.version}`（即 4.0.0.51） | SPI 契约、Setting、请求/结果模型 |
-| `com.baidubce:bce-java-sdk` | `0.10.304` | BOS 对象存储、SMS v3 模板查询（已排除 `jdk.tools`） |
+| `com.baidubce:bce-java-sdk` | `0.10.304` | BOS 对象存储（已排除 `jdk.tools`） |
 | `com.baidubce:qianfan` | `0.1.6` | 千帆大模型对话 SDK |
 
 ---
@@ -326,7 +310,7 @@ try (FileStorage storage = FileStorage.createStorage("baidu", bucketSetting)) {
 ## 8. 边界：这些能力不在本模块
 
 - **SPI 契约本身不在本模块**：`ChatClient`、`ImageClient`、`MessagePush`、`FileStorage`、`ChatClientSetting`、`ImageClientSetting`、`BucketSetting`、`MessageEnvironment` 等接口与模型均定义于 `utils-support-common-starter`。
-- **其他百度云产品不在本模块**：除上述对话、图片、短信、BOS 存储四个实现外，源码未提供百度云其他产品（如计算、数据库、NLP、语音等）的任何入口。
+- **其他百度云产品不在本模块**：除上述对话、图片、BOS 存储三个实现外，源码未提供百度云其他产品（如计算、数据库、NLP、语音、短信等）的任何入口；短信见 `utils-support-sms-starter`。
 - **对话侧不支持**：文件附件（`addAttachment` 抛 `UnsupportedOperationException("该服务商不支持文件附件")`）、远程文件附件（`addAttachmentUrl` 抛 `UnsupportedOperationException("该服务商不支持远程文件附件")`）。
 - **图片侧不支持**：参考图（`referenceImage` 两个重载均抛 `UnsupportedOperationException`）、参考图强度（`imageStrength`）、ControlNet（`controlType`）、异步任务（`createTask` / `queryTask` 均抛 `UnsupportedOperationException`，请使用 `generate()` 同步生成）。
 - **无 Spring 装配**：本模块不依赖 Spring，无自动配置类；在 Spring 环境中使用时需自行创建实例或通过 `ServiceProvider` 获取。

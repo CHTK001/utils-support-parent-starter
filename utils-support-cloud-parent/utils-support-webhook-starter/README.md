@@ -208,7 +208,7 @@ mvn -pl utils-support-cloud-parent/utils-support-webhook-starter -am clean packa
 | 能力 | 去处 |
 | --- | --- |
 | 钉钉 / 飞书 / 企业微信平台专属能力（加签、机器人管理、卡片、审批等） | `utils-support-dingding-starter`、`utils-support-feishu-starter`、`utils-support-wechat-starter` |
-| 邮件 / 短信 / 桌面通知 | `utils-support-email-starter`、`utils-support-alibaba-starter`、`utils-support-tencentcloud-starter`、`utils-support-desktop-starter` |
+| 邮件 / 短信 / 桌面通知 | `utils-support-email-starter`、`utils-support-sms-starter`、`utils-support-desktop-starter` |
 | `MessagePush` 接口与 SPI 装配本身 | `utils-support-common-starter` |
 | HTTP 底层实现选择（okhttp / httpclient5 / jdk） | `utils-support-common-starter` 的 `HttpClientExecutor` SPI |
 | Spring Boot 自动配置、yml 属性绑定 | 源码未提供；本模块不是 Spring starter |

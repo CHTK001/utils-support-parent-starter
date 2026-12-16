@@ -89,6 +89,6 @@ Map<String, String> clientParameters = result.getExtParams();
 
 本模块只覆写 `pay()`，没有实现退款、关闭、查单、通知验签或订单状态入库；公共接口的其它操作保留默认不支持行为。支付通知接收与支付完成的业务确认由调用方负责。
 
-本目录没有微信登录、unionid/openid 映射、用户表或管理接口。腾讯云短信见 [tencentcloud-starter](../utils-support-tencentcloud-starter/README.md)，混元/COS 见 [hunyuan-starter](../utils-support-hunyuan-starter/README.md)，微信消息推送见 [wechat-starter](../utils-support-wechat-starter/README.md)。
+本目录没有微信登录、unionid/openid 映射、用户表或管理接口。短信见 [sms-starter](../utils-support-sms-starter/README.md)，混元/COS 见 [hunyuan-starter](../utils-support-hunyuan-starter/README.md)，微信消息推送见 [wechat-starter](../utils-support-wechat-starter/README.md)。
 
 源码：[TenpayProvider](src/main/java/com/chua/tencent/support/payment/TenpayProvider.java)、[TenpayConfig](src/main/java/com/chua/tencent/support/payment/TenpayConfig.java)。返回 [云平台目录](../README.md)。

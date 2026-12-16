@@ -26,7 +26,7 @@ public record TemplateInfo(String id, String name, String content, String type, 
      * 规范构造器：模板标识与内容为空值敌对，参数定义做防御性拷贝。
      *
      * <p>value class 前置条件——集合组件必须深不可变。
-     * 已知构造点（{@code AlibabaSmsMessagePush} 查询云端模板列表）
+     * 已知构造点（短信/邮件通道的云端模板列表实现）
      * 显式传 {@code paramDefs = null}，说明云端模板不带参数定义是正常状态，
      * 故保留 null 语义；参数说明取自云端，可能为 null，
      * 采用可空安全的 unmodifiable 包装而非 {@link Map#copyOf}。</p>

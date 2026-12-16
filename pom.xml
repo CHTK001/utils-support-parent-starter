@@ -203,6 +203,11 @@
           本机实测 5.19.1 下 OpenHFT 绑核 bind/unbind 均成功。
         -->
         <jna.version>5.19.1</jna.version>
+        <!--
+          短信门面 sms4j：纯 Java 多厂商实现（阿里云/腾讯云/百度云/华为云等），
+          由 utils-support-sms-starter 依赖；其内部 hutool 版本由本文件统一到 5.8.48。
+        -->
+        <sms4j.version>3.3.6</sms4j.version>
     </properties>
     <dependencies>
         <dependency>
@@ -415,7 +420,7 @@
             <!-- DeltaLake 历史版本与时间旅行（门户 + JDBC 存储） -->
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-datalake-delta-starter</artifactId>
+                <artifactId>utils-support-datalake-deltalake-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- 数据同步核心 -->
@@ -1489,11 +1494,6 @@
                 <version>2.23.1</version>
             </dependency>
             <dependency>
-                <groupId>com.aliyun</groupId>
-                <artifactId>dysmsapi20170525</artifactId>
-                <version>4.6.0</version>
-            </dependency>
-            <dependency>
                 <groupId>net.openhft</groupId>
                 <artifactId>chronicle-queue</artifactId>
                 <version>5.27ea5</version>
@@ -1536,6 +1536,24 @@
                 <artifactId>hutool-crypto</artifactId>
                 <!-- 2026-11-22 依赖升级：5.8.47 → 5.8.48（同线补丁，hutool 三坐标须同号） -->
                 <version>5.8.48</version>
+            </dependency>
+            <dependency>
+                <groupId>cn.hutool</groupId>
+                <artifactId>hutool-json</artifactId>
+                <!-- sms4j 传递引入；与 hutool-crypto/core 同号（sms4j 父 POM 钉 5.8.28，离线仓无该版本） -->
+                <version>5.8.48</version>
+            </dependency>
+            <dependency>
+                <groupId>cn.hutool</groupId>
+                <artifactId>hutool-http</artifactId>
+                <!-- sms4j 传递引入；与 hutool-crypto/core 同号（sms4j 父 POM 钉 5.8.28，离线仓无该版本） -->
+                <version>5.8.48</version>
+            </dependency>
+            <dependency>
+                <groupId>org.dromara.sms4j</groupId>
+                <artifactId>sms4j-core</artifactId>
+                <!-- 短信门面：聚合 sms4j-provider/api/comm 与全部厂商实现，供 utils-support-sms-starter 使用 -->
+                <version>${sms4j.version}</version>
             </dependency>
             <dependency>
                 <groupId>cn.idev.excel</groupId>
@@ -1751,11 +1769,6 @@
                 <groupId>com.tencentcloudapi</groupId>
                 <artifactId>tencentcloud-sdk-java-common</artifactId>
                 <version>3.2.32</version>
-            </dependency>
-            <dependency>
-                <groupId>com.tencentcloudapi</groupId>
-                <artifactId>tencentcloud-sdk-java-sms</artifactId>
-                <version>3.1.1281</version>
             </dependency>
             <dependency>
                 <groupId>com.tianscar.imageio</groupId>

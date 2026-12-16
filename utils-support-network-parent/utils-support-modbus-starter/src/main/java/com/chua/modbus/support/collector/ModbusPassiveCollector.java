@@ -44,6 +44,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>投递语义：写入事件在从站线程内同步交给 {@code DataHandler}；处理器抛异常只计失败，
  * 不回异常给设备（设备写已成功，不能因采集侧故障让设备重试）。未绑定管线时只计 skipped。</p>
  *
+ * <p><b>事件粒度 = 单个寄存器/位</b>：j2mod 的过程映像按单元逐个写数据区
+ * （{@code setRegister}/{@code setCoil} 每次只写 1 个），因此设备一次「写 2 个寄存器」
+ * 会产出 2 条事件（分别带各自地址与值），行里 {@code values} 长度为 1、
+ * {@code _modbus_address} 是该寄存器的地址。这与「按变化点采集」一致，不做窗口合并。</p>
+ *
  * @author CH
  * @since 4.0.0.51
  */

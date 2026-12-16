@@ -16,7 +16,6 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -545,22 +544,5 @@ public final class SonnetdbClient implements AutoCloseable {
      */
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
-    }
-
-    /**
-     * 便于诊断的行映射视图（不参与协议）。
-     *
-     * @param result 执行结果
-     * @return 行映射列表
-     */
-    public static List<Map<String, Object>> asMaps(SonnetdbSqlResult result) {
-        if (result == null) {
-            return new ArrayList<>();
-        }
-        List<Map<String, Object>> maps = new ArrayList<>(result.rows().size());
-        for (Map<String, Object> row : result.asMaps()) {
-            maps.add(new LinkedHashMap<>(row));
-        }
-        return maps;
     }
 }

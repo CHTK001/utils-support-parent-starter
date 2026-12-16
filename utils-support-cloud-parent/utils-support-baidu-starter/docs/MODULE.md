@@ -2,11 +2,11 @@
 
 ## 1. 模块说明
 
-- 一句话定位：百度云集成模块：对象存储 BOS、文心一言大模型（utils-support-baidu-starter，utils-support-parent-starter/utils-support-cloud-parent/utils-support-baidu-starter）
+- 一句话定位：百度云集成模块：对象存储 BOS、文心一格生图与文心一言大模型（utils-support-baidu-starter，utils-support-parent-starter/utils-support-cloud-parent/utils-support-baidu-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：SPI 索引 META-INF/extensions 提供 4 个接口、4 条实现登记
-- 协作契约：提供 SPI：com.chua.common.support.ai.chat.ChatClient、com.chua.common.support.ai.image.ImageClient、com.chua.common.support.storage.FileStorage、com.chua.common.support.task.message.MessagePush；消费 SPI：无（ServiceProvider.of 命中 0 处）
+- 装配入口：SPI 索引 META-INF/extensions 提供 3 个接口、3 条实现登记
+- 协作契约：提供 SPI：com.chua.common.support.ai.chat.ChatClient、com.chua.common.support.ai.image.ImageClient、com.chua.common.support.storage.FileStorage；消费 SPI：无（ServiceProvider.of 命中 0 处）
 - 协作契约（与相邻模块）：
 
 ## 2. 功能矩阵
@@ -16,7 +16,6 @@
 | SPI 实现组 com.chua.common.support.ai.chat.ChatClient（1 个实现） | 支持 | META-INF/extensions/com.chua.common.support.ai.chat.ChatClient 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.common.support.ai.image.ImageClient（1 个实现） | 支持 | META-INF/extensions/com.chua.common.support.ai.image.ImageClient 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.common.support.storage.FileStorage（1 个实现） | 支持 | META-INF/extensions/com.chua.common.support.storage.FileStorage 索引（实现明细见 §3） |
-| SPI 实现组 com.chua.common.support.task.message.MessagePush（1 个实现） | 支持 | META-INF/extensions/com.chua.common.support.task.message.MessagePush 索引（实现明细见 §3） |
 
 ## 3. SPI 支持矩阵
 
@@ -25,11 +24,11 @@
 | com.chua.common.support.ai.chat.ChatClient | baidu | com.chua.baidu.support.BaiduChatClient | utils-support-baidu-starter | 支持 | META-INF/extensions/com.chua.common.support.ai.chat.ChatClient 索引登记；本模块源码含实现类 |
 | com.chua.common.support.ai.image.ImageClient | baidu | com.chua.baidu.support.image.BaiduImageClient | utils-support-baidu-starter | 支持 | META-INF/extensions/com.chua.common.support.ai.image.ImageClient 索引登记；本模块源码含实现类 |
 | com.chua.common.support.storage.FileStorage | bos | com.chua.baidu.support.storage.BaiduBosFileStorage | utils-support-baidu-starter | 支持 | META-INF/extensions/com.chua.common.support.storage.FileStorage 索引登记；本模块源码含实现类 |
-| com.chua.common.support.task.message.MessagePush | baidu-sms | com.chua.baidu.support.sms.BaiduSmsMessagePush | utils-support-baidu-starter | 支持 | META-INF/extensions/com.chua.common.support.task.message.MessagePush 索引登记；本模块源码含实现类 |
 
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~删除本模块的短信 MessagePush 实现~~（2026-12-16，证据：`BaiduSmsMessagePush` 与 `MessagePush` 索引行已删除；`bce-java-sdk` 保留供 BOS；短信统一由 `utils-support-sms-starter` 提供）
 
 ## 5. 任务：进行中
 
@@ -41,7 +40,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：BaiduBosFileStorage、BaiduChatClient、BaiduImageClient、BaiduSmsMessagePush
+- 关键类/入口：BaiduBosFileStorage、BaiduChatClient、BaiduImageClient
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 1 个内部模块
 - 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
 - 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
