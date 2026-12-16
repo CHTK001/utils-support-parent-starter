@@ -16,6 +16,7 @@
 | SPI 实现组 com.chua.common.support.ai.agent.Agent（4 个实现） | 支持 | META-INF/extensions/com.chua.common.support.ai.agent.Agent 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.common.support.ai.audio.VirtualClient（4 个实现） | 支持 | META-INF/extensions/com.chua.common.support.ai.audio.VirtualClient 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.deeplearning.support.engine.ModelRegistrar（1 个实现） | 支持 | META-INF/extensions/com.chua.deeplearning.support.engine.ModelRegistrar 索引（实现明细见 §3） |
+| 多标签人脸属性能力 `FaceAttributeAnalyzer`（一次输出 8 头） | 支持 | `face/FaceAttributeAnalyzer.java` + `model/FaceAttributeInfo.java`；ONNX 实现在 onnx-starter（`OnnxFaceAttributeAnalyzer`）；产品路径探针 16/16，报告 `D:\ch\验收报告\01-AI控制台\cface三件套接入\` |
 
 ## 3. SPI 支持矩阵
 
@@ -70,6 +71,7 @@
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~P3C 逐文件深度审查修复 DefaultSpeakerDiarizer 常量命名~~（2026-12-14，证据：DEFAULT_energy_THRESHOLD→DEFAULT_ENERGY_THRESHOLD 本类唯一引用同步；全仓 rg 旧名残留 0；待模块编译输出回填）
+- ~~新增多标签人脸属性契约 FaceAttributeAnalyzer + FaceAttributeInfo（cface 三件套之一）~~（2026-12-16，证据：`mvn -o install` EXIT=0；`FeatureModelMetadata.dimensionOf` 与 8 头结构化输出经产品路径探针验证，报告 `D:\ch\验收报告\01-AI控制台\cface三件套接入\`）
 
 ## 5. 任务：进行中
 

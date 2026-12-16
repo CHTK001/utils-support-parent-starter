@@ -57,6 +57,8 @@
 | SPI 实现组 com.chua.deeplearning.support.speech.SpeechRecognizer（1 个实现） | 支持 | META-INF/extensions/com.chua.deeplearning.support.speech.SpeechRecognizer 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.deeplearning.support.speech.SpeechSynthesizer（1 个实现） | 支持 | META-INF/extensions/com.chua.deeplearning.support.speech.SpeechSynthesizer 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.deeplearning.support.timeseries.TimeSeriesForecaster（1 个实现） | 支持 | META-INF/extensions/com.chua.deeplearning.support.timeseries.TimeSeriesForecaster 索引（实现明细见 §3） |
+| cface 三件套（det 2.50M / rec 128 维 / attr 8 头） | 支持 | `face/CfaceFaceDetectorTranslator`、`face/CfaceFaceRecognizerTranslator`（`@OutputDimension(128)`）、`face/CfaceAttributeTranslator`；注册项 `cface-face-detector` / `cface-face-recognizer` / `cface-face-attribute`；真实 ONNX 推理 16/16，报告 `D:\ch\验收报告\01-AI控制台\cface三件套接入\` |
+| SPI 实现组 com.chua.deeplearning.support.face.FaceAttributeAnalyzer（1 个实现） | 支持 | `OnnxFaceAttributeAnalyzer`；`META-INF/extensions/com.chua.deeplearning.support.face.FaceAttributeAnalyzer` 索引（别名 onnx） |
 
 ## 3. SPI 支持矩阵
 
@@ -137,6 +139,7 @@
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~接入 cface 三件套（人脸检测 / 128 维识别 / 8 头属性）~~（2026-12-16，证据：`mvn -o compile` EXIT=0；产品路径探针 16/16（det 3 脸、rec 同人 0.6925 异人 -0.0078、attr 8 头），报告 `D:\ch\验收报告\01-AI控制台\cface三件套接入\`）
 
 ## 5. 任务：进行中
 
