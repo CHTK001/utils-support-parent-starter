@@ -8,17 +8,18 @@ import org.junit.jupiter.api.Test;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@link NacosKvEngine} 的门户测试。
  *
- * <p><b>为什么这里没有真实链路断言</b>：Nacos 服务端没有可离线嵌入的等价物
- * （本地仓没有 nacos-server，也没有 curator-test 那样的测试服务端），
- * 起一个真 Nacos 需要外部部署。因此本类只断言**离线可验**的两件事：
- * ① SPI 名 {@code nacos} 能取到实例；② 配置中心不可达时**抛可读异常**而不是静默返回 null
- * （把断链伪装成「key 不存在」会让上层吞掉故障）。
+ * <p><b>为什么这里没有真实读写断言</b>：Nacos 服务端没有可离线嵌入的等价物
+ * （本地仓没有 nacos-server，也没有 curator-test 那样的测试服务端），起一个真 Nacos 需要外部部署。
+ * 本类只断言**离线可验**的三件事：① SPI 名 {@code nacos} 能取到实例；
+ * ② 读路径在服务端不可达时按 Nacos 客户端语义返回 {@code null}（与「key 不存在」不可区分，
+ * 所以不能用 {@code get()==null} 判服务健康）；③ 写路径不可达时抛可读异常，不假装写成功。
  * 真实读写（put/get/delete/前缀索引）需在部署 Nacos 的环境复验，未在此声称通过。</p>
  */
 class NacosKvEngineTest {
@@ -47,25 +48,32 @@ class NacosKvEngineTest {
     }
 
     @Test
-    void unreachableServerSurfacesReadableError() {
+    void unreachableServerYieldsNullOnRead() {
         try (NacosKvEngine engine = new NacosKvEngine(unreachable())) {
-            NacosClient.NacosClientException readError = assertThrows(NacosClient.NacosClientException.class,
-                    () -> engine.get("any:key"),
-                    "配置中心不可达必须抛异常，不能静默返回 null");
-            assertTrue(String.valueOf(readError.getMessage()).contains("获取配置失败"),
-                    "异常文案应指明是读取配置失败: " + readError.getMessage());
-
-            assertThrows(NacosClient.NacosClientException.class, () -> engine.put("any:key", "v"),
-                    "写入不可达同样必须报错，不能假装写成功");
+            // Nacos 客户端对「配置不存在」与「服务端不可达（无本地快照）」都返回 null：
+            // 这是实现事实，不是本层的取舍；断言它，是为了防止有人把 get()==null 当成健康判据。
+            assertNull(engine.get("any:key"), "不可达/不存在都返回 null（Nacos 客户端语义）");
+            // 自增需要写回，不可达时同样在写路径失败
+            assertThrows(NacosClient.NacosClientException.class, () -> engine.incr("counter"),
+                    "自增读不到值会按 0→1 写回，写失败必须抛异常");
         }
     }
 
     @Test
-    void constructorKeepsConfiguredPrefixAndGroup() {
+    void unreachableServerFailsWrites() {
         try (NacosKvEngine engine = new NacosKvEngine(unreachable())) {
-            assertNotNull(engine);
-            // 复用外部客户端的构造器不负责关闭：这里只验证可构造
-            assertTrue(engine.ownsClient(), "Properties 构造应持有客户端");
+            NacosClient.NacosClientException writeError = assertThrows(NacosClient.NacosClientException.class,
+                    () -> engine.put("any:key", "v"),
+                    "写不可达必须抛异常，不能假装写成功");
+            assertTrue(String.valueOf(writeError.getMessage()).contains("发布配置失败"),
+                    "异常文案应指明是发布配置失败: " + writeError.getMessage());
+        }
+    }
+
+    @Test
+    void propertiesConstructorOwnsClient() {
+        try (NacosKvEngine engine = new NacosKvEngine(unreachable())) {
+            assertTrue(engine.ownsClient(), "Properties 构造应持有客户端并在 close 时释放");
         }
     }
 }

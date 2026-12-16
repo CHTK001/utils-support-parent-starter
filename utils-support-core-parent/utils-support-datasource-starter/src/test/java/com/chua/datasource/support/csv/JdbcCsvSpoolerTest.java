@@ -73,14 +73,15 @@ class JdbcCsvSpoolerTest {
     void spoolShouldImportPerPartAndPreserveOrder() throws Exception {
         int totalRows = 2500;
         int rowsPerPart = 1000;
-        long imported = 0L;
+        long rolloverRows = 0L;
         try (JdbcCsvSpooler spooler = new JdbcCsvSpooler(loader, target, "spool_probe",
                 java.util.List.of("id", "name", "note"), spoolDir, rowsPerPart, "UTF-8")) {
             for (int i = 1; i <= totalRows; i++) {
-                imported += spooler.append(rowOf(i));
+                rolloverRows += spooler.append(rowOf(i));
             }
-            imported += spooler.finish();
-            assertEquals(totalRows, imported, "累计导入行数应等于写入行数");
+            assertEquals(2000L, rolloverRows, "前两段应在写满时立即导入，不等全量结束");
+            long total = spooler.finish();
+            assertEquals(totalRows, total, "finish() 返回累计导入行数（含已滚动的分段）");
             assertEquals(3, spooler.partsImported(), "2500 行按 1000 行一段应落 3 段");
             assertEquals(totalRows, spooler.importedRows());
         }
