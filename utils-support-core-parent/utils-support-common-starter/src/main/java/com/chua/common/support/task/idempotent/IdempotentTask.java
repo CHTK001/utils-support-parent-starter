@@ -31,11 +31,11 @@ import java.util.function.Consumer;
  */
 public final class IdempotentTask<T> {
 
-    /** 单次执行的结果流（cache 后再订阅不会重复执行） */
-    private final Mono<IdempotentResult<T>> mono;
+    /** 终止信号（含异常），同时用于 {@link #mono()} 的对外视图 */
+    private final CompletableFuture<IdempotentResult<T>> future;
 
-    /** 终止信号（含异常） */
-    private final CompletableFuture<IdempotentResult<T>> future = new CompletableFuture<>();
+    /** 结果流：完成前后订阅都拿到同一份结果 */
+    private final Mono<IdempotentResult<T>> mono;
 
     /** 完成前登记的回调 */
     private final Queue<Runnable> pending = new ConcurrentLinkedQueue<>();
@@ -43,8 +43,11 @@ public final class IdempotentTask<T> {
     /** 回调派发锁：保证 await 返回前，已登记的回调都真正执行完 */
     private final Object callbackLock = new Object();
 
-    /** 订阅句柄，用于取消 */
-    private final Disposable disposable;
+    /** 取消标记：动作在每次尝试前检查，避免取消后继续重试 */
+    private final AtomicBoolean cancelled;
+
+    /** 调度句柄，用于取消时中断阻塞中的动作 */
+    private volatile Disposable handle;
 
     /** 已完成的业务结果 */
     private volatile IdempotentResult<T> completed;
@@ -52,16 +55,27 @@ public final class IdempotentTask<T> {
     /** 执行过程中的异常（如未捕获的 Error） */
     private volatile Throwable failure;
 
-    IdempotentTask(Mono<IdempotentResult<T>> source) {
-        this.mono = source.cache();
-        this.disposable = this.mono.subscribe(result -> {
-            completed = result;
-            future.complete(result);
-        }, error -> {
-            failure = error;
-            future.completeExceptionally(error);
+    IdempotentTask(CompletableFuture<IdempotentResult<T>> future, AtomicBoolean cancelled) {
+        this.future = future;
+        this.cancelled = cancelled;
+        this.mono = Mono.fromFuture(future);
+        this.future.whenComplete((result, error) -> {
+            if (result != null) {
+                completed = result;
+            } else {
+                failure = error;
+            }
+            drain();
         });
-        this.future.whenComplete((result, error) -> drain());
+    }
+
+    /**
+     * 绑定调度句柄（由流程装配调用）。
+     *
+     * @param handle 调度句柄
+     */
+    void attach(Disposable handle) {
+        this.handle = handle;
     }
 
     /**
@@ -125,7 +139,22 @@ public final class IdempotentTask<T> {
     }
 
     /**
-     * 无论成功、失败、超时还是重复都会回调（执行异常时不回调）。
+     * 只在抢占已失效（SUPERSEDED，动作完成但结果未标记完成）时回调。
+     *
+     * @param handler 失效处理
+     * @return this
+     */
+    public IdempotentTask<T> onSuperseded(Consumer<IdempotentResult<T>> handler) {
+        return whenDone(() -> {
+            IdempotentResult<T> result = completed;
+            if (result != null && result.superseded()) {
+                handler.accept(result);
+            }
+        });
+    }
+
+    /**
+     * 无论成功、失败、超时、重复还是抢占失效都会回调（执行异常时不回调）。
      *
      * @param handler 完成处理
      * @return this
@@ -223,17 +252,22 @@ public final class IdempotentTask<T> {
     }
 
     /**
-     * 尝试取消：依赖底层调度在可中断点上生效，不保证动作立即停止。
+     * 尝试取消：置取消标记并中断正在执行的动作（依赖动作在可中断点上响应）。
      *
      * @return 确实发出了取消返回 true
      */
     public boolean cancel() {
-        if (future.isDone() || disposable.isDisposed()) {
+        if (future.isDone()) {
             return false;
         }
-        disposable.dispose();
+        cancelled.set(true);
+        // 先收口取消信号再中断，保证 await 拿到的是「已取消」而不是动作被打断后的 FAILED
         failure = new InterruptedException("幂等任务已取消");
         future.completeExceptionally(failure);
+        Disposable current = handle;
+        if (current != null) {
+            current.dispose();
+        }
         return true;
     }
 

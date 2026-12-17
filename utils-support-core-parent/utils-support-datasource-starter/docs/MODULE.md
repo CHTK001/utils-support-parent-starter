@@ -61,8 +61,11 @@
 | 同上 | duckdb | `DuckdbCsvLoader` | 本模块 | 支持 | 同索引；`COPY ... FROM 'file' (FORMAT CSV, HEADER true)`，`TRUNCATE` 由 `DELETE FROM` 覆写；真实 DuckDB 落库未实测 |
 | `com.chua.common.support.lang.datasource.kv.KvEngine` | file | `FileKvEngine` | 本模块 | 支持 | 索引 `...kv.KvEngine`；`FileKvEngineTest` 8/8（含 CAS + TTL 落盘尾段） |
 | 同上 | jdbc | `JdbcKvEngine` | 本模块 | 支持 | 索引 `...kv.KvEngine`；**需带参取用** `getNewExtension("jdbc", dataSource)`，`getExtension("jdbc")` 按契约返回 null；`JdbcKvEngineTest` 4/4（H2 真表 CAS + TTL）；宿主走 Spring 数据源时用 `bean-jdbc`（spring-support-datasource-starter） |
+| `com.chua.common.support.lang.datasource.engine.cipher.SegmentCipher` | aes-gcm（默认）/ 任意外部实现 | `AesGcmSegmentCipher` | 本模块 | 支持 | 索引 `META-INF/extensions/...engine.cipher.SegmentCipher`；契约在 common，`FileEngine.segmentCipher(name)` 按名选用、名字写进 `meta.properties` 供重开沿用；未注册名字直接抛错（不静默回落）；`FileSegmentSizeAndCipherTest` 4/4（默认算法加密重开、自定义 `test-xor` 换实现、错算法读不出、未注册名抛错） |
 
 ## 4. 任务：已完成
+
+- ~~文件表分段增强：每段字节上限 + 段加解密算法 SPI~~（2026-12-17，证据：`FileEngine.segmentSize(long)` 与 `segmentCipher(String)`；`FileSegmentStore` 按「行数或字节」先到者切段、`meta.properties` 记 `segmentBytes`/`cipher` 供重开沿用；加解密抽为 common 的 `SegmentCipher` SPI（默认 `AesGcmSegmentCipher`，`aes-gcm`），未注册算法名直接抛错。单测 `FileSegmentSizeAndCipherTest` 4/4（2KB 段上限切多段且单段≤上限+单行、行数优先、默认算法加密重开、自定义 `test-xor` 换实现且错算法读不出、未注册名抛错）；回归 `FileEngineTest`+`FileEngineSqlStandardTest` 42/42；真实链路探针 11/11（40 万行/2MB 段 →13 段、单段 2097201 字节、重开 40 万行且尾行正确；20 万行/1MB 加密段 →25 段全 `.seg`、单段 1048686 字节、同密钥重开 20 万行、错密钥抛错）；证据 `03-数据中心\文件表生产级验收\fileengine-segment-opt.txt` 与 `FileEngineSegmentOptProbe.java`）
 
 - ~~实体映射注解化（`@TableName` / `@TableField` / `@TableId` / `@ColumnIgnore`，JDBC 与 HTTP 共用一份规则）~~（2026-12-16，证据：`EntityFieldMapper` 公开并注解化、`AbstractEngine.resolveTableName/entityRow` 改为注解优先；`HttpEntityMappingTest` 5/5；datasource-starter 回归 `Tests run: 141, Failures: 0, Errors: 0, Skipped: 6`（skip 为既有真实库探针），BUILD SUCCESS）
 - ~~JDBC 侧注解映射补齐同构测试 + 重复实现收口~~（2026-12-17，证据：`JdbcEntityMappingTest` 5/5（H2 真实 JDBC 通道：注解表名、`@TableField` 列名、忽略字段、`entityRow` 列集合）；`JdbcSqlExecutor`/`FileEngine` 的私有 `setFieldValue` 改为委托 `EntityFieldMapper`；datasource-starter 全量 `Tests run: 147, Failures: 0, Errors: 0, Skipped: 6`，BUILD SUCCESS）

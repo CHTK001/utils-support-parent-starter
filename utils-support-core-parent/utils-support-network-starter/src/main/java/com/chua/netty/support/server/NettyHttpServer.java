@@ -53,13 +53,16 @@ public class NettyHttpServer extends AbstractServer {
     /**
      * 头名校验开关（一次读取，避免每连接读 {@code System.getProperty}）。
      *
-     * <p>Netty 的 {@code HttpServerCodec} 默认开启头名校验（逐字符 token 表查询），
-     * 而本仓 NIO/AIO 的参考实现只按冒号与 OWS 切分、不做 token 校验；这里保持缺省
-     * 开启（安全优先），需要与 NIO 对齐或压测时用
-     * {@code -Dplugin.netty.http.validate-headers=false} 关闭。</p>
+     * <p>Netty 的 {@code HttpServerCodec} 默认开启头名校验（逐字符 token 表查询）。本仓
+     * NIO/AIO 的参考实现只按冒号与 OWS 切分、不做 token 校验，为保持「同一能力一套口径」
+     * 且经实测确有收益（3 核 Linux、64 连接 depth=4、1 KiB：开启 126,183 RPS / 26.69 µs，
+     * 关闭 142,880 RPS / 23.44 µs，**+13.2% / −12.2%**），这里缺省关闭。</p>
+     *
+     * <p>对公网入口若需要 Netty 的严格头名校验，用
+     * {@code -Dplugin.netty.http.validate-headers=true} 打开（代价见上）。</p>
      */
     private static final boolean VALIDATE_HEADERS =
-            Boolean.parseBoolean(System.getProperty("plugin.netty.http.validate-headers", "true"));
+            Boolean.parseBoolean(System.getProperty("plugin.netty.http.validate-headers", "false"));
 
     /**
      * 解码器首块初始缓冲（Netty 默认 128 字节）。

@@ -1,13 +1,15 @@
 package com.chua.common.support.task.idempotent;
 
 import com.chua.common.support.spi.ServiceProvider;
-import reactor.core.publisher.Mono;
+import reactor.core.Disposable;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
@@ -309,10 +311,23 @@ public final class IdempotentFlow {
      */
     public <T> IdempotentTask<T> executeAsync(String key, IdempotentOptions options, IdempotentAction<T> action) {
         IdempotentOptions opts = options == null ? IdempotentOptions.defaults() : options;
-        Mono<IdempotentResult<T>> source = Mono
-                .fromCallable(() -> executeResult(key, opts, action::execute))
-                .subscribeOn(Schedulers.boundedElastic());
-        return new IdempotentTask<>(source);
+        AtomicBoolean cancelled = new AtomicBoolean();
+        CompletableFuture<IdempotentResult<T>> future = new CompletableFuture<>();
+        IdempotentTask<T> task = new IdempotentTask<>(future, cancelled);
+        Disposable handle = Schedulers.boundedElastic().schedule(() -> {
+            try {
+                future.complete(executeResult(key, opts, () -> {
+                    if (cancelled.get()) {
+                        throw new IllegalStateException("幂等任务已取消");
+                    }
+                    return action.execute();
+                }));
+            } catch (Throwable error) {
+                future.completeExceptionally(error);
+            }
+        });
+        task.attach(handle);
+        return task;
     }
 
     /**

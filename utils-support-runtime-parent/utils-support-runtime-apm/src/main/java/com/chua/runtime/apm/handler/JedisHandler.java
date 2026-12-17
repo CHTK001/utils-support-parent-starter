@@ -68,7 +68,7 @@ public class JedisHandler implements Plugin, RuntimeSpy.Interceptor {
     /**
      * records
      */
-    private final com.chua.runtime.apm.handler.BoundedRecordList<TransmissionRecord> records;
+    private final com.chua.common.support.collection.BoundedRecordList<TransmissionRecord> records;
     /**
      * 已启用
      */
@@ -82,7 +82,7 @@ public class JedisHandler implements Plugin, RuntimeSpy.Interceptor {
      * 创建 jedis处理器 实例
     */
     public JedisHandler() {
-        this.records = new com.chua.runtime.apm.handler.BoundedRecordList<>(10000);
+        this.records = new com.chua.common.support.collection.BoundedRecordList<>(10000);
         this.started = new AtomicBoolean(false);
     }
 

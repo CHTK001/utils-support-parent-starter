@@ -7,9 +7,11 @@ import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.spi.annotations.SpiDescribe;
 import com.chua.common.support.spi.annotations.SpiParam;
 
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import com.chua.common.support.utils.StringUtils;
+import com.chua.common.support.utils.CollectionUtils;
 
 /**
  * IP 黑白名单过滤器（HTTP 走过滤器链，代理走 allow 判定）。
@@ -44,7 +46,7 @@ public class IpServerFilter implements ServerFilter {
     /**
      * Whitelist模式
      */
-    private boolean whitelistMode = false;
+    private volatile boolean whitelistMode = false;
 
     /**
      * 创建黑名单模式过滤器。
@@ -83,6 +85,10 @@ public class IpServerFilter implements ServerFilter {
     /**
      * 按配置初始化：{@code mode} 决定黑白名单，{@code ips} 是逗号/空格分隔的列表。
      *
+     * <p>参数缺失时保留当前值：服务器启动阶段会以空配置对已初始化的过滤器二次 init
+     * （{@code AbstractServer.start()} → {@code initFilters(SimpleServerFilterConfig)}），
+     * 只有 {@code ips} 真正有值时才重建名单。</p>
+     *
      * @param config 过滤器配置
      */
     @Override
@@ -90,12 +96,49 @@ public class IpServerFilter implements ServerFilter {
         if (config == null) {
             return;
         }
-        String mode = config.getInitParameter("mode");
+        String ips = config.getInitParameter("ips");
+        applyParams(config.getInitParameter("mode"), StringUtils.isBlank(ips) ? null : ips);
+    }
+
+    /**
+     * 热更新参数（不重建过滤器实例、不重启服务器）。
+     *
+     * <p>{@code POST /ms/monitor/server/{id}/filters/{index}/params} 经
+     * {@link ServerFilter#updateConfig(Map)} 落到这里：{@code mode} 非空才覆盖，
+     * {@code ips} 为 null 保持原名单、显式空串表示清空名单。</p>
+     *
+     * @param config 新的参数键值
+     */
+    @Override
+    public void updateConfig(Map<String, Object> config) {
+        if (CollectionUtils.isEmpty(config)) {
+            return;
+        }
+        applyParams(toStringValue(config.get("mode")), toStringValue(config.get("ips")));
+    }
+
+    /**
+     * 提取参数的字符串值，null 保持为 null（与「参数缺失」同义）。
+     *
+     * @param value 原始值
+     * @return 字符串值
+     */
+    private static String toStringValue(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    /**
+     * 应用参数：{@code mode} 非空才覆盖；{@code ips} 为 null 保持原名单，
+     * 非 null 时先清空再按当前模式重建（空串即清空名单）。
+     *
+     * @param mode 模式（blacklist/whitelist），可为 null
+     * @param ips  IP 列表，可为 null
+     */
+    private void applyParams(String mode, String ips) {
         if (StringUtils.isNotBlank(mode)) {
             whitelistMode = "whitelist".equalsIgnoreCase(mode.trim());
         }
-        String ips = config.getInitParameter("ips");
-        if (StringUtils.isBlank(ips)) {
+        if (ips == null) {
             return;
         }
         whitelist.clear();

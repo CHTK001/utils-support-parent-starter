@@ -113,7 +113,7 @@ public class TransmissionHandler implements Plugin, RuntimeSpy.Interceptor {
     /**
      * 传输记录列表
      */
-    private final com.chua.runtime.apm.handler.BoundedRecordList<TransmissionRecord> records;
+    private final com.chua.common.support.collection.BoundedRecordList<TransmissionRecord> records;
 
     /**
      * 主机:端口 → 计数（依赖图数据）
@@ -145,7 +145,7 @@ public class TransmissionHandler implements Plugin, RuntimeSpy.Interceptor {
      * 创建 transmission处理器 实例
     */
     public TransmissionHandler() {
-        this.records = new com.chua.runtime.apm.handler.BoundedRecordList<>(10000);
+        this.records = new com.chua.common.support.collection.BoundedRecordList<>(10000);
         this.connectionCount = new ConcurrentHashMap<>();
         this.started = new AtomicBoolean(false);
     }

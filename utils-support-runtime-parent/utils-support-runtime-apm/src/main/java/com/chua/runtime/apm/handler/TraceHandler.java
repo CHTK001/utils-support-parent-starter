@@ -1,6 +1,6 @@
 package com.chua.runtime.apm.handler;
 
-import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.collection.BoundedRecordList;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.runtime.plugin.InterceptPoint;
@@ -115,7 +115,7 @@ public class TraceHandler implements Plugin, RuntimeSpy.Interceptor {
     /**
      * 所有 Span 列表
      */
-    private final List<Span> spans;
+    private final BoundedRecordList<Span> spans;
 
     /**
      * Span 标识 到 Span 映射
@@ -264,7 +264,7 @@ public class TraceHandler implements Plugin, RuntimeSpy.Interceptor {
     */
     public TraceHandler() {
         this.traceContext = new TraceContext();
-        this.spans = Collections.synchronizedList(Wraps.list());
+        this.spans = new BoundedRecordList<>(MAX_SPANS);
         this.spanMap = new ConcurrentHashMap<>();
         this.started = new AtomicBoolean(false);
     }
@@ -542,12 +542,12 @@ public class TraceHandler implements Plugin, RuntimeSpy.Interceptor {
         span.setStartTime(System.currentTimeMillis());
         span.setPhase(inferPhase(className));
         traceContext.setSpan(span);
-        spans.add(span);
         spanMap.put(span.getSpanId(), span);
 
-        if (spans.size() > MAX_SPANS) {
-            Span old = spans.remove(0);
-            spanMap.remove(old.getSpanId());
+        // 有界历史：容量满时淘汰最旧 Span，并把它的旁路索引一并摘掉
+        Span evicted = spans.add(span);
+        if (evicted != null && evicted != span) {
+            spanMap.remove(evicted.getSpanId());
         }
 
         LOG.log(Level.FINE,
@@ -653,12 +653,12 @@ public class TraceHandler implements Plugin, RuntimeSpy.Interceptor {
     }
 
     /**
-     * 获取所有 Span。
+     * 获取所有 Span（不可变快照，最早 -> 最新）。
      *
      * @return Span 列表
      */
     public List<Span> getSpans() {
-        return Collections.unmodifiableList(spans);
+        return spans.snapshot();
     }
 
     /**

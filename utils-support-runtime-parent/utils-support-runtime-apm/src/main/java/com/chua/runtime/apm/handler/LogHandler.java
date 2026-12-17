@@ -1,5 +1,6 @@
 package com.chua.runtime.apm.handler;
 
+import com.chua.common.support.collection.BoundedRecordList;
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.runtime.plugin.InterceptPoint;
@@ -149,7 +150,7 @@ public class LogHandler implements Plugin, RuntimeSpy.Interceptor {
      * 创建 日志处理器 实例
     */
     public LogHandler() {
-        this.logEntries = new com.chua.runtime.apm.handler.BoundedRecordList<>(MAX_LOGS);
+        this.logEntries = new BoundedRecordList<>(MAX_LOGS);
         this.streamsHijacked = new AtomicBoolean(false);
     }
 

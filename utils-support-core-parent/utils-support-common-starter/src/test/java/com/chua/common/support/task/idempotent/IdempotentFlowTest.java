@@ -3,7 +3,11 @@ package com.chua.common.support.task.idempotent;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -318,6 +322,62 @@ class IdempotentFlowTest {
         assertEquals("SLOW", result.value());
         assertEquals(1, timeoutHits.get());
         assertFalse(flow.isProcessed("order-1"));
+    }
+
+    @Test
+    void supersededWhenClaimExpiresWhileActionRuns() throws Exception {
+        String name = "flow-fence-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMillis(50))
+                .provider(DefaultIdempotentProvider.of(name));
+        CountDownLatch started = new CountDownLatch(1);
+        AtomicReference<IdempotentResult<String>> slowResult = new AtomicReference<>();
+
+        Thread slow = new Thread(() -> slowResult.set(flow.executeResult("order-1", () -> {
+            started.countDown();
+            sleepQuietly(200);
+            return "SLOW";
+        })));
+        slow.start();
+        assertTrue(started.await(1, TimeUnit.SECONDS));
+
+        // 抢占已过期，第二个请求可以接手并标记完成
+        sleepQuietly(120);
+        IdempotentResult<String> stolen = flow.executeResult("order-1", () -> "FAST");
+        assertTrue(stolen.succeeded());
+        assertEquals("FAST", stolen.value());
+
+        slow.join(3000);
+        assertNotNull(slowResult.get());
+        assertTrue(slowResult.get().superseded(), "过期抢占不得覆盖成已完成");
+        assertEquals("SLOW", slowResult.get().value(), "动作已完成，结果仍可读");
+    }
+
+    @Test
+    void cancelInterruptsRunningActionAndKeepsKeyOpen() {
+        String name = "flow-cancel-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMinutes(1))
+                .provider(DefaultIdempotentProvider.of(name));
+        AtomicBoolean interrupted = new AtomicBoolean();
+
+        IdempotentTask<String> task = flow.executeAsync("order-1", () -> {
+            try {
+                Thread.sleep(3000);
+            } catch (InterruptedException error) {
+                interrupted.set(true);
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("interrupted", error);
+            }
+            return "DONE";
+        });
+
+        sleepQuietly(150);
+        assertTrue(task.cancel());
+        assertNull(task.awaitQuietly());
+        sleepQuietly(200);
+        assertTrue(interrupted.get(), "取消必须真打断阻塞中的动作");
+        assertFalse(flow.isProcessed("order-1"), "被取消的执行不得标记完成");
     }
 
     private static void sleepQuietly(long millis) {
