@@ -373,6 +373,10 @@ public class NioServerRequest implements ServerRequest {
         ensureBuf();
         // BODY 阶段:直接消费 data,不并入行解析缓冲,避免大 body 撑爆 8K 缓冲
         if (parseState == ParseState.BODY && !chunked) {
+            if (streamed) {
+                // 流式：直接把 data 里的体字节投进通道（背压时**不取字节**，留待下轮）
+                return feedStreamBody(data);
+            }
             if (data != null && data.hasRemaining()) {
                 int toCopy = Math.min(data.remaining(), bodyRemaining);
                 if (body == null) {
@@ -634,6 +638,10 @@ public class NioServerRequest implements ServerRequest {
      * @return 0=还需更多（或背压），1=体已收完
      */
     private int feedStreamBody() {
+        return feedStreamBody(buf);
+    }
+
+    private int feedStreamBody(ByteBuffer data) {
         if (bodyRemaining == 0) {
             bodyChannel.finish();
             if (DEBUG) {
@@ -647,13 +655,13 @@ public class NioServerRequest implements ServerRequest {
             }
             return 0;
         }
-        int avail = buf.remaining();
+        int avail = data == null ? 0 : data.remaining();
         if (avail == 0) {
             return 0;
         }
         int take = Math.min(avail, bodyRemaining);
         byte[] segment = new byte[take];
-        buf.get(segment);
+        data.get(segment);
         bodyRemaining -= take;
         bodyChannel.offer(segment);
         if (DEBUG) {

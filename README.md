@@ -2,7 +2,9 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **263 个 reactor 模块：本根模块、15 个分组父模块、247 个叶子模块**（2026-12-17 盘点；分组含 `utils-support-trace-parent` 链路追踪与 `utils-support-pay-parent` 支付渠道。同日按能力归位：`duckduckgo`、`kimi`、`sinch`、`email` 迁入 cloud，`symmetric` 迁入 datasource，`groovy`、`json` 迁入 extra，`hprof` 迁入 runtime；并删除 `utils-support-wechat-restore-starter` 与空壳 `register-starter`；同日新增 `utils-support-dns-starter` 与 `utils-support-zip4j-starter`（带密码 ZIP 解压，`Extractor` SPI 名 `zip4j`）；同日删除可选接码模块 `utils-support-datasearch-sms-jiemahao-starter`（在 reactor）与空壳 `utils-support-agnes-starter`、零引用的 `utils-support-flyway-maven-plugin`（后两者本就不在 reactor），并清掉根目录 `META-INF` 解包残留）。另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注），因此叶子条目共 251 个。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
+当前源码目录包含 **245 个 reactor 模块：本根模块、16 个分组父模块、228 个叶子模块**（2026-12-17 盘点；同日按能力归位：`minio`/`s3` 迁入 filesystem，`ip2region`/`geoip2` 迁入 network（`qqwry`/`syslog` 随迁、保持未登记），`s7`/`bacnet`/`opcua`/`dnp3`/`rfid` 迁入 datalake 并更名为 `utils-support-datalake-sink-*`；同日删除 16 个可由 OpenAI 兼容客户端替代或已无实现的模块（doubao/bilibili/amazon/huggingface/kimi/liblib/microsoft/modelscope/mosi/sinch/zhipu/zai/kitesurf/jrebel/playwright-osgi-bundle/agnes）、`duckduckgo`（前后端一并删除）、`hunyuan`（飞书推送迁入 feishu）、`webhook`（实现并入 common）与合并后的 `captcha-verify`。分组含 `utils-support-trace-parent` 链路追踪与 `utils-support-pay-parent` 支付渠道。
+
+另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注）。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
 ## 安装与选择
 

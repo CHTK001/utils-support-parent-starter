@@ -16,6 +16,8 @@
 | 带密码 ZIP 解压（ZipCrypto / WinZip AES） | 支持 | `Zip4jExtractorTest#encryptedZipRequiresPassword`（真实 zip4j 加密包 + 正确口令解压） |
 | 加密包未给口令时拒绝（不产出半解压结果） | 支持 | 同上用例：无口令 `extract` 返回 `false` |
 | Zip Slip 越界整体拒绝 | 支持 | `Zip4jExtractorTest#zipSlipIsRejectedBeforeAnyExtraction` |
+| 错误口令 / 非 ZIP 内容 / 超 5000 条 | 支持（失败返回 false） | `Zip4jExtractorTest#wrongPasswordIsRejected`、`#corruptZipReturnsFalseWithoutThrow`、`#entryCountAboveLimitIsRejected` |
+| WinZip AES-256 加密包解压 | 支持 | `Zip4jExtractorTest#aesEncryptedZipExtractsWithPassword` |
 | 条目数上限（防 zip 炸弹，5000 条） | 支持 | `Zip4jExtractor.MAX_ENTRIES` + 解压前拦截（与 common JDK 实现同口径，未单列用例） |
 | 作为 `.zip` 的首选实现（工厂优先级） | 支持 | `Zip4jExtractorTest#factoryPrefersZip4jImplementationForZipFiles`（断言命中 `Zip4jExtractor`） |
 | ZIP 打包/加密写入 | 不支持 | 不属本模块：归 `utils-support-filesystem-starter` 的 `Zip4jFileSystem` |
@@ -31,7 +33,7 @@
 
 ## 4. 任务：已完成
 
-- ~~拆分 zip4j 解压实现：common 的 `ZipExtractor` 改回纯 JDK，带密码能力独立成 `utils-support-zip4j-starter`（SPI 名 `zip4j`，order 100）~~（2026-12-17，证据：common `ExtractorTest` 5/5、本模块 `Zip4jExtractorTest` 4/4、两侧 `compile` EXIT=0）
+- ~~拆分 zip4j 解压实现：common 的 `ZipExtractor` 改回纯 JDK，带密码能力独立成 `utils-support-zip4j-starter`（SPI 名 `zip4j`，order 100）~~（2026-12-17，证据：common `ExtractorTest` 15/15、本模块 `Zip4jExtractorTest` 10/10（优先级 / 普通包 / Zip Slip / 无口令 / 错误口令且目标目录零残留 / AES-256 / 5001 拒绝与正好 5000 允许 / 坏包 / Unicode 条目）、链路探针 14/14 + 12/12）
 - ~~新增模块登记：`utils-support-filesystem-parent` 的 `<modules>`、根 POM `dependencyManagement`、根 README 索引与计数、filesystem-parent README 表格~~（2026-12-17，证据：同批文件修改）
 
 ## 5. 任务：进行中

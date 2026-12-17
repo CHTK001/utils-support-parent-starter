@@ -105,8 +105,9 @@ class JdbcTimeRawEnginePortalTest {
         assertTrue(cleanable >= 1, "10 天前的记录必须可清理");
         int purged = engine.purge(CleanPolicy.ofDays(1), 0);
         assertTrue(purged >= 1, "清理必须删除过期记录");
-        assertEquals(0, engine.count(TimeRawQuery.ofTable("demo", "products")) - remaining(now),
-                "清理后应按保留边界收敛");
+        assertEquals(1, engine.count(TimeRawQuery.ofTable("demo", "products")),
+                "清理后只保留窗口内的一条");
+        assertEquals(1, remaining(now), "窗口内记录必须保留");
     }
 
     /**

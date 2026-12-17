@@ -2,28 +2,31 @@
 
 ## 1. 模块说明
 
-- 一句话定位：飞书开放平台 Bot 客户端集成（utils-support-feishu-starter，utils-support-parent-starter/utils-support-cloud-parent/utils-support-feishu-starter）
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：SPI 索引 META-INF/extensions 提供 1 个接口、1 条实现登记
-- 协作契约：提供 SPI：com.chua.common.support.ai.bot.BotClient$Factory；消费 SPI：无（ServiceProvider.of 命中 0 处）
+- 一句话定位：飞书开放平台集成 — Bot 客户端 + 机器人 Webhook 消息推送（utils-support-feishu-starter，utils-support-parent-starter/utils-support-cloud-parent/utils-support-feishu-starter）
+- 依赖方向：上游 `utils-support-common-starter`（MessagePush/BotClient 契约）、`com.larksuite.oapi:oapi-sdk`；下游为引入本 starter 的宿主
+- 边界：飞书 Bot 与消息推送归本模块；其它 IM 通道（钉钉/QQ/微信）在各自 starter，不在此实现
+- 装配入口：SPI 索引 META-INF/extensions 提供 2 个接口、2 条实现登记
+- 协作契约：提供 SPI：`com.chua.common.support.ai.bot.BotClient$Factory`（`feishu`）、`com.chua.common.support.task.message.MessagePush`（`feishu`）；消费 SPI：无
 - 协作契约（与相邻模块）：
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| SPI 实现组 com.chua.common.support.ai.bot.BotClient$Factory（1 个实现） | 支持 | META-INF/extensions/com.chua.common.support.ai.bot.BotClient$Factory 索引（实现明细见 §3） |
+| 飞书 Bot 客户端 | 支持 | `FeishuBotClientFactory` + 索引 `com.chua.common.support.ai.bot.BotClient$Factory` |
+| 飞书机器人 Webhook 消息推送 | 支持 | `com.chua.feishu.support.message.FeishuMessagePush` + 索引 `com.chua.common.support.task.message.MessagePush`（`feishu`） |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
 | com.chua.common.support.ai.bot.BotClient$Factory | feishu | com.chua.feishu.support.bot.FeishuBotClientFactory | utils-support-feishu-starter | 支持 | META-INF/extensions/com.chua.common.support.ai.bot.BotClient$Factory 索引登记；本模块源码含实现类 |
+| com.chua.common.support.task.message.MessagePush | feishu | com.chua.feishu.support.message.FeishuMessagePush | utils-support-feishu-starter | 支持 | META-INF/extensions/com.chua.common.support.task.message.MessagePush 索引登记；本模块源码含实现类（2026-12-17 由 hunyuan 模块迁入） |
 
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~接收混元模块里错位的飞书消息推送实现~~（2026-12-17，证据：`FeishuMessagePush` 迁入 `com.chua.feishu.support.message` + 新增 MessagePush 索引；`mvn -o compile` EXIT=0）
 
 ## 5. 任务：进行中
 

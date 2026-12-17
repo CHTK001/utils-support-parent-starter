@@ -1,4 +1,4 @@
-模块：utils-support-tshark-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-network-parent/utils-support-tshark-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-tshark-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-network-parent/utils-support-tshark-starter｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 
@@ -61,6 +61,7 @@
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~补齐丢失的 `TsharkPortableArchive` 源码~~（2026-12-17，证据：`utils-support-tshark-starter` 编译通过、utils 全仓 `clean install` 262 模块 BUILD SUCCESS。按本地仓旧 jar 用 CFR 反编译回填并整理：ZIP/TAR/TAR.GZ/TAR.XZ/DEB 识别、成员绝对路径与链接拒绝、`findExecutable` / `copyToInstall`）
 
 ## 5. 任务：进行中
 

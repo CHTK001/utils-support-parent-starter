@@ -104,6 +104,41 @@ class Zip4jExtractorTest {
         File out = dir.resolve("out-wrong").toFile();
         assertFalse(((Zip4jExtractor) extractor).extract(zip.toFile(), out, "bad-password"),
                 "错误口令必须返回 false，不得抛异常或产出半解压结果");
+        if (out.isDirectory()) {
+            try (java.util.stream.Stream<Path> list = Files.list(out.toPath())) {
+                assertEquals(0L, list.count(), "错误口令不得把任何条目写到目标目录");
+            }
+        }
+    }
+
+    @Test
+    void exactlyMaxEntriesIsAccepted(@TempDir Path dir) throws Exception {
+        Path boundary = dir.resolve("boundary.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(boundary))) {
+            for (int i = 0; i < 5000; i++) {
+                zos.putNextEntry(new ZipEntry("f" + i + ".txt"));
+                zos.closeEntry();
+            }
+        }
+        File out = dir.resolve("out-boundary").toFile();
+        assertTrue(ExtractorFactory.getExtractor("boundary.zip").extract(boundary.toFile(), out),
+                "正好 5000 条必须允许（上限是 >5000 才拒绝）");
+        try (java.util.stream.Stream<Path> list = Files.list(out.toPath())) {
+            assertEquals(5000L, list.count(), "5000 条必须全部落盘");
+        }
+    }
+
+    @Test
+    void unicodeEntryNamesExtract(@TempDir Path dir) throws Exception {
+        Path zip = dir.resolve("unicode.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zip))) {
+            zos.putNextEntry(new ZipEntry("文档/说明.txt"));
+            zos.write("中文内容".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        File out = dir.resolve("out-unicode").toFile();
+        assertTrue(ExtractorFactory.getExtractor("unicode.zip").extract(zip.toFile(), out));
+        assertEquals("中文内容", Files.readString(out.toPath().resolve("文档").resolve("说明.txt")));
     }
 
     @Test

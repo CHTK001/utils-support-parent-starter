@@ -1,4 +1,4 @@
-模块：utils-support-crawler-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-core-parent/utils-support-crawler-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-crawler-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-core-parent/utils-support-crawler-starter｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 
@@ -32,6 +32,7 @@
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~补齐丢失的 `BrowserSpiderFetcher` / `BrowserSpiderParser` 源码~~（2026-12-17，证据：`cdp / jvppeteer / playwright` 三个浏览器 starter `mvn clean install` EXIT=0；utils 全仓 `clean install` 262 模块 BUILD SUCCESS。两个基类按契约 + `SpiderParserTest` 重建：静态解析委托 `HtmlParser`，正文为空时经 `BrowserEngine` 渲染 `data:` 文档再提取）
 
 ## 5. 任务：进行中
 

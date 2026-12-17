@@ -12,6 +12,11 @@
     <artifactId>utils-support-travel-cdc-starter</artifactId>
     <name>Utils Support Travel Cdc Starter</name>
     <description>时间回溯变更捕获实现：经 CdcEngine 门户订阅（MySQL/PG/SQL Server/Redis/File），归一化为原始行记录</description>
+    <!-- 门户单元测试随模块执行：对外入口是 ChangeCapture -->
+    <properties>
+        <maven.test.skip>false</maven.test.skip>
+        <skipTests>false</skipTests>
+    </properties>
     <dependencies>
         <!-- 时间回溯门户与记录模型（TimeRawEngine / TimeRawRecord / RowDiffer） -->
         <dependency>
@@ -19,5 +24,16 @@
             <artifactId>utils-support-travel-starter</artifactId>
         </dependency>
         <!-- CdcEngine 契约由 common 传递（ServiceProvider 按协议名路由到 Debezium/Redis/File 实现） -->
+        <!-- 门户测试：真实 H2 库自证轮询比对 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

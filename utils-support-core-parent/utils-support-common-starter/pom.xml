@@ -124,5 +124,23 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!--
+            单元测试：备份/恢复用例需要 H2 内存库驱动（jdbc:h2:mem:）。仅 test scope，
+            生产模块不携带 H2；版本由根 POM dependencyManagement 单源管理。
+        -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!--
+            单元测试：恢复预检 dryRun 用例需要 SQLite 驱动（jdbc:sqlite:）。仅 test scope，
+            生产模块不携带 SQLite；版本由根 POM dependencyManagement 单源管理。
+        -->
+        <dependency>
+            <groupId>org.xerial</groupId>
+            <artifactId>sqlite-jdbc</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

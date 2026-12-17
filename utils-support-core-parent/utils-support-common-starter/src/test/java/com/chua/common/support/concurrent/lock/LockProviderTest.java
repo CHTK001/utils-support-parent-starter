@@ -125,9 +125,9 @@ class LockProviderTest {
                 "不同锁名必须互不阻塞");
         LockFlow.of("door-a").lockType("object").provider().unlock();
         LockFlow.of("door-b").lockType("object").provider().unlock();
-        // 缓存键隔离：name:type:fair
+        // 缓存键隔离：name:type:fair:strict
         assertTrue(LockFlow.list().keySet().stream().anyMatch(k -> k.startsWith("door-a:")));
-        AtomicReference<LockProvider> cached = new AtomicReference<>(LockFlow.get("door-a:object:false"));
+        AtomicReference<LockProvider> cached = new AtomicReference<>(LockFlow.get("door-a:object:false:false"));
         assertNotNull(cached.get());
     }
 }

@@ -18,26 +18,27 @@
 | 位点回读 | 支持 | `#position`（引擎位点为空时保留上次值） |
 | 行级 TTL | 支持 | `ttlMillis > 0` 时 `expireAt = now + ttl` |
 | 真实数据库订阅链路 | 未实测 | 需宿主编排 + 对应 CdcEngine 实现（Debezium/Redis/File）与真实源库 |
-| JDBC 轮询比对兜底（jdbc-diff） | 未实测 | 未实现（见 §6） |
+| JDBC 轮询比对兜底（jdbc-diff） | 支持 | `JdbcDiffCapture`（真实 H2：首轮基线 + INSERT/UPDATE/DELETE + 停止后不再产事件，1/1） |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
 | `com.chua.travel.spi.ChangeCapture` | `cdc` | `CdcChangeCapture` | 本模块 | 支持 | `META-INF/extensions/com.chua.travel.spi.ChangeCapture` |
+| `com.chua.travel.spi.ChangeCapture` | `jdbc-diff` | `JdbcDiffCapture` | 本模块 | 支持 | 同一索引；真实 H2 轮询比对测试 1/1 |
 | `com.chua.common.support.lang.datasource.engine.cdc.CdcEngine`（消费） | `mysql` / `postgresql` / `sqlserver` / `redis` / `file` | DebeziumCdcEngine / RedisCdcEngine / FileCdcEngine | 既有模块 | 支持 | `ServiceProvider.of(CdcEngine.class).getExtensions()` 按协议名路由 |
 
 ## 4. 任务：已完成
 
 - ~~建立 CDC 捕获实现（CdcEngine 门户消费 + 归一化 + 位点）~~（2026-12-17，证据：`mvn -o -q install -f utils-support-travel-parent/utils-support-travel-cdc-starter/pom.xml` EXIT=0）
+- ~~JDBC 轮询比对兜底（jdbc-diff：基线 + 增删改 + 停止）~~（2026-12-17，证据：`JdbcDiffCapturePortalTest` 真实 H2 `Tests run: 1, Failures: 0, Errors: 0`）
 
 ## 5. 任务：进行中
 
-- 接入 spring 装配（2026-12-17 开始）：由 `spring-support-travel-starter` 提供捕获登记/启停端点，本模块不自行启动。
+- 无（spring 侧已提供 `/v2/travel/captures/**` 启停端点，见 `spring-support-travel-starter` §4）。
 
 ## 6. 任务：未完成
 
-- `jdbc-diff` 捕获：无 binlog 库的周期快照比对（主键 + `updated_at`），实现后登记同一索引。
 - 真实链路验收：MySQL binlog / PostgreSQL WAL / SQL Server CDC 各一条，断言「源表写入 → travel 记录可回溯」，需要真实源库与对应引擎实现。
 - 去重：位点相同的重放事件由调用方按 `sourceId + position` 幂等消费，本模块只透传。
 

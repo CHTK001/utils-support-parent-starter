@@ -41,6 +41,7 @@
 - ~~门户单元测试（追加/回溯/行版本/策略清理）~~（2026-12-17，证据：`mvn -o test -f .../utils-support-travel-starter/pom.xml -Dtest=TimeRawEnginePortalTest` → Tests run 3 / Failures 0 / Errors 0 / Skipped 0，@Test 3 一致）
 - ~~CDC 捕获实现（`ChangeCapture` 的 `cdc`，经 `CdcEngine` 路由）~~（2026-12-17，证据：`utils-support-travel-cdc-starter` `mvn -o -q install -f` EXIT=0）
 - ~~Redis 存储实现（自建分片键 + 行级过期）与共用匹配/编解码（`TimeRawMatcher`/`TimeRawCodec`）~~（2026-12-17，证据：`utils-support-travel-redis-starter` `mvn -o -q install -f` EXIT=0；travel 门户测试 3/3 无回归）
+- ~~JDBC 分片实现的真实库门户测试（H2 内存库：写入/回溯/行版本/策略清理/分片盘点）~~（2026-12-17，证据：`JdbcTimeRawEnginePortalTest` 真实 H2 `Tests run: 3, Failures: 0, Errors: 0`；同轮修复清理条件把 Timestamp 拼进 SQL 导致清理恒 0 的缺陷，改用 `?` 绑定）
 
 ## 5. 任务：进行中
 
@@ -49,7 +50,6 @@
 
 ## 6. 任务：未完成
 
-- `ChangeCapture` 的 `jdbc-diff` 实现：无 binlog 库的周期快照比对（主键 + `updated_at`），实现后登记同一索引。
 - Redis 引擎的真实链路验收（起 Redis 断言追加/回溯/清理），当前只有编译证据。
 - File / 其它存储实现：按各引擎原生分区与 TTL 补，未实现前不声明分片。
 - 真实链路验收：MySQL binlog / PostgreSQL WAL / SQL Server CDC 各一条，断言「源表写入 → travel 记录可回溯」，需要真实源库与本批 spring 装配。

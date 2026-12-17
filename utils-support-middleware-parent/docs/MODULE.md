@@ -25,8 +25,6 @@
 | 聚合子模块 utils-support-opentelemetry-starter | 支持 | 构建清单 modules/workspaces：utils-support-opentelemetry-starter |
 | 聚合子模块 utils-support-skywalking-starter | 支持 | 构建清单 modules/workspaces：utils-support-skywalking-starter |
 | 聚合子模块 utils-support-apollo-starter | 支持 | 构建清单 modules/workspaces：utils-support-apollo-starter |
-| 聚合子模块 utils-support-minio-starter | 支持 | 构建清单 modules/workspaces：utils-support-minio-starter |
-| 聚合子模块 utils-support-s3-starter | 支持 | 构建清单 modules/workspaces：utils-support-s3-starter |
 | 聚合子模块 utils-support-docker-starter | 支持 | 构建清单 modules/workspaces：utils-support-docker-starter |
 | 聚合子模块 utils-support-guacamole-starter | 支持 | 构建清单 modules/workspaces：utils-support-guacamole-starter |
 | 聚合子模块 utils-support-sentinel-starter | 支持 | 构建清单 modules/workspaces：utils-support-sentinel-starter |

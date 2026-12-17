@@ -13,33 +13,21 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 聚合子模块 utils-support-amazon-starter | 支持 | 构建清单 modules/workspaces：utils-support-amazon-starter |
 | 聚合子模块 utils-support-baidu-starter | 支持 | 构建清单 modules/workspaces：utils-support-baidu-starter |
 | 聚合子模块 utils-support-claude-starter | 支持 | 构建清单 modules/workspaces：utils-support-claude-starter |
 | 聚合子模块 utils-support-cloudflare-starter | 支持 | 构建清单 modules/workspaces：utils-support-cloudflare-starter |
 | 聚合子模块 utils-support-dingding-starter | 支持 | 构建清单 modules/workspaces：utils-support-dingding-starter |
 | 聚合子模块 utils-support-feishu-starter | 支持 | 构建清单 modules/workspaces：utils-support-feishu-starter |
 | 聚合子模块 utils-support-qq-starter | 支持 | 构建清单 modules/workspaces：utils-support-qq-starter |
-| 聚合子模块 utils-support-doubao-starter | 支持 | 构建清单 modules/workspaces：utils-support-doubao-starter |
 | 聚合子模块 utils-support-google-starter | 支持 | 构建清单 modules/workspaces：utils-support-google-starter |
 | 聚合子模块 utils-support-huawei-starter | 支持 | 构建清单 modules/workspaces：utils-support-huawei-starter |
-| 聚合子模块 utils-support-microsoft-starter | 支持 | 构建清单 modules/workspaces：utils-support-microsoft-starter |
 | 聚合子模块 utils-support-qiniu-starter | 支持 | 构建清单 modules/workspaces：utils-support-qiniu-starter |
-| 聚合子模块 utils-support-huggingface-starter | 支持 | 构建清单 modules/workspaces：utils-support-huggingface-starter |
-| 聚合子模块 utils-support-modelscope-starter | 支持 | 构建清单 modules/workspaces：utils-support-modelscope-starter |
-| 聚合子模块 utils-support-hunyuan-starter | 支持 | 构建清单 modules/workspaces：utils-support-hunyuan-starter |
 | 聚合子模块 utils-support-sms-starter | 支持 | 构建清单 modules/workspaces：utils-support-sms-starter |
 | 聚合子模块 utils-support-xunfei-starter | 支持 | 构建清单 modules/workspaces：utils-support-xunfei-starter |
-| 聚合子模块 utils-support-zai-starter | 支持 | 构建清单 modules/workspaces：utils-support-zai-starter |
-| 聚合子模块 utils-support-zhipu-starter | 支持 | 构建清单 modules/workspaces：utils-support-zhipu-starter |
 | 聚合子模块 utils-support-ilink-starter | 支持 | 构建清单 modules/workspaces：utils-support-ilink-starter |
 | 聚合子模块 utils-support-alibaba-starter | 支持 | 构建清单 modules/workspaces：utils-support-alibaba-starter |
 | 聚合子模块 utils-support-openai-starter | 支持 | 构建清单 modules/workspaces：utils-support-openai-starter |
-| 聚合子模块 utils-support-mosi-starter | 支持 | 构建清单 modules/workspaces：utils-support-mosi-starter |
-| 聚合子模块 utils-support-liblib-starter | 支持 | 构建清单 modules/workspaces：utils-support-liblib-starter |
 | 聚合子模块 utils-support-wechat-starter | 支持 | 构建清单 modules/workspaces：utils-support-wechat-starter |
-| 聚合子模块 utils-support-webhook-starter | 支持 | 构建清单 modules/workspaces：utils-support-webhook-starter |
-| 聚合子模块 utils-support-bilibili-starter | 支持 | 构建清单 modules/workspaces：utils-support-bilibili-starter |
 
 ## 3. SPI 支持矩阵
 

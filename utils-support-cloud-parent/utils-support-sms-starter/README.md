@@ -221,7 +221,7 @@ mvn -pl utils-support-cloud-parent/utils-support-sms-starter -am clean package
 | 能力 | 去处 |
 | --- | --- |
 | `MessagePush` 接口本身、SPI 发现 | `utils-support-common-starter` |
-| 邮件、Webhook、钉钉/飞书/微信等其它通道 | `utils-support-email-starter`、`utils-support-webhook-starter`、`utils-support-dingding-starter` 等 |
+| 邮件、钉钉/飞书/微信等其它通道 | `utils-support-email-starter`、`utils-support-dingding-starter` 等（Webhook 推送实现在 `utils-support-common-starter`） |
 | 运营商模板的增删改查 | 各厂商控制台；sms4j 只做下发，没有模板枚举接口，`listTemplates()` 恒为已登记项 |
 | 通道状态回执 / 上行短信 | 源码未提供；需要时由厂商控制台或回调网关处理 |
 | Spring Boot 自动配置、yml 属性绑定 | 源码未提供；本模块不是 Spring starter，配置经 `MessageEnvironment` 传入 |

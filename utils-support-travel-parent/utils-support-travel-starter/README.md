@@ -58,9 +58,9 @@ CleanSummary summary = flow.cleanAll();
 
 | 接口 | 别名 | 实现 |
 | --- | --- | --- |
-| `com.chua.travel.spi.TimeRawEngine` | `jdbc` / `memory` | `JdbcTimeRawEngine` / `MemoryTimeRawEngine` |
+| `com.chua.travel.spi.TimeRawEngine` | `jdbc` / `memory` / `redis` | `JdbcTimeRawEngine` / `MemoryTimeRawEngine` / `RedisTimeRawEngine`（redis 在 `utils-support-travel-redis-starter`） |
 | `com.chua.datalake.support.spi.sink.DataSink` | `history` | `TravelHistorySink`（只写） |
-| `com.chua.travel.spi.ChangeCapture` | `cdc` | 计划中（见 `docs/MODULE.md` §6） |
+| `com.chua.travel.spi.ChangeCapture` | `cdc` / `jdbc-diff` | `CdcChangeCapture` / `JdbcDiffCapture`（在 `utils-support-travel-cdc-starter`） |
 
 ## 能力边界
 

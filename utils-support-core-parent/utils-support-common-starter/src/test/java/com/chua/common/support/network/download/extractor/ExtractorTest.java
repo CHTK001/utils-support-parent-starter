@@ -171,4 +171,69 @@ class ExtractorTest {
                 "目标被普通文件占用时必须返回 false（不得删掉调用方的文件）");
         assertEquals("i-am-a-file", Files.readString(occupied), "调用方文件必须原样保留");
     }
+
+    @Test
+    void exactlyMaxEntriesIsAccepted(@TempDir Path dir) throws Exception {
+        Path boundary = dir.resolve("boundary.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(boundary))) {
+            for (int i = 0; i < 5000; i++) {
+                zos.putNextEntry(new ZipEntry("f" + i + ".txt"));
+                zos.closeEntry();
+            }
+        }
+        File out = dir.resolve("out-boundary").toFile();
+        assertTrue(ExtractorFactory.getExtractor("boundary.zip").extract(boundary.toFile(), out),
+                "正好 5000 条必须允许（上限是 >5000 才拒绝）");
+        try (java.util.stream.Stream<Path> list = Files.list(out.toPath())) {
+            assertEquals(5000L, list.count(), "5000 条必须全部落盘");
+        }
+    }
+
+    @Test
+    void concurrentExtractionOfSameFileIsSerialized(@TempDir Path dir) throws Exception {
+        Path zip = zipWithEntries(dir, "conc.zip", "a.txt", "concurrent");
+        File extractionDir = dir.resolve("factory-conc").toFile();
+        int threads = 8;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.List<java.util.concurrent.Future<File>> futures = new java.util.ArrayList<>();
+        try {
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() ->
+                        ExtractorFactory.extract(zip.toFile(), extractionDir, true, "conc.zip")));
+            }
+            java.util.Set<String> results = new java.util.HashSet<>();
+            for (java.util.concurrent.Future<File> future : futures) {
+                File result = future.get(60, java.util.concurrent.TimeUnit.SECONDS);
+                assertNotNull(result, "并发解压不得有线程拿到 null");
+                results.add(result.getAbsolutePath());
+            }
+            assertEquals(1, results.size(), "同一压缩包的并发解压必须收敛到同一个产物目录");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals("concurrent",
+                Files.readString(dir.resolve("factory-conc").resolve("conc").resolve("a.txt")),
+                "并发后内容必须完好");
+    }
+
+    @Test
+    void alreadyExtractedTargetIsSkipped(@TempDir Path dir) throws Exception {
+        Path zip = zipWithEntries(dir, "skip.zip", "f.txt", "keep");
+        File extractionDir = dir.resolve("factory-skip").toFile();
+        File first = ExtractorFactory.extract(zip.toFile(), extractionDir, true, "skip.zip");
+        assertNotNull(first);
+        File second = ExtractorFactory.extract(zip.toFile(), extractionDir, true, "skip.zip");
+        assertEquals(first.getAbsolutePath(), second.getAbsolutePath(), "第二次必须命中已解压跳过分支");
+        assertTrue(Files.exists(zip), "keepOriginal=true 时源文件不得被删");
+        assertEquals("keep", Files.readString(second.toPath().resolve("f.txt")));
+    }
+
+    @Test
+    void unicodeTargetDirectoryWorks(@TempDir Path dir) throws Exception {
+        Path zip = zipWithEntries(dir, "unicode-target.zip", "文档/说明.txt", "中文内容");
+        File out = dir.resolve("中文目录").toFile();
+        assertTrue(ExtractorFactory.getExtractor("unicode-target.zip").extract(zip.toFile(), out),
+                "中文目标目录必须可创建并解压");
+        assertEquals("中文内容", Files.readString(out.toPath().resolve("文档").resolve("说明.txt")));
+    }
 }

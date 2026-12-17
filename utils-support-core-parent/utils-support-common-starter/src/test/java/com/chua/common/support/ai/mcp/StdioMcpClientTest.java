@@ -71,13 +71,45 @@ class StdioMcpClientTest {
     }
 
     /**
-     * 关闭当前客户端。
+     * 关闭当前客户端，并主动清理临时目录。
+     *
+     * <p>Windows 上子进程（{@code java FakeMcpServer.java}，工作目录=tempDir）退出后，
+     * 目录句柄可能延迟释放；若留给 JUnit 的 {@code @TempDir} 清理，会偶发
+     * 「另一个程序正在使用此文件」。这里先按重试删除，删干净后 JUnit 清理即无事可做。</p>
      */
     @AfterEach
-    void closeClient() {
+    void closeClient() throws InterruptedException {
         if (client != null) {
             client.close();
             client = null;
+        }
+        for (int attempt = 0; attempt < 20 && Files.exists(tempDir); attempt++) {
+            deleteQuietly(tempDir);
+            if (Files.exists(tempDir)) {
+                Thread.sleep(50L);
+            }
+        }
+    }
+
+    /**
+     * 递归删除目录（尽力而为，不抛异常）。
+     *
+     * @param dir 目录
+     */
+    private static void deleteQuietly(Path dir) {
+        if (dir == null || !Files.exists(dir)) {
+            return;
+        }
+        try (java.util.stream.Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.deleteIfExists(path);
+                } catch (IOException ignored) {
+                    // 句柄未释放时留给下一轮重试
+                }
+            });
+        } catch (IOException ignored) {
+            // 下一轮重试
         }
     }
 

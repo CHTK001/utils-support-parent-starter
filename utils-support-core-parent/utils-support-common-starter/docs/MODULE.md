@@ -407,7 +407,7 @@
 
 ## 4. 任务：已完成
 
-- ~~ZIP 解压去第三方依赖：`ZipExtractor` 改为纯 JDK（`java.util.zip`）实现，带密码能力拆成独立模块 `utils-support-zip4j-starter`（SPI 名 `zip4j`、order 100）~~（2026-12-17，证据：本模块 `ExtractorTest` 5/5、zip4j 模块 `Zip4jExtractorTest` 4/4、两侧 `mvn -o -q compile` EXIT=0；common 不再声明 `net.lingala.zip4j:zip4j`）
+- ~~ZIP 解压去第三方依赖：`ZipExtractor` 改为纯 JDK（`java.util.zip`）实现，带密码能力拆成独立模块 `utils-support-zip4j-starter`（SPI 名 `zip4j`、order 100）~~（2026-12-17，证据：本模块 `ExtractorTest` 15/15（含 5001 拒绝与正好 5000 允许、空包、显式目录条目、坏包、Unicode 条目/中文目标目录、目标被文件占用、8 线程并发解压收敛、已解压跳过）、zip4j 模块 `Zip4jExtractorTest` 10/10、两种 classpath 的链路探针 14/14 + 12/12；common 不再声明 `net.lingala.zip4j:zip4j`，解析后的运行期 classpath 无 zip4j）
 
 - ~~流式请求体 S1：`ServerRequest` 加 `getBodyStream()`/`isBodyStreamed()` 兼容层~~（2026-12-17，证据：两个默认方法（默认实现等价现状：`getInputStream()` + false），零行为变化，编译 EXIT=0；设计与分期见 `docs/STREAM-BODY-DESIGN.md`；探针批 17 组全过）
 

@@ -13,6 +13,8 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
+| 聚合子模块 utils-support-minio-starter | 支持 | 构建清单 modules/workspaces：utils-support-minio-starter（2026-12-17 由 middleware 迁入） |
+| 聚合子模块 utils-support-s3-starter | 支持 | 构建清单 modules/workspaces：utils-support-s3-starter（2026-12-17 由 middleware 迁入） |
 | 聚合子模块 utils-support-email-starter | 支持 | 构建清单 modules/workspaces：utils-support-email-starter |
 | 聚合子模块 utils-support-pdf-starter | 支持 | 构建清单 modules/workspaces：utils-support-pdf-starter |
 | 聚合子模块 utils-support-word-starter | 支持 | 构建清单 modules/workspaces：utils-support-word-starter |
@@ -31,13 +33,11 @@
 | 聚合子模块 utils-support-ffmpeg-javacv-starter | 支持 | 构建清单 modules/workspaces：utils-support-ffmpeg-javacv-starter |
 | 聚合子模块 utils-support-ffmpeg-rust-starter | 支持 | 构建清单 modules/workspaces：utils-support-ffmpeg-rust-starter |
 | 聚合子模块 utils-support-groovy-starter | 支持 | 构建清单 modules/workspaces：utils-support-groovy-starter |
-| 聚合子模块 utils-support-ip2region-starter | 支持 | 构建清单 modules/workspaces：utils-support-ip2region-starter |
 | 聚合子模块 utils-support-pandoc-starter | 支持 | 构建清单 modules/workspaces：utils-support-pandoc-starter |
 | 聚合子模块 utils-support-json-starter | 支持 | 构建清单 modules/workspaces：utils-support-json-starter |
 | 聚合子模块 utils-support-filesearch-starter | 支持 | 构建清单 modules/workspaces：utils-support-filesearch-starter |
 | 聚合子模块 utils-support-filestorage-starter | 支持 | 构建清单 modules/workspaces：utils-support-filestorage-starter |
 | 聚合子模块 utils-support-cad-starter | 支持 | 构建清单 modules/workspaces：utils-support-cad-starter |
-| 聚合子模块 utils-support-geoip2-starter | 支持 | 构建清单 modules/workspaces：utils-support-geoip2-starter |
 | 聚合子模块 utils-support-log-starter | 支持 | 构建清单 modules/workspaces：utils-support-log-starter |
 | 聚合子模块 utils-support-hprof-starter | 支持 | 构建清单 modules/workspaces：utils-support-hprof-starter |
 

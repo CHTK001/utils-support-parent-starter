@@ -292,12 +292,13 @@ public class JdbcTimeRawEngine implements TimeRawEngine {
         if (where.isEmpty()) {
             return 0L;
         }
+        Object[] params = cleanParams(policy);
         long total = 0L;
         Engine running = requireEngine();
         for (String shard : ensured) {
             try {
                 Object value = running.queryValue("SELECT COUNT(*) AS c FROM "
-                        + SqlName.check(shard, "物理表名") + " WHERE " + where);
+                        + SqlName.check(shard, "物理表名") + " WHERE " + where, params);
                 if (value instanceof Number number) {
                     total += number.longValue();
                 }
@@ -317,6 +318,7 @@ public class JdbcTimeRawEngine implements TimeRawEngine {
         if (where.isEmpty()) {
             return 0;
         }
+        Object[] params = cleanParams(policy);
         Engine running = requireEngine();
         int removed = 0;
         for (String shard : List.copyOf(ensured)) {
@@ -325,7 +327,7 @@ public class JdbcTimeRawEngine implements TimeRawEngine {
             }
             try {
                 removed += running.executeSql("DELETE FROM " + SqlName.check(shard, "物理表名")
-                        + " WHERE " + where);
+                        + " WHERE " + where, params);
             } catch (Exception e) {
                 log.warn("[travel] 分片 {} 清理失败: {}", shard, e.getMessage());
             }
@@ -573,8 +575,7 @@ public class JdbcTimeRawEngine implements TimeRawEngine {
         List<String> conditions = new ArrayList<>();
         conditions.add("(expire_at > 0 AND expire_at <= " + now + ")");
         if (policy.retentionDays() != null) {
-            long cutoff = now - policy.retentionDays() * 86_400_000L;
-            conditions.add("(ingest_time < " + new Timestamp(cutoff) + ")");
+            conditions.add("(ingest_time < ?)");
         }
         if (policy.maxCount() != null) {
             long threshold = maxSeq() - policy.maxCount();
@@ -583,6 +584,20 @@ public class JdbcTimeRawEngine implements TimeRawEngine {
             }
         }
         return String.join(" OR ", conditions);
+    }
+
+    /**
+     * 清理条件参数（时间窗用绑定变量，避免把 Timestamp 拼进 SQL 造成语法错误）。
+     *
+     * @param policy 策略
+     * @return 参数
+     */
+    private Object[] cleanParams(CleanPolicy policy) {
+        if (policy != null && policy.retentionDays() != null) {
+            long cutoff = System.currentTimeMillis() - policy.retentionDays() * 86_400_000L;
+            return new Object[]{new Timestamp(cutoff)};
+        }
+        return new Object[0];
     }
 
     /**

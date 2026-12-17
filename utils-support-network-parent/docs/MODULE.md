@@ -13,6 +13,8 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
+| 聚合子模块 utils-support-ip2region-starter | 支持 | 构建清单 modules/workspaces：utils-support-ip2region-starter（2026-12-17 由 filesystem 迁入） |
+| 聚合子模块 utils-support-geoip2-starter | 支持 | 构建清单 modules/workspaces：utils-support-geoip2-starter（2026-12-17 由 filesystem 迁入） |
 | 聚合子模块 utils-support-ssh-starter | 支持 | 构建清单 modules/workspaces：utils-support-ssh-starter |
 | 聚合子模块 utils-support-winrm-starter | 支持 | 构建清单 modules/workspaces：utils-support-winrm-starter |
 | 聚合子模块 utils-support-ftp-starter | 支持 | 构建清单 modules/workspaces：utils-support-ftp-starter |
@@ -21,21 +23,15 @@
 | 聚合子模块 utils-support-okhttp-starter | 支持 | 构建清单 modules/workspaces：utils-support-okhttp-starter |
 | 聚合子模块 utils-support-retrofit-starter | 支持 | 构建清单 modules/workspaces：utils-support-retrofit-starter |
 | 聚合子模块 utils-support-dht-starter | 支持 | 构建清单 modules/workspaces：utils-support-dht-starter |
-| 聚合子模块 utils-support-duckduckgo-starter | 支持 | 构建清单 modules/workspaces：utils-support-duckduckgo-starter |
 | 聚合子模块 utils-support-webdav-starter | 支持 | 构建清单 modules/workspaces：utils-support-webdav-starter |
 | 聚合子模块 utils-support-rpc-sofa-starter | 支持 | 构建清单 modules/workspaces：utils-support-rpc-sofa-starter |
 | 聚合子模块 utils-support-rpc-json-starter | 支持 | 构建清单 modules/workspaces：utils-support-rpc-json-starter |
 | 聚合子模块 utils-support-rpc-dubbo-starter | 支持 | 构建清单 modules/workspaces：utils-support-rpc-dubbo-starter |
 | 聚合子模块 utils-support-rpc-zmq-starter | 支持 | 构建清单 modules/workspaces：utils-support-rpc-zmq-starter |
-| 聚合子模块 utils-support-kitesurf-starter | 支持 | 构建清单 modules/workspaces：utils-support-kitesurf-starter |
 | 聚合子模块 utils-support-playwright-starter | 支持 | 构建清单 modules/workspaces：utils-support-playwright-starter |
-| 聚合子模块 utils-support-playwright-osgi-bundle | 支持 | 构建清单 modules/workspaces：utils-support-playwright-osgi-bundle |
 | 聚合子模块 utils-support-jvppeteer-starter | 支持 | 构建清单 modules/workspaces：utils-support-jvppeteer-starter |
 | 聚合子模块 utils-support-cdp-starter | 支持 | 构建清单 modules/workspaces：utils-support-cdp-starter |
-| 聚合子模块 utils-support-kimi-starter | 支持 | 构建清单 modules/workspaces：utils-support-kimi-starter |
 | 聚合子模块 utils-support-armeria-starter | 支持 | 构建清单 modules/workspaces：utils-support-armeria-starter |
-| 聚合子模块 utils-support-sinch-starter | 支持 | 构建清单 modules/workspaces：utils-support-sinch-starter |
-| 聚合子模块 utils-support-jrebel-starter | 支持 | 构建清单 modules/workspaces：utils-support-jrebel-starter |
 | 聚合子模块 utils-support-socketio-starter | 支持 | 构建清单 modules/workspaces：utils-support-socketio-starter |
 | 聚合子模块 utils-support-rsocket-starter | 支持 | 构建清单 modules/workspaces：utils-support-rsocket-starter |
 | 聚合子模块 utils-support-acme-starter | 支持 | 构建清单 modules/workspaces：utils-support-acme-starter |
@@ -50,10 +46,6 @@
 | 聚合子模块 utils-support-webview-starter | 支持 | 构建清单 modules/workspaces：utils-support-webview-starter |
 | 聚合子模块 utils-support-webview-jcef-starter | 支持 | 构建清单 modules/workspaces：utils-support-webview-jcef-starter |
 | 聚合子模块 utils-support-modbus-starter | 支持 | 构建清单 modules/workspaces：utils-support-modbus-starter |
-| 聚合子模块 utils-support-s7-starter | 支持 | 构建清单 modules/workspaces：utils-support-s7-starter |
-| 聚合子模块 utils-support-bacnet-starter | 支持 | 构建清单 modules/workspaces：utils-support-bacnet-starter |
-| 聚合子模块 utils-support-opcua-starter | 支持 | 构建清单 modules/workspaces：utils-support-opcua-starter |
-| 聚合子模块 utils-support-dnp3-starter | 支持 | 构建清单 modules/workspaces：utils-support-dnp3-starter |
 
 ## 3. SPI 支持矩阵
 
