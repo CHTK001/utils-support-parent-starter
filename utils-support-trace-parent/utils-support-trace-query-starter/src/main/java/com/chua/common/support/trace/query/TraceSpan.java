@@ -68,4 +68,49 @@ public record TraceSpan(String traceId, String spanId, String parentSpanId, Stri
         return new TraceSpan(traceId, spanId, parentSpanId, name, source, startTime,
                 endTime <= 0L ? System.currentTimeMillis() : endTime, error, attributes);
     }
+
+    /**
+     * 埋点类名（来自属性 {@code class}）。
+     *
+     * @return 类名，未记录返回 {@code null}
+     */
+    public String className() {
+        return attributes.get("class");
+    }
+
+    /**
+     * 埋点方法名（来自属性 {@code method}）。
+     *
+     * @return 方法名，未记录返回 {@code null}
+     */
+    public String methodName() {
+        return attributes.get("method");
+    }
+
+    /**
+     * 进程号（来自属性 {@code pid}）。
+     *
+     * @return 进程号，未记录返回 {@code null}
+     */
+    public String pid() {
+        return attributes.get("pid");
+    }
+
+    /**
+     * 线程名（来自属性 {@code thread}）。
+     *
+     * @return 线程名，未记录返回 {@code null}
+     */
+    public String thread() {
+        return attributes.get("thread");
+    }
+
+    /**
+     * 下游目标（来自属性 {@code peer}），用于服务链路图谱。
+     *
+     * @return 目标，未记录返回 {@code null}
+     */
+    public String peer() {
+        return attributes.get("peer");
+    }
 }

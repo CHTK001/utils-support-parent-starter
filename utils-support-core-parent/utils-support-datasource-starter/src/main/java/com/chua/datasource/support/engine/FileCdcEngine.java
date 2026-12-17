@@ -33,7 +33,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * <ul>
  *   <li><b>只捕获追加（INSERT）</b>：{@code FileEngine} 的更新/删除是整段重写或落盘整表，
  *       没有变更日志，因此本实现只把「新追加的行」当作 INSERT 投递；重写会让文件变短，
- *       此时偏移归零重读，不产出 UPDATE/DELETE 事件。</li>
+ *       此时偏移归零重读，把<b>重写后的当前内容</b>再按 INSERT 投递一次（实测 `REWRITE_IDS=[1]`），
+ *       不产出 UPDATE/DELETE 事件——消费侧要按主键幂等。</li>
  *   <li><b>加密段跳过</b>：配了密钥的分段是 {@code enc1~} 前缀的密文行，本实现不持密钥，
  *       只累计跳过计数，不投递事件（{@link #skippedEncrypted()} 可读）。</li>
  *   <li><b>只读</b>：不写文件、不加锁，可与 {@code FileEngine} 并行运行。</li>
@@ -85,6 +86,11 @@ public class FileCdcEngine implements CdcEngine {
     private volatile String position;
 
     private volatile String table;
+
+    /**
+     * 回灌位点指向的段文件名：早于它的段视为已消费（否则续读会把旧段重放一遍）。
+     */
+    private volatile String seededPart;
 
     @Override
     public String kind() {
@@ -141,7 +147,9 @@ public class FileCdcEngine implements CdcEngine {
         }
         this.table = resolveTable(tables, dir);
         this.offsets.clear();
+        this.seededPart = null;
         seedPosition(fromPosition);
+        skipPartsBefore(dir);
         this.position = null;
         this.running.set(true);
         Thread thread = new Thread(() -> loop(dir, handler), "file-cdc-" + table);
@@ -344,10 +352,37 @@ public class FileCdcEngine implements CdcEngine {
             Object file = node.get("file");
             Object offset = node.get("offset");
             if (file != null && offset != null) {
-                offsets.put(String.valueOf(file), Long.parseLong(String.valueOf(offset)));
+                String part = String.valueOf(file);
+                offsets.put(part, Long.parseLong(String.valueOf(offset)));
+                this.seededPart = part;
             }
         } catch (IOException | NumberFormatException ignored) {
             // 位点不可解析时从 0 开始，不阻断订阅
+        }
+    }
+
+    /**
+     * 把位点段之前的段标记为已消费。
+     *
+     * <p>位点只记录「某个段读到哪」，早于它的段必然已读完；不跳过就会在续读时把旧段重放
+     * 成一批重复 INSERT（2026-12-17 实测修正）。</p>
+     *
+     * @param dir 分段目录
+     */
+    private void skipPartsBefore(Path dir) {
+        String seeded = seededPart;
+        if (seeded == null) {
+            return;
+        }
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, PART_PREFIX + "*" + PART_SUFFIX)) {
+            for (Path part : stream) {
+                String name = part.getFileName().toString();
+                if (name.compareTo(seeded) < 0 && !offsets.containsKey(name)) {
+                    offsets.put(name, Files.size(part));
+                }
+            }
+        } catch (IOException ignored) {
+            // 列不出就按 0 开始，最坏是多投递，不会丢
         }
     }
 }

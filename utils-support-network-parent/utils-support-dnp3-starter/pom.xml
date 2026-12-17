@@ -1,0 +1,43 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-network-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-dnp3-starter</artifactId>
+    <name>Utils Support DNP3 Starter - DNP3 主站读取与主动采集器</name>
+    <description>
+        基于 stepfunc dnp3（Rust 原生绑定）的 DNP3 主站封装与数据湖主动采集器（SPI 别名 dnp3）：
+        TCP 链路、链路层确认、Class 0 静态数据读取（二进制输入 / 模拟量输入 / 计数器等），
+        按固定间隔轮询并投递管线。被动侧不提供：DNP3 从站（outstation）语义是「主站来读我」，
+        不是「设备写我方」，与主动采集口径不符。
+    </description>
+    <dependencies>
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- DNP3 协议栈（含 Windows/Linux/macOS 原生库，版本由根 POM 单源托管） -->
+        <dependency>
+            <groupId>io.stepfunc</groupId>
+            <artifactId>dnp3</artifactId>
+        </dependency>
+        <!-- 数据湖采集契约（ActiveCollector / DataHandler）：provided，宿主运行时显式引入 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 门户单元测试：进程内真实 outstation 主从互测（不 mock 协议） -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

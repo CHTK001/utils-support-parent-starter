@@ -211,6 +211,115 @@ class IdempotentFlowTest {
         assertTrue(flow.isProcessed("order-1"));
     }
 
+    @Test
+    void executeAsyncDeliversCallbacksOnce() {
+        String name = "flow-async-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMinutes(1))
+                .provider(DefaultIdempotentProvider.of(name));
+        AtomicInteger successHits = new AtomicInteger();
+        AtomicInteger completeHits = new AtomicInteger();
+
+        IdempotentResult<String> result = flow.executeAsync("order-1", () -> "OK")
+                .onSuccess(value -> successHits.incrementAndGet())
+                .onComplete(ignored -> completeHits.incrementAndGet())
+                .await();
+
+        assertTrue(result.succeeded());
+        assertEquals("OK", result.value());
+        assertEquals(1, successHits.get());
+        assertEquals(1, completeHits.get());
+        assertTrue(flow.isProcessed("order-1"));
+    }
+
+    @Test
+    void executeAsyncDuplicateSkipsAction() {
+        String name = "flow-async-dup-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMinutes(1))
+                .provider(DefaultIdempotentProvider.of(name));
+        assertTrue(flow.executeAsync("order-1", () -> "FIRST").await().succeeded());
+        AtomicInteger calls = new AtomicInteger();
+        AtomicInteger duplicateHits = new AtomicInteger();
+
+        IdempotentResult<String> second = flow.executeAsync("order-1", () -> {
+                    calls.incrementAndGet();
+                    return "SECOND";
+                })
+                .onDuplicate(duplicateHits::incrementAndGet)
+                .await();
+
+        assertTrue(second.duplicate());
+        assertEquals(0, calls.get());
+        assertEquals(1, duplicateHits.get());
+    }
+
+    @Test
+    void executeAsyncRetriesThenReportsFailure() {
+        String name = "flow-async-fail-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMinutes(1))
+                .provider(DefaultIdempotentProvider.of(name));
+        AtomicInteger calls = new AtomicInteger();
+        AtomicInteger failureHits = new AtomicInteger();
+
+        IdempotentResult<String> result = flow.<String>executeAsync("order-1",
+                        new IdempotentOptions(Duration.ofSeconds(5), 2, Duration.ZERO, true, false),
+                        () -> {
+                            calls.incrementAndGet();
+                            throw new IllegalStateException("boom");
+                        })
+                .onFailure(ignored -> failureHits.incrementAndGet())
+                .await();
+
+        assertTrue(result.failed());
+        assertEquals(2, result.attempts());
+        assertEquals(2, calls.get());
+        assertEquals(1, failureHits.get());
+        assertFalse(flow.isProcessed("order-1"));
+    }
+
+    @Test
+    void executeAsyncMonoReplayRunsActionOnce() {
+        String name = "flow-async-mono-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMinutes(1))
+                .provider(DefaultIdempotentProvider.of(name));
+        AtomicInteger calls = new AtomicInteger();
+
+        IdempotentTask<String> task = flow.executeAsync("order-1", () -> {
+            calls.incrementAndGet();
+            return "OK";
+        });
+
+        assertEquals("OK", task.mono().block().value());
+        assertEquals("OK", task.mono().block().value());
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void executeAsyncReportsTimeoutAfterActionCompletes() {
+        String name = "flow-async-timeout-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMinutes(1))
+                .provider(DefaultIdempotentProvider.of(name));
+        AtomicInteger timeoutHits = new AtomicInteger();
+
+        IdempotentResult<String> result = flow.executeAsync("order-1",
+                        new IdempotentOptions(Duration.ofMillis(30), 1, Duration.ZERO, true, false),
+                        () -> {
+                            sleepQuietly(60);
+                            return "SLOW";
+                        })
+                .onTimeout(ignored -> timeoutHits.incrementAndGet())
+                .await();
+
+        assertTrue(result.timedOut());
+        assertEquals("SLOW", result.value());
+        assertEquals(1, timeoutHits.get());
+        assertFalse(flow.isProcessed("order-1"));
+    }
+
     private static void sleepQuietly(long millis) {
         try {
             Thread.sleep(millis);

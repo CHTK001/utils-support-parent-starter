@@ -38,7 +38,9 @@ public record IdempotentResult<T>(Status status,
         /** 动作抛出异常且尝试次数用尽（或不可重试） */
         FAILED,
         /** 动作已完成但耗时超出预算（事后判定） */
-        TIMEOUT
+        TIMEOUT,
+        /** 动作已完成，但抢占已过期被其它请求接手，本次结果未标记完成 */
+        SUPERSEDED
     }
 
     /**
@@ -75,6 +77,11 @@ public record IdempotentResult<T>(Status status,
                 "重试等待被中断: " + describe(error), elapsed, attempts);
     }
 
+    static <T> IdempotentResult<T> superseded(T value, Duration elapsed) {
+        return new IdempotentResult<>(Status.SUPERSEDED, value, null,
+                "抢占已失效（有效期过期后被其它请求接手），本次结果未标记为已完成", elapsed, 1);
+    }
+
     private static String describe(Throwable error) {
         if (error == null) {
             return "未知原因";
@@ -103,6 +110,11 @@ public record IdempotentResult<T>(Status status,
     /** 是否耗时超出预算。 */
     public boolean timedOut() {
         return status == Status.TIMEOUT;
+    }
+
+    /** 动作已完成，但抢占已过期被其它请求接手（结果未标记完成）。 */
+    public boolean superseded() {
+        return status == Status.SUPERSEDED;
     }
 
     /** 是否带有异常（含 Error）。 */

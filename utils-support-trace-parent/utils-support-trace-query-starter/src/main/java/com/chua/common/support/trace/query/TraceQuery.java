@@ -62,8 +62,28 @@ public interface TraceQuery {
     void clear();
 
     /**
-     * 服务链路图谱（本地视角）：按 {@code service → peer} 聚合最近记录形成关系边。
+     * 检索（默认实现基于 {@link #recent(int)} 过滤；有索引的存储应覆写为下推查询）。
      *
+     * @param filter 条件，{@code null} 等价于「取最近 200 条」
+     * @return 命中的记录（最近优先）
+     */
+    default List<TraceSpan> search(TraceQueryFilter filter) {
+        TraceQueryFilter condition = filter == null
+                ? new TraceQueryFilter(null, null, null, null, null, null, null, 200) : filter;
+        List<TraceSpan> result = new java.util.ArrayList<>();
+        for (TraceSpan span : recent(Math.max(condition.limit() * 8, 1000))) {
+            if (condition.matches(span)) {
+                result.add(span);
+                if (result.size() >= condition.limit()) {
+                    break;
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    /**
+     * 服务链路图谱（本地视角）：按 {@code service → peer} 聚合最近记录形成关系边。     *
      * <p>来源取节点属性 {@code service}（缺省 {@code local}），目标取属性 {@code peer}
      * （缺省节点名称）。默认实现只基于 {@link #recent(int)} 计算，因此任何存储实现都自动具备该能力；
      * 有索引的存储可覆写为更高效实现。</p>

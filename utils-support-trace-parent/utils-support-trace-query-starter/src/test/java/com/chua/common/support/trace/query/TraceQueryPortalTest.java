@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -131,6 +132,43 @@ class TraceQueryPortalTest {
         assertEquals(1, edges.size(), "实际=" + edges);
         assertEquals("localOnly", edges.get(0).to(), "无 peer 属性时目标回落为节点名称");
         assertTrue(edges.get(0).avgCostMillis() >= 0, "已结束节点应能算出平均耗时");
+    }
+
+    @Test
+    void searchFiltersByTraceServiceNameAndError() {
+        TraceQueries.span("SELECT users", "db:mysql", () -> {
+        });
+        TraceQueries.span("GET cache", "redis", () -> {
+        });
+        assertThrows(IllegalStateException.class, () -> TraceQueries.span("Failing call", "db:mysql",
+                (java.util.function.Supplier<Object>) () -> {
+                    throw new IllegalStateException("boom");
+                }));
+
+        assertEquals(3, TraceQueries.search(null).size(), "空条件应返回全部记录");
+        assertEquals(1, TraceQueries.search(new TraceQueryFilter(null, null, "select", null, null, null, null, 10)).size(),
+                "名称包含检索应命中 1 条");
+        assertEquals(1, TraceQueries.search(TraceQueryFilter.errors(10)).size(), "只取异常应命中 1 条");
+
+        List<TraceSpan> all = TraceQueries.search(new TraceQueryFilter(null, null, null, null, null, null, null, 10));
+        String traceId = all.get(0).traceId();
+        List<TraceSpan> byTrace = TraceQueries.search(TraceQueryFilter.traceId(traceId));
+        assertEquals(1, byTrace.size(), "按 traceId 检索应命中该链路");
+        assertEquals(traceId, byTrace.get(0).traceId());
+    }
+
+    @Test
+    void recordedSpansCarryClassMethodPidThreadAndPeer() {
+        TraceQueries.span("probe", "db:mysql", () -> {
+        });
+        TraceSpan span = TraceQueries.recent(1).get(0);
+        assertEquals(Long.toString(ProcessHandle.current().pid()), span.pid(), "应记录进程号");
+        assertNotNull(span.thread(), "应记录线程名");
+        assertTrue(span.className() != null && span.className().contains("TraceQueryPortalTest"),
+                "应记录埋点类名，实际=" + span.className());
+        assertEquals("recordedSpansCarryClassMethodPidThreadAndPeer", span.methodName(),
+                "应记录埋点方法名，实际=" + span.methodName());
+        assertEquals("db:mysql", span.peer(), "应记录下游目标");
     }
 
     @Test

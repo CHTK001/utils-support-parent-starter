@@ -27,6 +27,9 @@ TraceQueries.clear();
 | 埋点（有返回值 / 无返回值） | `TraceQueries.span(name, Supplier)` / `span(name, Runnable)` |
 | 直接记录一条已构造的 span | `TraceQueries.record(TraceSpan)` |
 | 按链路查看 | `TraceQueries.spans(traceId)` |
+| 检索 | `TraceQueries.search(TraceQueryFilter)`（traceId / 来源 service / 名称包含 / 仅异常 / 最小耗时 / 时间窗 / limit） |
+| 服务链路图谱 | `TraceQueries.topology(limit)` → `TraceEdge(from,to,calls,errors,avgCostMillis,lastSeen)` |
+| 埋点自带元数据 | 每条记录自动带 `pid` / `thread` / `class` / `method`（调用方帧）与可选 `peer`（下游目标） |
 | 按时间查看 | `TraceQueries.recent(limit)` / `traceIds(limit)` |
 | 清空 | `TraceQueries.clear()` |
 | 换实现 | SPI `TraceQuery`（默认 `memory`），`TraceQueries.reset()` 重新解析 |

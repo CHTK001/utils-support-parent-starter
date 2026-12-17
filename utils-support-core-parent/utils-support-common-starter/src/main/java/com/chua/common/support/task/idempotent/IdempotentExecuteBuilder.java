@@ -170,4 +170,13 @@ public final class IdempotentExecuteBuilder<T> {
     public IdempotentResult<T> execute() {
         return flow.executeResult(key, options(), action);
     }
+
+    /**
+     * 按当前链式配置异步执行（与 {@link #execute()} 同语义，不占用调用线程）。
+     *
+     * @return 异步任务句柄
+     */
+    public IdempotentTask<T> executeAsync() {
+        return flow.executeAsync(key, options(), IdempotentAction.of(action));
+    }
 }

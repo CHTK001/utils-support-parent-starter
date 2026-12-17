@@ -111,7 +111,7 @@ public final class TraceQueries {
     public static <T> T span(String name, String peer, Supplier<T> body) {
         TraceContext parent = TraceFlow.current();
         TraceContext context = parent == null ? TraceFlow.start() : TraceFlow.child(parent);
-        Map<String, String> attributes = peer == null || peer.isBlank() ? Map.of() : Map.of("peer", peer);
+        Map<String, String> attributes = decorate(peer, name);
         long start = System.currentTimeMillis();
         TraceFlow.attach(context);
         try {
@@ -219,6 +219,53 @@ public final class TraceQueries {
         } catch (Throwable ignored) {
             return List.of();
         }
+    }
+
+    /**
+     * 检索链路记录。
+     *
+     * @param filter 条件，{@code null} 等价于最近 200 条
+     * @return 命中的记录（最近优先）
+     */
+    public static List<TraceSpan> search(TraceQueryFilter filter) {
+        try {
+            return query().search(filter);
+        } catch (Throwable ignored) {
+            return List.of();
+        }
+    }
+
+    /**
+     * 组织一条记录的属性：下游目标 + 进程/线程 + 埋点类名与方法名。
+     *
+     * @param peer 下游目标，可为 {@code null}
+     * @param name 业务名称（取不到调用帧时作为方法名兜底）
+     * @return 属性表
+     */
+    private static Map<String, String> decorate(String peer, String name) {
+        Map<String, String> attributes = new java.util.LinkedHashMap<>(8);
+        if (peer != null && !peer.isBlank()) {
+            attributes.put("peer", peer);
+        }
+        attributes.put("pid", Long.toString(ProcessHandle.current().pid()));
+        attributes.put("thread", Thread.currentThread().getName());
+        try {
+            String entry = TraceQueries.class.getName();
+            var frame = StackWalker.getInstance().walk(frames -> frames
+                    .filter(candidate -> !candidate.getClassName().equals(entry)
+                            && !candidate.getClassName().startsWith(entry + "$"))
+                    .findFirst());
+            frame.ifPresent(found -> {
+                attributes.put("class", found.getClassName());
+                attributes.put("method", found.getMethodName());
+            });
+        } catch (Throwable ignored) {
+            // 取不到调用帧时只保留名称
+        }
+        if (!attributes.containsKey("method")) {
+            attributes.put("method", name);
+        }
+        return attributes;
     }
 
     /**

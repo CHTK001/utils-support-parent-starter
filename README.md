@@ -145,6 +145,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-bacnet-starter](utils-support-network-parent/utils-support-bacnet-starter/README.md)：BACnet/IP 设备发现与 ReadProperty 主动采集（被动/写未实现）。
 - [utils-support-cloudflared-starter](utils-support-network-parent/utils-support-cloudflared-starter/README.md)：cloudflared Quick Tunnel / 命名隧道进程管理。
 - [utils-support-dht-starter](utils-support-network-parent/utils-support-dht-starter/README.md)：BitTorrent DHT 协议与节点处理。
+- [utils-support-dnp3-starter](utils-support-network-parent/utils-support-dnp3-starter/README.md)：DNP3（TCP 主站）Class 0 读取与数据湖主动采集（被动/控制未实现）。
 - [utils-support-duckduckgo-starter](utils-support-network-parent/utils-support-duckduckgo-starter/README.md)：Duck.ai 浏览器通道对话。
 - [utils-support-ftp-starter](utils-support-network-parent/utils-support-ftp-starter/README.md)：Apache Commons Net FTP 客户端与存储实现。
 - [utils-support-git-starter](utils-support-network-parent/utils-support-git-starter/README.md)：JGit 链式操作、异步拉取与仓库监听。

@@ -18,5 +18,10 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
+        <!-- 链路门户：sw8 传播的 traceId/spanId/segmentId 统一取 TraceFlow 上下文，不在本模块自造 ID。 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-starter</artifactId>
+        </dependency>
     </dependencies>
 </project>

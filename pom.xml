@@ -2622,6 +2622,18 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-dnp3-starter</artifactId>
+                <!-- 本仓制品版本单源：DNP3 主站（stepfunc）与数据湖主动采集器 -->
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.stepfunc</groupId>
+                <artifactId>dnp3</artifactId>
+                <!-- 版本单源：DNP3 协议栈（内含 win/linux/macOS 原生库） -->
+                <version>1.8.0</version>
+            </dependency>
+            <dependency>
                 <groupId>org.eclipse.milo</groupId>
                 <artifactId>sdk-client</artifactId>
                 <!-- 版本单源：OPC UA 客户端 SDK（stack 制品由它传递引入） -->

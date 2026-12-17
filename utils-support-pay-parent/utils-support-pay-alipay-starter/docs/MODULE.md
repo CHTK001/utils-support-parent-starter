@@ -17,8 +17,8 @@
 | APP 支付 | 支持 | `payApp` 调 `AliPayApi#appPayToResponse`；探针 `ALIPAY/APP = true` |
 | 当面付（扫码，返回 qr_code） | 支持 | `payFace` 调 `AliPayApi#tradePrecreatePayToResponse`；探针 `ALIPAY/FACE_TO_FACE = true` |
 | 查单 / 关单 / 退款 / 退款查询 | 支持 | `query`（`tradeQueryToResponse`）、`close`（`tradeCloseToResponse`）、`refund`（`tradeRefundToResponse`）、`queryRefund`（`tradeRefundQueryToResponse`） |
-| 沙箱网关切换 | 支持 | `sandboxMode=1` → `openapi.alipaydev.com/gateway.do`；`extConfig.serverUrl` 优先覆盖 |
-| 真实资金闭环 | 未实测 | 缺生产/沙箱应用私钥与公钥（本轮 194 渠道 1 为沙箱位，凭据未校验），不得标已通 |
+| 沙箱网关切换 | 支持 | `sandboxMode=1` → `openapi-sandbox.dl.alipaydev.com/gateway.do`（旧域名 `openapi.alipaydev.com` 证书 2026-06-05 过期，2026-12-17 复验仍过期；新域证书有效到 2027-05-23，实测返回真实网关报文）；`extConfig.serverUrl` 优先覆盖 |
+| 真实资金闭环 | 未实测 | 缺生产/沙箱应用私钥与公钥（194 渠道 1 为沙箱位；私钥在库内加密存储，裸库导出无法直接调上游），不得标已通 |
 
 ## 3. SPI 支持矩阵
 

@@ -166,6 +166,13 @@ private long cleanExpireMs = 60000;
         }
         TaskStatus oldStatus = holder.status;
         holder.status = status;
+        if (status != oldStatus) {
+            long at = System.currentTimeMillis();
+            Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("status", status.name());
+            item.put("at", at);
+            holder.history.add(item);
+        }
         if (status == TaskStatus.SUCCESS || status == TaskStatus.FAILED
                 || status == TaskStatus.CANCELLED || status == TaskStatus.TIMEOUT) {
             holder.completedAt = System.currentTimeMillis();
@@ -333,6 +340,17 @@ private long cleanExpireMs = 60000;
     }
 
     /**
+     * 获取任务状态流转记录。
+     *
+     * @param taskId 任务标识
+     * @return 记录列表（每项含 status 与 at 毫秒时间戳），不存在返回空列表
+     */
+    public List<Map<String, Object>> getHistory(String taskId) {
+        TaskHolder holder = tasks.get(taskId);
+        return holder == null ? List.of() : List.copyOf(holder.history);
+    }
+
+    /**
      * 删除任务记录（内存持有者 + 持久化存储一并移除）。
      *
      * @param taskId 任务标识
@@ -484,6 +502,10 @@ private long cleanExpireMs = 60000;
     private static class TaskHolder {
         final Task<?> task; // 任务
         final TaskCallback callback; // callback
+        /**
+         * 状态流转记录（status + 毫秒时间戳），供详情页时间线展示。
+         */
+        final List<Map<String, Object>> history = new CopyOnWriteArrayList<>();
         volatile TaskStatus status; // 状态
         volatile int retryCount; // 重试数量
         volatile long createdAt; // 创建at
@@ -503,6 +525,10 @@ private long cleanExpireMs = 60000;
             this.createdAt = System.currentTimeMillis();
             this.retryCount = 0;
             this.completedAt = 0;
+            Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("status", TaskStatus.PENDING.name());
+            item.put("at", createdAt);
+            this.history.add(item);
         }
     }
 

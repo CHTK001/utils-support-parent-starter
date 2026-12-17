@@ -126,7 +126,7 @@ pom 中的官方描述：*运行时协议抽象：Endpoint/Protocol/Software/End
 | `DependencyEdge.edgeId()` | `source.nodeId() + " -> " + target.nodeId()` |
 | `Span.addEvent(String)` | 追加一个以当前时间戳为 `timestamp` 的 `SpanEvent` |
 | `Span.recordException(String, String)` | `status=ERROR`，写入 `errorType/errorMessage`，并 `addEvent("exception")` |
-| `SkyWalkingPropagator.inject()` | 生成 `sw8` 头：traceId/spanId 优先取 `RuntimeSpy` 当前上下文（反射），取不到则随机生成（traceId 32 位 hex、spanId 16 位 hex） |
+| `SkyWalkingPropagator.inject()` | 生成 `sw8` 头：traceId/spanId 优先取 `RuntimeSpy` 当前上下文（反射），取不到则由 trace 门户 `TraceFlow` 生成（traceId 32 位 hex、spanId 16 位 hex） |
 | `SkyWalkingPropagator.extract(String)` | 解析 `sw8` 头为 `Sw8Context(traceId, spanId)`；格式非法/为空返回 `null` |
 | `SkyWalkingPropagator.extractAndRestore(String)` | `extract` 成功后反射调用 `RuntimeSpy.restore(...)` 恢复当前线程追踪栈；成功 `true`，任何异常 `false` |
 | `SkyWalkingPropagator.inject(Map) / extract(Map)` | 面向 header 集合的封装：注入 `sw8` 键 / 大小写不敏感地查找 `sw8` 并恢复 |
@@ -237,7 +237,7 @@ public class ProtocolDemo {
 - `src/main/resources` 下没有 `META-INF/extensions/` 注册文件（`resource-config.json` 放行该目录只是给上层模块用的通配规则）；
 - 源码中没有任何 `@Spi` / `@Extension` 注解，也没有可供实现的扩展接口——本模块是**被消费的契约/值对象库**，不是扩展点提供方。
 
-一个**可选协作点**（非 SPI）：`SkyWalkingPropagator` 通过反射软依赖 `com.chua.runtime.spy.RuntimeSpy`（`getCurrentTraceId` / `getCurrentSpanId` / `restore`，均为反射调用）。spy 模块不在 classpath 时自动降级：`inject()` 使用随机 traceId/spanId，`extractAndRestore(...)` 返回 `false`，不会抛异常。
+一个**可选协作点**（非 SPI）：`SkyWalkingPropagator` 通过反射软依赖 `com.chua.runtime.spy.RuntimeSpy`（`getCurrentTraceId` / `getCurrentSpanId` / `restore`，均为反射调用）。spy 模块不在 classpath 时自动降级：`inject()` 使用 trace 门户 `TraceFlow` 的 traceId/spanId，`extractAndRestore(...)` 返回 `false`，不会抛异常。
 
 另注：`reflect-config.json` 中登记的 `com.chua.runtime.protocol.W3CTraceContext` 与 `com.chua.runtime.protocol.ProtocolHandler` 在当前源码中已无对应文件（历史残留条目，源码未提供这两个类型）。
 

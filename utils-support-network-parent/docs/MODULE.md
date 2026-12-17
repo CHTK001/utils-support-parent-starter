@@ -50,6 +50,10 @@
 | 聚合子模块 utils-support-webview-starter | 支持 | 构建清单 modules/workspaces：utils-support-webview-starter |
 | 聚合子模块 utils-support-webview-jcef-starter | 支持 | 构建清单 modules/workspaces：utils-support-webview-jcef-starter |
 | 聚合子模块 utils-support-modbus-starter | 支持 | 构建清单 modules/workspaces：utils-support-modbus-starter |
+| 聚合子模块 utils-support-s7-starter | 支持 | 构建清单 modules/workspaces：utils-support-s7-starter |
+| 聚合子模块 utils-support-bacnet-starter | 支持 | 构建清单 modules/workspaces：utils-support-bacnet-starter |
+| 聚合子模块 utils-support-opcua-starter | 支持 | 构建清单 modules/workspaces：utils-support-opcua-starter |
+| 聚合子模块 utils-support-dnp3-starter | 支持 | 构建清单 modules/workspaces：utils-support-dnp3-starter |
 
 ## 3. SPI 支持矩阵
 

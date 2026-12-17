@@ -18,6 +18,9 @@
 | 异常标记 | 支持 | 异常路径记录 `error=true` 后原样抛出；测试 `failedSpanIsMarkedAndContextRestored` |
 | 按 traceId 看链路 | 支持 | `spans(traceId)` 按开始时刻升序、同起点按结束降序（父在子前）；测试断言顺序与 `parentSpanId` |
 | 按时间看最近记录 / 最近链路 | 支持 | `recent(limit)` / `traceIds(limit)`，降序 + limit 生效（`limit<1` 视为 1） |
+| 检索（traceId/来源/名称/异常/耗时/时间窗） | 支持 | `search(TraceQueryFilter)` 默认实现基于 `recent` 过滤；测试 `searchFiltersByTraceServiceNameAndError` |
+| 服务链路图谱（本地来源→目标） | 支持 | `topology(limit)` → `TraceEdge`；测试断言 3 次调用/1 次异常/错误率与排序 |
+| 埋点元数据（pid/线程/类名/方法名/下游目标） | 支持 | `TraceQueries.decorate` + `TraceSpan.className()/methodName()/pid()/thread()/peer()`；测试 `recordedSpansCarryClassMethodPidThreadAndPeer` |
 | 有界缓冲（默认 1 万条 / 单链路 2000 节点） | 支持 | `MemoryTraceQuery` 淘汰策略 |
 | 持久化 / 跨进程查询 | 不支持 | 设计排除：默认实现只在进程内；需要时注册自定义 `TraceQuery` |
 | 采样与聚合（按链路汇总耗时/错误率） | 未实测 | `TraceSpan` 已带起止与 error，聚合查询未提供 |
@@ -31,6 +34,7 @@
 ## 4. 任务：已完成
 
 - ~~新增查询模块：`TraceQuery` SPI + 内存实现 + `TraceQueries` 门面（埋点/链路查看/最近记录/清空）~~（2026-12-17，证据：`TraceQueryPortalTest` 5 run / 0 fail / 0 error / 0 skipped；`mvn -o test -f utils-support-trace-query-starter` BUILD SUCCESS）
+- ~~服务链路图谱 + 检索 + 埋点元数据（`TraceEdge`、`topology(limit)`、`TraceQueryFilter`/`search`、自动记录 pid/线程/类名/方法名/peer）~~（2026-12-17，证据：`TraceQueryPortalTest` 9 run / 0 fail / 0 error / 0 skipped，`@Test` 9 = Tests run 9）
 - ~~注册到 `utils-support-trace-parent` 与 utils 根 `dependencyManagement`~~（2026-12-17，证据：`mvn -o -q install -f utils-support-trace-parent` EXIT=0，7 个模块全绿）
 
 ## 5. 任务：进行中

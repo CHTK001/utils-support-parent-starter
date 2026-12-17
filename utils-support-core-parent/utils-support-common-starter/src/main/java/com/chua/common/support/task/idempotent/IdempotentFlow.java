@@ -1,6 +1,8 @@
 package com.chua.common.support.task.idempotent;
 
 import com.chua.common.support.spi.ServiceProvider;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
 import java.util.Map;
@@ -268,6 +270,43 @@ public final class IdempotentFlow {
             action.run();
             return null;
         });
+    }
+
+    /**
+     * 异步执行（默认选项）。
+     *
+     * <p>动作在创建句柄时立即开始，结果被缓存；{@link IdempotentTask} 的多个回调与
+     * {@link IdempotentTask#mono()} 多次订阅都只对应一次执行。</p>
+     *
+     * @param key    业务幂等键
+     * @param action 待执行动作
+     * @param <T>    返回值类型
+     * @return 异步任务句柄
+     */
+    public <T> IdempotentTask<T> executeAsync(String key, IdempotentAction<T> action) {
+        return executeAsync(key, IdempotentOptions.defaults(), action);
+    }
+
+    /**
+     * 异步执行（带选项）。
+     *
+     * <p>阻塞动作在 Reactor 的 {@code boundedElastic} 调度上执行，不占用调用线程；
+     * 语义与 {@link #executeResult(String, IdempotentOptions, Supplier)} 完全一致（含事后超时判定、
+     * 失败重试与重复返回）。未收口的 {@link Error}（{@code captureErrors=false}）以错误信号结束，
+     * 由 {@link IdempotentTask#onError(Consumer)} 接收。</p>
+     *
+     * @param key     业务幂等键
+     * @param options 执行选项，null 走默认选项
+     * @param action  待执行动作
+     * @param <T>     返回值类型
+     * @return 异步任务句柄
+     */
+    public <T> IdempotentTask<T> executeAsync(String key, IdempotentOptions options, IdempotentAction<T> action) {
+        IdempotentOptions opts = options == null ? IdempotentOptions.defaults() : options;
+        Mono<IdempotentResult<T>> source = Mono
+                .fromCallable(() -> executeResult(key, opts, action::execute))
+                .subscribeOn(Schedulers.boundedElastic());
+        return new IdempotentTask<>(source);
     }
 
     /**

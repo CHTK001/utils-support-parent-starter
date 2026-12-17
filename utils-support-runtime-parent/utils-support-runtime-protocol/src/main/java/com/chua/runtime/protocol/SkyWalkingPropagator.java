@@ -5,8 +5,9 @@ import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.utils.StringUtils;
 
 import java.util.Map;
-import java.util.UUID;
 import com.chua.common.support.utils.CollectionUtils;
+import com.chua.common.support.trace.TraceContext;
+import com.chua.common.support.trace.TraceFlow;
 
 /**
  * SkyWalking 兼容传播器 — 生成/解析 {@code sw8} 链路头。
@@ -86,36 +87,38 @@ public final class SkyWalkingPropagator {
     }
 
     /**
-     * 生成本进程 spanId（16 位 hex，需与 traceId 同用，避免冲突）。
-     *
-     * @return 16 位 hex spanId
-     */
-    private static String generateSpanId() {
-        String hex = UUID.randomUUID().toString().replace("-", "");
-        return hex.substring(0, 16);
-    }
-
-    /**
-     * 生成当前 traceId/spanId 的 sw8 header（基于 RuntimeSpy 当前 traceId/spanId，失败则随机）。
+     * 生成当前 traceId/spanId 的 sw8 header（优先 RuntimeSpy 当前上下文，其次 trace 门户上下文）。
      *
      * @return sw8 header 值
      */
     public static String inject() {
         String traceId = readCurrentTraceId();
         String spanId = readCurrentSpanId();
-        String fullTraceId = StringUtils.isEmpty(traceId) ? generateTraceId() : traceId;
-        String fullSpanId = StringUtils.isEmpty(spanId) ? generateSpanId() : spanId;
-        String segmentId = "segment-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        TraceContext portalCtx = TraceFlow.current();
+        if (StringUtils.isEmpty(traceId) || StringUtils.isEmpty(spanId) || portalCtx == null) {
+            TraceContext fallback = portalCtx == null ? TraceFlow.start() : portalCtx;
+            if (StringUtils.isEmpty(traceId)) {
+                traceId = fallback.traceId();
+            }
+            if (StringUtils.isEmpty(spanId)) {
+                spanId = fallback.spanId();
+            }
+            if (portalCtx == null) {
+                portalCtx = fallback;
+            }
+        }
+        String segmentId = StringUtils.isEmpty(portalCtx.segmentId())
+                ? "segment-" + spanId : portalCtx.segmentId();
         return String.join("-",
                 "1",
-                base64(fullTraceId),
+                base64(traceId),
                 base64(serviceName),
                 base64(instanceName),
                 base64(endpointName),
                 base64(""),
                 base64(endpointName),
                 "1",
-                base64(segmentId + "|" + fullSpanId + "|1|" + serviceName));
+                base64(segmentId + "|" + spanId + "|1|" + serviceName));
     }
 
     /**
@@ -144,17 +147,6 @@ public final class SkyWalkingPropagator {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    /**
-     * 生成 traceId（32 位 hex，与 W3C traceparent 格式一致）。
-     *
-     * @return 32 位 hex traceId
-     */
-    private static String generateTraceId() {
-        String hex = UUID.randomUUID().toString().replace("-", "");
-        // UUID 是 32 位 hex，去横线后刚好 32 字符
-        return hex;
     }
 
     /**

@@ -45,6 +45,7 @@
 - ~~补齐 OpenTelemetry 来源的门户测试（旧 `OtelTraceContextProviderTest` 随实现删除），并把实现从反射改为直接调用 OTel API（provided）~~（2026-12-16，证据：`OtelTraceSourcePortalTest` 3/3 真实 API 注入）
 - ~~跨平台验收：`TraceProbe`（27 断言）本机 Windows + 192.168.200.200 Docker（Temurin 25 / Ubuntu 26.04 / x86_64）各 27/27 PASS~~（2026-12-16，证据：`temp/trace-probe/linux-out.txt`、`linux-env.txt`；容器与镜像验后已删）
 - ~~消费方接入：`spring-support-logger-arthas-starter` 接入本门户——`traceId` 改由 `TraceFlow` 生成/派生、父链路读 `TraceFlow.current()`（缺失回落 MDC）、诊断期间把标识写进 `arthas.traceId/arthas.spanId` 供 `ArthasTraceSource` 读取~~（2026-12-17，证据：该模块 pom 增加 `utils-support-trace-starter` + `utils-support-trace-arthas-starter`；`mvn -o -q -pl spring-support-logger-arthas-starter compile` EXIT=0；`LoggerArthasBridgeTest` 5 run / 0 fail / 0 error / 0 skipped；在消费方运行时 classpath 上跑 `temp/trace-portal-wiring/TracePortalWiringProbe`：`fromSource("arthas")` 命中 `ArthasTraceSource`、`TraceFlow.start()` 产出 32 位 hex、自带 `newTraceId()` 已不存在；`available()=false` 属正确读数——本机未 attach 时 Arthas 核心类不在 classpath）
+- ~~消费方接入（运行时侧）：`utils-support-runtime-protocol` 的 `SkyWalkingPropagator` 接入本门户——`traceId/spanId/segmentId` 改取 `TraceFlow` 上下文，删除自带 UUID 生成器~~（2026-12-17，证据：该模块 pom 增加 `utils-support-trace-starter`；`mvn -o -q -pl utils-support-runtime-parent/utils-support-runtime-protocol compile` 与 `mvn -o -q compile -f utils-support-runtime-parent/pom.xml` 均 EXIT=0；探针 `temp/trace-portal-wiring/RuntimeProtocolTraceProbe`：attach 后 sw8 往返 `TRACE_ID_MATCH=true`/`SPAN_ID_MATCH=true`，无上下文时仍产出 32/16 位 ID，`generateTraceId`/`generateSpanId` 已删除）
 
 ## 5. 任务：进行中
 

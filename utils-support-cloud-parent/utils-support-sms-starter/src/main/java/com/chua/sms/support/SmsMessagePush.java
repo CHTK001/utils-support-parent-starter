@@ -8,6 +8,7 @@ import com.chua.common.support.task.message.MessageEnvironment;
 import com.chua.common.support.task.message.MessagePush;
 import com.chua.common.support.task.message.MessageRequest;
 import com.chua.common.support.task.message.MessageResponse;
+import com.chua.common.support.task.message.MessageTemplateRenderer;
 import com.chua.common.support.task.message.TemplateInfo;
 import com.chua.common.support.utils.StringUtils;
 import org.dromara.sms4j.api.SmsBlend;
@@ -182,17 +183,30 @@ public class SmsMessagePush implements MessagePush {
             throw new IllegalArgumentException("接收人不能为空");
         }
         long start = System.currentTimeMillis();
-        String templateId = StringUtils.isBlank(request.getTemplateId())
-                ? environment.get(PREFIX + "templateCode")
-                : request.getTemplateId();
+        Map<String, String> params = templateParams(request);
+        String phone = request.getTo().trim();
+        String requestTemplateId = StringUtils.trimToNull(request.getTemplateId());
+        String mode = request.getExtra() == null ? null : String.valueOf(request.getExtra().get("sms.mode"));
+        boolean contentMode = "content".equalsIgnoreCase(mode)
+                || (!"template".equalsIgnoreCase(mode) && requestTemplateId == null
+                && StringUtils.isNotBlank(request.getContent()));
 
         SmsResponse response;
-        if (StringUtils.isNotBlank(templateId)) {
-            response = blend().sendMessage(request.getTo().trim(), templateId, templateParams(request));
-        } else if (StringUtils.isNotBlank(request.getContent())) {
-            response = blend().sendMessage(request.getTo().trim(), request.getContent());
+        if (contentMode) {
+            // 自有内容：先做占位符替换（${var} / {{var}}），再按厂商自由文本/固定模板下发
+            String content = MessageTemplateRenderer.render(request.getContent(), params);
+            if (StringUtils.isBlank(content)) {
+                throw new IllegalArgumentException("短信内容为空：请提供 content 或 templateId");
+            }
+            response = blend().sendMessage(phone, content);
         } else {
-            throw new IllegalArgumentException("短信缺少模板：请提供 templateId 或配置 sms.templateCode");
+            String templateId = requestTemplateId == null
+                    ? StringUtils.trimToNull(environment.get(PREFIX + "templateCode"))
+                    : requestTemplateId;
+            if (StringUtils.isBlank(templateId)) {
+                throw new IllegalArgumentException("短信缺少模板：请提供 templateId（模板ID）或 content（自有内容）");
+            }
+            response = blend().sendMessage(phone, templateId, renderParams(params));
         }
 
         long duration = System.currentTimeMillis() - start;

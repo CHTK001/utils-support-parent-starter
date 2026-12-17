@@ -192,6 +192,16 @@ public class FileEngine extends AbstractEngine {
     private String segmentKey;
 
     /**
+     * 每段最大字节数（≤0 表示只按 {@link #rowsPerSegment} 切段）。
+     */
+    private long segmentBytes;
+
+    /**
+     * 段加解密算法名（为空表示默认 {@code aes-gcm}；仅加密模式生效）。
+     */
+    private String segmentCipherName;
+
+    /**
      * 可选自增主键列名（为空表示不启用；仅分段模式生效，内存模式不发号）。
      * 启用后插入时该列为空则回填下一个水位并写回实体，重启从存量最大值续号。
      */
@@ -244,6 +254,37 @@ public class FileEngine extends AbstractEngine {
      */
     public FileEngine rowsPerSegment(int rows) {
         this.rowsPerSegment = rows > 0 ? rows : FileSegmentStore.DEFAULT_ROWS_PER_SEGMENT;
+        return this;
+    }
+
+    /**
+     * 每段最大字节数（与 {@link #rowsPerSegment(int)} 二者取先到者）。
+     *
+     * <p>行大小差异大时（长文本、宽表），单纯按行数切出的段可能有几十 MB，
+     * 单段读取与整段重写都会明显变慢；给出字节上限后，写入过程达到
+     * 「行数或字节」任一上限即换新段。≤0 表示只看行数（与历史行为一致）。</p>
+     *
+     * @param bytes 每段最大字节数，≤0 表示不限
+     * @return 当前引擎实例
+     */
+    public FileEngine segmentSize(long bytes) {
+        this.segmentBytes = Math.max(bytes, 0L);
+        return this;
+    }
+
+    /**
+     * 段加解密算法名（仅加密模式下生效，默认 {@code aes-gcm}）。
+     *
+     * <p>算法按 SPI 解析（{@code com.chua.common.support.lang.datasource.engine.cipher.SegmentCipher}），
+     * 外部模块（如 fory）可实现并注册自己的算法，再用本方法选用；算法名会写进
+     * {@code meta.properties}，重开时若未显式指定则沿用目录里记录的算法。
+     * 给了未注册的名字会直接抛错，不静默回落默认算法。</p>
+     *
+     * @param name 算法名；为空表示默认算法
+     * @return 当前引擎实例
+     */
+    public FileEngine segmentCipher(String name) {
+        this.segmentCipherName = name == null || name.isBlank() ? null : name.trim();
         return this;
     }
 
@@ -496,7 +537,7 @@ public class FileEngine extends AbstractEngine {
         try {
             FileSegmentStore store = FileSegmentStore.open(meta.file, meta.columns, rows,
                     rowsPerSegment, flushIntervalMs, syncOnWrite, segmentKey,
-                    autoIncrementColumn, rowConnector);
+                    autoIncrementColumn, rowConnector, segmentBytes, segmentCipherName);
             meta.store = store;
             if (meta.columns == null || meta.columns.isEmpty()) {
                 meta.columns = new ArrayList<>(store.columns());

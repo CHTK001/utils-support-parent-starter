@@ -36,11 +36,26 @@ import java.util.Set;
  * <p>IJPay 支付宝为静态 API + ThreadLocal 配置：每次调用先把通道配置放进
  * {@link AliPayApiConfigKit}，结束移除。沙箱位决定网关，{@code serverUrl}
  * 非空时优先用该地址；签名默认 RSA2。</p>
+ *
+ * <p><b>沙箱网关必须用 {@code openapi-sandbox.dl.alipaydev.com}</b>：旧域名
+ * {@code openapi.alipaydev.com} 的证书已于 2026-06-05 过期（2026-12-17 复验仍过期，
+ * 任何校验证书的客户端都会 `PKIX path validation failed`），而新域证书有效期到 2027-05-23，
+ * 实测返回真实网关报文（{@code isv.invalid-app-id} 说明链路已通）。</p>
  */
 @Spi({"ali", "alipay"})
 public class AlipayPaymentChannel implements PaymentChannel {
 
     private static final Set<String> SUB_TYPES = Set.of("WEB", "WAP", "APP", "FACE_TO_FACE", "SANDBOX");
+
+    /**
+     * 沙箱网关：Alipay 已把沙箱迁到该域名，旧域名证书过期（详见类注释）。
+     */
+    private static final String SANDBOX_GATEWAY = "https://openapi-sandbox.dl.alipaydev.com/gateway.do";
+
+    /**
+     * 生产网关。
+     */
+    private static final String PRODUCTION_GATEWAY = "https://openapi.alipay.com/gateway.do";
 
     @Override
     public boolean supports(String channelType, String channelSubType) {
@@ -217,8 +232,8 @@ public class AlipayPaymentChannel implements PaymentChannel {
         String serviceUrl = serverUrl != null && !serverUrl.isBlank()
                 ? serverUrl
                 : channel.sandbox()
-                    ? "https://openapi.alipaydev.com/gateway.do"
-                    : "https://openapi.alipay.com/gateway.do";
+                    ? SANDBOX_GATEWAY
+                    : PRODUCTION_GATEWAY;
         AliPayApiConfig config = AliPayApiConfig.builder()
                 .setAppId(requireText(channel.appId(), "支付宝应用ID不能为空"))
                 .setPrivateKey(requireText(channel.privateKey(), "支付宝应用私钥不能为空"))
