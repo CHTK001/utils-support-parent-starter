@@ -1,5 +1,6 @@
 package com.chua.common.support.network.server.impl;
 
+import com.chua.common.support.lang.cmd.OsFamily;
 import com.chua.common.support.network.ProtocolType;
 import com.chua.common.support.network.ssl.SslUtils;
 import com.chua.common.support.network.server.AbstractServer;
@@ -71,14 +72,9 @@ public class JdkHttpServer extends AbstractServer {
         // 万级长连接下连接数会被钳制在 200。该值仅在 ServerConfig 类加载时读取一次、
         // 无公开 API，只能在创建 HttpServer 前注入系统属性；宿主已显式配置时不覆盖。
         tuneMaxIdleConnections();
-        // 不要给 JDK HttpServer 注入 sun.net.httpserver.nodelay（历史实现曾默认置 true，2026-12-17 复核撤回）：
-        // 该属性只影响"对端开着 Nagle 且把 K 条请求分成 K 次写"的管线化客户端（服务端延迟 ACK 才是
-        // 卡对方 40 ms 的那一环）。对端已 setTcpNoDelay(true) 且整批一次写时毫无收益：
-        // depth=1 六样本 ABBA 服务端 CPU 96.77 vs 96.53 µs/请求（−0.3%，噪声内）；
-        // depth=4 同一份类只切属性，false 39,266 QPS / 105.2 µs vs true 27,504 / 117.1 µs，
-        // p99 22.6 ms vs 55.2 ms（Nagle 把头体两次小写合并成一段，反而少一半包）。
-        // 结论：该实现的 d2/d4 塌陷来自 com.sun.net.httpserver 对同一连接串行处理 exchange，
-        // 与 Nagle 无关；容量只按 depth=1 报，保持 JDK 默认（Nagle 开）。
+        // JDK HttpServer 的 TCP_NODELAY 只能靠系统属性控制（sun.net.httpserver.nodelay）。
+        // 该属性在 ServerConfig 类加载时只读一次、没有公开 API，只能在这里按平台与 setting 注入。
+        tuneTcpNoDelay(setting);
         try {
             InetSocketAddress addr = new InetSocketAddress(setting.getHost(), setting.getPort());
             ServerSetting.SslConfig ssl = setting.getSsl();
@@ -115,6 +111,38 @@ public class JdkHttpServer extends AbstractServer {
         if (System.getProperty(key) == null) {
             System.setProperty(key, "65536");
         }
+    }
+
+    /**
+     * 按平台与 {@link ServerSetting#isTcpNoDelay()} 决定是否注入 {@code sun.net.httpserver.nodelay}。
+     *
+     * <p>该属性只在 {@code ServerConfig} 类加载时读一次、没有公开 API，只能在创建 HttpServer 前注入。
+     * 两个平台的实测结论相反，所以必须分开处理：</p>
+     *
+     * <ul>
+     *   <li><b>Linux</b>：不开 NODELAY 时管线化塌陷——depth=4 只有 7,534 / 7,671 RPS、batch p50 41 ms
+     *       （延迟 ACK 的典型值），开后 70,284 / 74,492 RPS、p50 3.4~3.7 ms（2026-12-17 Linux 容器
+     *       64 连接 depth=4 命令行反证，见能力矩阵 §4）。这里注入以对齐 {@code setting.isTcpNoDelay()}。</li>
+     *   <li><b>Windows</b>：同一份类只切属性，depth=4 关闭时 39,266 RPS / 105.2 µs / p99 22.6 ms，
+     *       打开后 27,504 / 117.1 µs / p99 55.2 ms——Nagle 把头体两次小写合并成一段，反而少一半包；
+     *       depth=1 六样本 96.77 vs 96.53 µs/请求（噪声内）。因此 Windows 保持 JDK 默认（不注入）。</li>
+     * </ul>
+     *
+     * <p>宿主显式设置该系统属性时一律尊重宿主配置。注意它<b>不修</b> depth≥2 的结构性损失：
+     * {@code com.sun.net.httpserver} 对同一连接串行处理 exchange（{@code PipeliningSerialProbe}：
+     * 管线内第二条请求的处理器直到第一条结束才被执行），该实现的容量只按 depth=1 报。</p>
+     *
+     * @param setting 服务端设置，提供 {@code tcpNoDelay} 语义
+     */
+    private static void tuneTcpNoDelay(ServerSetting setting) {
+        final String key = "sun.net.httpserver.nodelay";
+        if (System.getProperty(key) != null) {
+            return;
+        }
+        if (OsFamily.current().isWindows()) {
+            return;
+        }
+        System.setProperty(key, Boolean.toString(setting.isTcpNoDelay()));
     }
 
     /**
