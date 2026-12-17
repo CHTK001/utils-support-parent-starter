@@ -4,6 +4,7 @@ import com.chua.common.support.network.download.extractor.Extractor;
 import com.chua.common.support.network.download.extractor.ExtractorFactory;
 import net.lingala.zip4j.model.ZipParameters;
 import net.lingala.zip4j.model.enums.AesKeyStrength;
+import net.lingala.zip4j.model.enums.CompressionMethod;
 import net.lingala.zip4j.model.enums.EncryptionMethod;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -140,6 +141,32 @@ class Zip4jExtractorTest {
         assertTrue(ExtractorFactory.getExtractor("unicode.zip").extract(zip.toFile(), out));
         assertEquals("中文内容", Files.readString(out.toPath().resolve("文档").resolve("说明.txt")));
     }
+
+    @Test
+    void splitArchiveExtractsByContent(@TempDir Path dir) throws Exception {
+        byte[] payload = new byte[200_000];
+        for (int i = 0; i < payload.length; i++) {
+            payload[i] = (byte) (i % 251);
+        }
+        Path source = dir.resolve("big.bin");
+        Files.write(source, payload);
+
+        Path split = dir.resolve("split.zip");
+        ZipParameters parameters = new ZipParameters();
+        parameters.setCompressionMethod(CompressionMethod.STORE);
+        try (net.lingala.zip4j.ZipFile zipFile = new net.lingala.zip4j.ZipFile(split.toFile())) {
+            zipFile.createSplitZipFile(java.util.Collections.singletonList(source.toFile()),
+                    parameters, true, 65536L);
+        }
+        assertTrue(Files.exists(dir.resolve("split.z01")), "分卷包必须产生 .z01 分片");
+
+        File out = dir.resolve("out-split").toFile();
+        assertTrue(ExtractorFactory.getExtractor("split.zip").extract(split.toFile(), out),
+                "分卷 ZIP（.z01 + .zip）必须能解压");
+        byte[] got = Files.readAllBytes(out.toPath().resolve("big.bin"));
+        assertTrue(java.util.Arrays.equals(payload, got), "分卷解压内容必须逐字节一致（长度 " + got.length + "）");
+    }
+}
 
     @Test
     void aesEncryptedZipExtractsWithPassword(@TempDir Path dir) throws Exception {

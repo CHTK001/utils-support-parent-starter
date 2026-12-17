@@ -112,9 +112,6 @@ public class NioHttpServer extends AbstractServer {
     /**
      * 执行器
      */
-    /** 流式诊断开关（`-Dstream.debug=true`，仅排查用） */
-    private static final boolean DEBUG_STREAM = Boolean.getBoolean("stream.debug");
-
     private ExecutorService executor;    /**
      * Acceptor池
      */
@@ -875,13 +872,7 @@ public class NioHttpServer extends AbstractServer {
         }
         if (st.request.isBodyBackpressured()) {
             // 通道仍满：保持暂停，等消费方再次触发 onSpaceAvailable
-            if (DEBUG_STREAM) {
-                System.err.println("[nio] pump keeps paused remain=" + st.request.remainingFixedBody());
-            }
             return;
-        }
-        if (DEBUG_STREAM) {
-            System.err.println("[nio] pump resume remain=" + st.request.remainingFixedBody() + " r=" + r);
         }
         resumeReadForBody(key, st);
     }
@@ -945,13 +936,7 @@ public class NioHttpServer extends AbstractServer {
         int r = st.request.feedInPlace(buf);
         if (r == -2) {
             r = st.request.feed(buf);
-        }
-        if (DEBUG_STREAM) {
-            System.err.println("[nio] feed r=" + r + " streamed=" + st.request.isBodyStreamed()
-                    + " consumed=" + st.request.isBodyConsumed() + " inWorker=" + st.inWorker
-                    + " remain=" + st.request.remainingFixedBody());
-        }
-        // 修复连接停滞:读缓冲一次 read 可能吞下整个请求(读缓冲 ≥ 请求头+体总长时),
+        }        // 修复连接停滞:读缓冲一次 read 可能吞下整个请求(读缓冲 ≥ 请求头+体总长时),
         // feed 只消费行缓冲容量,剩余 body 字节仍滞留在读缓冲;若就此返回等待内核可读事件,
         // 而对端已在等响应、内核无新数据,该连接将永久停滞(实测 256KB 读缓冲 + 64KB 请求吞吐归零)。
         // 与 replayNextRequest 同口径:解析器还要数据(r==0)且读缓冲有残留时,继续从用户态缓冲消费。

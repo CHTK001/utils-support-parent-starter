@@ -236,4 +236,75 @@ class ExtractorTest {
                 "中文目标目录必须可创建并解压");
         assertEquals("中文内容", Files.readString(out.toPath().resolve("文档").resolve("说明.txt")));
     }
+
+    @Test
+    void factoryCleansPartialDirOnFailure(@TempDir Path dir) throws Exception {
+        Path bad = dir.resolve("bad2.zip");
+        Files.writeString(bad, "not-a-zip");
+        File extractionDir = dir.resolve("factory-bad").toFile();
+        assertNull(ExtractorFactory.extract(bad.toFile(), extractionDir, true, "bad2.zip"),
+                "工厂在解压失败时必须返回 null");
+        assertFalse(Files.exists(extractionDir.toPath().resolve("bad2")),
+                "失败后必须清理按 baseName 建出的半解压目录");
+    }
+
+    @Test
+    void tarAndTarGzExtractByContent(@TempDir Path dir) throws Exception {
+        Path tar = dir.resolve("data.tar");
+        writeTar(tar, "tar-content".getBytes(StandardCharsets.UTF_8));
+
+        File outTar = dir.resolve("out-tar").toFile();
+        assertTrue(ExtractorFactory.getExtractor("data.tar").extract(tar.toFile(), outTar),
+                "tar 必须能解压");
+        assertEquals("tar-content", Files.readString(outTar.toPath().resolve("payload.txt")));
+
+        Path tgz = dir.resolve("data.tar.gz");
+        try (GZIPOutputStream g = new GZIPOutputStream(Files.newOutputStream(tgz))) {
+            g.write(Files.readAllBytes(tar));
+        }
+        File outTgz = dir.resolve("out-tgz").toFile();
+        assertTrue(ExtractorFactory.getExtractor("data.tar.gz").extract(tgz.toFile(), outTgz),
+                "tar.gz 必须能解压");
+        assertEquals("tar-content", Files.readString(outTgz.toPath().resolve("payload.txt")),
+                "tar 与 tar.gz 两条链路内容必须一致");
+    }
+
+    /**
+     * 手写最小 ustar 包（单条目 + 两个结束空块），避免为一条测试引入 tar 库。
+     */
+    private static void writeTar(Path target, byte[] payload) throws Exception {
+        byte[] header = new byte[512];
+        put(header, 0, "payload.txt");
+        put(header, 100, "0000644");
+        put(header, 108, "0000000");
+        put(header, 116, "0000000");
+        put(header, 124, String.format("%011o", payload.length));
+        put(header, 136, "00000000000");
+        for (int i = 148; i < 156; i++) {
+            header[i] = ' ';
+        }
+        put(header, 156, "0");
+        put(header, 257, "ustar");
+        put(header, 263, "00");
+        long sum = 0;
+        for (byte b : header) {
+            sum += (b & 0xFF);
+        }
+        put(header, 148, String.format("%06o", sum));
+        header[154] = 0;
+        header[155] = ' ';
+
+        try (java.io.OutputStream out = Files.newOutputStream(target)) {
+            out.write(header);
+            out.write(payload);
+            out.write(new byte[(512 - payload.length % 512) % 512]);
+            out.write(new byte[512]);
+            out.write(new byte[512]);
+        }
+    }
+
+    private static void put(byte[] buffer, int offset, String value) {
+        byte[] bytes = value.getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(bytes, 0, buffer, offset, bytes.length);
+    }
 }
