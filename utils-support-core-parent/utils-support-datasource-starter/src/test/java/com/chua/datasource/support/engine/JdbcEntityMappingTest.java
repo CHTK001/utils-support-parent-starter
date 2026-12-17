@@ -16,6 +16,7 @@ import javax.sql.DataSource;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -134,8 +135,28 @@ class JdbcEntityMappingTest {
             public EngineDataSource<DataSource> setDialect(Dialect d) {
                 return this;
             }
+
+            @Override
+            public String url() {
+                return url;
+            }
+
+            @Override
+            public String username() {
+                return "sa";
+            }
+
+            @Override
+            public String password() {
+                return "";
+            }
         };
-        engine = new JdbcEngine();
+        engine = new JdbcEngine() {
+            @Override
+            protected <T> List<T> executeNewQuery(String where, Object[] params, Class<T> clazz, int limit, int offset) {
+                return List.of();
+            }
+        };
         engine.addDataSource("default", dataSource);
         engine.setDefaultDataSourceName("default");
         engine.executeSql(DDL);
@@ -209,7 +230,7 @@ class JdbcEntityMappingTest {
         var row = engine.entityRow(station);
         assertNotNull(row.get("station_id"), "INSERT 列名必须是注解列 station_id，不是字段名 id");
         assertNotNull(row.get("city_label"), "INSERT 列名必须是注解列 city_label，不是字段名 city");
-        assertEquals(false, row.containsKey("memo"), "exist=false 的字段不得进列集合");
-        assertEquals(false, row.containsKey("internal"), "@ColumnIgnore 的字段不得进列集合");
+        assertFalse(row.containsKey("memo"), "exist=false 的字段不得进列集合");
+        assertFalse(row.containsKey("internal"), "@ColumnIgnore 的字段不得进列集合");
     }
 }

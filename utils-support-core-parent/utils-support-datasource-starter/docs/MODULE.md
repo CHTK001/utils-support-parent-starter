@@ -38,7 +38,7 @@
 | CDC 位点闭环与 TRUNCATE（五处缺陷） | 支持 | 2026-12-16 `CDC_RESUME_PASS`（MariaDB 与 PG 各一次：停采期间写入的事件补发、恢复后事件到达）与 `CDC_TRUNCATE_PASS`（collector 层）。修掉五处：① 偏移键必须是 `[连接器名, 分区]` 复合键（只写裸分区键恒 `hit=0`→从当前位置起流，停采事件全丢）；② MySQL `file/pos` 值必须是字符串；③ PG `lsn` 必须是数字（`Loader` 用 `(Number)` 强转，字符串 `ClassCastException`）；④ MySQL schema history 必须按 `topic.prefix` 持久化（临时文件时带位点重启报 `The db history topic is missing`）；⑤ `t→TRUNCATE` op 映射（需 `skipped.operations=none`，默认 `t` 跳过、空串配置无效） |
 | CSV 分段分批导入（全量同步「文件导入」通道底层） | 支持 | `JdbcCsvSpooler`（每 `rowsPerFile` 行落一段、立即 `JdbcCsvLoader` 导入、成功删段、失败留段可 `importPending()` 补导）+ `JdbcCsvLoaders`（按 URL 遍历 SPI、由实现自声明 `supports`，上层不写方言分支）；`JdbcCsvSpoolerTest` 4/4（真实 H2：2500 行分 3 段、跨段顺序、NULL/空串/逗号引号换行往返、新实例补导遗留段、同实例 `close()` 后补导不漏段） |
 
-| 实体↔列映射（注解驱动，JDBC/HTTP 共用） | 支持 | `EntityFieldMapper` 是唯一映射入口：`@TableName`（utils 或 MyBatis-Plus）定表名，`@TableField("col")`/`@TableId("col")` 定列名，`@TableField(exist=false)`/utils `@ColumnIgnore` 排除字段；注解优先、名称匹配兜底 |
+| 实体↔列映射（注解驱动，JDBC/HTTP 共用） | 支持 | `EntityFieldMapper` 是唯一映射入口：`@TableName`（utils 或 MyBatis-Plus）定表名，`@TableField("col")`/`@TableId("col")` 定列名，`@TableField(exist=false)`/utils `@ColumnIgnore` 排除字段；注解优先、名称匹配兜底。JDBC 侧 `JdbcEntityMappingTest` 5/5（H2 真实通道），HTTP 侧 `HttpEntityMappingTest` 5/5 |
 
 ## 3. SPI 支持矩阵
 
@@ -63,6 +63,7 @@
 ## 4. 任务：已完成
 
 - ~~实体映射注解化（`@TableName` / `@TableField` / `@TableId` / `@ColumnIgnore`，JDBC 与 HTTP 共用一份规则）~~（2026-12-16，证据：`EntityFieldMapper` 公开并注解化、`AbstractEngine.resolveTableName/entityRow` 改为注解优先；`HttpEntityMappingTest` 5/5；datasource-starter 回归 `Tests run: 141, Failures: 0, Errors: 0, Skipped: 6`（skip 为既有真实库探针），BUILD SUCCESS）
+- ~~JDBC 侧注解映射补齐同构测试 + 重复实现收口~~（2026-12-17，证据：`JdbcEntityMappingTest` 5/5（H2 真实 JDBC 通道：注解表名、`@TableField` 列名、忽略字段、`entityRow` 列集合）；`JdbcSqlExecutor`/`FileEngine` 的私有 `setFieldValue` 改为委托 `EntityFieldMapper`；datasource-starter 全量 `Tests run: 147, Failures: 0, Errors: 0, Skipped: 6`，BUILD SUCCESS）
 
 - ~~Engine 分表/分库/多数据源验收~~（2026-12-14，证据：`EngineShardAndMultiDataSourceTest` 7/7 本机 H2 全过；修复负数片号 `num_event_-1` 非法物理名与未实现引擎注册放行）
 - ~~Engine 真实数据库复验（200.200 Docker MariaDB 11）~~（2026-12-14，证据：`EngineRealDbProbeTest` 2/2 双容器真实链路；并发探针 200 行分表写入 + 双库交叉读写无串库；全局/项目规则已改至 200.200 Docker）
@@ -131,6 +132,7 @@
 - 表名解析（2026-12-16）：`AbstractEngine.resolveTableName` 改为**注解优先**（MyBatis-Plus `@TableName` 优先，其次 utils `@TableName`，再回落驼峰转下划线）；`AbstractEngine.entityRow` 改用 `EntityFieldMapper.persistentFields/columnOf`，所以 INSERT 的列名也跟随注解。
 - MyBatis-Plus 是**可选依赖**：主代码只按 FQN 反射读取 `@TableName`/`@TableId`/`@TableField`，classpath 没有它们时整条注解规则自动跳过（纯名称匹配继续工作）。**反射读注解必须吞 `Throwable`**——`@TableField` 的 `jdbcType()` 指向 `org.apache.ibatis.type.JdbcType`，只带注解 jar、不带 mybatis 时会抛 `NoClassDefFoundError`，不能让它把整条查询打崩。
 - 测试口径：注解驱动映射的门户测试在 `utils-support-http-starter` 的 `HttpEntityMappingTest`（5/5，真实 HTTP 网关 + H2），http-starter 的测试作用域额外声明 `mybatis-plus-annotation` + `org.mybatis:mybatis`（只为让注解值可反射读取）。
+- JDBC 侧同构证据（2026-12-17）：`JdbcEntityMappingTest` 5/5，用真实 H2 + Hikari 走 `JdbcEngine` 的 `querySql(..., Class)` / `insert(Class, T)` / `entityRow`；datasource-starter 的测试作用域同样声明了 `mybatis-plus-annotation` + `org.mybatis:mybatis`（`@TableField.jdbcType()` 需要 `JdbcType` 才能反射读值）。写这类测试时注意 `JdbcEngine` 是抽象类（需匿名子类覆写 `executeNewQuery`）、`EngineDataSource` 还必须实现 `url()/username()/password()`，照抄 `EngineShardAndMultiDataSourceTest` 的匿名数据源即可。
 - 2026-12-16 重复实现收口：`JdbcSqlExecutor` 与 `FileEngine` 的私有 `setFieldValue` 已改为**委托 `EntityFieldMapper`**（删掉 JdbcSqlExecutor 自带的四层匹配、`findFieldLoose`、`toCamelCase`；FileEngine 不再走 `MethodCache.setValue`），`EntitySchemaDriver` 的表名解析改为直接委托 `AbstractEngine.resolveTableName`（删掉自带的 MyBatis-Plus `@TableName` 读取）。现在「列名→字段」「实体→列名」「表名」各只有一处实现；回归：datasource-starter `141 run / 0 fail / 6 skipped`、http-starter `61 run / 0 fail`。
 - 已知测试抖动：`FileEngineTest.concurrentAppendAndScanStaysConsistent` 在共享机高负载下会偶发（实测一轮 303→308 失败、单独跑与整包重跑均 28/28 通过），与映射改动无关（该用例只数行、不读实体）。
 
