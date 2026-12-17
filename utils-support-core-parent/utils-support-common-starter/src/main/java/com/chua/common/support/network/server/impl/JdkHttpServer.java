@@ -71,9 +71,14 @@ public class JdkHttpServer extends AbstractServer {
         // 万级长连接下连接数会被钳制在 200。该值仅在 ServerConfig 类加载时读取一次、
         // 无公开 API，只能在创建 HttpServer 前注入系统属性；宿主已显式配置时不覆盖。
         tuneMaxIdleConnections();
-        // JDK HttpServer 的 TCP_NODELAY 也只能靠系统属性控制（sun.net.httpserver.nodelay），
-        // 该属性在 ServerConfig 类加载时只读一次、没有公开 API，只能在这里按 setting 注入。
-        tuneTcpNoDelay(setting);
+        // 不要给 JDK HttpServer 注入 sun.net.httpserver.nodelay（历史实现曾默认置 true，2026-12-17 复核撤回）：
+        // 该属性只影响"对端开着 Nagle 且把 K 条请求分成 K 次写"的管线化客户端（服务端延迟 ACK 才是
+        // 卡对方 40 ms 的那一环）。对端已 setTcpNoDelay(true) 且整批一次写时毫无收益：
+        // depth=1 六样本 ABBA 服务端 CPU 96.77 vs 96.53 µs/请求（−0.3%，噪声内）；
+        // depth=4 同一份类只切属性，false 39,266 QPS / 105.2 µs vs true 27,504 / 117.1 µs，
+        // p99 22.6 ms vs 55.2 ms（Nagle 把头体两次小写合并成一段，反而少一半包）。
+        // 结论：该实现的 d2/d4 塌陷来自 com.sun.net.httpserver 对同一连接串行处理 exchange，
+        // 与 Nagle 无关；容量只按 depth=1 报，保持 JDK 默认（Nagle 开）。
         try {
             InetSocketAddress addr = new InetSocketAddress(setting.getHost(), setting.getPort());
             ServerSetting.SslConfig ssl = setting.getSsl();
@@ -109,28 +114,6 @@ public class JdkHttpServer extends AbstractServer {
         final String key = "sun.net.httpserver.maxIdleConnections";
         if (System.getProperty(key) == null) {
             System.setProperty(key, "65536");
-        }
-    }
-
-    /**
-     * 按 {@link ServerSetting#isTcpNoDelay()} 设置 JDK HttpServer 的 {@code TCP_NODELAY}。
-     *
-     * <p>{@code sun.net.httpserver.nodelay} 默认 false，即 accept 后的连接开着 Nagle。该属性
-     * 只在 {@code ServerConfig} 类加载时读取一次、没有公开 API，只能在创建 HttpServer 前注入，
-     * 所以这里把它对齐到 {@code setting.isTcpNoDelay()}（默认 true，与 NioHttpServer /
-     * AioHttpServer / JdkTcpServer 等实现的处理口径一致）。宿主显式设置该系统属性时尊重宿主配置。</p>
-     *
-     * <p>注意：<b>它不是管线化吞吐的开关</b>。实测 depth=1 三循环 ABBA（64 连接、1 KiB echo、
-     * 两进程）服务端 CPU 96.77 与 96.53 µs/请求（−0.3%，噪声内）；depth≥2 的塌陷来自
-     * {@code com.sun.net.httpserver} 对同一连接串行处理 exchange（后一条响应必须等前一条完成），
-     * 关掉 Nagle 并不能让它批量，两侧 batch p50 同为 5~8 ms。该实现的容量只按 depth=1 报。</p>
-     *
-     * @param setting 服务端设置，提供 {@code tcpNoDelay} 语义
-     */
-    private static void tuneTcpNoDelay(ServerSetting setting) {
-        final String key = "sun.net.httpserver.nodelay";
-        if (System.getProperty(key) == null) {
-            System.setProperty(key, Boolean.toString(setting.isTcpNoDelay()));
         }
     }
 
