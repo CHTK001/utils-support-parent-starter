@@ -85,6 +85,17 @@ public class VertxHttpServer extends AbstractServer {
      * 基准测试模式:跳过虚拟线程,直接在 事件 循环 执行
     */
     private final boolean benchmarkMode = "true".equals(System.getProperty("bench.fast"));
+
+    /**
+     * 内联分发：映射与过滤器链直接在事件循环线程内执行（与 NIO 的 `setting.isInlineDispatch()`
+     * 同一开关；也可用 `-Dplugin.vertx.http.inline=true` 单独打开）。
+     *
+     * <p>只适用于非阻塞 handler——阻塞 handler 会占住 event loop，因此默认关闭。
+     * 实测（3 核 Linux 容器、64 连接 depth=4 1 KiB）跳线程版 89K RPS / 39 µs，
+     * 内联版 **201K RPS / 14 µs**（2.3×、CPU −65%），raw Vert.x 直连上限 294K。</p>
+     */
+    private final boolean inlineDispatch;
+
     /**
      * 响应式
     */
@@ -96,6 +107,8 @@ public class VertxHttpServer extends AbstractServer {
      */
     public VertxHttpServer(ServerSetting setting) {
         super(setting);
+        this.inlineDispatch = setting.isInlineDispatch()
+                || Boolean.parseBoolean(System.getProperty("plugin.vertx.http.inline", "false"));
     }
 
     /**
@@ -388,7 +401,24 @@ public class VertxHttpServer extends AbstractServer {
             request.setAttribute(ServerAttribute.VERTX_ROUTING_CONTEXT, ctx);
             var response = new VertxServerResponse(ctx);
 
-            if (benchmarkMode) {
+            if (inlineDispatch) {
+                // 内联：映射与过滤器链直接在事件循环线程内完成（与 raw Vert.x 的 requestHandler 同模型）。
+                // 实测 raw 直连可达 294K，而跳线程版本只有 ~85K（见能力矩阵 §4），代价主要在
+                // 「跳出 event loop + 回到 event loop」两次调度。这里只适用于**非阻塞** handler；
+                // 阻塞 handler 会占住 event loop，故 `-Dplugin.vertx.http.inline=true` 默认不开启。
+                try {
+                    handleReactive(request, response).toCompletableFuture().join();
+                    if (!response.isCommitted()) {
+                        response.endVertx();
+                    }
+                } catch (Throwable failure) {
+                    log.warn("[vertx-http] inline handler execution failed: {}", failure.getMessage(), failure);
+                    if (!response.isCommitted()) {
+                        ((VertxServerResponse) response).setStatus(500);
+                        ((VertxServerResponse) response).endVertx();
+                    }
+                }
+            } else if (benchmarkMode) {
  // 极速路径:工人 线程池执行 过滤器 链,on完成 回调在 事件 循环 线程写响应
                 vertx.<Void>executeBlocking(() -> {
                     handleReactive(request, response).toCompletableFuture().join();

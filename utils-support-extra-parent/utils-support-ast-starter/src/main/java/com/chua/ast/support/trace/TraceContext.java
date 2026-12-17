@@ -1,6 +1,7 @@
 package com.chua.ast.support.trace;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.reflection.ReflectUtils;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -674,7 +675,7 @@ public final class TraceContext {
     private static void initMdcHandles() {
         try {
             // 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用（未依赖 utils-support-common-starter）
-            Class<?> c = Class.forName("org.slf4j.MDC");
+            Class<?> c = ReflectUtils.loadClass("org.slf4j.MDC");
             MethodHandles.Lookup l = MethodHandles.lookup();
             mdcPutHandle = l.unreflect(c.getMethod("put", String.class, String.class));
             mdcRemoveHandle = l.unreflect(c.getMethod("remove", String.class));
@@ -689,10 +690,10 @@ public final class TraceContext {
     private static Object getLogger() throws Throwable {
         if (logger == null && slf4jAvailable) {
             // 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用
-            Class<?> fc = Class.forName("org.slf4j.LoggerFactory");
+            Class<?> fc = ReflectUtils.loadClass("org.slf4j.LoggerFactory");
             MethodHandle fh = MethodHandles.lookup().findStatic(fc, "getLogger",
                     // 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用
-                    MethodType.methodType(Class.forName("org.slf4j.Logger"), Class.class));
+                    MethodType.methodType(ReflectUtils.loadClass("org.slf4j.Logger"), Class.class));
             logger = fh.invoke(TraceContext.class);
             loggerInfoHandle = MethodHandles.lookup().unreflect(
                     // 可选依赖 Logger 实例为运行时类型，需按名取 info 方法句柄
@@ -706,7 +707,7 @@ public final class TraceContext {
      */
     private static void initSlf4jHandle() {
         // 仅探测 SLF4J 是否在 classpath 上（可选依赖），本模块无 ReflectUtils 可用
-        try { Class.forName("org.slf4j.LoggerFactory"); }
+        try { ReflectUtils.loadClass("org.slf4j.LoggerFactory"); }
         catch (Exception e) {
             slf4jAvailable = false;
             // 软探测失败时必须记录日志，禁止空 catch

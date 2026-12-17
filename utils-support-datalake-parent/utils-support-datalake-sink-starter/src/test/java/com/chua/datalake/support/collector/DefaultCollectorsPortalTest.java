@@ -318,7 +318,9 @@ class DefaultCollectorsPortalTest {
         int read = 0;
         while (read < 24) {
             int n = in.read(header, read, 24 - read);
-            if (n < 0) throw new IllegalStateException("EIP 测试帧头不完整");
+            if (n < 0) {
+                throw new IllegalStateException("EIP 测试帧头不完整");
+            }
             read += n;
         }
         int length = (header[2] & 0xFF) | ((header[3] & 0xFF) << 8);
@@ -326,7 +328,9 @@ class DefaultCollectorsPortalTest {
         read = 0;
         while (read < length) {
             int n = in.read(body, read, length - read);
-            if (n < 0) throw new IllegalStateException("EIP 测试帧体不完整");
+            if (n < 0) {
+                throw new IllegalStateException("EIP 测试帧体不完整");
+            }
             read += n;
         }
         byte[] all = new byte[24 + length];

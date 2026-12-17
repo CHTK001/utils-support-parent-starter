@@ -197,7 +197,7 @@ public final class CryptoLauncher {
             KeyShard.wipe(master);
 
             Thread.currentThread().setContextClassLoader(appLoader);
-            Class<?> mainClass = Class.forName(originalMain, false, appLoader);
+            Class<?> mainClass = com.chua.common.support.reflection.ReflectUtils.loadClass(originalMain, false, appLoader);
             try {
                 mainClass.getMethod("main", String[].class).invoke(null, (Object) args);
             } catch (InvocationTargetException e) {

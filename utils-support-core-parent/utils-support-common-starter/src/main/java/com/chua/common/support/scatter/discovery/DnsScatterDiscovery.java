@@ -6,7 +6,6 @@ import com.chua.common.support.network.dns.DnsProvider;
 import com.chua.common.support.network.dns.DnsRecord;
 import com.chua.common.support.network.dns.DnsResolverProvider;
 import com.chua.common.support.network.dns.DnsServerProvider;
-import com.chua.common.support.network.dns.JndiDnsResolver;
 import com.chua.common.support.scatter.ScatterSetting;
 import com.chua.common.support.utils.StringUtils;
 import lombok.extern.slf4j.Slf4j;
@@ -72,6 +71,11 @@ public class DnsScatterDiscovery extends AbstractScatterDiscovery {
     private final AtomicBoolean publishWarned = new AtomicBoolean(false);
 
     /**
+     * 内嵌服务端是否由本发现实例按 SPI 名创建（决定 close 时是否要 stop）
+     */
+    private volatile boolean ownedDnsServer;
+
+    /**
      * 构造方法，创建 DNS 服务发现实例。
      *
      * @param setting scatter 配置（dnsZone 非空启用本模式）
@@ -119,6 +123,8 @@ public class DnsScatterDiscovery extends AbstractScatterDiscovery {
 
     @Override
     public synchronized void start() throws Exception {
+        // 发布通道先就绪：按名自建的内嵌服务端要先绑定端口，解析器才能指向它
+        ensurePublishers();
         ensureResolver();
         super.start();
         publishSelf();
@@ -133,9 +139,13 @@ public class DnsScatterDiscovery extends AbstractScatterDiscovery {
         if (dnsServer != null) {
             publishSelf();
         }
+        DnsResolverProvider current = resolver;
+        if (current == null) {
+            return;
+        }
         List<DnsRecord> srvRecords;
         try {
-            srvRecords = resolver.resolveSrv(srvName);
+            srvRecords = current.resolveSrv(srvName);
         } catch (Exception e) {
             log.debug("DNS 发现 SRV 解析失败: {} - {}", srvName, e.getMessage());
             return;
@@ -210,12 +220,16 @@ public class DnsScatterDiscovery extends AbstractScatterDiscovery {
         if (target.matches("^\\d{1,3}(\\.\\d{1,3}){3}$")) {
             return target;
         }
+        DnsResolverProvider current = resolver;
+        if (current == null) {
+            return target;
+        }
         try {
-            List<DnsRecord> aRecords = resolver.resolve(target, "A");
+            List<DnsRecord> aRecords = current.resolve(target, "A");
             if (CollectionUtils.isNotEmpty(aRecords)) {
                 return aRecords.get(0).getContent();
             }
-            List<DnsRecord> aaaaRecords = resolver.resolve(target, "AAAA");
+            List<DnsRecord> aaaaRecords = current.resolve(target, "AAAA");
             if (CollectionUtils.isNotEmpty(aaaaRecords)) {
                 return aaaaRecords.get(0).getContent();
             }
@@ -232,9 +246,13 @@ public class DnsScatterDiscovery extends AbstractScatterDiscovery {
      * @return 元数据表；无记录返回 null
      */
     private Map<String, String> resolveMetadata(String target) {
+        DnsResolverProvider current = resolver;
+        if (current == null) {
+            return null;
+        }
         List<DnsRecord> txtRecords;
         try {
-            txtRecords = resolver.resolve(target, "TXT");
+            txtRecords = current.resolve(target, "TXT");
         } catch (Exception e) {
             return null;
         }
@@ -331,30 +349,85 @@ public class DnsScatterDiscovery extends AbstractScatterDiscovery {
     }
 
     /**
-     * 确保解析器就绪：未注入时按 setting 经 SPI 创建，兜底 JNDI。
+     * 确保解析器就绪：未注入时按 setting 经 DNS 门户创建，缺实现回落门户默认实现。
      */
     private void ensureResolver() {
         if (resolver != null) {
             return;
         }
         String resolverName = StringUtils.isBlank(setting.getDnsResolverName())
-                ? "jndi" : setting.getDnsResolverName().trim();
-        DnsResolverProvider created = null;
-        try {
-            created = DnsResolverProvider.create(resolverName);
-        } catch (Exception e) {
-            log.debug("DNS 解析器 SPI 创建失败: {} - {}", resolverName, e.getMessage());
+                ? DnsResolverProvider.JNDI : setting.getDnsResolverName().trim();
+        DnsResolverProvider created = createResolver(resolverName);
+        if (created == null && !DnsResolverProvider.JNDI.equalsIgnoreCase(resolverName)) {
+            log.warn("DNS 解析器 SPI 未找到: {}，回退门户实现 {}", resolverName, DnsResolverProvider.JNDI);
+            created = createResolver(DnsResolverProvider.JNDI);
         }
         if (created == null) {
-            created = new JndiDnsResolver();
+            log.warn("DNS 解析器不可用（门户 {} 未注册），DNS 发现将跳过查询", resolverName);
+            return;
         }
         DnsConfig.DnsConfigBuilder builder = DnsConfig.builder()
                 .zoneName(zone)
                 .timeoutMs(Math.max(1_000L, setting.getTimeoutMillis()));
-        if (StringUtils.isNotBlank(setting.getDnsServerAddress())) {
-            builder.baseUrl(setting.getDnsServerAddress().trim());
+        String address = setting.getDnsServerAddress();
+        if (StringUtils.isBlank(address) && ownedDnsServer && dnsServer != null) {
+            // 按名自建的内嵌服务端：解析器默认指向它，否则读不到同一 zone
+            address = "127.0.0.1:" + dnsServer.getPort();
+        }
+        if (StringUtils.isNotBlank(address)) {
+            builder.baseUrl(address.trim());
         }
         resolver = created.config(builder.build());
+    }
+
+    /**
+     * 经 DNS 门户按名取解析器。
+     */
+    private DnsResolverProvider createResolver(String name) {
+        try {
+            return DnsResolverProvider.create(name);
+        } catch (Exception e) {
+            log.debug("DNS 解析器 SPI 创建失败: {} - {}", name, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 按 SPI 名准备发布通道：DNS 三种提供商（解析器 / 内嵌服务端 / 云记录管理器）全部经
+     * {@code com.chua.common.support.network.dns} 门户取用，已注入实例时以注入为准。
+     */
+    private synchronized void ensurePublishers() {
+        if (dnsServer == null && StringUtils.isNotBlank(setting.getDnsServerName())) {
+            String name = setting.getDnsServerName().trim();
+            try {
+                DnsServerProvider created = DnsServerProvider.create(name);
+                if (created == null) {
+                    log.warn("DNS 内嵌服务端 SPI 未找到: {}", name);
+                } else {
+                    created.port(setting.getDnsServerPort());
+                    created.start();
+                    dnsServer = created;
+                    ownedDnsServer = true;
+                    log.info("DNS 发现已按门户创建内嵌服务端: {} (port={})", name, created.getPort());
+                }
+            } catch (Exception e) {
+                log.warn("DNS 内嵌服务端创建/启动失败: {} - {}", name, e.getMessage());
+            }
+        }
+        if (dnsServer == null && dnsProvider == null && StringUtils.isNotBlank(setting.getDnsPublisherName())) {
+            String name = setting.getDnsPublisherName().trim();
+            try {
+                DnsProvider created = DnsProvider.create(name);
+                if (created == null) {
+                    log.warn("DNS 云记录管理器 SPI 未找到: {}", name);
+                } else {
+                    dnsProvider = created.config(DnsConfig.builder().zoneName(zone).build());
+                    log.info("DNS 发现已按门户创建云 DNS 发布通道: {}", name);
+                }
+            } catch (Exception e) {
+                log.warn("DNS 云记录管理器创建失败: {} - {}", name, e.getMessage());
+            }
+        }
     }
 
     /**
@@ -436,6 +509,18 @@ public class DnsScatterDiscovery extends AbstractScatterDiscovery {
     @Override
     public void close() {
         unpublishSelf();
-        super.close();
+        DnsServerProvider server = dnsServer;
+        try {
+            super.close();
+        } finally {
+            if (ownedDnsServer && server != null) {
+                try {
+                    server.stop();
+                } catch (Exception e) {
+                    log.debug("DNS 内嵌服务端停止失败: {}", e.getMessage());
+                }
+                ownedDnsServer = false;
+            }
+        }
     }
 }

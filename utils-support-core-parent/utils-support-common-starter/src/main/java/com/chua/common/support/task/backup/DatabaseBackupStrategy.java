@@ -743,7 +743,7 @@ public class DatabaseBackupStrategy implements BackupStrategy {
             return;
         }
         try {
-            Class.forName(driverClass);
+            com.chua.common.support.reflection.ReflectUtils.loadClass(driverClass);
         } catch (ClassNotFoundException e) {
             log.warn("[backup] 指定驱动类未找到（尝试由 jdbcUrl 自动发现）: {}", driverClass);
         }

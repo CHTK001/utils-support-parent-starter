@@ -1,0 +1,5 @@
+graphical=com.chua.captcha.verify.support.GraphicalVerification
+image=com.chua.captcha.verify.support.GraphicalVerification
+captcha=com.chua.captcha.verify.support.GraphicalVerification
+totp=com.chua.captcha.verify.support.TotpVerification
+authenticator=com.chua.captcha.verify.support.TotpVerification

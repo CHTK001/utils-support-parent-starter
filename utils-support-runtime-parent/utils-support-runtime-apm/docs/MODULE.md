@@ -23,6 +23,8 @@
 
 ## 4. 任务：已完成
 
+- ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：本模块 5 处改为 `ReflectUtils.loadClass(...)`（`ApmStorageClassLoader`×3 / `SqliteSession` / `StorageManager`），保留 `ClassNotFoundException` 语义；`mvn -o -q compile -Dmaven.test.skip=true` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
+
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~P3C 逐文件深度审查分类 APM 日志拼接命中~~（2026-12-14，证据：`ApmStorageClassLoader`/`StorageManager` 为 `lombok.extern.java.Log` 的 JUL 日志、`SqliteStorage` 注释明示用 `@Log` 而非 `@Slf4j`，字符串拼接属 JUL 口径非 slf4j 占位符误用，保持不改；见全仓 P3C 报告五次增量）
 - ~~依赖瘦身：sqlite-jdbc 无作用域→runtime~~（2026-12-15，证据：源码仅隔离加载器以 `Class.forName("org.sqlite.JDBC")` 运行时取驱动（SqliteSession/ApmStorageClassLoader），零 `org.sqlite` 直引；与 utils-support-runtime-agent 打包口径一致；先 install utils-support-runtime-protocol 4.0.0.51 补齐本地仓陈旧产物后 `mvn -o clean compile` BUILD SUCCESS，107 源文件）

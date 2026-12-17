@@ -91,7 +91,7 @@ public class PostgresqlCsvLoader implements JdbcCsvLoader {
      */
     private static Class<?> driverType(String className) throws ClassNotFoundException {
         try {
-            return Class.forName(className);
+            return ReflectUtils.loadClass(className);
         } catch (ClassNotFoundException e) {
             throw new ClassNotFoundException(
                     "目标库为 PostgreSQL，但运行时缺少 PostgreSQL 驱动（由部署方提供 org.postgresql:postgresql）: "

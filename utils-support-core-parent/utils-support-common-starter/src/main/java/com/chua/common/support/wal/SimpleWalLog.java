@@ -347,9 +347,9 @@ public class SimpleWalLog implements WalLog {
     static {
         java.lang.reflect.Method m = null;
         try {
-            // JDK 内部 Unsafe 反射，无法用 ReflectUtils 替代
+            // JDK 内部 Unsafe 反射：类加载经 ReflectUtils，字段/方法按既有豁免原样保留
             Class<?> unsafeCls =
-                    Class.forName("sun.misc.Unsafe"); // Wal 基础设施 JDK 内部 Unsafe 类加载，无法用 ReflectUtils 替代
+                    com.chua.common.support.reflection.ReflectUtils.loadClass("sun.misc.Unsafe"); // Wal 基础设施 JDK 内部 Unsafe 类加载
             // Wal 基础设施 JDK 内部 Unsafe 单例字段，无法用 ReflectUtils 替代
             Field f = unsafeCls.getDeclaredField("theUnsafe");
             f.setAccessible(true); // Wal 基础设施 JDK 内部 Unsafe 字段放开访问，无法用 ReflectUtils 替代

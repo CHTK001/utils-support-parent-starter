@@ -27,6 +27,8 @@
 
 ## 4. 任务：已完成
 
+- ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：本模块 1 处改为 `ReflectUtils.loadClass(originalMain, false, appLoader)`（`CryptoLauncher`），保留 `ClassNotFoundException` 语义；`mvn -o -q compile -Dmaven.test.skip=true` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
+
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~依赖瘦身：spring-boot/spring-boot-autoconfigure/snakeyaml optional→provided~~（2026-12-14，证据：三者源码直接引用（snakeyaml 按类名存在性探测），转 provided 不传递；`mvn -o -llr clean compile` EXIT=0）
 

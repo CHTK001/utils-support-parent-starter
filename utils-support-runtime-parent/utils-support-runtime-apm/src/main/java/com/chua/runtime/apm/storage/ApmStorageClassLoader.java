@@ -210,7 +210,7 @@ public final class ApmStorageClassLoader {
             return null;
         }
         try {
-            return ReflectUtils.newInstance(Class.forName(SESSION_CLASS, true, cl).getDeclaredConstructor());
+            return ReflectUtils.newInstance(ReflectUtils.loadClass(SESSION_CLASS, cl).getDeclaredConstructor());
         } catch (Throwable e) {
             log.warning("创建 SQLite 会话失败: " + e);
             return null;
@@ -255,7 +255,7 @@ public final class ApmStorageClassLoader {
     private static boolean probeDriver(ClassLoader loader) {
         for (String candidate : DRIVER_CLASSES) {
             try {
-                ReflectUtils.newInstance(Class.forName(candidate, true, loader).getDeclaredConstructor());
+                ReflectUtils.newInstance(ReflectUtils.loadClass(candidate, loader).getDeclaredConstructor());
                 log.fine("SQLite 驱动就绪: " + candidate);
                 return true;
             } catch (Throwable e) {
@@ -283,7 +283,7 @@ public final class ApmStorageClassLoader {
                 return false;
             }
             // 存储类确实由 bootstrap 定义；再确认 bootstrap 解析不了 java.sql
-            Class.forName("java.sql.Driver", false, null);
+            ReflectUtils.loadClass("java.sql.Driver", false, null);
             return false;
         } catch (Throwable e) {
             return true;

@@ -487,7 +487,7 @@ public final class EntityFieldMapper {
         }
         Class<? extends Annotation> loaded = null;
         try {
-            Class<?> type = Class.forName(fqn, false, EntityFieldMapper.class.getClassLoader());
+            Class<?> type = ReflectUtils.loadClass(fqn, false, EntityFieldMapper.class.getClassLoader());
             if (Annotation.class.isAssignableFrom(type)) {
                 loaded = (Class<? extends Annotation>) type;
             }

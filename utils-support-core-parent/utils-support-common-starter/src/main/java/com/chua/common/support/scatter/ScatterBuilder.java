@@ -342,6 +342,36 @@ public abstract class ScatterBuilder<B extends ScatterBuilder<B>> {
     }
 
     /**
+     * DNS 服务发现：按 SPI 名创建内嵌 DNS 服务端（不注入实例时生效，如 simple/dnsjava）。
+     * @param serverName 服务端 SPI 名，不允许为 null
+     * @return B 对象
+     */
+    public B dnsServerName(String serverName) {
+        setting.setDnsServerName(serverName);
+        return (B) this;
+    }
+
+    /**
+     * DNS 服务发现：按 SPI 名创建云 DNS 记录管理器（不注入实例时生效，如 cloudflare）。
+     * @param publisherName 云 DNS 实现名，不允许为 null
+     * @return B 对象
+     */
+    public B dnsPublisherName(String publisherName) {
+        setting.setDnsPublisherName(publisherName);
+        return (B) this;
+    }
+
+    /**
+     * DNS 服务发现：按名创建内嵌 DNS 服务端时的监听端口（默认 53）。
+     * @param port 监听端口
+     * @return B 对象
+     */
+    public B dnsServerPort(int port) {
+        setting.setDnsServerPort(port);
+        return (B) this;
+    }
+
+    /**
      * 构建节点服务端。
      *
      * @param handler 帧处理器（discovery）

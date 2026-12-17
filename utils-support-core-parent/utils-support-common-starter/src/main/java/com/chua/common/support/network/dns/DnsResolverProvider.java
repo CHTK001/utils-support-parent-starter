@@ -30,6 +30,16 @@ import java.util.List;
 public interface DnsResolverProvider {
 
     /**
+     * JDK JNDI 实现名（零第三方依赖，默认）
+     */
+    String JNDI = "jndi";
+
+    /**
+     * dnsjava 实现名（EDNS(0)、精确 RDATA；实现位于 utils-support-dns-starter）
+     */
+    String DNSJAVA = "dnsjava";
+
+    /**
      * 通过 SPI 创建指定名称的解析器实例。
      *
      * @param name 实现名（如 "jndi"）

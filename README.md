@@ -2,7 +2,7 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **263 个 reactor 模块：本根模块、15 个分组父模块、247 个叶子模块**（2026-12-17 盘点；分组含 `utils-support-trace-parent` 链路追踪与 `utils-support-pay-parent` 支付渠道。同日按能力归位：`duckduckgo`、`kimi`、`sinch`、`email` 迁入 cloud，`symmetric` 迁入 datasource，`groovy`、`json` 迁入 extra，`hprof` 迁入 runtime，叶子总数不变）。另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注），因此叶子条目共 251 个。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
+当前源码目录包含 **263 个 reactor 模块：本根模块、15 个分组父模块、247 个叶子模块**（2026-12-17 盘点；分组含 `utils-support-trace-parent` 链路追踪与 `utils-support-pay-parent` 支付渠道。同日按能力归位：`duckduckgo`、`kimi`、`sinch`、`email` 迁入 cloud，`symmetric` 迁入 datasource，`groovy`、`json` 迁入 extra，`hprof` 迁入 runtime；并删除 `utils-support-wechat-restore-starter` 与空壳 `register-starter`；同日新增 `utils-support-dns-starter`）。另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注），因此叶子条目共 251 个。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
 ## 安装与选择
 
@@ -45,7 +45,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-springboot-starter](utils-support-core-parent/utils-support-springboot-starter/README.md)：Spring Boot 自动配置与 API 配置桥接。
 - [utils-support-support-starter](utils-support-core-parent/utils-support-support-starter/README.md)：认证对象分片分发底座（清单/分片、keylog 传输复用、ScriptMarker 创建与热替换）。
 
-### 文件与格式（26）
+### 文件与格式（25）
 
 父模块：[utils-support-filesystem-parent](utils-support-filesystem-parent/README.md)。
 
@@ -72,7 +72,6 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-pdf-starter](utils-support-filesystem-parent/utils-support-pdf-starter/README.md)：PDF 文件操作与转换。
 - [utils-support-qqwry-starter](utils-support-filesystem-parent/utils-support-qqwry-starter/README.md)：纯真 IP 数据库查询；**未登记**。
 - [utils-support-syslog-starter](utils-support-filesystem-parent/utils-support-syslog-starter/README.md)：跨平台系统日志查询与监听；**未登记**。
-- [utils-support-wechat-restore-starter](utils-support-filesystem-parent/utils-support-wechat-restore-starter/README.md)：本机微信数据还原与 CSV/SQL/Excel 导出。
 - [utils-support-word-starter](utils-support-filesystem-parent/utils-support-word-starter/README.md)：Word 文件操作与导出。
 - [utils-support-zxing-starter](utils-support-filesystem-parent/utils-support-zxing-starter/README.md)：二维码、条码识别与生成。
 
@@ -127,12 +126,12 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-sqlserver-starter](utils-support-datasource-parent/utils-support-sqlserver-starter/README.md)：SQL Server JDBC/R2DBC 适配。
 - [utils-support-supabase-starter](utils-support-datasource-parent/utils-support-supabase-starter/README.md)：Supabase 表数据访问（经 PostgREST）；**源码缺失、未在 reactor，仅剩旧 jar 产物**。
 - [utils-support-tablesaw-starter](utils-support-datasource-parent/utils-support-tablesaw-starter/README.md)：CSV/Tablesaw 内存数据表与 Engine 查询。
-- [utils-support-tdengine-starter](utils-support-datasource-parent/utils-support-tdengine-starter/README.md)：TDengine 时序引擎适配。
+- [utils-support-tdengine-starter](utils-support-datasource-parent/utils-support-tdengine-starter/README.md)：TDengine JDBC 引擎、REST 客户端与 SeriesEngine 时序适配。
 - [utils-support-vector-starter](utils-support-datasource-parent/utils-support-vector-starter/README.md)：cuVS GPU 向量检索与 JVector CPU 回退。
 - [utils-support-weaviate-starter](utils-support-datasource-parent/utils-support-weaviate-starter/README.md)：Weaviate 向量库检索适配。
 - [utils-support-zvec-starter](utils-support-datasource-parent/utils-support-zvec-starter/README.md)：Zvec JNI 嵌入式向量数据库。
 
-### 网络与协议（34）
+### 网络与协议（35）
 
 父模块：[utils-support-network-parent](utils-support-network-parent/README.md)。
 
@@ -143,6 +142,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-cloudflared-starter](utils-support-network-parent/utils-support-cloudflared-starter/README.md)：cloudflared Quick Tunnel / 命名隧道进程管理。
 - [utils-support-dht-starter](utils-support-network-parent/utils-support-dht-starter/README.md)：BitTorrent DHT 协议与节点处理。
 - [utils-support-dnp3-starter](utils-support-network-parent/utils-support-dnp3-starter/README.md)：DNP3（TCP 主站）Class 0 读取与数据湖主动采集（被动/控制未实现）。
+- [utils-support-dns-starter](utils-support-network-parent/utils-support-dns-starter/README.md)：dnsjava 权威 DNS 服务端（Server + DnsServerProvider，UDP/TCP/EDNS）与解析客户端。
 - [utils-support-ftp-starter](utils-support-network-parent/utils-support-ftp-starter/README.md)：Apache Commons Net FTP 客户端与存储实现。
 - [utils-support-git-starter](utils-support-network-parent/utils-support-git-starter/README.md)：JGit 链式操作、异步拉取与仓库监听。
 - [utils-support-httpclient-starter](utils-support-network-parent/utils-support-httpclient-starter/README.md)：Apache HttpClient5 HTTP 执行器。

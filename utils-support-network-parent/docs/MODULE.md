@@ -47,6 +47,7 @@
 | 聚合子模块 utils-support-tailscale-starter | 支持 | 构建清单 modules/workspaces：utils-support-tailscale-starter |
 | 聚合子模块 utils-support-git-starter | 支持 | 构建清单 modules/workspaces：utils-support-git-starter |
 | 聚合子模块 utils-support-kcp-starter | 支持 | 构建清单 modules/workspaces：utils-support-kcp-starter |
+| 聚合子模块 utils-support-dns-starter | 支持 | 构建清单 modules/workspaces：utils-support-dns-starter；dnsjava 类库与三门户 SPI 索引 |
 | 聚合子模块 utils-support-webview-starter | 支持 | 构建清单 modules/workspaces：utils-support-webview-starter |
 | 聚合子模块 utils-support-webview-jcef-starter | 支持 | 构建清单 modules/workspaces：utils-support-webview-jcef-starter |
 | 聚合子模块 utils-support-modbus-starter | 支持 | 构建清单 modules/workspaces：utils-support-modbus-starter |
@@ -62,6 +63,8 @@
 | 无 | - | - | utils-support-network-parent | 不支持 | 扫描依据：META-INF/extensions 索引 0 条、@Spi 命中 0 处（无 @Spi 登记）、ServiceProvider.of 命中 0 处；本模块无 SPI 提供与消费 |
 
 ## 4. 任务：已完成
+
+- ~~新增 `utils-support-dns-starter`（dnsjava）：`DnsServer` 实现 `Server`（SPI `dns`）与 `DnsServerProvider`（`dnsjava`，UDP/TCP + EDNS），`DnsClient` 实现 `DnsResolverProvider`（`dnsjava`）；scatter 改为纯门户取用并支持按名创建内嵌服务端/云记录管理器~~（2026-12-17，证据：`mvn -o -pl common,dns compile` BUILD SUCCESS；`DnsPortalTest` 2/2；根 README/父 README/父 MODULE 同步）
 
 - ~~迁出能力错位模块（duckduckgo / kimi / sinch / symmetric）~~（2026-12-17，证据：前三个迁入 cloud、symmetric 迁入 datasource；sinch SDK 版本托管上提根 POM；空壳 `utils-support-register-starter` 已删除；`mvn -o -q validate` EXIT=0）
 

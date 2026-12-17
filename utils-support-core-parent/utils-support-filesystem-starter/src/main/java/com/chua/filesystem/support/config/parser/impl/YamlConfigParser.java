@@ -48,7 +48,7 @@ import java.util.Map;
  * @since 4.0.0.42
  */
 @Slf4j
-@Spi("yaml")
+@Spi({"yaml", "yml"})
 @SpiDescribe("YAML 配置文件解析器")
 public class YamlConfigParser implements ConfigParser {
 

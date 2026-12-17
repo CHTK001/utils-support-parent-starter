@@ -336,7 +336,7 @@ public final class StorageManager {
             return null;
         }
         try {
-            Class<?> storageType = Class.forName(className, true, cl);
+            Class<?> storageType = com.chua.common.support.reflection.ReflectUtils.loadClass(className, true, cl);
             Object instance = com.chua.common.support.reflection.ReflectUtils.newInstance(storageType.getDeclaredConstructor());
             // 隔离侧实现的 ApmStorage 就是父侧接口：STORAGE_API 名单保证
             // ApmStorage 由 bootstrap 定义（父优先），隔离加载器加载 SqliteStorage 时

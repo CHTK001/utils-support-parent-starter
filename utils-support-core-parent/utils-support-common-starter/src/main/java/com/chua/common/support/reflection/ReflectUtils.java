@@ -340,6 +340,54 @@ public final class ReflectUtils {
         });
     }
 
+    /**
+     * 加载类（保留受检异常语义）。
+     *
+     * <p>与 {@link #forName(String)} 同为 {@code Class.forName} 的唯一受控入口，区别是类不存在时
+     * 抛 {@link ClassNotFoundException} 而不是返回 {@code null}，供需要保留原有
+     * {@code throws}/{@code catch} 语义的调用方使用。业务代码一律经本类加载类，
+     * 不直接调用 {@code Class.forName}。</p>
+     *
+     * @param className 全限定类名
+     * @return Class 对象
+     * @throws ClassNotFoundException 类不存在
+     */
+    public static Class<?> loadClass(String className) throws ClassNotFoundException {
+        return Class.forName(className); // ReflectUtils 为反射基础设施本体（Class 加载封装）
+    }
+
+    /**
+     * 加载类（指定类加载器并触发静态初始化，保留受检异常语义）。
+     *
+     * <p>语义与 {@code Class.forName(className, true, classLoader)} 完全一致：{@code classLoader}
+     * 为 {@code null} 时由 bootstrap 加载器解析。</p>
+     *
+     * @param className   全限定类名
+     * @param classLoader 类加载器，可为 null（bootstrap）
+     * @return Class 对象
+     * @throws ClassNotFoundException 类不存在
+     */
+    public static Class<?> loadClass(String className, ClassLoader classLoader) throws ClassNotFoundException {
+        return loadClass(className, true, classLoader);
+    }
+
+    /**
+     * 加载类（保留受检异常语义，初始化开关由调用方决定）。
+     *
+     * <p>语义与 {@code Class.forName(className, initialize, classLoader)} 完全一致，供
+     * 「仅探测、不触发静态块」或按变量决定是否初始化的调用方使用。</p>
+     *
+     * @param className   全限定类名
+     * @param initialize  是否触发类静态初始化
+     * @param classLoader 类加载器，可为 null（bootstrap）
+     * @return Class 对象
+     * @throws ClassNotFoundException 类不存在
+     */
+    public static Class<?> loadClass(String className, boolean initialize, ClassLoader classLoader)
+            throws ClassNotFoundException {
+        return Class.forName(className, initialize, classLoader); // ReflectUtils 为反射基础设施本体（Class 加载封装）
+    }
+
     // ==================== 构造器 / 可访问性 ====================
 
     /**

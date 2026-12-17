@@ -36,9 +36,14 @@ import java.util.List;
 public interface DnsServerProvider extends AutoCloseable {
 
     /**
-     * 内置轻量实现名
+     * 内置轻量实现名（零第三方依赖，UDP，内存 zone）
      */
     String SIMPLE = "simple";
+
+    /**
+     * dnsjava 实现名（UDP + TCP，EDNS(0)；实现位于 utils-support-dns-starter）
+     */
+    String DNSJAVA = "dnsjava";
 
     /**
      * 通过 SPI 创建指定名称的 DNS 服务端实例。

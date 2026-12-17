@@ -94,6 +94,10 @@ public abstract class AbstractPropertySource implements PropertySource {
      * </ul>
      * <p>
      * 在查找过程中会自动尝试键名变体（如 server_port = server-port = serverPort = SERVER_PORT）。
+     * <p>
+     * 嵌套路径走不通时回落到「扁平键」精确匹配，使把层级展开成 {@code "server.port"} 单层键的
+     * 实现（TOML、INI、XML 的 property 形态）同样能按点号路径取值。
+     * </p>
      *
      * @param key 嵌套属性路径
      * @return 找到的属性值，如果未找到则返回 null
@@ -110,7 +114,10 @@ public abstract class AbstractPropertySource implements PropertySource {
 
         for (String part : parts) {
             if (current == null) {
-                return null;
+                // 嵌套路径中断：回落到「扁平键」精确匹配。
+                // TOML / INI / XML 的 property 形态把层级展开成 "server.port" 这样的单层键，
+                // 不做这一步回落这些源的 getProperty("server.port") 恒为 null。
+                return getRawProperty(key);
             }
 
             // 检查当前部分是否包含数组索引语法
@@ -122,7 +129,7 @@ public abstract class AbstractPropertySource implements PropertySource {
                 // 在当前层级通过变体匹配获取子对象
                 current = getFromSourceWithVariants(current, keyPart);
                 if (current == null) {
-                    return null;
+                    return getRawProperty(key);
                 }
 
                 // 从列表或数组中根据索引获取元素
@@ -133,7 +140,7 @@ public abstract class AbstractPropertySource implements PropertySource {
             }
         }
 
-        return current;
+        return current == null ? getRawProperty(key) : current;
     }
 
     /**

@@ -521,7 +521,7 @@ public class WalDispatcherProvider extends AbstractDispatcherProvider implements
             java.lang.reflect.Method method = null;
             Object instance = null;
             try {
-                Class<?> unsafeCls = Class.forName("sun.misc.Unsafe");
+                Class<?> unsafeCls = ReflectUtils.loadClass("sun.misc.Unsafe");
                 java.lang.reflect.Field field = unsafeCls.getDeclaredField("theUnsafe");
                 ReflectUtils.setAccessibleAccessible(field);
                 instance = field.get(null);

@@ -564,7 +564,7 @@ public class EntitySchemaDriver implements SchemaDriver {
             };
             if (cached == null) {
                 try {
-                    cached = Class.forName(className).asSubclass(Annotation.class);
+                    cached = com.chua.common.support.reflection.ReflectUtils.loadClass(className).asSubclass(Annotation.class);
                 } catch (Throwable e) {
                     // classpath 未提供 MyBatis-Plus 时按无注解处理
                     cached = (Class<? extends Annotation>) (Class<?>) Void.class;

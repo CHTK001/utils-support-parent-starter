@@ -176,7 +176,7 @@ public class NettyHttpServer extends AbstractServer {
      */
     private static boolean epollAvailable() {
         try {
-            Class<?> epoll = Class.forName("io.netty.channel.epoll.Epoll");
+            Class<?> epoll = ReflectUtils.loadClass("io.netty.channel.epoll.Epoll");
             return (Boolean) epoll.getMethod("isAvailable").invoke(null);
         } catch (ReflectiveOperationException | LinkageError e) {
             return false;
@@ -195,7 +195,7 @@ public class NettyHttpServer extends AbstractServer {
             return new NioEventLoopGroup(threads);
         }
         try {
-            Class<?> group = Class.forName("io.netty.channel.epoll.EpollEventLoopGroup");
+            Class<?> group = ReflectUtils.loadClass("io.netty.channel.epoll.EpollEventLoopGroup");
             return (EventLoopGroup) ReflectUtils.newInstance(group.getConstructor(int.class), threads);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("epoll 可用但无法实例化 EpollEventLoopGroup", e);
@@ -215,7 +215,7 @@ public class NettyHttpServer extends AbstractServer {
         }
         try {
             return (Class<? extends ServerChannel>)
-                    Class.forName("io.netty.channel.epoll.EpollServerSocketChannel");
+                    ReflectUtils.loadClass("io.netty.channel.epoll.EpollServerSocketChannel");
         } catch (ClassNotFoundException e) {
             throw new IllegalStateException("epoll 可用但缺少 EpollServerSocketChannel", e);
         }

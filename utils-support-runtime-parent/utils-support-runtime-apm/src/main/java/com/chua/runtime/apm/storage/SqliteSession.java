@@ -65,7 +65,7 @@ public final class SqliteSession {
     public boolean open(String url) throws Exception {
         close();
         ClassLoader loader = SqliteSession.class.getClassLoader();
-        Class<?> type = Class.forName(DRIVER_CLASS, true, loader);
+        Class<?> type = com.chua.common.support.reflection.ReflectUtils.loadClass(DRIVER_CLASS, true, loader);
         Object raw = com.chua.common.support.reflection.ReflectUtils.newInstance(type.getDeclaredConstructor());
         if (!(raw instanceof Driver)) {
             throw new IllegalStateException("SQLite 驱动未实现 java.sql.Driver: " + DRIVER_CLASS);

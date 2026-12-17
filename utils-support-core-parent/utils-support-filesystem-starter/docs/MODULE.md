@@ -35,6 +35,7 @@
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~`ConfigParser` 门户测试扩到 9 例 + 补 `.yml` 别名 + `.xml` 外部实体断言（合并 common 侧 `ini`/`cfg` 分组实现与 XML 加固：注册表含 INI/CFG/YML、yaml 嵌套点号、`.yml` 取到 yaml 解析器、toml 扁平点号、ini 节=分组与全特性、空文件非 EMPTY、解析不关闭调用方流、xml 元素嵌套分组、xml 拒绝外部实体）~~（2026-12-17，证据：`YamlConfigParser` 的 `@Spi` 由 `"yaml"` 扩为 `{"yaml", "yml"}`——`ObjectContextConfigLoader` 用文件扩展名当 SPI 名，`.yml` 此前 `getNewExtension("yml")` 恒 null，只写 `application.yml` 的工程静默不加载配置；`mvn -o clean test -Dtest=ConfigParserTest` 9 run / 0 fail / 0 error / 0 skipped 与 @Test 9 一致；`target/classes` 里 `YamlConfigParser` 的 ecj 残骸（无 `implements ConfigParser`）会导致 YAML/TOML 恒取不到，`clean` 后恢复；文件 BOM=0 / NOT_UTF8=0 / U+FFFD=0）
 
 ## 5. 任务：进行中
 

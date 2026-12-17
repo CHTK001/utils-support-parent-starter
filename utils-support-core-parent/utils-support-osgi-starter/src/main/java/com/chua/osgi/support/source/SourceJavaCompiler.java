@@ -636,7 +636,7 @@ public class SourceJavaCompiler {
             throws IOException, ClassNotFoundException, ReflectiveOperationException {
         List<String> classNames = listCompiledClasses(classesDir);
         for (String className : classNames) {
-            Class<?> clazz = Class.forName(className, false, loader);
+            Class<?> clazz = com.chua.common.support.reflection.ReflectUtils.loadClass(className, false, loader);
             if (!clazz.isAnnotationPresent(SourceSpi.class) || clazz.isInterface()) {
                 continue;
             }

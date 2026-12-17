@@ -23,6 +23,8 @@
 
 ## 4. 任务：已完成
 
+- ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：本模块 1 处改为 `ReflectUtils.loadClass(...)`（`ArmeriaHttpServer` 解析 `JdkMultipartParser`），保留 `ClassNotFoundException` 语义；`mvn -o -q compile -Dmaven.test.skip=true` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
+
 - ~~Armeria 请求表单/文件不可变副本缓存与 multipart 解析回退~~（2026-12-14，证据：ArmeriaQuarkusFormFilesProbe armeria failed=0，cov-run-armeria.out.log: PASS form-cache/upload-cache/form-empty）。
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 

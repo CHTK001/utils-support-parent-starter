@@ -59,7 +59,7 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
             return false;
         }
         try {
-            Class<?> scopeClass = Class.forName(SCOPE_CLASS);
+            Class<?> scopeClass = ReflectUtils.loadClass(SCOPE_CLASS);
             // 预览特性未启用时类文件标记与运行时不一致会抛 UnsupportedClassVersionError（已在上方捕获面）
             // 再探 open 方法存在性做二次确认
             scopeClass.getMethod("open");
@@ -179,7 +179,7 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
          */
         private static Class<?> subtaskClass() {
             try {
-                return Class.forName("java.util.concurrent.StructuredTaskScope$Subtask");
+                return ReflectUtils.loadClass("java.util.concurrent.StructuredTaskScope$Subtask");
             } catch (ClassNotFoundException e) {
                 throw new IllegalStateException("未找到内置子任务类型", e);
             }
@@ -269,7 +269,7 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
             this.threshold = threshold;
             this.listener = listener;
             try {
-                this.scopeClass = Class.forName(SCOPE_CLASS);
+                this.scopeClass = ReflectUtils.loadClass(SCOPE_CLASS);
             } catch (ClassNotFoundException e) {
                 throw new IllegalStateException("JDK 内置作用域不可用: " + SCOPE_CLASS, e);
             }
@@ -512,7 +512,7 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
          */
         private Object createOpenArgument(ThreadFactory factory) {
             Class<?> configClass = loadNested("Configuration");
-            return java.lang.reflect.Proxy.newProxyInstance(
+            return ReflectUtils.newProxy(
                     ThreadFlow.class.getClassLoader(),
                     new Class<?>[]{java.util.function.Function.class},
                     (proxy, method, args) -> {
@@ -584,7 +584,7 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
          */
         private Class<?> loadNested(String simpleName) {
             try {
-                return Class.forName(SCOPE_CLASS + "$" + simpleName);
+                return ReflectUtils.loadClass(SCOPE_CLASS + "$" + simpleName);
             } catch (ClassNotFoundException e) {
                 throw new IllegalStateException("未找到内置嵌套类型: " + simpleName, e);
             }
@@ -611,7 +611,7 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
                     Object subtask = args[0];
                     String stateName;
                     try {
-                        Class<?> subtaskClass = Class.forName("java.util.concurrent.StructuredTaskScope$Subtask");
+                        Class<?> subtaskClass = ReflectUtils.loadClass("java.util.concurrent.StructuredTaskScope$Subtask");
                         Object state = ReflectUtils.invokeInterfaceStrict(subtaskClass, subtask, "state", Object.class);
                         stateName = state == null ? "UNAVAILABLE" : state.toString();
                     } catch (Throwable e) {
@@ -655,7 +655,7 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
              * @return 代理实例
              */
             static Object create(Class<?> joinerClass, ThresholdJoiner handler) {
-                return java.lang.reflect.Proxy.newProxyInstance(
+                return ReflectUtils.newProxy(
                         Jdk25ThreadScopeProvider.class.getClassLoader(),
                         new Class<?>[]{joinerClass}, handler);
             }

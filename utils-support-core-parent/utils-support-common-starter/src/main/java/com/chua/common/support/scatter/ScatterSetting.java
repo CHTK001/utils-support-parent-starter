@@ -169,9 +169,21 @@ public class ScatterSetting {
      */
     private transient DnsServerProvider dnsServerProvider;
     /**
+     * 内嵌 DNS 服务端 SPI 名（如 simple/dnsjava）：未注入实例时按名经门户创建并启动
+     */
+    private String dnsServerName;
+    /**
      * 云 DNS 提供者（DNS 发现记录发布通道二：记录管理 API，启动时登记一次）
      */
     private transient DnsProvider dnsProvider;
+    /**
+     * 云 DNS 记录管理器 SPI 名（如 cloudflare）：未注入实例时按名经门户创建
+     */
+    private String dnsPublisherName;
+    /**
+     * 按名创建内嵌 DNS 服务端时的监听端口（默认 53；0 表示由系统分配，仅建议测试）
+     */
+    private int dnsServerPort = 53;
 
     /**
      * 帧鉴权共享密钥（HMAC-SHA256）：非空时所有收发帧追加签名尾部，

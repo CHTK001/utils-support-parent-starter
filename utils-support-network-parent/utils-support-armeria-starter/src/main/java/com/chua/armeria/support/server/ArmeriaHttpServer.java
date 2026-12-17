@@ -814,7 +814,7 @@ public class ArmeriaHttpServer extends AbstractServer {
                 return parser;
             }
             try {
-                Class<?> impl = Class.forName("com.chua.multipart.support.JdkMultipartParser");
+                Class<?> impl = ReflectUtils.loadClass("com.chua.multipart.support.JdkMultipartParser");
                 return (MultipartParser) ReflectUtils.newInstance(impl.getDeclaredConstructor());
             } catch (Throwable ignored) {
                 return null;

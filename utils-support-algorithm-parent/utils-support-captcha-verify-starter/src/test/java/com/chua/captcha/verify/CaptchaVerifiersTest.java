@@ -285,6 +285,10 @@ class CaptchaVerifiersTest {
         assertEquals(4, config.with("sceneId", "x").values().size());
         assertEquals(3, config.values().size());
         assertFalse(config.values().containsKey("sceneId"));
+        Map<String, String> raw = new LinkedHashMap<>();
+        raw.put("secretKey", "s");
+        raw.put("absent", null);
+        assertEquals(1, CaptchaVerifyConfig.of(raw).values().size(), "空值配置项应被忽略而不是抛 NPE");
     }
 
     private static Map<String, String> parseForm(String body) {

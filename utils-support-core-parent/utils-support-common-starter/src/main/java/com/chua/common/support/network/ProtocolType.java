@@ -74,6 +74,8 @@ public enum ProtocolType {
     SMB(ServerCategory.APPLICATION),
     /** Modbus 工业现场总线协议（TCP 传输） */
     MODBUS(ServerCategory.APPLICATION),
+    /** DNS 协议（UDP/TCP 53，权威应答） */
+    DNS(ServerCategory.APPLICATION),
     /**
      * 构造方法，创建 UNKNOWN 实例。
      *

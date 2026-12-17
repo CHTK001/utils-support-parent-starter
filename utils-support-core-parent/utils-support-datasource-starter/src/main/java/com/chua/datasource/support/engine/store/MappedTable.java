@@ -687,7 +687,8 @@ final class MappedTable {
             buffer.get(json);
             Class<?> type;
             try {
-                type = Class.forName(new String(name, StandardCharsets.UTF_8), false, classLoader());
+                type = com.chua.common.support.reflection.ReflectUtils.loadClass(
+                        new String(name, StandardCharsets.UTF_8), false, classLoader());
             } catch (ClassNotFoundException e) {
                 throw new IOException("JSON 行类型不可用: " + new String(name, StandardCharsets.UTF_8), e);
             }
@@ -747,7 +748,7 @@ final class MappedTable {
         protected Class<?> resolveClass(java.io.ObjectStreamClass desc)
                 throws IOException, ClassNotFoundException {
             try {
-                return Class.forName(desc.getName(), false, classLoader());
+                return com.chua.common.support.reflection.ReflectUtils.loadClass(desc.getName(), false, classLoader());
             } catch (ClassNotFoundException e) {
                 return super.resolveClass(desc);
             }

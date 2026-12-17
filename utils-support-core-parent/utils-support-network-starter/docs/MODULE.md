@@ -33,6 +33,10 @@
 
 ## 4. 任务：已完成
 
+- ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：本模块 3 处改为 `ReflectUtils.loadClass(...)`（`NettyHttpServer` 的 epoll 三处探测/构造），保留 `ClassNotFoundException` 语义；`mvn -o -q compile -Dmaven.test.skip=true` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
+
+- ~~`VertxHttpServer` 内联分发：2.3× RPS / CPU −65%~~（2026-12-17，证据：定因「raw Vert.x 294K vs 适配层 85K」后，把映射与过滤器链改为事件循环内执行（与 raw 同模型），开关 `plugin.vertx.http.inline` + `ServerSetting#inlineDispatch`；同窗口 3 核容器 64 连接 depth=4 1 KiB 各 2 轮：跳线程 95,135.5 / 82,551（36~42 µs）vs 内联 **199,640.5 / 202,680（13.9~14.2 µs）**；默认关闭（阻塞 handler 会占住 event loop），开启态 `VhttpFormDataProbe`/`VhttpUploadProbe` 4/4 通过；探针批 17 组全过）
+
 - ~~`NettyHttpServer` 解码器参数：关头名校验 +13.2% RPS~~（2026-12-17，证据：`HttpServerCodec` 五参化，`VALIDATE_HEADERS` 缺省 false（与 NIO/AIO 参考实现同口径，`-Dplugin.netty.http.validate-headers=true` 回开）、`INITIAL_BUFFER` 1024；同窗口三档（3 核 Linux 容器、64 连接 depth=4 1 KiB、各 2 轮）A 126,183 RPS / 26.69 µs、B 123,869 / 27.21 µs、C **142,880 / 23.44 µs**（+13.2% / −12.2%，C 两轮均高于 A/B 任一轮）；复验新默认 137,942.5 ≈ 显式关头 134,954 且均高于旧 A 133,242；探针批 17 组 135 项全过）
 
 - ~~VertxWebSocketServer 端口回写与二进制回帧~~（2026-12-12，证据：54111753e；WsVertxFixProbe 7/7）

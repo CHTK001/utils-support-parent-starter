@@ -110,9 +110,8 @@ public abstract class AbstractAstProcessor extends AbstractProcessor {
     private Context getContextFromJavacEnv() {
         try {
             Class<?> javacEnvClass =
-                    // javac 编译器内部实现类（com.sun.tools.javac.*），
-                    // 本模块未依赖 utils-support-common-starter，无 ReflectUtils 可用
-                    Class.forName(
+                    // javac 编译器内部实现类（com.sun.tools.javac.*），类加载统一经 ReflectUtils
+                    ReflectUtils.loadClass(
                     "com.sun.tools.javac.processing.JavacProcessingEnvironment");
             if (!javacEnvClass.isInstance(processingEnv)) {
                 return null;

@@ -172,8 +172,8 @@ public final class SkyWalkingPropagator {
      */
     private static boolean restoreTraceContext(String traceId, String spanId) {
         return Precondition.tryGet(() -> {
-            Class<?> snapshotCls = Class.forName("com.chua.runtime.spy.RuntimeSpy$TraceContextSnapshot");
-            Class<?> frameCls = Class.forName("com.chua.runtime.spy.RuntimeSpy$TraceStackFrame");
+            Class<?> snapshotCls = ReflectUtils.loadClass("com.chua.runtime.spy.RuntimeSpy$TraceContextSnapshot");
+            Class<?> frameCls = ReflectUtils.loadClass("com.chua.runtime.spy.RuntimeSpy$TraceStackFrame");
             Object frame = ReflectUtils.instantiate(frameCls, traceId, spanId);
             Object list = java.util.List.of(frame);
             Object snapshot = ReflectUtils.instantiate(snapshotCls, traceId, list);

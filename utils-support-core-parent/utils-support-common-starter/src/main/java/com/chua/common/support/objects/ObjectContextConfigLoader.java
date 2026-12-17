@@ -42,7 +42,8 @@ public final class ObjectContextConfigLoader {
             "application.yaml",
             "application.properties",
             "application.json",
-            "application.jsonl"
+            "application.jsonl",
+            "application.ini"
     };
 
     /**

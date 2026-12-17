@@ -11,9 +11,13 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
+import org.xml.sax.helpers.DefaultHandler;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
 import java.io.InputStream;
+import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
 /**
@@ -85,8 +89,7 @@ public class XmlConfigParser implements ConfigParser {
     @Override
     public PropertySource parse(String urlPath, InputStream is) {
         try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            DocumentBuilder builder = factory.newDocumentBuilder();
+            DocumentBuilder builder = newDocumentBuilder();
             Document document = builder.parse(is);
             document.getDocumentElement().normalize();
 
@@ -112,6 +115,47 @@ public class XmlConfigParser implements ConfigParser {
             return PropertySource.EMPTY;
         }
     }
+    /**
+     * 构建关闭外部实体的 DocumentBuilder。
+     * <p>
+     * 配置解析不接受 DTD：关闭 DOCTYPE 声明、外部实体与外部 DTD 加载，并把实体解析器
+     * 固定成空内容，避免解析不可信来源的 XML 时被用于读本地文件或探测内网（XXE）。
+     * </p>
+     *
+     * @return 关闭外部实体的 DocumentBuilder
+     * @throws ParserConfigurationException 解析器不支持该配置时抛出
+     */
+    private static DocumentBuilder newDocumentBuilder() throws ParserConfigurationException {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        setFeature(factory, "http://apache.org/xml/features/disallow-doctype-decl", true);
+        setFeature(factory, "http://xml.org/sax/features/external-general-entities", false);
+        setFeature(factory, "http://xml.org/sax/features/external-parameter-entities", false);
+        setFeature(factory, "http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        factory.setExpandEntityReferences(false);
+        factory.setXIncludeAware(false);
+        DocumentBuilder builder = factory.newDocumentBuilder();
+        // 解析失败统一走本类的日志，不让 Xerces 直接往 stderr 打（被拒的 DOCTYPE 会刷屏）
+        builder.setErrorHandler(new DefaultHandler());
+        // 双保险：即使某个解析器忽略了上面的特性，也不解析任何外部实体
+        builder.setEntityResolver((publicId, systemId) -> new InputSource(new StringReader("")));
+        return builder;
+    }
+
+    /**
+     * 设置解析器特性；不支持时只告警，不因此让整份配置解析失败。
+     *
+     * @param factory 文档构建工厂
+     * @param feature 特性名
+     * @param value   特性值
+     */
+    private static void setFeature(DocumentBuilderFactory factory, String feature, boolean value) {
+        try {
+            factory.setFeature(feature, value);
+        } catch (ParserConfigurationException e) {
+            log.warn("XML 解析器不支持特性: {}", feature);
+        }
+    }
+
     /**
      * 解析 AsList。
      *

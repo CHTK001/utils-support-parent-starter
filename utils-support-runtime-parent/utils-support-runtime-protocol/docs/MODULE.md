@@ -23,6 +23,8 @@
 
 ## 4. 任务：已完成
 
+- ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：本模块 2 处改为 `ReflectUtils.loadClass(...)`（`SkyWalkingPropagator` 恢复链路上下文的两处类型解析），保留 `ClassNotFoundException` 语义；`mvn -o -q compile -Dmaven.test.skip=true` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
+
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~接入 trace 门户：`SkyWalkingPropagator.inject()` 的 traceId/spanId/segmentId 改取 `TraceFlow` 上下文，删除自带 UUID 生成器（`generateTraceId`/`generateSpanId`）~~（2026-12-17，证据：pom 增加 `utils-support-trace-starter`；`mvn -o -q -pl utils-support-runtime-parent/utils-support-runtime-protocol compile` EXIT=0；`mvn -o -q compile -f utils-support-runtime-parent/pom.xml` EXIT=0；探针 `temp/trace-portal-wiring/RuntimeProtocolTraceProbe`：attach 后 sw8 往返 `TRACE_ID_MATCH=true` / `SPAN_ID_MATCH=true`，无上下文时仍产出 32/16 位 ID）
 

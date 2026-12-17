@@ -203,8 +203,11 @@ NDJSON 三段结构（来自 SonnetDB Server 源码与官方文档）：
   只读查询会回 `unsupported_capability`，请走 REST NDJSON。
 - 参数按 Java 类型推断：`Long/Integer → Int64`、`Double/Float → Float64`、`Boolean`、`String`、
   `byte[] → Blob`、`null → NULL`；时间/Decimal/向量需精确类型时改走 REST 字面量内联。
-- **传输**：`/v1/frame` 在 5080 主端口同时支持 HTTP/1.1（服务端逐帧流式响应）；专用 h2c 口 5081 不是本模块必需，
-  JDK `HttpClient` 明文不支持 h2c 先验知识，故实现走 HTTP/1.1 承载，二进制帧编解码不变。
+- **传输（真实服务端实测，2026-12-17）**：SQL Execute 帧**要求真实 HTTP/2**——明文 `5080`（HTTP/1.1）会被服务端以
+  `unsupported_transport`（"SQL Execute Frame 要求真实 HTTP/2"）拒绝，h2c 口 `5081` 或 TLS/ALPN 端点才行。
+  JDK `HttpClient` 只在 TLS 下协商 h2、不支持明文 h2c，因此 `executeFrame` 必须把 `baseUrl` 指向 HTTPS(ALPN h2) 端点；
+  指向明文地址时如实抛服务端错误，**不静默回落 REST**（与官方 `frame-http2` 契约一致）。
+  编解码器本身已用真实 5081 h2c 回放验证（DDL/参数化 INSERT/错误帧均正确），见模块验收报告。
 
 ### 5.5 轻事务会话
 
@@ -264,9 +267,10 @@ mvn -o -pl utils-support-datasource-parent/utils-support-sonnetdb-starter -am co
 ## 8. 边界：这些能力不在本模块
 
 - **其它数据模型**：KV、JSON 文档、全文、向量、对象存储、SonnetMQ、Graph Beta 的专用客户端不在此模块；需要时按 SonnetDB 官方 API 直接调用。
-- **HTTP/2 h2c 先验知识通道未启用**：`/v1/frame` 已实现（走 5080 的 HTTP/1.1 承载，见 §5.4）；专用 5081 h2c 口需要
-  HTTP/2 先验知识客户端，JDK `HttpClient` 不支持明文 h2c，本模块不引入第三方 HTTP/2 实现。
+- **Frame 的传输与协议边界**：`/v1/frame` 已实现并验证编解码，但服务端 SQL Execute **要求真实 HTTP/2**；JDK `HttpClient`
+  明文不支持 h2c，因此对默认 `http://…:5080` 调用 `executeFrame` 会如实抛 `unsupported_transport`（不静默回落），
+  需要 TLS/ALPN 的 HTTPS 端点才能用 Java 走帧；h2c `5081` 可用 Node/其它 h2 客户端访问。
 - **未封装的能力**：`RETURNING`、存储过程、多结果集、多语句脚本（`/sql/batch`）、连接会话（`/sql/sessions`）、
   `sql/transactions/{id}/sql/batch` 的 DML 批次协议；需要时按 SonnetDB 官方端点自行调用。
 - **连接池与重试**：每次调用直接用 JDK `HttpClient` 的共享连接池；不做业务重试（写操作重试可能重复提交）。
-- **真实服务端未实测**：实现依据 SonnetDB 官方文档与 Server 源码（`get-started`、`sql-reference`、`sql-execute-frame`、`SqlEndpointHandler`、`InfluxLineProtocolEndpointHandler`）核对；本仓没有 SonnetDB 服务端，验收用本地 `HttpServer` 桩走真实 HTTP 链路，协议之外的运行期行为（权限模型、截断策略、超时默认值）以目标版本服务端为准。
+- **真实服务端已验收（2026-12-17，SonnetDB 5.2.0 Windows bundle）**：REST/Engine/Series/事务 16/16、Frame（5081 h2c）DDL+参数化 INSERT+错误帧 3/3、Studio 逐控件 31/31，证据 `D:\ch\验收报告\07-平台能力\SonnetDB 数据接入\`；未覆盖项为连接会话 `/sql/sessions` 与 Frame 的 Java 明文 h2c 传输（见 §5.4）。

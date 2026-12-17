@@ -906,10 +906,10 @@ public class ClassUtils {
      */
     public static Class<?> toClassConfident(String name, ClassLoader classLoader) {
         try {
-            return Class.forName(name, true, classLoader); // ClassUtils 为反射基础设施本体
+            return ReflectUtils.loadClass(name, classLoader);
         } catch (ClassNotFoundException e) {
             try {
-                return Class.forName(name); // ClassUtils 为反射基础设施本体
+                return ReflectUtils.loadClass(name);
             } catch (ClassNotFoundException ex) {
                 try {
                     throw new ClassNotFoundException("无法加载类: " + name, e);

@@ -42,8 +42,8 @@ public final class AstUtils {
         // 方式 1：从 JavacProcessingEnvironment 获取 Context（JDK 25+ 支持 getContext() 方法）
         try {
             Class<?> javacEnvClass =
-                    // javac 编译器内部实现类，本模块未依赖 utils-support-common-starter，无 ReflectUtils 可用
-                    Class.forName("com.sun.tools.javac.processing.JavacProcessingEnvironment");
+                    // javac 编译器内部实现类，类加载统一经 ReflectUtils
+                    ReflectUtils.loadClass("com.sun.tools.javac.processing.JavacProcessingEnvironment");
             if (javacEnvClass.isInstance(processingEnv)) {
                 try {
                     java.lang.reflect.Method getContextMethod = javacEnvClass.getMethod("getContext");

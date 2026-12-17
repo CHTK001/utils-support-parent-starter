@@ -76,7 +76,7 @@ public final class SslUtils {
      */
     private static Class<?> loadSslSessionImplClass() {
         try {
-            return Class.forName("sun.security.ssl.SSLSessionImpl");
+            return com.chua.common.support.reflection.ReflectUtils.loadClass("sun.security.ssl.SSLSessionImpl");
         } catch (Throwable e) {
             return null;
         }

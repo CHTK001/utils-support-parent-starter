@@ -24,6 +24,11 @@
             <groupId>com.zaxxer</groupId>
             <artifactId>HikariCP</artifactId>
         </dependency>
+        <!-- SeriesEngine 契约与 Json 树 API：REST 客户端与 SeriesEngine 直接使用（datasource-starter 为 provided，不传递） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
         <!--
             TDengine JDBC 驱动（com.taosdata.jdbc:taos-jdbcdriver）不在此声明：
             数据库驱动属于部署决定，由部署壳或宿主以 runtime 引入（规则.md R7/R8）。

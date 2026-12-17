@@ -38,7 +38,17 @@ public record CaptchaVerifyConfig(Map<String, String> values) {
     public static final String KEY_ENDPOINT = "endpoint";
 
     public CaptchaVerifyConfig {
-        values = values == null ? Map.of() : Map.copyOf(values);
+        if (values == null || values.isEmpty()) {
+            values = Map.of();
+        } else {
+            Map<String, String> clean = new LinkedHashMap<>();
+            values.forEach((key, value) -> {
+                if (key != null && value != null) {
+                    clean.put(key, value);
+                }
+            });
+            values = Map.copyOf(clean);
+        }
     }
 
     /**

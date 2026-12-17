@@ -319,7 +319,7 @@ public final class RestorePreflight {
         try {
             if (config.getDriverClass() != null && !config.getDriverClass().isBlank()) {
                 try {
-                    Class.forName(config.getDriverClass());
+                    com.chua.common.support.reflection.ReflectUtils.loadClass(config.getDriverClass());
                 } catch (ClassNotFoundException e) {
                     log.warn("[backup] 指定驱动类未找到（尝试由 jdbcUrl 自动发现）: {}", config.getDriverClass());
                 }

@@ -23,8 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 可证结论：注册表、{@code type()}、未知类型经 {@code create} 抛
  * {@code IllegalArgumentException}、不存在的源文件显式拒绝。真实文件还原标未实测。</p>
  *
- * <p>本类挂在 ibd-starter：全仓 {@code DataRestore} 门户只有一个实现类
- * 覆盖 ibd 一侧，wechat 一侧在 wechat-restore-starter 的同名门户类覆盖。</p>
+ * <p>本类挂在 ibd-starter：全仓 {@code DataRestore} 门户只剩 ibd 一侧的实现类
+ * （wechat-restore-starter 已随模块删除，2026-12-17）。</p>
  */
 class IbdDataRestoreTest {
 

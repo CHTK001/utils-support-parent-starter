@@ -16,7 +16,7 @@ JDK 25：
 
 当前依赖包含 common、datasource、SQLite、Playwright、Jsoup、Reactor、zstd-jni，以及仅用于 `DatabaseUsageParser` 容器注解的 `spring-boot-autoconfigure`（可选，不引入 spring-jdbc 或连接池）。核心调用通过公共门面或 `ServiceProvider` 查找 SPI；不是所有查询都需要浏览器。POM 的历史描述提到 WebDAV/JDBC/同步输入，实际文件存储、数据库和同步执行能力应分别查看对应模块。
 
-SPI 实现主要登记在 `META-INF/services`（标准 `ServiceLoader` 索引），部分同时带 `@Spi` 名称；`ServiceProvider` 会同时读取两类来源。取实现名不要只凭接口猜，按下面各节的名称或直接 `getExtensions()` 枚举。
+SPI 实现同时存在两类索引：**推荐的 `META-INF/extensions`**（实现须标 `@Spi`，按名取用）与历史的 `META-INF/services`；两者都由 `ServiceProvider` 读取（**不是 JDK `ServiceLoader`**）。新增 SPI 一律写 `META-INF/extensions`，不要再新增 `META-INF/services`。取实现名不要只凭接口猜，按下面各节的名称或直接 `getExtensions()` 枚举。
 
 ## 视频与音乐
 
@@ -121,9 +121,9 @@ if (geocode != null) {
 | 代理列表 | `ProxyFetcher` | `databay`、`free-proxy-list`、`getfreeproxy`、`netvortex`、`proxy-scrape` | 只抓取公开列表；条目存在不证明代理可达 |
 | 软件包信息 | `SoftwareProvider` | `npm`、`pip`、`cargo`、`gem`、`composer`、`nuget`、`go`、`conda`、`helm`、`vcpkg`、`pacman`、`package-manager` | 查询包元数据；不负责安装或版本解析 |
 
-> 上表名称来自源码 `@Spi` 声明与 `META-INF/services`；`ServiceProvider.of(...).getExtensions()` 返回大写名称，按名称取实现时大小写不敏感。
+> 上表名称来自源码 `@Spi` 声明与 SPI 索引（`META-INF/extensions` 优先，历史 `META-INF/services` 仍被读取）；`ServiceProvider.of(...).getExtensions()` 返回大写名称，按名称取实现时大小写不敏感。
 
-各 SPI 注册名及实现见本模块 `src/main/resources/META-INF/services` 和 `META-INF/extensions`。在线接口需要真实网络与可能的 API Key/Cookie；本地解析需要相应文件及读取权限。Playwright 路径还需要浏览器和可用会话。当前模块没有统一的“零配置即可全部使用”保证。
+各 SPI 注册名及实现见本模块 `src/main/resources/META-INF/extensions`（推荐口径）与历史 `META-INF/services`。在线接口需要真实网络与可能的 API Key/Cookie；本地解析需要相应文件及读取权限。Playwright 路径还需要浏览器和可用会话。当前模块没有统一的“零配置即可全部使用”保证。
 
 ### 表情包：memecub
 
@@ -213,7 +213,7 @@ System.out.println(sample);
 
 - `SkillOnlineProvider` 查询技能市场：`skillsmp`、`skills-sh`、`github`、`clawhub`、`loophub`、`skillhub`、`mcpworld`；`SkillOfflineProvider` 有 43 个本地扫描器（按编辑器/CLI 名注册，如 `claude-code`、`cursor`、`vscode`、`windsurf`、`opencode`、`qoder`），完整清单见 `META-INF/services/...SkillOfflineProvider`。市场搜索结果与本地安装结果分别读取。
 - `PluginOnlineProvider` 处理在线插件目录：`open-vsx`、`vscode-marketplace`、`github-plugins`、`clawhub-plugins`、`skillhub-plugins`；`PluginOfflineProvider` 有 12 个本地扫描器：`claude`、`trae-cn`、`trae`、`vscode`、`cursor`、`windsurf`、`cline`、`roo-code`、`kilo-code`、`copilot`、`zed`、`openclaw`。
-- `McpProvider` 注册 22 个提供者，按 `getExtensions()` 枚举：`agent-browser`、`brave-search`、`chrome-devtools`、`context7`、`fetch`、`filesystem`、`firecrawl`、`git`、`memory`、`notion`、`playwright`、`puppeteer`、`sequential-thinking`、`slack`、`sqlite`、`time`、`skillsmp`、`skills-sh`、`github`、`package-manager`、`fastsh`，以及编辑器配置入口 `datasearch`。其中 `fastsh` 不是 npm 安装器：它拉起本机原生 `fastsh.exe mcp`（Rust 常驻进程，见 https://github.com/QwinkleTee/fastsh），经通用 stdio 客户端（`StdioMcpClient`，位于 `utils-support-common-starter` 的 `ai.mcp` 包）真实执行 `run`/`run_batch`/`session` 三个工具；可执行文件按系统属性 `fastsh.exe`、环境变量 `FASTSH_EXE`、`%LOCALAPPDATA%\fastsh\fastsh.exe`、PATH 顺序解析，根目录围栏走 `fastsh.root`/`FASTSH_ROOT`（最终拼为 `mcp [--root <目录>]`）。
+- `McpProvider` 注册 22 个提供者，按 `getExtensions()` 枚举：`agent-browser`、`brave-search`、`chrome-devtools`、`context7`、`fetch`、`filesystem`、`firecrawl`、`git`、`memory`、`notion`、`playwright`、`puppeteer`、`sequential-thinking`、`slack`、`sqlite`、`time`、`skillsmp`、`skills-sh`、`github`、`package-manager`、`fastsh`，以及编辑器配置入口 `datasearch`。其中 `fastsh` 不是 npm 安装器：它拉起本机原生 `fastsh.exe mcp`（Rust 常驻进程，见 https://github.com/QwinkleTee/fastsh），经通用 stdio 客户端（`StdioMcpClient`，位于 `utils-support-common-starter` 的 `ai.mcp` 包）真实执行 `run`/`run_batch`/`session` 三个工具；可执行文件按系统属性 `fastsh.exe`、环境变量 `FASTSH_EXE`、`%LOCALAPPDATA%\fastsh\fastsh.exe`、PATH 顺序解析，根目录围栏走 `fastsh.root`/`FASTSH_ROOT`（最终拼为 `mcp [--root <目录>]`）。真实链路由 `FastshMcpProviderTest` 覆盖：本机装有 fastsh 时真拉起、真握手并调用 `run`/`run_batch`/`session`，未装时以 `assumeTrue` 计 skipped（不伪造通过）。
 - `AgentEditorProvider` 读取 MCP 配置、列出已安装编辑器、生成连接配置，并可显式安装/卸载配置；`autoBind()` 绑定音乐和视频 SPI，不会自动启动外部 MCP 服务。
 - `ModelsDevIndicator`（`ChatClientIndicator`，委托 common 的 `ModelsDevChatClientIndicator`）与 `ModelMetricsProvider` 的四个适配 `modelsdev`、`openrouter`、`vercel`、`artificialanalysis` 提供模型目录/价格信息；价格字段已是 USD / 百万 Token。目录快照不证明某模型在用户渠道中可用，也不代替真实推理或账单。
 - `ai.chat.pricing.ModelPricingProvider` 注册了 `datasearch`（`DataSearchModelPricingProvider`）：把各 `ModelMetricsProvider` 的目录合并成常驻定价索引，按 `(provider, model)` 查询；模型标识支持折叠匹配（剥掉厂商前缀与 `-_.:` 分隔符），`名称:free` 与 `名称-free` 视为同一免费档并按 0 价出账。

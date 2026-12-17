@@ -9,6 +9,8 @@
 
 **reactor 边界（2026-12-02 定版，真实踩坑）**：本根 POM 只登记 **12 个分组父模块**（core / filesystem / datatask / datasource / network / webrtc / deeplearning / cloud / datalake / middleware / extra / runtime）。`utils-support-native-parent`、`utils-support-models-parent`、`utils-support-resource-parent` 是工作区根 `D:\ch\project\` 下的**独立 git 仓库**（各自有 `.git` 与自己的 version），**不得**登记进本根 `<module>`，也**不得**在本仓库内建同 GAV 的 pom 副本（那是 `规则.md` R4 的「同一能力两份实现」= S0）。本仓库对 native 制品只做**文本引用**（README 说明 + 可选 SPI 依赖），运行期从独立仓库发布。
 
+**分组口径（2026-12-17 用户定版，覆盖上条的分组清单）**：分组按**能力族**划，不按协议或实现技术再拆，**不新增细颗粒父模块**（现有 15 个：core / filesystem / datatask / datasource / network / browser / deeplearning / cloud / datalake / middleware / extra / algorithm / runtime / pay / trace，webrtc 已并回 network）。判定「放错组」用能力族证据，不用文件位置：同一个 SPI（如 `ChatClient`）的实现必须落在同一组（cloud 承载 AI 上游与消息通道），CDC/`PolledDirectory` 源归 datasource，脚本引擎与序列化归 extra，JVM 堆分析归 runtime，IP 地理库归 network。搬家只改目录 + 叶子 POM 的 `<parent>` + 两组 `<modules>`，**GAV 与包名不变**，宿主 POM 零改动；搬后必须 `mvn -o -q validate` 与逐模块 `compile` 全绿，并同步两组 README、根索引行数与各模块 `docs/MODULE.md` 的路径/§4。第三方版本若原由旧分组 POM 托管，随模块一起上提到根 POM `dependencyManagement`（实例 `sinch-sdk-java`）。
+
 
 ## 三条铁律（摘要，全文以 `规则.md` 为准）
 
@@ -68,6 +70,7 @@
 - 环境键沿用旧口径：`sms.accessKey` / `sms.secretKey` / `sms.signName` / `sms.templateCode` / `sms.appId` / `sms.regionId`，另有 `sms.<属性>` 直写厂商配置；空串视为未配置。
 - **不要用 `SmsFactory#createSmsBlend` 做按请求创建**：它会把这些实例注册进进程级 `BLENDS` 与负载均衡表，而 `MessagePush` 是按发送调用创建的短生命周期对象。`SmsMessagePush` 直接经 `ProviderFactoryHolder` 取厂商工厂（工厂由本模块首次使用时注册一次，sms4j 自身不做静态注册）。
 - 上层（api 的 message/account、parent 的 email-starter）只按 `sms` 通道取用：`MailboxService` 依账号 `vendor` 设置 `sms.supplier`，发送日志的 provider 列仍沿用 `alibaba-sms` / `tencent-sms` / `baidu-sms` 展示别名。
+- **两种发送方式（2026-12-17 用户定版）**：模板 ID（`templateId` / 环境 `sms.templateCode`）与自有内容（`content`；`extra.sms.mode=content|template` 可强制）。两者都支持 `${var}` / `{{var}}` 占位符，统一由 `com.chua.common.support.task.message.MessageTemplateRenderer` 渲染（内容渲染正文、模板模式渲染参数值，缺失保留）；**不要**在通道或页面里另写 `replace`。Spring 的 `MessageTemplateService#render` 也委派它，保证同一套语法。
 - **能力边界**：sms4j 只做下发、没有模板枚举接口，`listTemplates()` 恒为已登记项（当前空），短信模板同步的 `fetched=0` 属真实读数；京东云需额外 `com.jdcloud.sdk:sms`，未注册。
 
 ## 重排 / 内容审核 / 艺术二维码（2026-11-30 定版）
@@ -357,6 +360,8 @@
 
 ## 交付闸门
 不反向依赖 `spring-*`；无重复实现；`mvn -o -q compile -DskipTests` EXIT=0；编码 `BOM=0 / U+FFFD=0`。任一项不满足不得声称完成。
+
+- **迁移/删除源码类后只 `compile` 不够（2026-12-17 实证）**：源码里只剩一份，全局搜索仍会命中「两个同名类」——本地仓 `D:\maven-repo\com\chua\<module>\<ver>\*.jar` 还是旧构建，且 shade 产物（如 `utils-support-runtime-agent` 的 fat jar 内嵌 runtime-apm + utils-common）会把旧类一起打进包里。定版顺序：① 目标模块 `clean install '-Dmaven.test.skip=true'`；② 它的 shade/聚合打包者同样 `clean install`；③ 用 `System.IO.Compression.ZipFile` 遍历 jar 条目核对 `com/chua/**/<Class>.class` 的 `OLD=0`（`jar tf` 逐个跑太慢，ZipFile 扫 1000+ jar 约 1 分钟）；④ 历史版本目录（如 `4.0.0.50`）若全仓 POM 零引用属死缓存，可删其中的旧 jar。只跑 `compile` 时 `target/classes` 里没有旧类，会给出「已经修好」的假象。
 
 ## 脚本标记器（ScriptMarker）热重载与 GC（2026-12-11 定版）
 

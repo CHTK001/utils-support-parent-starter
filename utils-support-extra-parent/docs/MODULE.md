@@ -1,4 +1,4 @@
-模块：utils-support-extra-parent｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-extra-parent｜构建：pom.xml｜最后更新：2026-12-15
+模块：utils-support-extra-parent｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-extra-parent｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 

@@ -329,7 +329,8 @@ public class OpenTelemetryOtnlEngine implements OtnlEngine {
      */
     private String version() {
         try {
-            Package pkg = Class.forName("io.opentelemetry.sdk.OpenTelemetrySdk").getPackage();
+            Package pkg = com.chua.common.support.reflection.ReflectUtils.loadClass(
+                    "io.opentelemetry.sdk.OpenTelemetrySdk").getPackage();
             String version = pkg == null ? null : pkg.getImplementationVersion();
             return StringUtils.isBlank(version) ? "unknown" : version;
         } catch (Throwable ignore) {

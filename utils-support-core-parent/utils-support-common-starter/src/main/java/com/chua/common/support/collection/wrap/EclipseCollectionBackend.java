@@ -106,9 +106,9 @@ public class EclipseCollectionBackend implements CollectionBackend {
     private static boolean isLoadable(String className, ClassLoader loader, boolean initialize) {
         try {
             if (loader != null) {
-                Class.forName(className, initialize, loader);
+                com.chua.common.support.reflection.ReflectUtils.loadClass(className, initialize, loader);
             } else {
-                Class.forName(className);
+                com.chua.common.support.reflection.ReflectUtils.loadClass(className);
             }
             return true;
         } catch (Throwable ignored) {

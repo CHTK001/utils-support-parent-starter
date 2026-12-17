@@ -47,6 +47,7 @@
         <module>utils-support-dnp3-starter</module>
         <module>utils-support-rfid-starter</module>
         <module>utils-support-webrtc-starter</module>
+        <module>utils-support-dns-starter</module>
         <!-- utils-support-kcp-starter 依赖 io.github.kcp-jvm:kcp-jvm:1.6.0，
              该外部库已从未在任何 Maven 仓库发布，模块无源码，仅引用不可达依赖，暂从聚合移除。 -->
     </modules>
@@ -58,9 +59,16 @@
         <smb.jna.version>0.14.0</smb.jna.version>
         <ngrok.version>1.1.1</ngrok.version>
         <kcp.version>1.6.0</kcp.version>
+        <!-- dnsjava：DNS 报文编解码与权威服务端（utils-support-dns-starter 唯一直接使用方） -->
+        <dnsjava.version>3.6.1</dnsjava.version>
     </properties>
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>dnsjava</groupId>
+                <artifactId>dnsjava</artifactId>
+                <version>${dnsjava.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.apache.sshd</groupId>
                 <artifactId>sshd-sftp</artifactId>

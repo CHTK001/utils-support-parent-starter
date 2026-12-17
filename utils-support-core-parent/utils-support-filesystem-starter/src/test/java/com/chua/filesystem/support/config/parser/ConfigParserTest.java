@@ -4,23 +4,32 @@ import com.chua.common.support.config.parser.ConfigParser;
 import com.chua.common.support.config.source.PropertySource;
 import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link ConfigParser} 门户测试：yaml 与 toml 两实现的真实解析。
+ * {@link ConfigParser} 门户测试：yaml / toml / ini / xml 四实现的真实解析。
  *
  * <p>门户入口 = SPI 按名取实现后 {@code parse(urlPath, InputStream)} 返回 {@link PropertySource}。
- * 断言落在业务结论上：注册表、嵌套结构展开为点分键、标量类型保持、字符串值正确、
- * 未知实现回 null（ConfigParser 无默认回落）。</p>
+ * 断言落在业务结论上：注册表（含 {@code .yml} 别名）、嵌套结构与扁平结构都能按点号路径取值、
+ * 节/元素/区段当分组整体取出、标量类型保持、引号/注释/续行的处理、XML 拒绝外部实体、
+ * 未知实现回 null（ConfigParser 无默认回落）、解析不得关闭调用方传入的流。</p>
  */
 class ConfigParserTest {
 
@@ -34,10 +43,13 @@ class ConfigParserTest {
     }
 
     @Test
-    void yamlAndTomlAreRegistered() {
+    void yamlAndTomlAndIniAreRegistered() {
         Set<String> names = ServiceProvider.of(ConfigParser.class).getExtensions();
         assertTrue(names.contains("YAML"), "注册表必须含 YAML，实际 " + names);
+        assertTrue(names.contains("YML"), "注册表必须含 YML（.yml 扩展名），实际 " + names);
         assertTrue(names.contains("TOML"), "注册表必须含 TOML，实际 " + names);
+        assertTrue(names.contains("INI"), "注册表必须含 INI，实际 " + names);
+        assertTrue(names.contains("CFG"), "注册表必须含 CFG，实际 " + names);
         assertNull(ServiceProvider.of(ConfigParser.class).getExtension("no-such-parser"),
                 "未知实现必须返回 null");
     }
@@ -52,6 +64,14 @@ class ConfigParserTest {
         assertEquals(8080, ((Map<?, ?>) server).get("port"));
         assertEquals("localhost", ((Map<?, ?>) server).get("host"));
         assertEquals("demo", source.getString("name"));
+        assertEquals(8080, source.getInteger("server.port"), "嵌套结构必须能按点号路径取值");
+    }
+
+    @Test
+    void ymlAliasReachesTheYamlParser() {
+        PropertySource source = parse("yml", "server:\n  port: 8080\n");
+        assertEquals(8080, source.getInteger("server.port"),
+                ".yml 扩展名必须能取到 yaml 解析器（ObjectContextConfigLoader 直接用扩展名做 SPI 名）");
     }
 
     @Test
@@ -61,5 +81,85 @@ class ConfigParserTest {
         assertEquals("demo", map.get("title"));
         assertEquals(8080, map.get("server.port"),
                 "TOML 区段必须展开为点分键，实际 " + map);
+        assertEquals(8080, source.getInteger("server.port"),
+                "扁平点分键同样必须能按点号路径取值");
+    }
+
+    @Test
+    void iniMapsSectionsToDottedKeys() {
+        String text = "# 顶层注释\n"
+                + "app.name = demo\n"
+                + "; 另一种注释\n"
+                + "[server]\n"
+                + "port = 8080\n"
+                + "host: localhost   ; 行内注释\n"
+                + "desc = \"含 ; 与 # 的引号值\"\n"
+                + "url = http://a/b#c\n"
+                + "note = 第一段\\\n"
+                + "第二段\n"
+                + "[server.pool]\n"
+                + "size = 10\n"
+                + "size = 20\n";
+        PropertySource source = parse("ini", text);
+
+        assertEquals("demo", source.getString("app.name"), "无节键必须保留原键名");
+        assertEquals(8080, source.getInteger("server.port"), "节名必须作为前缀拼进键");
+        assertEquals("localhost", source.getString("server.host"), "行内注释必须被去掉");
+        assertEquals("含 ; 与 # 的引号值", source.getString("server.desc"), "引号内的注释符不得被截断");
+        assertEquals("http://a/b#c", source.getString("server.url"), "紧邻字符的 # 不是注释");
+        assertEquals("第一段第二段", source.getString("server.note"), "行尾反斜杠必须续行");
+        assertEquals(20, source.getInteger("server.pool.size"), "重复键必须以后一次为准");
+
+        Map<String, Object> map = source.toMap();
+        Object group = map.get("server");
+        assertTrue(group instanceof Map, "节必须展开为分组 Map，实际 " + group);
+        assertEquals("8080", ((Map<?, ?>) group).get("port"), "分组内取值必须保持字符串原样");
+        Object nested = ((Map<?, ?>) group).get("pool");
+        assertTrue(nested instanceof Map, "多级节必须形成嵌套分组，实际 " + nested);
+        assertEquals("20", ((Map<?, ?>) nested).get("size"));
+        assertTrue(source.getProperty("server.pool") instanceof Map, "分组本身必须可整体取出");
+    }
+
+    @Test
+    void emptyIniIsAnEmptySourceNotAFailure() {
+        PropertySource source = parse("ini", "\n\n; 只有注释\n");
+        assertNotSame(PropertySource.EMPTY, source, "空文件是合法输入，不得当成解析失败");
+        assertTrue(source.toMap().isEmpty(), "空文件必须解析出空属性源，实际 " + source.toMap());
+    }
+
+    @Test
+    void parseKeepsCallerStreamOpen() {
+        AtomicBoolean closed = new AtomicBoolean(false);
+        InputStream stream = new ByteArrayInputStream("{\"a\": 1}".getBytes(StandardCharsets.UTF_8)) {
+            @Override
+            public void close() {
+                closed.set(true);
+            }
+        };
+        ConfigParser parser = ServiceProvider.of(ConfigParser.class).getExtension("json");
+        assertNotNull(parser, "json 解析器必须可 SPI 取到");
+        assertEquals(1, parser.parse("mem-json", stream).getInteger("a"));
+        assertFalse(closed.get(), "解析不得关闭调用方传入的流");
+    }
+
+    @Test
+    void xmlParsesElementsAsNestedGroups() {
+        PropertySource source = parse("xml",
+                "<config><server><port>8080</port><pool><size>10</size></pool></server></config>");
+        assertEquals(8080, source.getInteger("server.port"), "元素必须展开为嵌套结构");
+        assertTrue(source.getProperty("server") instanceof Map, "元素节点必须可整体当分组取出");
+        assertEquals(10, source.getInteger("server.pool.size"));
+    }
+
+    @Test
+    void xmlRejectsExternalEntities(@TempDir Path tempDir) throws IOException {
+        Path secret = tempDir.resolve("xxe-secret.txt");
+        Files.writeString(secret, "XXE_MARKER_42");
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<!DOCTYPE config [<!ENTITY xxe SYSTEM \"" + secret.toUri() + "\">]>\n"
+                + "<config><app><name>&xxe;</name></app></config>";
+        Object name = parse("xml", xml).getProperty("app.name");
+        assertFalse(name != null && String.valueOf(name).contains("XXE_MARKER_42"),
+                "外部实体必须被拒绝，实际读到 " + name);
     }
 }

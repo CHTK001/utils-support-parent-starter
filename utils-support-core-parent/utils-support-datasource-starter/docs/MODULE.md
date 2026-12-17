@@ -65,6 +65,8 @@
 
 ## 4. 任务：已完成
 
+- ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：本模块 5 处改为 `ReflectUtils.loadClass(...)`（`PostgresqlCsvLoader` / `EntityFieldMapper` / `MappedTable`×2 / `EntitySchemaDriver`），保留 `ClassNotFoundException` 语义；`mvn -o -q compile -Dmaven.test.skip=true` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
+
 - ~~文件表分段增强：每段字节上限 + 段加解密算法 SPI~~（2026-12-17，证据：`FileEngine.segmentSize(long)` 与 `segmentCipher(String)`；`FileSegmentStore` 按「行数或字节」先到者切段、`meta.properties` 记 `segmentBytes`/`cipher` 供重开沿用；加解密抽为 common 的 `SegmentCipher` SPI（默认 `AesGcmSegmentCipher`，`aes-gcm`），未注册算法名直接抛错。单测 `FileSegmentSizeAndCipherTest` 4/4（2KB 段上限切多段且单段≤上限+单行、行数优先、默认算法加密重开、自定义 `test-xor` 换实现且错算法读不出、未注册名抛错）；回归 `FileEngineTest`+`FileEngineSqlStandardTest` 42/42；真实链路探针 11/11（40 万行/2MB 段 →13 段、单段 2097201 字节、重开 40 万行且尾行正确；20 万行/1MB 加密段 →25 段全 `.seg`、单段 1048686 字节、同密钥重开 20 万行、错密钥抛错）；证据 `03-数据中心\文件表生产级验收\fileengine-segment-opt.txt` 与 `FileEngineSegmentOptProbe.java`）
 
 - ~~实体映射注解化（`@TableName` / `@TableField` / `@TableId` / `@ColumnIgnore`，JDBC 与 HTTP 共用一份规则）~~（2026-12-16，证据：`EntityFieldMapper` 公开并注解化、`AbstractEngine.resolveTableName/entityRow` 改为注解优先；`HttpEntityMappingTest` 5/5；datasource-starter 回归 `Tests run: 141, Failures: 0, Errors: 0, Skipped: 6`（skip 为既有真实库探针），BUILD SUCCESS）

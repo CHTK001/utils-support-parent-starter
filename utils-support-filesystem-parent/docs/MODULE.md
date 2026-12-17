@@ -22,7 +22,6 @@
 | 聚合子模块 utils-support-libreoffice-starter | 支持 | 构建清单 modules/workspaces：utils-support-libreoffice-starter |
 | 聚合子模块 utils-support-onlyoffice-starter | 支持 | 构建清单 modules/workspaces：utils-support-onlyoffice-starter |
 | 聚合子模块 utils-support-ibd-starter | 支持 | 构建清单 modules/workspaces：utils-support-ibd-starter |
-| 聚合子模块 utils-support-wechat-restore-starter | 支持 | 构建清单 modules/workspaces：utils-support-wechat-restore-starter |
 | 聚合子模块 utils-support-html-starter | 支持 | 构建清单 modules/workspaces：utils-support-html-starter |
 | 聚合子模块 utils-support-image-apng-starter | 支持 | 构建清单 modules/workspaces：utils-support-image-apng-starter |
 | 聚合子模块 utils-support-image-starter | 支持 | 构建清单 modules/workspaces：utils-support-image-starter |
@@ -49,6 +48,8 @@
 | 无 | - | - | utils-support-filesystem-parent | 不支持 | 扫描依据：META-INF/extensions 索引 0 条、@Spi 命中 0 处（无 @Spi 登记）、ServiceProvider.of 命中 0 处；本模块无 SPI 提供与消费 |
 
 ## 4. 任务：已完成
+
+- ~~删除 utils-support-wechat-restore-starter~~（2026-12-17，证据：模块目录与 `<modules>` 行删除、README/根索引同步；`mvn -o -q validate` EXIT=0）
 
 - ~~迁出能力错位模块（email / groovy / json / hprof）~~（2026-12-17，证据：分别迁入 cloud / extra / extra / runtime；`mvn -o -q validate` EXIT=0；README 表格与根索引行数同步）
 
