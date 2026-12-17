@@ -1,4 +1,4 @@
-# utils-support-modbus-starter
+# utils-support-datalake-sink-modbus-starter
 
 > 基于 j2mod 3.2.1 的 Modbus 客户端（主站）与服务端（从站）工具库，支持 modbus-tcp、modbus-udp、modbus-rtu、modbus-ascii 四种协议。客户端与服务端均通过本模块 SPI（`ModbusClient` / `ModbusServer`）按协议别名暴露，TCP/UDP 服务端同时注册到 common-starter 的 `Server` SPI。当前版本 4.0.0.51（API 自 4.0.0.50 引入），编译目标 JDK 25，根包 `com.chua.modbus.support`。
 
@@ -59,7 +59,7 @@
 ```xml
 <dependency>
     <groupId>com.chua</groupId>
-    <artifactId>utils-support-modbus-starter</artifactId>
+    <artifactId>utils-support-datalake-sink-modbus-starter</artifactId>
     <version>4.0.0.51</version>
 </dependency>
 ```
@@ -214,7 +214,7 @@ collector.start();
 ## 构建与依赖
 
 ```text
-utils-support-modbus-starter
+utils-support-datalake-sink-modbus-starter
 ├── com.chua:utils-support-common-starter   （SPI 框架、Server SPI、工具类）
 └── com.ghgande:j2mod:3.2.1                 （Modbus 协议框架：主站/从站、PDU/CRC/异常响应）
 ```

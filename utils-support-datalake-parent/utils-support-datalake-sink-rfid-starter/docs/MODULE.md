@@ -3,7 +3,7 @@
 ## 1. 模块说明
 
 - 一句话定位：RFID 读写器门面 SPI 与双通道客户端（TCP/串口）、频段编解码扩展点，以及接入数据湖的主动采集器（含甲烷传感器解析层）；引入即获得盘存/读/写/锁的完整读写能力。
-- 依赖方向：上游依赖 utils-support-common-starter（SPI 发现）、jSerialComm（串口）；utils-support-modbus-starter 与 utils-support-datalake-sink-starter 均为 provided 契约（本模块源码直接引用，不传递给消费方）；下游为宿主进程按需引入（数据湖宿主装本模块后 `/spi?kind=collector` 即出现 rfid/methane）。
+- 依赖方向：上游依赖 utils-support-common-starter（SPI 发现）、jSerialComm（串口）；utils-support-datalake-sink-modbus-starter 与 utils-support-datalake-sink-starter 均为 provided 契约（本模块源码直接引用，不传递给消费方）；下游为宿主进程按需引入（数据湖宿主装本模块后 `/spi?kind=collector` 即出现 rfid/methane）。
 - 边界：归属本模块的是读写器连接、帧编解码、盘存/读写语义、甲烷寄存器/上报帧语义解析与采集调度；不归属标签主数据台账、业务规则与管线编排（归数据湖服务运行时与上层业务），不直连任何业务表。
 - 装配入口：SPI 索引 `META-INF/extensions/com.chua.rfid.support.RfidReader`、`...RfidCodec`、`...MethaneParser`、`com.chua.datalake.support.spi.collection.ActiveCollector` 四份。
 - 协作契约（与相邻模块）：向上消费 `ActiveCollector`/`ConfigurableCollector`/`DataHandler` 契约投递信封；向下经 `RfidReader.create(setting)` 门面取通道实现，按频段经 `RfidCodec` 取编解码（同包/索引双路径，名称大写规范化，取不到回落 text）；甲烷通道经 `ModbusClient` 门面读寄存器，语义归一走 `MethaneParser` SPI（`modbus/ethernet` 内置 + `script` 脚本模式）。

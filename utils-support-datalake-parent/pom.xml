@@ -25,6 +25,7 @@
         <module>utils-support-datalake-sink-opcua-starter</module>
         <module>utils-support-datalake-sink-dnp3-starter</module>
         <module>utils-support-datalake-sink-rfid-starter</module>
+        <module>utils-support-datalake-sink-modbus-starter</module>
     </modules>
 </project>
 

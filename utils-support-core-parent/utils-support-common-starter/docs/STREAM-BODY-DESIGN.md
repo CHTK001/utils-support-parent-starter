@@ -87,9 +87,11 @@ default boolean isBodyStreamed() { return false; }
 |---|---|---|
 | 1 + 2（字节数、摘要） | **PASS** | 1 MiB 与 64 MiB 各跑流式/全量：服务端字节数 == 发送字节数，客户端 / 服务端 / 回写三方 SHA-256 一致；流式下 `getBody()` 抛 `IllegalStateException` |
 | 2（内存不随体积线性增长） | **改为更强的判别并 PASS** | 采样堆峰值会被「8 KiB 分段的分配 churn」污染（流式实测峰值反而高于全量），不可作判据。改用 **小堆 + 并发**：8 并发 × 64 MiB、`-Xmx96m` —— 流式 **8/8 成功**；全量 **1/8**，且 `-XX:+ExitOnOutOfMemoryError` 下 JVM 直接输出 `Terminating due to java.lang.OutOfMemoryError: Java heap space` |
-| 3（中途 RST 抛 `IOException`） | **FAIL（未修）** | `perf.StreamContractProbe` c3：客户端发 128 KiB 后 `SO_LINGER(0)` 强制 RST，等 10 s handler 仍无 `IOException`（`streamError=null`，阻塞在读上）；服务端本身健康（新连接 200）。根因：背压暂停时读兴趣被摘，没人再去读 socket，`closeConn`/`failBodyStream` 都没触发 |
-| 4（流读完后 keep-alive） | **PASS** | c4：流式体读完后同一连接发 `GET /ping` 得 `200 ... pong`，首响应无 `Connection: close` |
-| 5（未读完 → `Connection: close`） | **FAIL（行为对、头错）** | c5：handler 只读 8 KiB 就返回 → 连接确实被关闭（`read()` 返回 EOF），但响应头写的是 `Connection: keep-alive`——头部在 handler 内 `resp.end()` 时序列化，用的是派发时判定，`bodyLeft` 之后才算进 `st.keepAlive` |
+| 3（中途 RST 抛 `IOException`） | **PASS** | `perf.StreamContractProbe` c3：客户端发 128 KiB 后 `SO_LINGER(0)` 强制 RST，handler 收到 `IOException`，服务端仍健康（新连接 200） |
+| 4（流读完后 keep-alive） | **PASS** | c4：流式体读完后同一连接发 `GET /ping` 得 `200 ... pong` |
+| 5（未读完 → `Connection: close`） | **PASS** | c5：handler 只读 8 KiB 就返回 → 响应头 `Connection: close`，连接随即关闭（`read()` 返回 EOF） |
+
+> c3/c5 是同一根因链：响应头在 handler 内 `resp.end()` 时序列化，`bodyLeft` 之后才算进 `st.keepAlive` → 「头说 keep-alive、实际关连接」并把未喂完的残体留在 socket 上，c5 的连接错位连累了 c3。修法：`NioServerResponse#setBodyOwner(request)` + 头序列化时按 `req.isBodyStreamed() && !req.isBodyConsumed()` 复判（快路径 `buildEchoHeader` 同步降级）。c5 的首段长度取决于读缓冲当时大小（实测 8064 而非 8192），探针只断言「读到正数」，不写死。
 
 ### 7.2 S2 落地过程中踩到的两个真实根因
 

@@ -5,12 +5,12 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.chua</groupId>
-        <artifactId>utils-support-network-parent</artifactId>
+        <artifactId>utils-support-datalake-parent</artifactId>
         <version>4.0.0.51</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
-    <artifactId>utils-support-modbus-starter</artifactId>
-    <name>Utils Support Modbus Starter - Modbus 客户端与服务端（TCP/UDP/RTU）</name>
+    <artifactId>utils-support-datalake-sink-modbus-starter</artifactId>
+    <name>Utils Support Datalake Sink Modbus Starter - Modbus 客户端与服务端（TCP/UDP/RTU）</name>
     <description>
         基于 j2mod 的 Modbus 客户端与服务端：客户端与服务端均通过 ModbusClient / ModbusServer SPI 暴露
         modbus-tcp、modbus-udp、modbus-rtu、modbus-ascii 四种实现，协议由 ModbusSetting 选择；

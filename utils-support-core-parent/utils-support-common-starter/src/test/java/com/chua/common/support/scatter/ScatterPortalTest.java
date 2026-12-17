@@ -72,6 +72,18 @@ class ScatterPortalTest {
     }
 
     @Test
+    void unknownProtocolFallsBackToTcpTransport() {
+        ScatterSetting custom = new ScatterSetting();
+        custom.setProtocol("vertx-tcp");
+        custom.setPort(0);
+        ScatterNodeServer nodeServer = new TcpScatterBuilder(custom)
+                .buildNodeServer(frame -> new byte[0]);
+        assertNotNull(nodeServer, "未知协议应回落 tcp 节点服务端（历史行为）");
+        assertNotNull(new TcpScatterBuilder(custom).buildRemoteClient(),
+                "未知协议的远程客户端也应回落 tcp 实现");
+    }
+
+    @Test
     void zeroConfigStartSelfRegistersControlPlane() throws Exception {
         // 零配置：groupId/host/port/servicePath/autoDiscovery/persistenceEnabled/nodeId 全走缺省，
         // start() 内部 registerSelf() 自注册控制面条目，不由调用方额外登记

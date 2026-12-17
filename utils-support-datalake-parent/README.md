@@ -339,6 +339,7 @@ CDC / MQTT 不是 datalake 模块：
 | `utils-support-datalake-sink-opcua-starter` | OPC UA（`opcua`） | Milo 客户端按节点读取 |
 | `utils-support-datalake-sink-dnp3-starter` | DNP3（`dnp3`） | 主站 Class 0 静态数据读取 |
 | `utils-support-datalake-sink-rfid-starter` | RFID（`rfid`） | TCP/串口读写器盘存与读写 |
+| `utils-support-datalake-sink-modbus-starter` | Modbus（`modbus`） | TCP/UDP/RTU/ASCII 客户端与服务端；主动/被动采集 |
 
 这些模块只依赖 `utils-support-common-starter` 与 `datalake-sink-starter`（provided），协议实现不依赖服务端装配模块。
 

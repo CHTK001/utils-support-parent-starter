@@ -39,7 +39,6 @@
         <module>utils-support-tailscale-starter</module>
         <module>utils-support-git-starter</module>
         <module>utils-support-kcp-starter</module>
-        <module>utils-support-modbus-starter</module>
         <module>utils-support-webrtc-starter</module>
         <module>utils-support-dns-starter</module>
         <!-- utils-support-kcp-starter 依赖 io.github.kcp-jvm:kcp-jvm:1.6.0，

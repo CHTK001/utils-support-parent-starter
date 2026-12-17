@@ -45,7 +45,7 @@
 | 聚合子模块 utils-support-dns-starter | 支持 | 构建清单 modules/workspaces：utils-support-dns-starter；dnsjava 类库与三门户 SPI 索引 |
 | 聚合子模块 utils-support-webview-starter | 支持 | 构建清单 modules/workspaces：utils-support-webview-starter |
 | 聚合子模块 utils-support-webview-jcef-starter | 支持 | 构建清单 modules/workspaces：utils-support-webview-jcef-starter |
-| 聚合子模块 utils-support-modbus-starter | 支持 | 构建清单 modules/workspaces：utils-support-modbus-starter |
+| 聚合子模块 utils-support-datalake-sink-modbus-starter | 支持 | 构建清单 modules/workspaces：utils-support-datalake-sink-modbus-starter |
 
 ## 3. SPI 支持矩阵
 

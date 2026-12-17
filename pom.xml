@@ -2597,8 +2597,8 @@
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-modbus-starter</artifactId>
-                <!-- 本仓制品版本单源：供 rfid 甲烷轮询通道经 ModbusClient 门面读寄存器 -->
+                <artifactId>utils-support-datalake-sink-modbus-starter</artifactId>
+                <!-- 本仓制品版本单源：Modbus 客户端/服务端，兼供数据湖主动采集与 rfid 甲烷轮询 -->
                 <version>${project.version}</version>
             </dependency>
             <dependency>

@@ -145,6 +145,11 @@ public class NioServerResponse implements ServerResponse {
      * <p>响应头不能无条件写 keep-alive：否则客户端在收到 EOF 前会以为连接仍可复用。</p>
      */
     private boolean connectionClose;
+
+    /**
+     * 当前响应对应的请求（流式请求体场景用于复判 {@code Connection} 头）。
+     */
+    private NioServerRequest bodyOwner;
     /**
      * 结果
      */
@@ -449,6 +454,7 @@ public class NioServerResponse implements ServerResponse {
         sseMode = false;
         channelClosed = false;
         connectionClose = false;
+        bodyOwner = null;
         result = null;
         if (rawOutput != null) {
             // 保留小缓冲以复用（这是复用的主要收益），但一次性写过大批量数据后
@@ -712,7 +718,9 @@ public class NioServerResponse implements ServerResponse {
     private byte[] buildHttpHeaders(int bodyLength) {
         // 快路径:status=200 + 无用户自定义 header + 可复用连接,即 echo 场景。
         // 需要回 Connection: close 时降级到通用构建，避免缓存的头模板把 keep-alive 写死。
-        if (statusCode == 200 && headersEmpty() && !connectionClose) {
+        // 流式请求体未读完同样必须降级（缓存的模板会写死 keep-alive）。
+        boolean close = closingConnection();
+        if (statusCode == 200 && headersEmpty() && !close) {
             return buildEchoHeader(bodyLength);
         }
         // 慢路径:自定义 header 或非 200,降级到通用构建
@@ -726,7 +734,7 @@ public class NioServerResponse implements ServerResponse {
             sb.append("Content-Length: ").append(bodyLength).append("\r\n");
         }
         if (!h.containsKey("Connection")) {
-            sb.append(connectionClose ? "Connection: close\r\n" : "Connection: keep-alive\r\n");
+            sb.append(close ? "Connection: close\r\n" : "Connection: keep-alive\r\n");
         }
         for (Map.Entry<String, String> e : h.entrySet()) {
             sb.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
@@ -790,6 +798,38 @@ public class NioServerResponse implements ServerResponse {
      */
     public void setConnectionClose(boolean connectionClose) {
         this.connectionClose = connectionClose;
+    }
+
+    /**
+     * 绑定本条响应对应的请求，用于在序列化响应头时复判「流式请求体是否已读完」。
+     *
+     * <p>流式请求体允许 handler 只读一部分就返回；此时连接不能再复用（残体还在 socket 上，
+     * 复用会被当成下一条请求），但 {@code Connection} 头在 {@code resp.end()} 里就已写死。
+     * 所以头必须在这里按请求的实时状态复判，而不是只依赖派发时的判定。</p>
+     *
+     * @param owner 当前请求（可为 null）
+     */
+    public void setBodyOwner(NioServerRequest owner) {
+        this.bodyOwner = owner;
+    }
+
+    /**
+     * 流式请求体是否还有未消费的字节（决定是否必须回 {@code Connection: close}）。
+     *
+     * @return true 表示体未读完，连接不可复用
+     */
+    private boolean bodyLeftOpen() {
+        NioServerRequest req = bodyOwner;
+        return req != null && req.isBodyStreamed() && !req.isBodyConsumed();
+    }
+
+    /**
+     * 当前响应是否需要对外声明关闭连接（显式 close 或流式体未读完）。
+     *
+     * @return true 表示要回 {@code Connection: close}
+     */
+    private boolean closingConnection() {
+        return connectionClose || bodyLeftOpen();
     }
 
     /**

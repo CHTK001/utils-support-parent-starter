@@ -27,7 +27,7 @@
 | [geoip2](utils-support-geoip2-starter/README.md) | MaxMind mmdb IP 定位 |
 | [qqwry](utils-support-qqwry-starter/README.md) | 纯真 IP 库；未登记到本父 POM |
 | [syslog](utils-support-syslog-starter/README.md) | 跨平台系统日志查询与监听；未登记到本父 POM |
-| [modbus](utils-support-modbus-starter/README.md) | TCP/UDP/RTU/ASCII 主站、从站；数据湖主动/被动采集 |
+| [modbus](utils-support-datalake-sink-modbus-starter/README.md) | TCP/UDP/RTU/ASCII 主站、从站；数据湖主动/被动采集 |
 | [dht](utils-support-dht-starter/README.md) | Kademlia、KRPC、资源发现及 BEP9 元数据 |
 | [dns](utils-support-dns-starter/README.md) | dnsjava 权威 DNS 服务端（`Server` + `DnsServerProvider`，UDP/TCP/EDNS）与解析客户端 |
 | [playwright](utils-support-playwright-starter/README.md) | 浏览器引擎、抓取/截图、网页对话与业务压测 |

@@ -54,8 +54,12 @@ class ExtractorTest {
         assertTrue(zip.supports("a.zip"));
         assertFalse(zip.supports("a.tar.gz"), "zip 解压器不得认领 tar.gz");
         assertEquals("sample", zip.getBaseName("sample.zip"));
-        assertEquals("a.tar", ExtractorFactory.getExtractor("a.tar.gz").getBaseName("a.tar.gz"),
-                "tar.gz 的 baseName 必须剥掉双层扩展名");
+        Extractor tarGz = ExtractorFactory.getExtractor("a.tar.gz");
+        assertEquals(TarGzExtractor.class, tarGz.getClass(),
+                ".tar.gz 必须命中 tar 感知实现（TarGzExtractor order=10 高于 GZipExtractor）");
+        assertEquals("a", tarGz.getBaseName("a.tar.gz"), "tar.gz 的 baseName 必须剥掉双层扩展名");
+        assertEquals("data.txt", ExtractorFactory.getExtractor("data.txt.gz").getBaseName("data.txt.gz"),
+                "纯 .gz 仍只剥一层，不得被 tar.gz 实现抢走");
         assertNull(ExtractorFactory.getExtractor("x.rar"), "未知格式必须返回 null");
         assertFalse(ExtractorFactory.isSupported("x.rar"));
         assertTrue(ExtractorFactory.isSupported("x.tgz"));
@@ -268,23 +272,18 @@ class ExtractorTest {
                 "tgz 必须能一次解到条目");
         assertEquals("tar-content", Files.readString(outTgz.toPath().resolve("payload.txt")));
 
-        // .tar.gz 当前由 GZipExtractor 认领（baseName 只剥 .gz）→ 产物是单文件 data.tar，
-        // 需要调用方再按 .tar 解一层；本条锁住现状，避免日后悄悄换实现/换语义。
+        // .tar.gz 由 TarGzExtractor 认领（order=10）：gunzip + 解 tar，一次拿到条目，
+        // 不再退化成「只 gunzip、产物是一个 data.tar」。
         Path tarGz = dir.resolve("data.tar.gz");
         try (GZIPOutputStream g = new GZIPOutputStream(Files.newOutputStream(tarGz))) {
             g.write(Files.readAllBytes(tar));
         }
-        Extractor byName = ExtractorFactory.getExtractor("data.tar.gz");
-        assertEquals("data.tar", byName.getBaseName("data.tar.gz"), ".tar.gz 只剥一层 .gz");
         File outTarGz = dir.resolve("out-targz").toFile();
-        assertTrue(byName.extract(tarGz.toFile(), outTarGz));
-        assertTrue(Files.exists(outTarGz.toPath().resolve("data.tar")), "gunzip 产物是 data.tar");
-
-        File outSecond = dir.resolve("out-targz-2").toFile();
-        assertTrue(ExtractorFactory.getExtractor("data.tar")
-                        .extract(outTarGz.toPath().resolve("data.tar").toFile(), outSecond),
-                "第二层必须能按 tar 再解");
-        assertEquals("tar-content", Files.readString(outSecond.toPath().resolve("payload.txt")));
+        assertTrue(ExtractorFactory.getExtractor("data.tar.gz").extract(tarGz.toFile(), outTarGz),
+                "tar.gz 必须一次解到条目");
+        assertEquals("tar-content", Files.readString(outTarGz.toPath().resolve("payload.txt")),
+                "tar / tgz / tar.gz 三条链路内容必须一致");
+        assertFalse(Files.exists(outTarGz.toPath().resolve("data.tar")), "不得再产出中间 tar 文件");
     }
 
     @Test

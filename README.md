@@ -133,7 +133,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-weaviate-starter](utils-support-datasource-parent/utils-support-weaviate-starter/README.md)：Weaviate 向量库检索适配。
 - [utils-support-zvec-starter](utils-support-datasource-parent/utils-support-zvec-starter/README.md)：Zvec JNI 嵌入式向量数据库。
 
-### 网络与协议（27）
+### 网络与协议（26）
 
 父模块：[utils-support-network-parent](utils-support-network-parent/README.md)。
 
@@ -146,7 +146,6 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-git-starter](utils-support-network-parent/utils-support-git-starter/README.md)：JGit 链式操作、异步拉取与仓库监听。
 - [utils-support-httpclient-starter](utils-support-network-parent/utils-support-httpclient-starter/README.md)：Apache HttpClient5 HTTP 执行器。
 - [utils-support-kcp-starter](utils-support-network-parent/utils-support-kcp-starter/README.md)：KCP 可靠 UDP 客户端与服务器。
-- [utils-support-modbus-starter](utils-support-network-parent/utils-support-modbus-starter/README.md)：Modbus TCP/UDP/RTU/ASCII 客户端与服务端。
 - [utils-support-ngrok-starter](utils-support-network-parent/utils-support-ngrok-starter/README.md)：Ngrok HTTP/TCP/TLS 隧道。
 - [utils-support-okhttp-starter](utils-support-network-parent/utils-support-okhttp-starter/README.md)：OkHttp HTTP 执行器。
 - [utils-support-quarkus-starter](utils-support-network-parent/utils-support-quarkus-starter/README.md)：基于 Vert.x 的 Quarkus HTTP 服务适配（**未登记**）。
@@ -218,7 +217,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-wechat-starter](utils-support-cloud-parent/utils-support-wechat-starter/README.md)：微信模板/订阅消息、企业机器人与个人微信 Hook。
 - [utils-support-xunfei-starter](utils-support-cloud-parent/utils-support-xunfei-starter/README.md)：讯飞星火对话。
 
-### 数据湖与入站适配（10）
+### 数据湖与入站适配（11）
 
 父模块：[utils-support-datalake-parent](utils-support-datalake-parent/README.md)。
 
@@ -232,6 +231,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-datalake-sink-opcua-starter](utils-support-datalake-parent/utils-support-datalake-sink-opcua-starter/README.md)：OPC UA（None 策略）单点/批量读取与数据湖主动采集。
 - [utils-support-datalake-sink-dnp3-starter](utils-support-datalake-parent/utils-support-datalake-sink-dnp3-starter/README.md)：DNP3（TCP 主站）Class 0 读取与数据湖主动采集。
 - [utils-support-datalake-sink-rfid-starter](utils-support-datalake-parent/utils-support-datalake-sink-rfid-starter/README.md)：RFID 读写器协议适配与数据湖主动采集。
+- [utils-support-datalake-sink-modbus-starter](utils-support-datalake-parent/utils-support-datalake-sink-modbus-starter/README.md)：Modbus TCP/UDP/RTU/ASCII 客户端与服务端。
 
 ### 时间回溯（3）
 

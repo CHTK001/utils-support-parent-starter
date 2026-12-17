@@ -1081,6 +1081,9 @@ public class NioHttpServer extends AbstractServer {
                 // 响应头必须与实际生命周期一致：要关的连接不能对外宣称 keep-alive
                 boolean keepAlive = shouldKeepAlive(st.request, response);
                 response.setConnectionClose(!keepAlive);
+                // 流式请求体：handler 可能只读一部分就返回，写出时要按「体是否读完」复判
+                // Connection 头（此处只绑定请求，真正判定发生在头序列化时）。
+                response.setBodyOwner(st.request);
                 try {
                     handleRequest(st.request, response);
                 } catch (Exception e) {
@@ -1359,6 +1362,9 @@ public class NioHttpServer extends AbstractServer {
                 // 响应头必须与实际生命周期一致：要关的连接不能对外宣称 keep-alive
                 boolean keepAlive = shouldKeepAlive(st.request, response);
                 response.setConnectionClose(!keepAlive);
+                // 流式请求体：handler 可能只读一部分就返回，写出时要按「体是否读完」复判
+                // Connection 头（此处只绑定请求，真正判定发生在头序列化时）。
+                response.setBodyOwner(st.request);
                 try {
                     handleRequest(st.request, response);
                 } catch (Exception e) {

@@ -57,7 +57,7 @@
 </dependency>
 ```
 
-甲烷轮询与数据湖采集为契约依赖（`provided`，不传递）：宿主须同时装配 `utils-support-modbus-starter`（寄存器门面）、`utils-support-datalake-sink-starter`（采集契约）与对应脚本引擎（脚本解析时）。
+甲烷轮询与数据湖采集为契约依赖（`provided`，不传递）：宿主须同时装配 `utils-support-datalake-sink-modbus-starter`（寄存器门面）、`utils-support-datalake-sink-starter`（采集契约）与对应脚本引擎（脚本解析时）。
 
 ### 2. TCP 盘存
 
@@ -155,7 +155,7 @@ mvn -o -f utils-support-datalake-sink-rfid-starter/pom.xml test -Dmaven.test.ski
 |---|---|---|
 | `utils-support-common-starter` | compile | SPI 发现（`ServiceProvider`）、脚本底座（`ScriptFlow`/`ScriptMarker`） |
 | `com.fazecast:jSerialComm` | compile | 串口枚举与同步读写 |
-| `utils-support-modbus-starter` | provided | 甲烷轮询通道的寄存器门面（不传递，宿主装配） |
+| `utils-support-datalake-sink-modbus-starter` | provided | 甲烷轮询通道的寄存器门面（不传递，宿主装配） |
 | `utils-support-datalake-sink-starter` | provided | 数据湖采集契约（不传递，宿主装配） |
 | `utils-support-groovy-starter` | test | 脚本解析门户测试的 groovy 引擎（仅测试期） |
 

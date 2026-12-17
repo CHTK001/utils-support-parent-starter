@@ -30,7 +30,7 @@
         <!-- Modbus 门面 SPI：甲烷轮询通道经 ModbusClient 读保持寄存器，不自造 Modbus 协议栈 -->
         <dependency>
             <groupId>com.chua</groupId>
-            <artifactId>utils-support-modbus-starter</artifactId>
+            <artifactId>utils-support-datalake-sink-modbus-starter</artifactId>
             <scope>provided</scope>
         </dependency>
         <!-- 数据湖采集契约（ActiveCollector / DataHandler）：RFID 主动采集器向管线投递盘存行 -->
