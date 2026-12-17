@@ -29,6 +29,11 @@ import com.chua.common.support.utils.CollectionUtils;
 @Slf4j
 public class UdpBroadcastDiscovery extends AbstractScatterDiscovery {
 
+    @Override
+    public String discoveryMode() {
+        return "auto-udp";
+    }
+
     /**
      * 广播地址
      */

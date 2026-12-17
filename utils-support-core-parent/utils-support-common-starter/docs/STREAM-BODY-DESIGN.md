@@ -1,0 +1,88 @@
+# 流式请求体设计（STREAM-BODY）
+
+> 状态：设计已定，待实施（2026-12-17）。
+> 关联：`ServerRequest#getBody()/getBodyView()/getInputStream()`、`NioHttpServer`、`AioHttpServer`、`NettyHttpServer`、`VertxHttpServer`。
+
+## 1. 问题与现状
+
+- 所有实现对请求体都**全量物化**：`getBody()` 一次性给出 `byte[]`，超过 `ServerSetting#maxRequestSize` 直接 413。
+- `getInputStream()` 目前是 `new ByteArrayInputStream(getBody())`——**看起来是流，实际已整块在内存**。
+- multipart（`getFiles()`）同样把整个报文缓冲后再解析。
+- 后果：大上传（几十 MB）要么被 413 拒绝，要么把 `maxRequestSize` 调大到危险值；内存峰值与请求体大小线性相关，且必须整块在手才能开始处理。
+
+## 2. 目标 / 非目标
+
+**目标**
+
+1. 大请求体**不整块进内存**：handler 能在字节到达过程中就处理（落盘、转发、计算摘要）。
+2. 保持现有 API 语义不变：不调用新 API 的代码行为完全不变。
+3. 有明确背压：消费慢时**停止从 socket 读**，而不是无限缓冲。
+
+**非目标**
+
+- HTTP/2 流级背压、chunked 多段并行消费。
+- 把请求体流式转发到上游代理（代理族已有自己的中继实现，不走这里）。
+
+## 3. API 设计
+
+在 `ServerRequest` 增加默认方法（**默认实现即「全量流」，向后兼容**）：
+
+```java
+/** 请求体流：只读一次，消费即释放；调用后 getBody() 不可再用（见契约）。 */
+default InputStream getBodyStream() { return new ByteArrayInputStream(getBody()); }
+
+/** 该请求的体是否走了流式（调用方据此决定是否还能用 getBody()）。 */
+default boolean isBodyStreamed() { return false; }
+```
+
+**契约（写进 javadoc，必须显式）**
+
+- `getBodyStream()` 只在 handler 内有效；handler 返回后服务器会关闭它。
+- 消费完毕并 `close()` 后，连接**可以**继续 keep-alive（服务端会把剩余未读字节读空丢弃，最多 `bodyDrainLimit`）。
+- 未读完就返回/关闭 → 服务端**丢弃剩余体并关闭连接**（不做 keep-alive），避免把下一个请求的头当成体。
+- `getContentLength()` 在流式下仍是声明长度（可能未知，chunked 时为 -1）。
+
+## 4. 实现（以 NIO 为第一落点）
+
+`NioHttpServer` 的读写模型不变，只增加「体通道」：
+
+1. `ConnectionState` 增加 `BodyChannel bodyChannel`（有界环形队列：`segmentCount=8`、`segmentSize=8KB`，总上限 64KB），含 `finished`/`error` 标志。
+2. 解析器在**头解析完成**时判断：`setting.isStreamBody()` 且 `bodyRemaining > setting.getStreamBodyThreshold()` → 置 `STREAM` 态，不再走 `body` 数组累积；`feed` 只做 `bodyChannel.offer(bytes)`。
+3. `offer` 满时**摘除 `OP_READ`**（背压），worker 消费掉一段后由 worker 重新挂上并 `wakeup()`。
+4. worker 侧 `getBodyStream()` 返回的 `InputStream.read()`：队列有数据就返回；为空且未结束 → `LockSupport.park()`；结束 → EOF；异常 → `IOException`。
+5. 断链/读超时 → `bodyChannel.fail(e)`，流上抛出，handler 能感知「对端中途断开」。
+6. handler 返回时收尾：
+   - 已读完 → 正常 keep-alive；
+   - 未读完且剩余 ≤ `bodyDrainLimit`（默认 64KB）→ 读空丢弃后 keep-alive；
+   - 否则 → `Connection: close`。
+
+## 5. 开关与阈值
+
+- `ServerSetting#streamBody`（默认 **false**）：总开关。
+- `ServerSetting#streamBodyThreshold`（默认 1 MiB）：小于该值的请求体仍走现有全量路径——小请求全量更快、也不用改 handler。
+- 开启后，超过阈值的请求 `getBody()` 抛 `IllegalStateException("请求体已流式，请使用 getBodyStream()")`，**不允许**静默返回半个体。
+
+## 6. 分期
+
+| 期 | 内容 | 验收 |
+|---|---|---|
+| S1 | `ServerRequest` 加 `getBodyStream()/isBodyStreamed()` 默认方法（等价现状） | 编译 + 探针批无变化 |
+| S2 | NIO 流式读（上面 4 的 1~6） | `StreamUploadProbe` |
+| S3 | AIO / JDK / Netty / Vert.x 适配（Vert.x 有 `request.body()` 增量 API，Netty 有 `HttpContent`） | 各实现同一探针 |
+| S4 | multipart 流式落盘（`getFiles()` 不再整块缓冲） | 大文件上传内存峰值断言 |
+
+## 7. 验收探针（S2 的最低标准）
+
+`perf.StreamUploadProbe`：
+
+1. 208KB / 1MiB / 64MiB 三段，handler 边收边算 SHA-256 并落盘；
+2. 断言：落盘字节数 == `Content-Length`、摘要与客户端一致、**服务端 RSS 峰值不随体积线性增长**（64MiB 比 1MiB 增幅 < 8MiB）；
+3. 中途断链（客户端发一半即 RST）：流上必须抛 `IOException`，不挂死；
+4. 流读完后的 keep-alive：同连接再发一个普通请求必须 200；
+5. 未读完就返回：服务端必须回 `Connection: close` 并关闭，不把下一个请求当体。
+
+## 8. 已知风险
+
+- 摘/挂 `OP_READ` 的时机必须与 `inWorker`/`readCleared` 同锁（`synchronized (key)`），否则会重演「读兴趣丢失 → 连接停摆」的老问题。
+- worker 在 `read()` 里 park 时，必须能被 `stop()` 打断（`closeConn` 时 `fail(e)` + `unpark`）。
+- chunked 请求体的**长度未知**，S2 先只支持 `Content-Length` 已知的场景，chunked 继续走全量路径（S4 再处理）。

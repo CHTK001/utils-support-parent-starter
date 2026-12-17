@@ -644,8 +644,6 @@ public class AioHttpProxyServer extends AbstractServer {
         }
         if (!first.complete) {
             ctx.reqQueue.poll();
-            ctx.inFlight.incrementAndGet();
-            ctx.lastKeepAlive = first.head.keepAlive;
             byte[] pbuf = ctx.sendBuf;
             if (pbuf == null) {
                 pbuf = new byte[MAX_BATCH_BYTES + 512];
@@ -700,8 +698,6 @@ public class AioHttpProxyServer extends AbstractServer {
             System.arraycopy(e.body, 0, buf, len, e.bodyLen);
             len += e.bodyLen;
             ctx.reqQueue.poll();
-            ctx.inFlight.incrementAndGet();
-            ctx.lastKeepAlive = e.head.keepAlive;
             count++;
         }
         if (len > 0) {
@@ -709,11 +705,6 @@ public class AioHttpProxyServer extends AbstractServer {
                     () -> {
                         ctx.sending = false;
                         pumpQueue(ctx);
-                        // 严格定序：仅当没有任何响应在途（读头或体中继）时才发起读；
-                        // 其余响应由 afterResponse 在前一条完整中继后发起，避免与在途回写交错
-                        if (!ctx.readingResponse && !ctx.relaying) {
-                            readBackendResponse(ctx, ctx.backend);
-                        }
                     },
                     err -> {
                         ctx.sending = false;
@@ -1046,175 +1037,13 @@ public class AioHttpProxyServer extends AbstractServer {
     }
 
     // ==================== 响应中继 ====================
-
-    /**
-     * 异步读后端响应头并中继响应体。
-     * @param ctx 上下文，不允许为 null
-     * @param backend 方法入参 backend
-     */
-    private void readBackendResponse(ClientCtx ctx, AsynchronousSocketChannel backend) {
-        // 回写响应体期间(relaying=true)同样禁止起读者：onResponseHead 一进入就把
-        // readingResponse 置 false，仅看它会让「另一批写完成回调」在体回写窗口里
-        // 再起一个后端读者，两读者并发解析同一缓冲 → 响应头重复中继 → body mismatch。
-        // 回写期间必有 afterResponse 在 relaying=false 后按 inFlight>0 收尾重启读，不会饿死。
-        // 检查与置位必须原子：否则两个事件循环线程在任一方置位前都读到 false，
-        // 双双起读者 → 同一响应头被中继两次 → 客户端读到错位流（实测尾窗双 start）。
-        boolean start;
-        synchronized (ctx) {
-            start = !ctx.readingResponse && !ctx.relaying;
-            if (start) {
-                ctx.readingResponse = true;
-            }
-        }
-        if (!start) {
-            return;
-        }
-        ResponseParser parser = new ResponseParser();
-        ByteBuffer bbuf = ctx.backendBuf;
-        // 上一请求可能预读了多余字节（粘包）：先喂给 parser，有残留则直接进入响应头解析
-        if (bbuf.position() > 0) {
-            bbuf.flip();
-            HeadParser.Result r = parser.feed(bbuf);
-            if (r != HeadParser.Result.NEED_MORE) {
-                if (r == HeadParser.Result.DONE) {
-                    onResponseHead(ctx, backend, parser.meta(), bbuf);
-                } else {
-                    finishClient(ctx);
-                }
-                return;
-            }
-            bbuf.compact();
-        }
-        pumpParse(backend, bbuf, parser,
-                () -> onResponseHead(ctx, backend, parser.meta(), bbuf),
-                () -> finishClient(ctx),
-                err -> finishClient(ctx));
-    }
-
-    /**
-     * 循环解析直至响应头就绪。
-     */
-    private void pumpParse(AsynchronousSocketChannel ch, ByteBuffer buf,
-                           ResponseParser parser, Runnable onDone,
-                           Runnable onEof, java.util.function.Consumer<Throwable> onError) {
-        // 不清除已有残留：readBackendResponse 可能已 compact 留下未消费字节（粘包），
-        // 此时 position>0，read 从当前位置继续写，保留前段数据
-        ch.read(buf, buf, new CompletionHandler<Integer, ByteBuffer>() {
-            @Override
-            public void completed(Integer n, ByteBuffer b) {
-                if (n == null || n < 0) {
-                    onEof.run();
-                    return;
-                }
-                b.flip();
-                HeadParser.Result r = parser.feed(b);
-                if (r == HeadParser.Result.NEED_MORE) {
-                    b.compact();
-                    pumpParse(ch, b, parser, onDone, onEof, onError);
-                    return;
-                }
-                if (r == HeadParser.Result.ERROR) {
-                    onError.accept(new java.io.IOException("非法后端响应头"));
-                    return;
-                }
-                onDone.run();
-            }
-
-            @Override
-            public void failed(Throwable exc, ByteBuffer attachment) {
-                onError.accept(exc);
-            }
-        });
-    }
-
-    /**
-     * 响应头就绪:回传头与体前缀,限量中继剩余体。
-     */
-    private void onResponseHead(ClientCtx ctx, AsynchronousSocketChannel backend,
-                                ResponseMeta meta, ByteBuffer leftoverBuf) {
-        // 先置 relaying=true 再清 readingResponse=false：若顺序相反，两行之间存在窗口，
-        // 另一个事件循环线程在窗口内读到 readingResponse=false 且 relaying=false，
-        // 会绕过 readBackendResponse 的守卫再起一个后端读者（与 readBackendResponse
-        // 的检查-置位竞态同源）。两个标志的置位必须在同一把 ctx 锁内完成。
-        synchronized (ctx) {
-            ctx.relaying = true;
-            ctx.readingResponse = false;
-        }
-        long cl = Math.max(0, meta.contentLength);
-        // 仅消费本响应的 body 前缀；若首包还带着后续响应（粘包），剩余字节保留在
-        // leftoverBuf 中，由 afterResponse 移交下一请求（position 保留为下次解析起点）
-        int available = Math.min(leftoverBuf.remaining(), (int) Math.min(cl, Integer.MAX_VALUE));
-        // 直接复用连接级缓冲拼「头部 + 体前缀」，省掉 new bodyPart + concat 两次分配/拷贝。
-        byte[] headBytes = meta.rawHeader;
-        int total = headBytes.length + available;
-        byte[] out = ctx.respHeadBuf;
-        if (out == null || out.length < total) {
-            out = new byte[total + 256];
-            ctx.respHeadBuf = out;
-        }
-        System.arraycopy(headBytes, 0, out, 0, headBytes.length);
-        if (available > 0) {
-            leftoverBuf.get(out, headBytes.length, available);
-        }
-        long remaining = cl - available;
-        leftoverBuf.compact();
-
-        writeAll(ctx.client, ByteBuffer.wrap(out, 0, total),
-                () -> {
-                    if (remaining <= 0) {
-                        afterResponse(ctx, backend, meta);
-                        return;
-                    }
-                    new LimitedRelay(backend, ctx.client, remaining,
-                            () -> afterResponse(ctx, backend, meta),
-                            () -> finishClient(ctx),
-                            err -> finishClient(ctx),
-                            ctx.backendBuf).start();
-                },
-                err -> finishClient(ctx));
-    }
-
-    /**
-     * 响应完成:keep-alive 则继续下一请求。
-     */
-    private void afterResponse(ClientCtx ctx, AsynchronousSocketChannel backend,
-                               ResponseMeta meta) {
-        synchronized (ctx) {
-            ctx.relaying = false;
-        }
-        ctx.inFlight.decrementAndGet();
-        if (meta.close || !ctx.lastKeepAlive || !running) {
-            closeQuietly(backend);
-            ctx.backend = null;
-            finishClient(ctx);
-            return;
-        }
-        // 不要 reset 请求头解析器：客户端管线化时下一请求的半包头可能已累积在
-        // HeadParser.acc 中（clientBuf 已 compact 为空），此处 reset 会把它抹掉，
-        // 后续 read 拿到的是头中段字节 → 解析 ERROR → 断连（高并发偶发 EOF）。
-        // 请求解析器的唯一重置点是 parseBuffer 取走完整头之后。
-        // 后端还有在途响应：粘包字节 + 下一个响应继续读（响应写回前预读下一请求）
-        boolean needRead = ctx.inFlight.get() > 0;
-        pumpQueue(ctx);
-        if (needRead) {
-            readBackendResponse(ctx, backend);
-        }
-        issueClientRead(ctx);
-    }
-
-    /**
-     * concat。
-     *
-     * @param a 方法入参 a
-     * @param b 方法入参 b
-     * @return 结果值
-     */
-    private static byte[] concat(byte[] a, byte[] b) {
-        byte[] out = new byte[a.length + b.length];
-        System.arraycopy(a, 0, out, 0, a.length);
-        System.arraycopy(b, 0, out, a.length, b.length);
-        return out;
-    }
+    // 响应方向只有一条路径：RespPump（后端读到什么就发给客户端什么，不解析响应）。
+    // 这里原先还有一套「解析响应头 + 按 Content-Length 限量中继」的状态机
+    // （readBackendResponse / pumpParse / onResponseHead / afterResponse），
+    // 在 RespPump 上线后已不可达；更糟的是 sendQueued 的写完成回调仍会调
+    // readBackendResponse 再起一个后端读，与 RespPump 的在途读撞成
+    // ReadPendingException（抛在 IOCP 线程上，实测把 aio-httpproxy-iocp 线程打死，
+    // depth=4 间歇超时的真因）。2026-12-17 已整体删除，不要再加回来。
     /**
      * 精确中继 N 字节(src→dst,纯异步回调链)。
      */
@@ -1325,10 +1154,9 @@ public class AioHttpProxyServer extends AbstractServer {
             int readBytes = buf.remaining();
             int toForward = (int) Math.min(readBytes, left);
             if (readBytes > left && overflow != null) {
-                // 粘包：本次 read 带回的字节超过本响应剩余量，多余部分留回后端缓冲
-                // 供同一后端连接的下一请求解析（否则响应头丢失 → 下一请求错位断连）
-                // 注意：overflow(ctx.backendBuf) 可能已从 onResponseHead 的 compact()
-                // 持有下一响应的前段字节，这里必须追加而非 clear，否则下一响应数据丢失
+                // 粘包：本次 read 带回的字节超过本响应剩余量，多余部分留回溢出缓冲
+                // 供同一连接的下一次解析（否则响应头丢失 → 下一请求错位断连）
+                // 注意：overflow 里可能已有前段字节，这里必须追加而非 clear，否则会丢数据
                 buf.position(toForward);
                 buf.limit(readBytes);
                 overflow.put(buf);
@@ -1405,23 +1233,7 @@ public class AioHttpProxyServer extends AbstractServer {
         volatile boolean readIssued;
         volatile boolean tunneling;
         volatile boolean partialRelay;
-        volatile boolean relaying;
-        final java.util.concurrent.atomic.AtomicInteger inFlight =
-                new java.util.concurrent.atomic.AtomicInteger();
-        volatile boolean readingResponse;
         byte[] sendBuf;
-        volatile boolean lastKeepAlive = true;
-        /**
-         * 后端响应解析缓冲：连接级复用。
-         * 关键：KeepAlive 后端高速响应时一次 read 可能带回多个响应（TCP 粘包），
-         * 本请求只消费头+体前缀，剩余字节必须保留给下一请求的解析，否则响应头丢失
-         * → 下一请求从 body 中间解析 → ERROR → 断连（高并发下表现为偶发 10s 超时）。
-         */
-        final ByteBuffer backendBuf = ByteBuffer.allocateDirect(16384);
-        /**
-         * 响应头+体前缀拼装缓冲（连接级复用）。
-         */
-        byte[] respHeadBuf;
         /**
          * 请求体中继时读超量的溢出缓冲：后端方向叫粘包，客户端方向就是管线化的下一请求。
          */
@@ -1797,124 +1609,6 @@ public class AioHttpProxyServer extends AbstractServer {
                         + (u.getRawQuery() != null ? "?" + u.getRawQuery() : "");
             }
             return target;
-        }
-    }
-
-    /**
-     * 响应头增量解析器(结构同 HeadParser,提取 CL/Connection)。
-     */
-    static final class ResponseParser {
-
-        private byte[] acc = new byte[256];
-        private int len;
-        private int win;
-        private ResponseMeta meta;
-
-        /**
-         * 喂入后端响应字节。
-         *
-         * @param in 缓冲
-         * @return 结果
-         */
-        HeadParser.Result feed(ByteBuffer in) {
-            while (in.hasRemaining()) {
-                int b = in.get() & 0xFF;
-                if (len == acc.length) {
-                    acc = java.util.Arrays.copyOf(acc, acc.length * 2);
-                }
-                acc[len++] = (byte) b;
-                win = (win << 8) | b;
-                if (win == 0x0D0A0D0A) {
-                    meta = parse(java.util.Arrays.copyOf(acc, len));
-                    return meta == null ? HeadParser.Result.ERROR : HeadParser.Result.DONE;
-                }
-                if (len > 65536) {
-                    return HeadParser.Result.ERROR;
-                }
-            }
-            return HeadParser.Result.NEED_MORE;
-        }
-
-        /**
-         * 获取响应元数据。
-         *
-         * @return 元数据
-         */
-        ResponseMeta meta() {
-            return meta;
-        }
-
-        /**
-         * 解析响应头。
-         *
-         * <p>与请求侧同口径：不再 {@code text.split("\r\n")} + 逐行
-         * {@code toLowerCase()}，改为单遍扫描的 ASCII 前缀比较。</p>
-         *
-         * @param raw 头原文
-         * @return 元数据，非法返回 null
-         */
-        private ResponseMeta parse(byte[] raw) {
-            String text = new String(raw, StandardCharsets.ISO_8859_1);
-            int len = text.length();
-            if (!text.startsWith("HTTP/")) {
-                return null;
-            }
-            long cl = -1;
-            boolean close = false;
-            int lineEnd = indexOfCrlf(text, 0, len);
-            int pos = lineEnd < 0 ? len : lineEnd + 2;
-            while (pos < len) {
-                int end = indexOfCrlf(text, pos, len);
-                if (end < 0) {
-                    end = len;
-                }
-                if (end == pos) {
-                    break;
-                }
-                if (startsWithAsciiIgnoreCase(text, pos, end, "content-length:")) {
-                    try {
-                        cl = Long.parseLong(text.substring(pos + 15, end).trim());
-                    } catch (NumberFormatException e) {
-                        log.debug("[proxy] 解析长度失败，已忽略: {}", e.getMessage());
-                    }
-                } else if (startsWithAsciiIgnoreCase(text, pos, end, "connection:")
-                        && containsAsciiIgnoreCase(text, pos, end, "close")) {
-                    close = true;
-                }
-                pos = end + 2;
-            }
-            return new ResponseMeta(raw, cl, close);
-        }
-    }
-
-    /**
-     * 响应元数据。
-     */
-    static final class ResponseMeta {
-        /**
-         * 原始头(含结尾空行)
-         */
-        final byte[] rawHeader;
-        /**
-         * 体长度,-1 表示未声明
-         */
-        final long contentLength;
-        /**
-         * 后端是否声明 close
-         */
-        final boolean close;
-
-        /**
-         * Response Meta
-         * @param close 关闭
-         * @param contentLength 长整数
-         * @param rawHeader 参数
-         * @return 返回值
-        */
-        ResponseMeta(byte[] rawHeader, long contentLength, boolean close) {
-            this.rawHeader = rawHeader;
-            this.contentLength = contentLength;
-            this.close = close;
         }
     }
 

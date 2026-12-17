@@ -1323,18 +1323,21 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
     }
 
     /**
-     * 解析发现模式标识：seed / dns / auto-udp / auto-tcp。
+     * 解析发现模式标识：由实现覆盖 {@link #discoveryMode()}。
      */
     private String resolveMode() {
-        if (this instanceof SeedModeDiscovery) {
-            return "seed";
-        }
-        if (this instanceof DnsScatterDiscovery) {
-            return "dns";
-        }
-        if (this instanceof UdpBroadcastDiscovery) {
-            return "auto-udp";
-        }
+        return discoveryMode();
+    }
+
+    /**
+     * 发现模式标识（管理面展示）：seed / dns / auto-udp / auto-tcp。
+     *
+     * <p>具体发现实现覆盖本方法；scatter 核心不再按实现类 instanceof 判断，
+     * 因此 DNS 等扩展发现可以位于独立模块。</p>
+     *
+     * @return 模式标识
+     */
+    public String discoveryMode() {
         return "auto-tcp";
     }
 

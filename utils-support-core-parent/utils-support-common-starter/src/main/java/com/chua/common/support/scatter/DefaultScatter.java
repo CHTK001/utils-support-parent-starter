@@ -45,7 +45,8 @@ public class DefaultScatter implements Scatter {
         setting.setScatterPort(nodeServer.getPort());
 
         // ② 注册自身（使用正确的 scatter 通信端口作为 seed 地址）
-        discovery.registerSelf();
+        // 这里不提前 registerSelf：AbstractScatterDiscovery#start() 会先补齐零配置 nodeId
+        // 再注册，提前注册在 nodeId 为空时会在 lastSeenAtMillis.put(null, ...) 抛 NPE。
         discovery.start();
         // 等待第一轮 discoveryRound 完成，确保本节点信息已写入本地 hash 表，
         // 其他节点连接时能立即查到本节点的服务条目。
@@ -61,8 +62,7 @@ public class DefaultScatter implements Scatter {
         log.info("Scatter 已启动: node={} protocol={} @ {}:{} mode={}",
                 setting.getNodeId(), setting.getProtocol(),
                 setting.effectiveHost(), setting.getScatterPort(),
-                setting.isSeedMode() ? "seed"
-                        : ("udp".equalsIgnoreCase(setting.getProtocol()) ? "auto-udp" : "auto-tcp"));
+                discovery.discoveryMode());
     }
 
     @Override

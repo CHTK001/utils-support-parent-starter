@@ -1,6 +1,6 @@
 # utils-support-nats-starter
 
-> NATS 消息中间件集成：提供 **Core Pub/Sub、Request/Reply、JetStream、Key-Value Store、Object Store** 的全功能链式客户端 `NatsClient`，并附带一个基于 NATS Core 的跨进程消息分发 SPI 实现 `NatsDispatcherProvider`（`@Spi("nats")`）。
+> NATS 消息中间件集成：提供 **Core Pub/Sub、Request/Reply、JetStream、Key-Value Store、Object Store** 的全功能链式客户端 `NatsClient`，嵌入式核心协议服务端 `NatsServer`，基于 NATS Core 的跨进程消息分发 SPI 实现 `NatsDispatcherProvider`（`@Spi("nats")`），以及数据源中心的中间件管理面 `NatsClientProvider`（`@Spi("nats")`，连接测试 / Stream 与 Subject 只读浏览）。
 >
 > 版本：`4.0.0.51`（随父 POM `utils-support-middleware-parent`）｜JDK：`25`（`maven.compiler.source/target=25`）｜包名：`com.chua.nats.support`（`client` / `dispatcher` 两个包）
 
@@ -147,7 +147,7 @@ flow.close();
 
 ## 4. 配置项
 
-**Spring 配置属性：无。** 依据：本模块 `src/main/resources` 下仅有 `META-INF/native-image/com.chua/utils-support-nats-starter/reflect-config.json`，不存在 `application*.yml`/`*.properties`、`spring.factories`、`AutoConfiguration.imports`，源码中也没有 `@ConfigurationProperties` 类。所有配置都通过代码显式传入。
+**Spring 配置属性：无。** 依据：本模块 `src/main/resources` 下只有 `META-INF/extensions/`（3 个 SPI 索引）与 `META-INF/native-image/`，不存在 `application*.yml`/`*.properties`、`spring.factories`、`AutoConfiguration.imports`，源码中也没有 `@ConfigurationProperties` 类。所有配置都通过代码显式传入。
 
 有效配置入口一：`NatsClient.Builder`：
 
@@ -167,13 +167,12 @@ flow.close();
 
 ## 5. SPI 扩展点
 
-本模块**不定义新的 SPI 接口**，它做两件事：
+本模块做四件事：
 
-1. **提供 common-starter `DispatcherProvider` SPI 的 NATS 实现**：`NatsDispatcherProvider`，注解 `@Spi("nats")`，继承 `AbstractDispatcherProvider`，基于 NATS Core Pub/Sub 实现跨进程发布订阅。
-   - 生命周期方法：`start()`（建立连接并创建 Dispatcher）、`publish(topic, body)`、`subscribe(definition)`、`unsubscribe(definition)`、`close()`。
-   - 消息语义：发布时消息体以 `body.toString()` 转 UTF-8 字节（`null` 视为空串）；收到消息后按主题分发给该主题注册的所有 `DispatcherDefinition`。
-   - 注册方式：本模块没有 `META-INF/extensions` 注册文件（resources 下仅 `reflect-config.json`），需手动注册：`dispatcherFlow.register(new NatsDispatcherProvider(config))`；`DispatcherFlow` 在扫描 `@Subscribe` 注解时按 `type` 与 `@Spi` 的值 `nats` 匹配路由。
-2. **GraalVM native-image 反射登记**：`reflect-config.json` 对 `NatsClient` 与 `NatsDispatcherProvider` 注册了全部构造器、方法、字段的反射访问。
+1. **common-starter `DispatcherProvider` SPI 的 NATS 实现**：`NatsDispatcherProvider`，注解 `@Spi("nats")`，继承 `AbstractDispatcherProvider`，基于 NATS Core Pub/Sub 实现跨进程发布订阅；索引 `META-INF/extensions/com.chua.common.support.concurrent.dispatcher.DispatcherProvider`。
+2. **common-starter `Server` SPI 的嵌入式服务端**：`NatsServer`（`@Spi("nats")`），实现 INFO/CONNECT/PING/PONG/PUB/SUB/UNSUB/MSG，支持 `*`/`>` 通配、队列组与 reply-to；索引 `META-INF/extensions/com.chua.common.support.network.server.Server`。不实现 JetStream/KV/Object Store/TLS/鉴权/集群。
+3. **datasource-starter `MiddlewareClientProvider` SPI 的管理面实现**：`NatsClientProvider`（`@Spi("nats")`），提供连接测试与 JetStream Stream / Subject 只读浏览；消息查询与详情明确不提供（会移动消费位点）。索引 `META-INF/extensions/com.chua.datasource.support.middleware.MiddlewareClientProvider`。
+4. **GraalVM native-image 反射登记**：`reflect-config.json` 对 `NatsClient` 与 `NatsDispatcherProvider` 注册了全部构造器、方法、字段的反射访问。
 
 如需扩展其他中间件的分发器，请实现 common-starter 的 `DispatcherProvider`（或继承 `AbstractDispatcherProvider`）并打上自己的 `@Spi` 名称，注册进 `DispatcherFlow` 即可，与本模块无耦合。
 
@@ -210,5 +209,5 @@ Maven 坐标：
 - **分发器不支持 JetStream**：`NatsDispatcherProvider` 只走 Core Pub/Sub 的字符串消息；JetStream / KV / Object Store 能力只在 `NatsClient` 上。
 - **订阅暂停/恢复不可用**：`DispatchedSubscription.pause()` / `resume()` 是空实现（jnats 当前版本未提供对应接口）。
 - **Object Store 元数据有限**：`put(name, data, metadata)` 把 `Map` 拼接为对象描述（`description`）保存，不是独立的键值元数据存储。
-- **运维能力缺失**：不提供 NATS 服务器部署、账号/权限管理、监控大盘等运维能力。
+- **运维能力缺失**：本模块的嵌入式 `NatsServer` 只用于开发/单机/测试，不提供 JetStream 服务端、账号/权限管理、监控大盘或集群；生产请部署官方 nats-server。
 - **超时与重连口径**：`request` 默认 5 秒超时；`NatsClient` 重连参数见第 4 节 Builder 默认值；`NatsDispatcherProvider` 固定无限重连（`maxReconnects = -1`）。

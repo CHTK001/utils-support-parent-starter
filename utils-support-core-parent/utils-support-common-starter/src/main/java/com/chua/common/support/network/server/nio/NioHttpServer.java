@@ -786,12 +786,59 @@ public class NioHttpServer extends AbstractServer {
      * @return 返回值
      * @throws IOException 异常
     */
+    /**
+     * 流式请求体：队列满时暂停读，等 worker 消费后再挂回。
+     *
+     * <p>摘挂必须与 {@code inWorker/readCleared} 使用同一把 {@code key} 监视器，否则会重演
+     * 「读兴趣丢失 → 连接停摆」。</p>
+     *
+     * @param key 选择键
+     * @param st  连接状态
+     */
+    private void pauseReadForBody(SelectionKey key, ConnectionState st) {
+        synchronized (key) {
+            if (!key.isValid()) {
+                return;
+            }
+            st.readCleared = true;
+            key.interestOps(key.interestOps() & ~SelectionKey.OP_READ);
+        }
+        BodyChannel channel = st.request.getBodyChannel();
+        if (channel != null) {
+            channel.setOnSpaceAvailable(() -> resumeReadForBody(key, st));
+        }
+    }
+
+    /**
+     * worker 消费掉一段后挂回读兴趣（由 {@link BodyChannel#newStream()} 的消费侧回调触发）。
+     *
+     * @param key 选择键
+     * @param st  连接状态
+     */
+    private void resumeReadForBody(SelectionKey key, ConnectionState st) {
+        boolean changed = false;
+        synchronized (key) {
+            if (key.isValid() && st.readCleared) {
+                st.readCleared = false;
+                key.interestOps(key.interestOps() | SelectionKey.OP_READ);
+                changed = true;
+            }
+        }
+        if (changed) {
+            selectors[st.shard].wakeup();
+        }
+    }
+
     private void handleRead(SelectionKey key) throws IOException {
         ConnectionState st = (ConnectionState) key.attachment();
+        // 每个请求开始前把流式能力下发到请求对象（幂等赋值；AIO 不调用本方法）
+        st.request.enableBodyStream(setting.isStreamBody(), setting.getStreamBodyThreshold());
         // 请求已在 worker 处理中:摘除读兴趣,避免事件循环空转与重复提交 worker;
         // 摘除动作与 worker 完成的挂回判定必须同锁，否则会交错成「刚摘掉兴趣、
         // worker 已判定无须挂回」，读兴趣永久丢失、连接停摆。
-        if (st.inWorker) {
+        // 例外：流式请求体——worker 正在消费体，事件循环**必须继续读**把字节喂进
+        // BodyChannel（这正是「边收边处理」的语义），队列满时由 pauseReadForBody 摘兴趣。
+        if (st.inWorker && !(st.request.isBodyStreamed() && !st.request.isBodyConsumed())) {
             synchronized (key) {
                 if (st.inWorker) {
                     st.readCleared = true;
@@ -860,6 +907,10 @@ public class NioHttpServer extends AbstractServer {
         buf = resizeReadBuffer(st, buf);
         st.readBuf = buf;
         if (r == 1) {
+            if (st.inWorker) {
+                // 流式请求体：worker 已在 r==2 时派发过，体刚收完不能再派发一次
+                return;
+            }
             // 完整请求解析完成:派发 worker，但不再无条件摘除 OP_READ。
             //
             // 请求-响应式 HTTP 在 worker 处理期间通常没有新数据，保留读兴趣能让
@@ -880,6 +931,15 @@ public class NioHttpServer extends AbstractServer {
                 processRequestInline(st, key);
             } else {
                 executor.submit(() -> processRequestDirectWrite(st, key));
+            }
+        } else if (r == 2) {
+            // 流式请求体：头已就绪即派发 worker（handler 边读边处理），
+            // 体由后续读事件继续喂进 BodyChannel；队列满则暂停读（背压）。
+            st.inWorker = true;
+            st.readCleared = false;
+            executor.submit(() -> processRequestDirectWrite(st, key));
+            if (st.request.isBodyBackpressured()) {
+                pauseReadForBody(key, st);
             }
         } else if (r < 0) {
             closeConn(key, st);
@@ -1261,8 +1321,13 @@ public class NioHttpServer extends AbstractServer {
                 // SSE 例外：Connection: close 只约束「响应写完再关」，流式响应在
                 // sseClose 之前必须保持连接，否则第 1 帧之后的内容会被截断。
                 boolean sseStreaming = response.isSseStreaming();
-                st.keepAlive = (keepAlive || sseStreaming) && !response.isChannelClosed();
-                st.request.resetForNextRequest();
+                // 流式请求体：体未消费完时不能复用连接（残体还在 socket 上，复用会被当成
+                // 下一条请求），也不重置请求对象——closeConn 收尾还要用。
+                boolean bodyLeft = st.request.isBodyStreamed() && !st.request.isBodyConsumed();
+                st.keepAlive = (keepAlive || sseStreaming) && !response.isChannelClosed() && !bodyLeft;
+                if (!bodyLeft) {
+                    st.request.resetForNextRequest();
+                }
                 // 直写:worker 线程同步排空 writeQueue(与事件循环 handleWrite 同锁)。
                 // 未写完(对端背压)时剩余字节交由事件循环 OP_WRITE 续写。
                 boolean written;
@@ -1439,6 +1504,8 @@ public class NioHttpServer extends AbstractServer {
      * @param st 方法入参 st
      */
     private void closeConn(SelectionKey key, ConnectionState st) {
+        // 流式请求体：唤醒可能阻塞在 read() 上的 worker，避免连接关闭后 worker 永久 park
+        st.request.failBodyStream(new java.io.IOException("连接已关闭"));
         if (!st.closed.compareAndSet(false, true)) {
             return;
         }

@@ -171,7 +171,8 @@ public class DnsServer extends AbstractServer implements DnsServerProvider {
 
     @Override
     public DnsServerProvider port(int port) {
-        if (!isRunning() && port > 0) {
+        // 0 表示由系统分配（门户约定，仅建议测试使用），负值忽略
+        if (!isRunning() && port >= 0) {
             setting.setPort(port);
         }
         return this;

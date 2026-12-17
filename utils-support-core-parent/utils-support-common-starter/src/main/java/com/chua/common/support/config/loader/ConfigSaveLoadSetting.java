@@ -45,6 +45,16 @@ public class ConfigSaveLoadSetting {
     private String endpoint;
 
     /**
+     * 存储后端类型名称（SPI 名）。
+     *
+     * <p>按名选择具体后端：文件存储取 {@code FileStorage} 的 SPI 名
+     * （filesystem / s3 / minio / 阿里云 oss / 腾讯 cos / 华为 obs / 七牛 / 百度 bos 等），
+     * 数据库引擎取 {@code Engine} 的 SPI 名（jdbc 方言名，如 mysql / postgresql / h2 / sqlite）。
+     * 本地文件、FTP、SFTP、WebDAV 等固定实现不使用该字段。</p>
+     */
+    private String provider;
+
+    /**
      * 基础路径前缀。
      */
     private String basePath;

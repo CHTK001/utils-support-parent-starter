@@ -19,7 +19,12 @@
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 无 | - | - | utils-support-deeplearning-ollama-starter | 不支持 | 扫描依据：META-INF/extensions 索引 0 条、@Spi 命中 7 处（无 @Spi 登记）、ServiceProvider.of 命中 0 处；本模块无 SPI 提供与消费 |
+| VirtualClient | ollama | com.chua.ollama.support.OllamaAudioClient | utils-support-deeplearning-ollama-starter | 支持（已注册，同包扫描） | `@Spi("ollama")`；无索引，靠同包扫描 |
+| ChatClient | ollama | com.chua.ollama.support.OllamaChatClient | utils-support-deeplearning-ollama-starter | 支持（已注册，同包扫描） | 同上 |
+| EmbeddingClient | ollama | com.chua.ollama.support.OllamaEmbeddingClient | utils-support-deeplearning-ollama-starter | 支持（已注册，同包扫描） | 同上 |
+| FeatureClient | ollama | com.chua.ollama.support.OllamaFeatureClient | utils-support-deeplearning-ollama-starter | 支持（已注册，同包扫描） | 同上 |
+| ImageClient | ollama | com.chua.ollama.support.OllamaImageClient | utils-support-deeplearning-ollama-starter | 支持（已注册，同包扫描） | 同上 |
+| （未声明实现接口） | ollama-manager | com.chua.ollama.support.OllamaManager | utils-support-deeplearning-ollama-starter | 未实测 | 类上有 `@Spi("ollama-manager")` 但未 implements 任何接口，属服务定位器而非 SPI 实现，待核实 |
 
 ## 4. 任务：已完成
 

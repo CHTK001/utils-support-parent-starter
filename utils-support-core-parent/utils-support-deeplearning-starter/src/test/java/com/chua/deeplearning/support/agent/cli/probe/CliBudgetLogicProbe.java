@@ -34,13 +34,13 @@ public final class CliBudgetLogicProbe {
      * @throws Exception 探针失败
      */
     public static void main(String[] args) throws Exception {
-        Class<?> agent = Class.forName("com.chua.deeplearning.support.agent.cli.AbstractCliAgent");
+        Class<?> agent = com.chua.common.support.reflection.ReflectUtils.loadClass("com.chua.deeplearning.support.agent.cli.AbstractCliAgent");
 
         Method accumulate = agent.getDeclaredMethod("accumulateUsage",
                 JsonNode.class, AtomicLong.class, AtomicLong.class);
         accumulate.setAccessible(true);
 
-        Class<?> budgetType = Class.forName("com.chua.common.support.ai.agent.AgentBudget");
+        Class<?> budgetType = com.chua.common.support.reflection.ReflectUtils.loadClass("com.chua.common.support.ai.agent.AgentBudget");
         Method exceeded = agent.getDeclaredMethod("budgetExceeded",
                 budgetType, long.class, long.class, long.class);
         exceeded.setAccessible(true);

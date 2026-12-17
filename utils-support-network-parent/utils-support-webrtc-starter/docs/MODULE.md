@@ -21,7 +21,9 @@
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 无 | - | - | utils-support-webrtc-starter | 不支持 | 扫描依据：META-INF/extensions 索引 0 条、@Spi 命中 3 处（无 @Spi 登记）、ServiceProvider.of 命中 0 处；本模块无 SPI 提供与消费 |
+| ScreenCaptureService | webrtc.desktop-capture（order=10） | com.chua.webrtc.capture.JavaScreenCaptureService | utils-support-webrtc-starter | 支持（已注册，同包扫描） | `@Spi(value="webrtc.desktop-capture", order=10)`；无索引，靠同包扫描 |
+| ControlService | webrtc.input-sender（order=10） | com.chua.webrtc.input.JavaInputSender | utils-support-webrtc-starter | 支持（已注册，同包扫描） | `@Spi(value="webrtc.input-sender", order=10)`；同上 |
+| WebRtcService | webrtc | com.chua.webrtc.server.WebRtcServer | utils-support-webrtc-starter | 支持（已注册，同包扫描） | `@Spi("webrtc")`；同上 |
 
 ## 4. 任务：已完成
 

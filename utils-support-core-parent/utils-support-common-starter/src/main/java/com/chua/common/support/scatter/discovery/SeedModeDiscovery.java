@@ -39,6 +39,11 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class SeedModeDiscovery extends AbstractScatterDiscovery {
 
+    @Override
+    public String discoveryMode() {
+        return "seed";
+    }
+
     /**
      * 已扩散过的新节点（去重）
      */

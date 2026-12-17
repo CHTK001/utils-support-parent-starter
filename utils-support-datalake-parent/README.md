@@ -330,6 +330,18 @@ CDC / MQTT 不是 datalake 模块：
 - `utils-support-mqtt-starter` 的 `MqttV5PassiveCollector`（SPI `mqtt-v5`）
 二者实现 `datalake-sink-starter` 的 `PassiveCollector`，由 `CollectorManager` 通过 `ServiceLookup` 发现。
 
+### 工业协议主动采集器（随本父模块发布）
+
+| 模块 | 协议 / SPI | 说明 |
+|---|---|---|
+| `utils-support-datalake-sink-s7-starter` | S7comm（`s7`） | ISO-on-TCP 读取 DB/M/I/Q 区，`ActiveCollector` |
+| `utils-support-datalake-sink-bacnet-starter` | BACnet/IP（`bacnet`） | Who-Is / ReadProperty 轮询 |
+| `utils-support-datalake-sink-opcua-starter` | OPC UA（`opcua`） | Milo 客户端按节点读取 |
+| `utils-support-datalake-sink-dnp3-starter` | DNP3（`dnp3`） | 主站 Class 0 静态数据读取 |
+| `utils-support-datalake-sink-rfid-starter` | RFID（`rfid`） | TCP/串口读写器盘存与读写 |
+
+这些模块只依赖 `utils-support-common-starter` 与 `datalake-sink-starter`（provided），协议实现不依赖服务端装配模块。
+
 编写扩展实现只需依赖 `utils-support-datalake-sink-starter` 中的 SPI 契约，无需依赖服务端装配模块。
 
 ## 端到端数据流

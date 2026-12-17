@@ -988,6 +988,32 @@ public class ServerSetting {
     private long maxRequestSize = 10 * 1024 * 1024;
 
     /**
+     * 是否启用流式请求体（默认 false）。
+     *
+     * <p>开启后，`Content-Length` 大于 {@link #streamBodyThreshold} 的请求不再整块物化：
+     * handler 通过 {@link com.chua.common.support.network.server.request.ServerRequest#getBodyStream()}
+     * 边收边读，此时 {@code getBody()} 抛 {@code IllegalStateException}（不返回半个体）。
+     * 不调用新 API 的代码行为不变。</p>
+     */
+    @Builder.Default
+    private boolean streamBody = false;
+
+    /**
+     * 流式请求体的触发阈值（字节，默认 1 MiB）：小于等于该值的请求仍整块物化。
+     */
+    @Builder.Default
+    private long streamBodyThreshold = 1024L * 1024L;
+
+    /**
+     * handler 返回时允许丢弃的未读请求体上限（字节，默认 64 KiB）。
+     *
+     * <p>未读完但剩余不超过该值时，服务端读空丢弃并保持 keep-alive；超过则回
+     * {@code Connection: close} 并关闭连接，避免把下一个请求的头当作体。</p>
+     */
+    @Builder.Default
+    private int bodyDrainLimit = 64 * 1024;
+
+    /**
      * 单连接待写队列字节上限（背压门限），{@code <= 0} 表示不限制。
      *
      * <p>慢客户端不读取响应时，服务端待写队列会持续增长；超过该门限后

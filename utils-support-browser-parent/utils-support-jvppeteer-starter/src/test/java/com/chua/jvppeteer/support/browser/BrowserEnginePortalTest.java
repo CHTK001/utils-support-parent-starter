@@ -42,7 +42,7 @@ class BrowserEnginePortalTest {
     @Test
     void pageAdapterImplementsEveryContractMethod() throws Exception {
         Set<String> abstractContract = declaredSignatures(BrowserPage.class, true);
-        Class<?> adapter = Class.forName("com.chua.jvppeteer.support.browser.PupperBrowserEngine$JvppeteerPageAdapter");
+        Class<?> adapter = com.chua.common.support.reflection.ReflectUtils.loadClass("com.chua.jvppeteer.support.browser.PupperBrowserEngine$JvppeteerPageAdapter");
         Set<String> adapterSignatures = declaredSignatures(adapter, false);
         Set<String> missing = abstractContract.stream()
                 .filter(s -> !adapterSignatures.contains(s))

@@ -11,9 +11,9 @@ import com.chua.common.support.utils.CollectionUtils;
  * 接码（虚拟号码接收短信）数据提供者 SPI 接口。
  *
  * <p>封装在线接码平台的能力：获取当前可用的虚拟号码列表、随机抽取一个号码、
- * 以及读取号码收到的短信。典型实现为「接码号」（jiemahao.com）。</p>
+ * 以及读取号码收到的短信。典型实现为公开的免费接码站点。</p>
  *
- * <p>实现（如 {@code JieMaHaoSmsCodeProvider}）可同时实现
+ * <p>实现（如 {@code FreePhoneNumSmsCodeProvider}）可同时实现
  * {@link com.chua.common.support.lang.directory.PolledDirectory}，
  * 通过注册 {@link com.chua.common.support.lang.directory.PolledListener} 监听号码列表变化回调
  * （新增 / 变更 / 下架）。</p>

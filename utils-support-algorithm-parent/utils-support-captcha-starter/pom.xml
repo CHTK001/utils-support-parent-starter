@@ -11,11 +11,17 @@
     </parent>
     <artifactId>utils-support-captcha-starter</artifactId>
     <name>Utils Support Captcha Starter</name>
-    <description>验证码模块</description>
+    <description>验证码模块：第三方验证码解析（YesCaptcha/CaptchaRun）与人机校验（门户 CaptchaVerifiers + SPI CaptchaVerifier，内置阿里云验证码 2.0、极验 4、腾讯云验证码、Cloudflare Turnstile）</description>
     <dependencies>
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- 门户测试：JUnit 5，版本由根 POM 导入的 BOM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

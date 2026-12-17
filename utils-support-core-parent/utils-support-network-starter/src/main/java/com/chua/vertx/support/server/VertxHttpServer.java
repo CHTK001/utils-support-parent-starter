@@ -6,6 +6,8 @@ import com.chua.common.support.network.http.HttpHeader;
 import com.chua.common.support.network.http.HttpMethod;
 import com.chua.common.support.network.server.AbstractServer;
 import com.chua.common.support.network.server.ServerAttribute;
+import com.chua.common.support.network.server.filter.ServerFilter;
+import com.chua.common.support.network.server.filter.proxy.VertxWebSocketProxyServerFilter;
 import com.chua.common.support.network.server.ServerSetting;
 import com.chua.common.support.network.server.request.FormFile;
 import com.chua.common.support.network.server.request.ServerRequest;
@@ -97,6 +99,16 @@ public class VertxHttpServer extends AbstractServer {
     private final boolean inlineDispatch;
 
     /**
+     * 是否需要在请求上暴露 RoutingContext（惰性求值一次）。
+     *
+     * <p>现有实现里只有 {@code VertxWebSocketProxyServerFilter} 会读
+     * {@link ServerAttribute#VERTX_ROUTING_CONTEXT}；没有该过滤器时就不设置，让请求的
+     * 属性表保持惰性（省掉每请求一个 {@code ConcurrentHashMap}）。过滤器集合在
+     * {@code start()} 时确定，故在 {@code doStart()} 里失效重算。</p>
+     */
+    private volatile Boolean exposeRoutingContext;
+
+    /**
      * 响应式
     */
     private boolean reactive;
@@ -144,6 +156,8 @@ public class VertxHttpServer extends AbstractServer {
     protected void doStart() {
         rejectStreamEncryption("HTTP 实现请改用 ServerSetting#ssl（SslConfig.auto 或 keyStore/pem）启用 TLS");
         this.reactive = setting.isReactor();
+        // 过滤器集合在 start 时确定：让 needRoutingContext() 重新判定一次
+        this.exposeRoutingContext = null;
         int eventLoopPoolSize = setting.resolveEventLoops();
         int workerPoolSize = setting.resolveWorkerThreads();
 
@@ -334,6 +348,30 @@ public class VertxHttpServer extends AbstractServer {
      *
      * @return 路由表
      */
+    /**
+     * 是否需要把 RoutingContext 挂到请求属性上（只有 WebSocket 反向代理过滤器需要）。
+     *
+     * <p>结果按过滤器集合缓存一次；过滤器在 {@code start()} 时确定，所以 {@link #doStart()}
+     * 会清空缓存重算。</p>
+     *
+     * @return true 表示需要暴露
+     */
+    private boolean needRoutingContext() {
+        Boolean cached = exposeRoutingContext;
+        if (cached != null) {
+            return cached;
+        }
+        boolean needed = false;
+        for (ServerFilter filter : getFilters()) {
+            if (filter instanceof VertxWebSocketProxyServerFilter) {
+                needed = true;
+                break;
+            }
+        }
+        exposeRoutingContext = needed;
+        return needed;
+    }
+
     private Router createRouter() {
         Router router = Router.router(vertx);
 
@@ -397,8 +435,12 @@ public class VertxHttpServer extends AbstractServer {
                 return;
             }
             var request = new VertxServerRequest(ctx);
- // 暴露底层 routing上下文，供 WebSocket 反向代理等 过滤器 完成升级
-            request.setAttribute(ServerAttribute.VERTX_ROUTING_CONTEXT, ctx);
+            // 暴露底层 routing 上下文，供 WebSocket 反向代理过滤器完成升级。
+            // 只有 VertxWebSocketProxyServerFilter 会读这个属性；没有该过滤器时设置它
+            // 会强制把「惰性属性表」变成每请求一个 ConcurrentHashMap，属纯浪费。
+            if (needRoutingContext()) {
+                request.setAttribute(ServerAttribute.VERTX_ROUTING_CONTEXT, ctx);
+            }
             var response = new VertxServerResponse(ctx);
 
             if (inlineDispatch) {

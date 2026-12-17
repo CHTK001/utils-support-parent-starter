@@ -21,7 +21,7 @@
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 无 | - | - | utils-support-runtime-shell | 不支持 | 扫描依据：META-INF/extensions 索引 0 条、@Spi 命中 1 处（无 @Spi 登记）、ServiceProvider.of 命中 0 处；本模块无 SPI 提供与消费 |
+| TelnetServer | jdk-telnet | com.chua.runtime.shell.TelnetServer | utils-support-runtime-shell | 支持（已注册，同包扫描） | `@Spi("jdk-telnet")`；无索引，靠同包扫描 |
 
 ## 4. 任务：已完成
 

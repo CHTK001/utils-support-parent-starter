@@ -1,28 +1,30 @@
 package com.chua.common.support.scatter;
 
 import com.chua.common.support.collection.wrap.Wraps;
-import com.chua.common.support.network.dns.DnsProvider;
-import com.chua.common.support.network.dns.DnsServerProvider;
 import com.chua.common.support.network.tcp.TcpClient;
 import com.chua.common.support.network.tcp.TcpServer;
 import lombok.Data;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import com.chua.common.support.utils.StringUtils;
 import com.chua.common.support.utils.CollectionUtils;
 
 /**
  * scatter 配置。
  *
- * <p><b>发现方式二选一</b>：</p>
+ * <p><b>发现方式由 {@code ScatterDiscoveryProvider} SPI 决定</b>（本类只存配置，不认识具体协议）：</p>
  * <ul>
- *   <li>自动发现（默认）：未配置 {@code seeds} 且 {@code autoDiscovery=true}。
- *       tcp（默认协议）按网段 gossip 扫描，{@code subnet} 为空时默认本机同网段；
- *       udp 则为多播 + 广播宣告（{@code multicastGroup}）；</li>
- *   <li>seed 引导模式：{@code seeds} 非空，仅与 seed 同步 hash、seed 扩散、最小 nodeId 选举。</li>
+ *   <li>seed 引导（{@code seeds} 非空，SPI 名 {@code seed}）；</li>
+ *   <li>udp 多播/广播（{@code autoDiscovery=true} 且协议 udp，SPI 名 {@code udp}）；</li>
+ *   <li>tcp 网段 gossip（其余情况，SPI 名 {@code route}）；</li>
+ *   <li>DNS 等扩展发现：{@code discovery} 指定 SPI 名，参数放 {@code options}
+ *       （如 {@code discovery=dns} + {@code options["dns.zone"]}，实现由引入的 starter 提供）。</li>
  * </ul>
  *
- * <p><b>SPI 注入</b>（未启动前设置）：{@code spiName} 指定实现（如 "tcp"/"vertx-tcp"），
- * 或直接注入 {@code server}/{@code client} 实现对象；都为空则默认 jdk 实现。</p>
+ * <p><b>SPI 注入</b>（未启动前设置）：{@code spiName} 指定远程客户端实现（如 "tcp"/"vertx-tcp"），
+ * {@code nodeServerName} 指定节点服务端实现（如 "tcp"/"udp"），两者留空按 {@code protocol} 取；
+ * {@code client} 可注入底层 TCP 客户端供 {@code ScatterSyncHelper} 复用。</p>
  *
  * @author CH
  * @since 4.0.0.42
@@ -87,9 +89,13 @@ public class ScatterSetting {
     private String multicastGroup = "239.255.0.1";
 
     /**
-     * SPI 实现名（如 "tcp"/"vertx-tcp"），空则默认 jdk
+     * 远程客户端 SPI 名（如 "tcp"/"vertx-tcp"），空则按 {@code protocol}（tcp/udp）取同名实现
      */
     private String spiName;
+    /**
+     * 节点服务端 SPI 名（如 "tcp"/"udp"），空则按 {@code protocol} 取同名实现
+     */
+    private String nodeServerName;
     /**
      * 直接注入服务端实现对象（未启动）
      */
@@ -147,43 +153,18 @@ public class ScatterSetting {
     private long warmupMillis = -1L;
 
     /**
-     * DNS 服务发现模式：zone 域名（如 "scatter.local"），非空即启用 DNS 发现
-     * （SRV/TXT/A 记录承载节点表，优先级高于 udp/tcp 自动发现）。
+     * 发现提供者 SPI 名（如 {@code seed} / {@code dns} / {@code udp} / {@code route}）。
+     *
+     * <p>为空时由各 {@code ScatterDiscoveryProvider} 按 {@code supports(setting)} 自动选择
+     * （顺序见各实现的 {@code order()}）；显式指定但实现未注册时告警并回落自动选择。</p>
      */
-    private String dnsZone;
+    private String discovery;
+
     /**
-     * DNS 服务器地址（host 或 host:port，如 "127.0.0.1:5353"），供解析器定向查询；
-     * 空则走系统默认解析链路。
+     * 发现提供者的自定义参数：scatter 核心不解释 key，由对应 SPI 实现读取
+     * （如 DNS 发现的 {@code dns.zone} / {@code dns.resolver}）；值可为字符串或实例对象。
      */
-    private String dnsServerAddress;
-    /**
-     * DNS 解析器 SPI 名（如 "jndi"；可扩展 dnsjava/netty-dns/doh），默认 jndi
-     */
-    private String dnsResolverName = "jndi";
-    /**
-     * DNS 发现模式下发布自身记录的 TTL（秒）
-     */
-    private int dnsTtl = 30;
-    /**
-     * 本地内嵌 DNS 服务端（DNS 发现记录发布通道一：直写内存表，优先于 dnsProvider）
-     */
-    private transient DnsServerProvider dnsServerProvider;
-    /**
-     * 内嵌 DNS 服务端 SPI 名（如 simple/dnsjava）：未注入实例时按名经门户创建并启动
-     */
-    private String dnsServerName;
-    /**
-     * 云 DNS 提供者（DNS 发现记录发布通道二：记录管理 API，启动时登记一次）
-     */
-    private transient DnsProvider dnsProvider;
-    /**
-     * 云 DNS 记录管理器 SPI 名（如 cloudflare）：未注入实例时按名经门户创建
-     */
-    private String dnsPublisherName;
-    /**
-     * 按名创建内嵌 DNS 服务端时的监听端口（默认 53；0 表示由系统分配，仅建议测试）
-     */
-    private int dnsServerPort = 53;
+    private Map<String, Object> options = new LinkedHashMap<>();
 
     /**
      * 帧鉴权共享密钥（HMAC-SHA256）：非空时所有收发帧追加签名尾部，
@@ -212,12 +193,51 @@ public class ScatterSetting {
     }
 
     /**
-     * 是否 DNS 服务发现模式（dnsZone 非空；优先级高于 udp/tcp 自动发现）。
+     * 读取发现提供者参数（未知 key 返回 null）。
      *
-     * @return 是否 DNS 模式（true 表示成功）
+     * @param key 参数名
+     * @return 参数值
      */
-    public boolean isDnsMode() {
-        return StringUtils.isNotBlank(dnsZone);
+    public Object option(String key) {
+        return options == null || key == null ? null : options.get(key);
+    }
+
+    /**
+     * 读取发现提供者字符串参数（缺省/空值时返回默认值）。
+     *
+     * @param key          参数名
+     * @param defaultValue 默认值
+     * @return 参数值
+     */
+    public String option(String key, String defaultValue) {
+        Object value = option(key);
+        if (value == null) {
+            return defaultValue;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? defaultValue : text;
+    }
+
+    /**
+     * 读取发现提供者整型参数（缺省/非法时返回默认值）。
+     *
+     * @param key          参数名
+     * @param defaultValue 默认值
+     * @return 参数值
+     */
+    public int intOption(String key, int defaultValue) {
+        Object value = option(key);
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value == null) {
+            return defaultValue;
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
     }
 
     /**

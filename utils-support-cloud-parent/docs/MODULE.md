@@ -39,7 +39,6 @@
 | 聚合子模块 utils-support-liblib-starter | 支持 | 构建清单 modules/workspaces：utils-support-liblib-starter |
 | 聚合子模块 utils-support-wechat-starter | 支持 | 构建清单 modules/workspaces：utils-support-wechat-starter |
 | 聚合子模块 utils-support-webhook-starter | 支持 | 构建清单 modules/workspaces：utils-support-webhook-starter |
-| 聚合子模块 utils-support-whatsapp-starter | 支持 | 构建清单 modules/workspaces：utils-support-whatsapp-starter |
 | 聚合子模块 utils-support-bilibili-starter | 支持 | 构建清单 modules/workspaces：utils-support-bilibili-starter |
 
 ## 3. SPI 支持矩阵

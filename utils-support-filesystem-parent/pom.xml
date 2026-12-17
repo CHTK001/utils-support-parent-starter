@@ -30,13 +30,14 @@
         <module>utils-support-ffmpeg-starter</module>
         <module>utils-support-ffmpeg-javacv-starter</module>
         <module>utils-support-ffmpeg-rust-starter</module>
-        <module>utils-support-ip2region-starter</module>
         <module>utils-support-pandoc-starter</module>
         <module>utils-support-filesearch-starter</module>
         <module>utils-support-filestorage-starter</module>
+        <module>utils-support-minio-starter</module>
+        <module>utils-support-s3-starter</module>
         <module>utils-support-cad-starter</module>
-        <module>utils-support-geoip2-starter</module>
         <module>utils-support-log-starter</module>
+        <module>utils-support-zip4j-starter</module>
     </modules>
     <dependencies>
     </dependencies>

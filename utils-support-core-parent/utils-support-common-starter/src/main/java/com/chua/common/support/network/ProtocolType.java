@@ -58,6 +58,8 @@ public enum ProtocolType {
     WS(ServerCategory.MESSAGE),
     /** MQTT 协议 */
     MQTT(ServerCategory.MESSAGE),
+    /** NATS 核心协议 */
+    NATS(ServerCategory.MESSAGE),
     /** RSocket 协议 */
     RSOCKET(ServerCategory.MESSAGE),
     /** Socket.IO 协议 */

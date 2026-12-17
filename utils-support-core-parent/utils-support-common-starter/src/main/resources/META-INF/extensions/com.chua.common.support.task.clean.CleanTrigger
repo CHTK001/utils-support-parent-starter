@@ -1,0 +1,6 @@
+manual=com.chua.common.support.task.clean.ManualCleanTrigger
+query=com.chua.common.support.task.clean.QueryCleanTrigger
+on-write=com.chua.common.support.task.clean.OnWriteCleanTrigger
+scheduled=com.chua.common.support.task.clean.ScheduledCleanTrigger
+timewheel=com.chua.common.support.task.clean.TimeWheelCleanTrigger
+threshold=com.chua.common.support.task.clean.ThresholdCleanTrigger

@@ -19,7 +19,7 @@
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 无 | - | - | utils-support-collapse-starter | 不支持 | 扫描依据：META-INF/extensions 索引 0 条、@Spi 命中 2 处（无 @Spi 登记）、ServiceProvider.of 命中 0 处；本模块无 SPI 提供与消费 |
+| CollapseExecutorFactory | collapse | com.chua.collapse.support.DefaultCollapseExecutorFactory | utils-support-collapse-starter | 支持（已注册，同包扫描） | `@Spi("collapse")` + `implements CollapseExecutorFactory`；无索引，靠同包扫描 |
 
 ## 4. 任务：已完成
 

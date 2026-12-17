@@ -18,7 +18,6 @@
         <module>utils-support-jdk15on-starter</module>
         <module>utils-support-otp-starter</module>
         <module>utils-support-captcha-starter</module>
-        <module>utils-support-captcha-verify-starter</module>
         <module>utils-support-tinypinyin-starter</module>
     </modules>
 </project>

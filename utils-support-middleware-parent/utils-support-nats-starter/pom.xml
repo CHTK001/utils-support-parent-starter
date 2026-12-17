@@ -17,9 +17,21 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
+        <!-- 中间件管理面契约（MiddlewareClientProvider 及其 VO）：
+             实现方在下、宿主在上，引契约而不是引宿主 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datasource-starter</artifactId>
+        </dependency>
         <dependency>
             <groupId>io.nats</groupId>
             <artifactId>jnats</artifactId>
+        </dependency>
+        <!-- 门户测试：真实 jnats 客户端连本模块嵌入式服务端，不 mock 协议 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-datalake-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-datalake-sink-bacnet-starter</artifactId>
+    <name>Utils Support Datalake Sink BACnet Starter - BACnet/IP 客户端与主动采集器</name>
+    <description>
+        自带 BACnet/IP（BVLC + NPDU + APDU）报文编解码：Who-Is / I-Am 设备发现、
+        ReadProperty（Confirmed-REQ → ComplexACK）按对象/属性读取常用应用类型
+        （布尔、无符号/有符号整数、实数、字符/八位串、枚举、对象标识）。
+        数据湖侧以 ActiveCollector SPI（别名 bacnet）提供轮询采集；
+        被动侧需要本进程做 BACnet 设备并接受 WriteProperty/COV 订阅，当前未实现。
+    </description>
+    <dependencies>
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- 数据湖采集契约（ActiveCollector / DataHandler）：provided，宿主运行时显式引入 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 门户单元测试：本模块自建最小 BACnet/IP 设备应答器，真实 UDP 回环 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

@@ -72,6 +72,7 @@
 - 上层（api 的 message/account、parent 的 email-starter）只按 `sms` 通道取用：`MailboxService` 依账号 `vendor` 设置 `sms.supplier`，发送日志的 provider 列仍沿用 `alibaba-sms` / `tencent-sms` / `baidu-sms` 展示别名。
 - **两种发送方式（2026-12-17 用户定版）**：模板 ID（`templateId` / 环境 `sms.templateCode`）与自有内容（`content`；`extra.sms.mode=content|template` 可强制）。两者都支持 `${var}` / `{{var}}` 占位符，统一由 `com.chua.common.support.task.message.MessageTemplateRenderer` 渲染（内容渲染正文、模板模式渲染参数值，缺失保留）；**不要**在通道或页面里另写 `replace`。Spring 的 `MessageTemplateService#render` 也委派它，保证同一套语法。
 - **能力边界**：sms4j 只做下发、没有模板枚举接口，`listTemplates()` 恒为已登记项（当前空），短信模板同步的 `fetched=0` 属真实读数；京东云需额外 `com.jdcloud.sdk:sms`，未注册。
+- **部署顺序：`sms4j-*` 必须先就位再重启宿主（2026-12-17 194 实证）**：`SmsMessagePush` 的字段/签名引用 sms4j 类型，`lib` 缺 `sms4j-api/comm/core/provider` 时类加载失败，SPI 解析器**静默跳过**该定义——`/v2/message/channel/list` 只剩 5 条（`DINGDING/DISPATCHER/EMAIL/HOOK/STATION`），无任何报错，极易误判「模块没打包」。补齐四个 jar 并重启 JVM 后立刻恢复 6 条（`SMS | SMS | 短信推送(sms4j)`，且无 `SMS4J` 重复）。判定：同 classpath 下 `ServiceProvider.of(MessagePush.class).getExtensions()` 能列出 `SMS` 即 jar 齐全，此时接口仍缺 SMS 就是宿主没重启或跑的是旧实例。
 
 ## 重排 / 内容审核 / 艺术二维码（2026-11-30 定版）
 
@@ -408,6 +409,13 @@
 - **OTel 版本必须成套对齐（2026-12-10 实测）**：`opentelemetry-sdk` 1.66 聚合包实际带入 `sdk-common`/`context`/`common` **1.68**，而 `sdk-trace` 若停在 1.62，`SimpleSpanProcessorBuilder.build()` 会抛 `NoClassDefFoundError: io/opentelemetry/sdk/common/internal/SemConvAttributes`（1.68 已删除该类）。根 POM 已把 `opentelemetry-sdk-trace` 对齐到 **1.68.0**（`sdk-testing` 仍 1.62，`InMemorySpanExporter` 兼容）。只做 `compile` 发现不了，必须跑真实导出用例才会暴露。
 - **验收用例**：`OtlpExportersTest`（6：端点补全、Basic 认证、报文形状、失败语义、空集合、批量处理器、协议拒绝）+ `SkywalkingTransferConnectorsTest`（4：11.0 ID 改写、10.x Zipkin 转换、未知连接器回落、导出器走配置连接器）+ `OtelTraceContextProviderTest`（2：活动 Span 读取、无线程上下文返回 null）= 12，全部走本地 `HttpServer` 桩的真实 HTTP 或官方 API，不 mock 产品逻辑、不依赖外网。跑法：`mvn -o test -f <module>/pom.xml '-Dmaven.test.skip=false' '-DskipTests=false'`（PowerShell 下 `-D` 参数**必须加引号**，否则被拆成 lifecycle phase 报 `Unknown lifecycle phase ".test.skip=false"`）。**注意 `Span.current()` 不能用 `OpenTelemetrySdk.builder().setTracerProvider(...)` 造**：本仓的 sdk(1.66)+sdk-trace(1.68) 组合下该路径产出的 Span 是 invalid，测试要用 `Context.root().with(Span.wrap(SpanContext.create(...)))` 注入。
 - **Langfuse 曾评估后删除（2026-12-10 用户决定）**：一般 APM 由 OTel + SkyWalking 已覆盖，Langfuse 的 LLM 维度（token/成本/prompt/会话/评分）本仓无落点，故不保留读侧引擎与预设。要重新接入时需新增独立 starter + `ApmProvider`，不要塞回本模块。
+
+## ZIP 解压分层（2026-12-17 定版）
+
+- `Extractor` SPI 的 `zip` 在 `utils-support-common-starter`，**纯 JDK `java.util.zip`**（普通 ZIP，不支持密码）；加密 ZIP（ZipCrypto / WinZip AES）由独立模块 `utils-support-zip4j-starter` 的 `Zip4jExtractor` 提供，SPI 名 `zip4j`、`@Spi(order = 100)`。
+- 两者都认领 `.zip`，靠 order 决定优先级：`ExtractorFactory#getExtractor` 遍历 `ServiceProvider#collect()`（order 降序）取首个 `supports()`，**引入 zip4j 模块即优先命中它，未引入回落 JDK 实现**，调用方零改动；别名必须保持 `zip` / `zip4j` 两个（同名就回到 R4 的 S0）。
+- **不要把 zip4j 加回 common**：common 被 200+ 模块传递依赖（2026-12-17 前它把 zip4j 当唯一 zip 实现，等于所有宿主都背压缩库）。
+- ZIP 打包/加密写入仍归 `utils-support-filesystem-starter` 的 `Zip4jFileSystem`（`FileSystem` SPI 名 `zip4j`），与 `Extractor` 侧互不相干。
 
 ## 引擎 SQL 能力矩阵与两处环境坑（2026-12-12）
 

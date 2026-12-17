@@ -15,6 +15,7 @@
           <module>utils-support-browser-parent</module>
             <module>utils-support-deeplearning-parent</module>            <module>utils-support-cloud-parent</module>
           <module>utils-support-datalake-parent</module>
+          <module>utils-support-travel-parent</module>
            <module>utils-support-middleware-parent</module>
              <module>utils-support-extra-parent</module>
               <module>utils-support-algorithm-parent</module>
@@ -422,10 +423,22 @@
                 <artifactId>utils-support-datalake-subscribe-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- DeltaLake 历史版本与时间旅行（门户 + JDBC 存储） -->
+            <!-- 时间回溯：原始行记录存储门户与内存/JDBC 实现 -->
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-datalake-deltalake-starter</artifactId>
+                <artifactId>utils-support-travel-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 时间回溯：CdcEngine 变更捕获实现（ChangeCapture 的 cdc 别名） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-travel-cdc-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 时间回溯：Redis 存储实现（自建分片 + 行级过期） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-travel-redis-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- 数据同步核心 -->
@@ -468,6 +481,12 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-filestorage-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 带密码 ZIP 解压（Extractor SPI 的 zip4j 实现） -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-zip4j-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- 图像处理 -->
@@ -519,15 +538,10 @@
                 <artifactId>netty-transport-classes-io_uring</artifactId>
                 <version>${netty.all.version}</version>
             </dependency>
-            <!-- Datasearch 核心与可选 jiemahao Playwright 接码实现 -->
+            <!-- Datasearch 核心 -->
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-datasearch-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-datasearch-sms-jiemahao-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- Playwright 浏览器自动化 -->
@@ -2605,26 +2619,32 @@
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-s7-starter</artifactId>
+                <artifactId>utils-support-datalake-sink-s7-starter</artifactId>
                 <!-- 本仓制品版本单源：S7comm（ISO-on-TCP）客户端与数据湖主动采集器 -->
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-bacnet-starter</artifactId>
+                <artifactId>utils-support-datalake-sink-bacnet-starter</artifactId>
                 <!-- 本仓制品版本单源：BACnet/IP 客户端与数据湖主动采集器 -->
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-opcua-starter</artifactId>
+                <artifactId>utils-support-datalake-sink-opcua-starter</artifactId>
                 <!-- 本仓制品版本单源：OPC UA（Milo）客户端与数据湖主动采集器 -->
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
-                <artifactId>utils-support-dnp3-starter</artifactId>
+                <artifactId>utils-support-datalake-sink-dnp3-starter</artifactId>
                 <!-- 本仓制品版本单源：DNP3 主站（stepfunc）与数据湖主动采集器 -->
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-datalake-sink-rfid-starter</artifactId>
+                <!-- 本仓制品版本单源：RFID 读写器客户端与数据湖主动采集器 -->
                 <version>${project.version}</version>
             </dependency>
             <dependency>

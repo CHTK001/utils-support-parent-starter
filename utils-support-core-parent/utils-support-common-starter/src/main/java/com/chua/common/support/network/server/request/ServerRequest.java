@@ -138,6 +138,32 @@ public interface ServerRequest {
      * @return 请求体输入流
      */
     InputStream getInputStream();
+
+    /**
+     * 获取请求体流（流式读取，**只读一次**）。
+     *
+     * <p>默认实现即「全量流」——底层已经把体物化成 {@code byte[]}，这里只是把它包成流，
+     * 语义与 {@link #getInputStream()} 一致、零行为变化。当实现启用流式请求体
+     * （{@code ServerSetting#streamBody} 且体超过阈值）时，本方法返回真正边收边读的流，
+     * 此时 {@link #isBodyStreamed()} 为 true，{@link #getBody()} 不可再用。</p>
+     *
+     * <p>契约：流只在 handler 执行期间有效；消费完并 {@code close()} 后连接可继续
+     * keep-alive；未读完就返回或关闭时，服务器会丢弃剩余体并关闭连接。</p>
+     *
+     * @return 请求体流
+     */
+    default InputStream getBodyStream() {
+        return getInputStream();
+    }
+
+    /**
+     * 请求体是否走流式（此时 {@link #getBody()} 不可用）。
+     *
+     * @return true 表示流式
+     */
+    default boolean isBodyStreamed() {
+        return false;
+    }
     /**
      * 获取 RemoteAddress。
      *

@@ -1,0 +1,55 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-datalake-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-datalake-sink-opcua-starter</artifactId>
+    <name>Utils Support Datalake Sink OPC UA Starter - OPC UA 客户端与主动采集器</name>
+    <description>
+        基于 Eclipse Milo 的 OPC UA 客户端封装与数据湖主动采集器（SPI 别名 opcua）：
+        连接 SecurityPolicy=None 端点、按节点 ID 读取 Value 属性（含状态码），
+        支持匿名与用户名口令。被动侧（本进程作为 OPC UA 服务端接受写入/订阅）未实现。
+    </description>
+    <dependencies>
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- OPC UA 协议栈与客户端 SDK（版本由根 POM dependencyManagement 单源托管） -->
+        <dependency>
+            <groupId>org.eclipse.milo</groupId>
+            <artifactId>sdk-client</artifactId>
+        </dependency>
+        <!-- 数据湖采集契约（ActiveCollector / DataHandler）：provided，宿主运行时显式引入 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-datalake-sink-starter</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 门户单元测试：配置校验与失败语义（真实读链路需进程内 OPC UA 服务端，下一轮补） -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 进程内 OPC UA 服务端（仅测试用，做真实协议主从互测） -->
+        <dependency>
+            <groupId>org.eclipse.milo</groupId>
+            <artifactId>sdk-server</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Milo 服务端加载标准 XML 节点集用到 javax.xml.bind.DatatypeConverter（JDK 11+ 已移除），
+             测试期补回；仅测试作用域，不影响运行（客户端路径不需要） -->
+        <dependency>
+            <groupId>javax.xml.bind</groupId>
+            <artifactId>jaxb-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

@@ -1,30 +1,36 @@
-模块：utils-support-nats-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-nats-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-nats-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-nats-starter｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 
-- 一句话定位：NATS 消息中间件集成 — 核心 Pub/Sub、JetStream、Key-Value Store、Object Store（utils-support-nats-starter，utils-support-parent-starter/utils-support-middleware-parent/utils-support-nats-starter）
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：无 Spring 装配入口（纯库；依据：无 AutoConfiguration.imports、无 @SpringBootApplication）
-- 协作契约：提供 SPI：无；消费 SPI：无（ServiceProvider.of 命中 0 处）
-- 协作契约（与相邻模块）：
+- 一句话定位：NATS 集成 — 链式客户端 `NatsClient`（Core Pub/Sub、JetStream、KV、Object Store）、跨进程消息分发 `NatsDispatcherProvider`、嵌入式核心协议服务端 `NatsServer`、中间件管理面 `NatsClientProvider`（utils-support-nats-starter，utils-support-parent-starter/utils-support-middleware-parent/utils-support-nats-starter）
+- 依赖方向：上游 `utils-support-common-starter`（SPI/契约）、`utils-support-datasource-starter`（`MiddlewareClientProvider` 管理面契约）、`io.nats:jnats`；下游为引入本 starter 的宿主（`spring-support-dispatcher-starter` 按 SPI 名 `nats` 取分发器）
+- 边界：只做 NATS 客户端、分发契约实现与可嵌入的核心协议服务端；不做 JetStream 服务端、账号鉴权、TLS 终结与集群路由（这些由官方 nats-server 提供）
+- 装配入口：纯库，无 Spring 自动配置；SPI 索引 `META-INF/extensions/com.chua.common.support.network.server.Server`（`nats=`）、`META-INF/extensions/com.chua.datasource.support.middleware.MiddlewareClientProvider`（`nats=`）、`META-INF/extensions/com.chua.common.support.concurrent.dispatcher.DispatcherProvider`（`nats=`）
+- 协作契约：提供 `Server`（`nats`）、`MiddlewareClientProvider`（`nats`）、`DispatcherProvider`（`nats`）三个 SPI 实现
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 公开 API 包 com.chua.nats.support.client | 支持 | 源码包 com.chua.nats.support.client（2 个 Java 文件）；无端点、无 SPI 索引 |
-| 公开 API 包 com.chua.nats.support.dispatcher | 支持 | 源码包 com.chua.nats.support.dispatcher（2 个 Java 文件）；无端点、无 SPI 索引 |
+| Core Pub/Sub / Request-Reply | 支持 | `NatsClient.publish/subscribe/request`；`NatsServerPortalTest` 真实 jnats 链路 5/5 |
+| JetStream / KV / Object Store（客户端） | 支持 | `NatsClient.jetStream/kvStore/objectStore`，需官方 nats-server 开启 JetStream；本模块嵌入式服务端不提供 |
+| 跨进程消息分发 | 支持 | `NatsDispatcherProvider`（`@Spi("nats")`），索引 `com.chua.common.support.concurrent.dispatcher.DispatcherProvider` |
+| 嵌入式 NATS 核心服务端 | 支持 | `NatsServer`（INFO/CONNECT/PING/PONG/PUB/SUB/UNSUB/MSG，`*`/`>` 通配、队列组、reply-to）；`NatsServerPortalTest` 5/5 |
+| 中间件管理面（连接测试 / Stream 与 Subject 浏览） | 支持 | `NatsClientProvider`（`@Spi("nats")`）只读浏览；消息查询与详情不提供（消费会移动位点） |
+| JetStream/KV/Object Store 服务端 | 不支持 | 无对应实现；需部署官方 nats-server |
+| 账号鉴权 / TLS / 集群路由 | 不支持 | 嵌入式服务端默认接受任意 CONNECT，非回环监听只告警 |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 无 | - | - | utils-support-nats-starter | 不支持 | 扫描依据：META-INF/extensions 索引 0 条、@Spi 命中 2 处（无 @Spi 登记）、ServiceProvider.of 命中 0 处；本模块无 SPI 提供与消费 |
-
+| com.chua.common.support.network.server.Server | nats | com.chua.nats.support.server.NatsServer | utils-support-nats-starter | 支持 | `@Spi("nats")` + 索引 `META-INF/extensions/com.chua.common.support.network.server.Server` |
+| com.chua.datasource.support.middleware.MiddlewareClientProvider | nats | com.chua.nats.support.spi.NatsClientProvider | utils-support-nats-starter | 支持 | `@Spi("nats")` + 索引 `META-INF/extensions/com.chua.datasource.support.middleware.MiddlewareClientProvider`；真实服务端连接测试 1/1 |
+| com.chua.common.support.concurrent.dispatcher.DispatcherProvider | nats | com.chua.nats.support.dispatcher.NatsDispatcherProvider | utils-support-nats-starter | 支持 | `@Spi("nats")` + 索引 `META-INF/extensions/com.chua.common.support.concurrent.dispatcher.DispatcherProvider` |
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~客户端补齐 `MiddlewareClientProvider`（管理面 Client）与嵌入式 `NatsServer`~~（2026-12-17，证据：`mvn -o test` `NatsServerPortalTest` 5/5：通配订阅、`*` 不跨段、队列组每条一次、request/reply、Provider 连接测试与查询拒绝）
 
 ## 5. 任务：进行中
 
@@ -32,11 +38,11 @@
 
 ## 6. 任务：未完成
 
-- 暂无
+- JetStream/KV/Object Store 服务端与鉴权/集群：明确不做，生产用官方 nats-server
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：com.chua.nats.support.client、com.chua.nats.support.dispatcher
-- 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 1 个内部模块
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 关键类/入口：`com.chua.nats.support.client.NatsClient`、`com.chua.nats.support.dispatcher.NatsDispatcherProvider`、`com.chua.nats.support.server.NatsServer`、`com.chua.nats.support.spi.NatsClientProvider`
+- 当前有效口径：SPI 口径 = `ServiceProvider` + `META-INF/extensions` 索引 + `@Spi`，名称规范化大写；嵌入式服务端只实现核心协议；管理面只读浏览
+- 易踩坑：jnats 的 `ServerInfo`/`StreamInfo` 在 `io.nats.client.api` 包（不是 `io.nats.client`）；`ProtocolType` 新增 `NATS`
+- 最近一次大任务结论：2026-12-17 补齐 Client（`MiddlewareClientProvider`）与 Server（核心协议），真实 jnats 门户测试 5/5

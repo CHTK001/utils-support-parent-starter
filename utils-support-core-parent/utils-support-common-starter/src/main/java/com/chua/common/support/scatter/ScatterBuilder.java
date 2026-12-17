@@ -1,31 +1,37 @@
 package com.chua.common.support.scatter;
 
-import com.chua.common.support.network.dns.DnsProvider;
-import com.chua.common.support.network.dns.DnsServerProvider;
-import com.chua.common.support.network.server.ServerSetting;
 import com.chua.common.support.network.tcp.TcpClient;
 import com.chua.common.support.network.tcp.TcpServer;
 import com.chua.common.support.scatter.discovery.AbstractScatterDiscovery;
-import com.chua.common.support.scatter.discovery.DnsScatterDiscovery;
 import com.chua.common.support.scatter.discovery.RouteModeDiscovery;
-import com.chua.common.support.scatter.discovery.SeedModeDiscovery;
-import com.chua.common.support.scatter.discovery.UdpBroadcastDiscovery;
+import com.chua.common.support.scatter.discovery.ScatterDiscoveryProvider;
 import com.chua.common.support.scatter.node.ScatterNodeHandler;
-import com.chua.common.support.scatter.node.ScatterTcpNodeServer;
 import com.chua.common.support.scatter.node.ScatterNodeServer;
-import com.chua.common.support.scatter.node.ScatterTcpNodeServer;
-import com.chua.common.support.scatter.node.UdpScatterNodeServer;
+import com.chua.common.support.scatter.node.ScatterNodeServerProvider;
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.utils.StringUtils;
+import lombok.extern.slf4j.Slf4j;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 /**
- * scatter 构建器（仅 tcp/udp 两协议）。
+ * scatter 构建器。
  *
- * <p>SPI 注入（未启动前）：{@code spiName} 指定实现（如 "tcp"/"vertx-tcp"），
- * 或直接注入 {@code server}/{@code client} 实现对象；都为空则默认 jdk 实现。</p>
+ * <p>三处 SPI 边界：发现方式 {@code ScatterDiscoveryProvider}、节点服务端
+ * {@code ScatterNodeServerProvider}（tcp/udp 均为实现）、远程客户端
+ * {@code ScatterRemoteClient}。本类不认识具体协议实现，新增传输 = 引入一个
+ * 注册了对应 SPI 的 starter。</p>
+ *
+ * <p>SPI 注入（未启动前）：{@code discovery}/{@code nodeServerName}/{@code spiName}
+ * 指定实现名（默认按 {@code protocol}），{@code client} 可注入供 {@code ScatterSyncHelper} 复用。</p>
  *
  * @param <B> 构建器自身类型
  * @author CH
  * @since 4.0.0.42
  */
+@Slf4j
 @SuppressWarnings("unchecked")
 public abstract class ScatterBuilder<B extends ScatterBuilder<B>> {
 
@@ -197,6 +203,17 @@ public abstract class ScatterBuilder<B extends ScatterBuilder<B>> {
     }
 
     /**
+     * 节点服务端 SPI 名（如 "tcp"/"udp"）；空则按 {@code protocol} 取同名实现。
+     *
+     * @param nodeServerName 节点服务端 SPI 名
+     * @return B 对象
+     */
+    public B nodeServerName(String nodeServerName) {
+        setting.setNodeServerName(nodeServerName);
+        return (B) this;
+    }
+
+    /**
      * 直接注入服务端实现对象（未启动）。
      * @param server 服务端，不允许为 null
      * @return B 对象
@@ -282,119 +299,60 @@ public abstract class ScatterBuilder<B extends ScatterBuilder<B>> {
     }
 
     /**
-     * DNS 服务发现：设置 zone 域名（如 "scatter.local"），非空即启用 DNS 发现。
-     * @param zone zone 域名，不允许为 null
+     * 指定发现提供者 SPI 名（{@code seed} / {@code udp} / {@code route} / {@code dns} 等）。
+     *
+     * <p>为空时按各实现的 {@code order()} + {@code supports(setting)} 自动选择；
+     * 指定但未注册时告警并回落自动选择。</p>
+     *
+     * @param name 发现提供者 SPI 名，不允许为 null
      * @return B 对象
      */
-    public B dnsZone(String zone) {
-        setting.setDnsZone(zone);
+    public B discovery(String name) {
+        setting.setDiscovery(name);
         return (B) this;
     }
 
     /**
-     * DNS 服务发现：解析器定向查询的 DNS 服务器地址（host 或 host:port）。
-     * @param address DNS 服务器地址，不允许为 null
+     * 设置发现提供者的自定义参数（scatter 核心不解释，由对应实现读取）。
+     *
+     * @param key   参数名（如 {@code dns.zone}）
+     * @param value 参数值（字符串或实例对象）
      * @return B 对象
      */
-    public B dnsServerAddress(String address) {
-        setting.setDnsServerAddress(address);
+    public B option(String key, Object value) {
+        if (key != null && value != null) {
+            setting.getOptions().put(key, value);
+        }
         return (B) this;
     }
 
     /**
-     * DNS 服务发现：解析器 SPI 名（jndi/dnsjava/netty-dns/doh 等），默认 jndi。
-     * @param resolverName 解析器名，不允许为 null
-     * @return B 对象
-     */
-    public B dnsResolverName(String resolverName) {
-        setting.setDnsResolverName(resolverName);
-        return (B) this;
-    }
-
-    /**
-     * DNS 服务发现：发布自身记录的 TTL（秒）。
-     * @param ttl TTL 秒数
-     * @return B 对象
-     */
-    public B dnsTtl(int ttl) {
-        setting.setDnsTtl(ttl);
-        return (B) this;
-    }
-
-    /**
-     * DNS 服务发现：注入本地内嵌 DNS 服务端（记录直写内存表，优先于云 DNS）。
-     * @param dnsServer 内嵌 DNS 服务端，不允许为 null
-     * @return B 对象
-     */
-    public B dnsServer(DnsServerProvider dnsServer) {
-        setting.setDnsServerProvider(dnsServer);
-        return (B) this;
-    }
-
-    /**
-     * DNS 服务发现：注入云 DNS 记录管理器（启动时登记一次自身记录）。
-     * @param dnsProvider 云 DNS 提供者，不允许为 null
-     * @return B 对象
-     */
-    public B dnsPublisher(DnsProvider dnsProvider) {
-        setting.setDnsProvider(dnsProvider);
-        return (B) this;
-    }
-
-    /**
-     * DNS 服务发现：按 SPI 名创建内嵌 DNS 服务端（不注入实例时生效，如 simple/dnsjava）。
-     * @param serverName 服务端 SPI 名，不允许为 null
-     * @return B 对象
-     */
-    public B dnsServerName(String serverName) {
-        setting.setDnsServerName(serverName);
-        return (B) this;
-    }
-
-    /**
-     * DNS 服务发现：按 SPI 名创建云 DNS 记录管理器（不注入实例时生效，如 cloudflare）。
-     * @param publisherName 云 DNS 实现名，不允许为 null
-     * @return B 对象
-     */
-    public B dnsPublisherName(String publisherName) {
-        setting.setDnsPublisherName(publisherName);
-        return (B) this;
-    }
-
-    /**
-     * DNS 服务发现：按名创建内嵌 DNS 服务端时的监听端口（默认 53）。
-     * @param port 监听端口
-     * @return B 对象
-     */
-    public B dnsServerPort(int port) {
-        setting.setDnsServerPort(port);
-        return (B) this;
-    }
-
-    /**
-     * 构建节点服务端。
+     * 构建节点服务端：按 {@code ScatterNodeServerProvider} SPI 选择（不硬编码 tcp/udp）。
+     *
+     * <p>显式 {@code nodeServerName} 优先，否则按 {@code protocol} 取同名实现；
+     * 未注册时抛可读异常（不静默换协议，避免节点连不上对端）。</p>
      *
      * @param handler 帧处理器（discovery）
      * @return 节点服务端
      */
     public ScatterNodeServer buildNodeServer(ScatterNodeHandler handler) {
-        ServerSetting serverSetting = ServerSetting.defaults();
-        serverSetting.setHost(setting.getHost());
-        serverSetting.setPort(setting.getPort());
-        serverSetting.setProtocol(setting.getProtocol());
-        serverSetting.setBacklog(2048);
-        // 缩短 readTimeout：与 scatter timeoutMillis 一致，确保健康检查能快速检测到对端下线
-        serverSetting.setReadTimeout((int) Math.min(setting.getTimeoutMillis(), 3000L));
-        if ("udp".equalsIgnoreCase(setting.getProtocol())) {
-            return new ScatterNodeServerWrapper(
-                    new UdpScatterNodeServer(serverSetting, handler, setting.getMulticastGroup()), setting);
+        String protocol = setting.getProtocol();
+        String name = StringUtils.isBlank(setting.getNodeServerName())
+                ? protocol : setting.getNodeServerName().trim();
+        ScatterNodeServerProvider provider = ServiceProvider.of(ScatterNodeServerProvider.class)
+                .getExtension(name);
+        if (provider == null && !name.equalsIgnoreCase(protocol)) {
+            provider = ServiceProvider.of(ScatterNodeServerProvider.class).getExtension(protocol);
         }
-        return new ScatterNodeServerWrapper(
-                new ScatterTcpNodeServer(serverSetting, handler), setting);
+        if (provider == null) {
+            throw new IllegalStateException("scatter 节点服务端 SPI 未找到: " + name
+                    + "（按 protocol=" + protocol + " 也未注册；请引入对应传输 starter）");
+        }
+        return provider.create(setting, handler);
     }
 
     /**
-     * 构建远程客户端（短连接）。
+     * 构建远程客户端（短连接）：按 {@code ScatterRemoteClient} SPI 选择（tcp/udp 均为 SPI 实现）。
      *
      * @return 远程客户端
      */
@@ -402,41 +360,93 @@ public abstract class ScatterBuilder<B extends ScatterBuilder<B>> {
         if (setting.getClient() != null) {
             ScatterSyncHelper.setCustomClient(setting.getClient());
         }
-        if (setting.getSpiName() != null && !setting.getSpiName().isBlank()) {
-            return com.chua.common.support.spi.ServiceProvider.of(ScatterRemoteClient.class)
-                    .getNewExtension(setting.getSpiName(), setting);
+        String protocol = setting.getProtocol();
+        String name = StringUtils.isBlank(setting.getSpiName())
+                ? protocol : setting.getSpiName().trim();
+        ScatterRemoteClient client = newRemoteClient(name);
+        if (client == null && !name.equalsIgnoreCase(protocol)) {
+            client = newRemoteClient(protocol);
         }
-        if ("udp".equalsIgnoreCase(setting.getProtocol())) {
+        if (client != null) {
+            return client;
+        }
+        log.warn("[Scatter] 远程客户端 SPI 未找到: {}，回落内置实现", name);
+        if ("udp".equalsIgnoreCase(protocol)) {
             return new UdpScatterRemoteClient();
         }
         return new TcpScatterRemoteClient();
     }
 
     /**
-     * 构建发现服务（按发现方式选择：seed 引导 / DNS 服务发现 / udp 多播广播自动发现 / tcp 网段自动发现）。
+     * 创建远程客户端：先按「实现名 + setting」构造（兼容需要配置的实现），
+     * 失败再按无参构造（内置 tcp/udp 实现）。
+     *
+     * @param name SPI 名
+     * @return 客户端；未注册或构造失败返回 null
+     */
+    private ScatterRemoteClient newRemoteClient(String name) {
+        ServiceProvider<ScatterRemoteClient> provider = ServiceProvider.of(ScatterRemoteClient.class);
+        try {
+            ScatterRemoteClient client = provider.getNewExtension(name, setting);
+            if (client != null) {
+                return client;
+            }
+        } catch (RuntimeException e) {
+            log.debug("[Scatter] 远程客户端 {} 带参构造失败，尝试无参: {}", name, e.getMessage());
+        }
+        try {
+            return provider.getNewExtension(name);
+        } catch (RuntimeException e) {
+            log.debug("[Scatter] 远程客户端 {} 创建失败: {}", name, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 构建发现服务：按 {@code ScatterDiscoveryProvider} SPI 选择实现。
+     *
+     * <p>显式 {@link ScatterSetting#getDiscovery()} 命中优先；否则按实现的 {@code order()} +
+     * {@code supports(setting)} 自动选择（内置 seed(0) &lt; dns(5) &lt; udp(10) &lt; route(MAX)）。
+     * 全部不命中或指定实现未注册时回落内置 route（tcp 网段 gossip），并告警。</p>
      *
      * @return 发现服务
      */
     public AbstractScatterDiscovery buildDiscovery() {
-        AbstractScatterDiscovery discovery;
-        if (setting.isSeedMode()) {
-            // seed 引导模式
-            discovery = new SeedModeDiscovery(setting);
-        } else if (setting.isDnsMode()) {
-            // DNS 服务发现：SRV/TXT/A 记录承载节点表（跨网段/跨机房场景）
-            discovery = new DnsScatterDiscovery(setting)
-                    .dnsServer(setting.getDnsServerProvider())
-                    .dnsPublisher(setting.getDnsProvider());
-        } else if (setting.isAutoDiscovery()
-                && "udp".equalsIgnoreCase(setting.getProtocol())) {
-            // udp 自动发现：多播 + 广播宣告
-            discovery = new UdpBroadcastDiscovery(setting);
-        } else {
-            // tcp 自动发现（subnet 为空时默认本机同网段）；autoDiscovery=false 时退化为独立节点
-            discovery = new RouteModeDiscovery(setting);
-        }
+        AbstractScatterDiscovery discovery = resolveDiscovery();
         discovery.remoteClient(buildRemoteClient());
         return discovery;
+    }
+
+    /**
+     * 按 SPI 解析发现实现。
+     *
+     * @return 发现服务（兜底 route）
+     */
+    private AbstractScatterDiscovery resolveDiscovery() {
+        ServiceProvider<ScatterDiscoveryProvider> providers =
+                ServiceProvider.of(ScatterDiscoveryProvider.class);
+        String explicit = setting.getDiscovery();
+        if (explicit != null && !explicit.trim().isEmpty()) {
+            ScatterDiscoveryProvider selected = providers.getExtension(explicit.trim());
+            if (selected != null) {
+                return selected.create(setting);
+            }
+            log.warn("[Scatter] 发现提供者未注册: {}（按内置支持度自动选择）", explicit);
+        }
+        List<ScatterDiscoveryProvider> candidates = new ArrayList<>(providers.list().values());
+        candidates.sort(Comparator.comparingInt(ScatterDiscoveryProvider::order));
+        for (ScatterDiscoveryProvider candidate : candidates) {
+            try {
+                if (candidate.supports(setting)) {
+                    return candidate.create(setting);
+                }
+            } catch (RuntimeException e) {
+                log.warn("[Scatter] 发现提供者 {} 判定失败: {}",
+                        candidate.getClass().getSimpleName(), e.getMessage());
+            }
+        }
+        log.warn("[Scatter] 无匹配的发现提供者，回落 tcp 网段 gossip");
+        return new RouteModeDiscovery(setting);
     }
 
     /**
@@ -446,50 +456,5 @@ public abstract class ScatterBuilder<B extends ScatterBuilder<B>> {
      */
     public Scatter build() {
         return new DefaultScatter(this);
-    }
-
-    /**
-     * 节点服务端包装：桥接 ScatterNodeServer 接口。
-     */
-    private static final class ScatterNodeServerWrapper implements ScatterNodeServer {
-        private final AutoCloseable delegate;
-        private final ScatterSetting setting;
-
-        /**
-         * Scatter Node Server Wrapper
-         * @param delegate 参数
-         * @param setting 参数
-         * @return 返回值
-        */
-        ScatterNodeServerWrapper(AutoCloseable delegate, ScatterSetting setting) {
-            this.delegate = delegate;
-            this.setting = setting;
-        }
-
-        @Override
-        public void start() throws Exception {
-            if (delegate instanceof com.chua.common.support.network.server.Server s) {
-                s.start();
-            } else if (delegate instanceof Runnable r) {
-                r.run();
-            }
-        }
-
-        @Override
-        public void stop() throws Exception {
-            if (delegate instanceof com.chua.common.support.network.server.Server s) {
-                s.stop();
-            } else {
-                delegate.close();
-            }
-        }
-
-        @Override
-        public int getPort() {
-            if (delegate instanceof com.chua.common.support.network.server.Server s) {
-                return s.getPort();
-            }
-            return setting.getPort();
-        }
     }
 }

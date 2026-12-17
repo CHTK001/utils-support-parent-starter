@@ -22,7 +22,6 @@
 | 聚合子模块 utils-support-retrofit-starter | 支持 | 构建清单 modules/workspaces：utils-support-retrofit-starter |
 | 聚合子模块 utils-support-dht-starter | 支持 | 构建清单 modules/workspaces：utils-support-dht-starter |
 | 聚合子模块 utils-support-duckduckgo-starter | 支持 | 构建清单 modules/workspaces：utils-support-duckduckgo-starter |
-| 聚合子模块 utils-support-agnes-starter | 支持 | 构建清单 modules/workspaces：utils-support-agnes-starter |
 | 聚合子模块 utils-support-webdav-starter | 支持 | 构建清单 modules/workspaces：utils-support-webdav-starter |
 | 聚合子模块 utils-support-rpc-sofa-starter | 支持 | 构建清单 modules/workspaces：utils-support-rpc-sofa-starter |
 | 聚合子模块 utils-support-rpc-json-starter | 支持 | 构建清单 modules/workspaces：utils-support-rpc-json-starter |

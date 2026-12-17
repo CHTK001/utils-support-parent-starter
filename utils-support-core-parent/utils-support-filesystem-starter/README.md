@@ -272,7 +272,7 @@ rb.extractAll(new File("out"));
 | `com.chua.common.support.storage.FileStorage` | `com.chua.filesystem.support.storage.FileSystemFileStorage`（`@Spi({"filesystem","file","local"})`） |
 | `com.chua.common.support.config.parser.ConfigParser` | `yaml=...config.parser.impl.YamlConfigParser`、`toml=...config.parser.TomlConfigParser` |
 | `com.chua.common.support.base.serialize.Serialization` | `smile=...serialize.SmileSerialization` |
-| `com.chua.common.support.network.download.extractor.Extractor` | 无（原 `zip=...extractor.ZipExtractor` 已按 R4 下沉至 `utils-support-common-starter` 的同名 SPI，避免 "zip" 键双实现歧义） |
+| `com.chua.common.support.network.download.extractor.Extractor` | 无（原 `zip=...extractor.ZipExtractor` 已按 R4 下沉：普通 ZIP 在 `utils-support-common-starter`（JDK 实现），带密码 ZIP 在 `utils-support-zip4j-starter`（SPI 名 `zip4j`）；本模块两个都不提供，避免 "zip" 键双实现歧义） |
 
 `stream` 包的流式实现**没有**注册文件，仅以 `@Spi` 注解声明（源码头部可见）：
 
@@ -308,7 +308,7 @@ rb.extractAll(new File("out"));
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | 与父工程一致（`${project.version}`） | SPI 契约、门面、工具 |
 | `org.projectlombok:lombok` | `${lombok.version}`（provided） | 注解处理 |
-| `net.lingala.zip4j:zip4j` | `2.11.6` | `Zip4jFileSystem`（ZIP 解压 SPI 已下沉至 `utils-support-common-starter`） |
+| `net.lingala.zip4j:zip4j` | `2.11.6` | `Zip4jFileSystem`（打包/加密写入与读取）；**`Extractor` 侧的 ZIP 解压已下沉**：普通 ZIP 归 `utils-support-common-starter`（JDK），带密码 ZIP 归 `utils-support-zip4j-starter` |
 | `org.yaml:snakeyaml` | `2.7` | `YamlFileSystem`、`YamlConfigParser` |
 | `org.apache.commons:commons-compress` | `1.28.0` | 7z/tar/gz/bz2/xz/dump/cpio/ar 等归档流 |
 | `org.tukaani:xz` | 继承父工程管理 | XZ 解压（`tar.xz`） |

@@ -33,6 +33,8 @@
 
 ## 4. 任务：已完成
 
+- ~~`VertxHttpServer` 无 WS 代理时不强制请求属性表~~（2026-12-17，证据：`needRoutingContext()` 按过滤器集合缓存一次、`doStart()` 失效重算；全仓只有 `VertxWebSocketProxyServerFilter` 读 `ServerAttribute#VERTX_ROUTING_CONTEXT`，无该过滤器时不再设置，请求属性表保持惰性；inline 下 `VhttpFormDataProbe`/`VhttpUploadProbe` 4/4；窗口内收益在噪声内，按结构性减负记录，不宣称提升）
+
 - ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：本模块 3 处改为 `ReflectUtils.loadClass(...)`（`NettyHttpServer` 的 epoll 三处探测/构造），保留 `ClassNotFoundException` 语义；`mvn -o -q compile -Dmaven.test.skip=true` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
 
 - ~~`VertxHttpServer` 内联分发：2.3× RPS / CPU −65%~~（2026-12-17，证据：定因「raw Vert.x 294K vs 适配层 85K」后，把映射与过滤器链改为事件循环内执行（与 raw 同模型），开关 `plugin.vertx.http.inline` + `ServerSetting#inlineDispatch`；同窗口 3 核容器 64 连接 depth=4 1 KiB 各 2 轮：跳线程 95,135.5 / 82,551（36~42 µs）vs 内联 **199,640.5 / 202,680（13.9~14.2 µs）**；默认关闭（阻塞 handler 会占住 event loop），开启态 `VhttpFormDataProbe`/`VhttpUploadProbe` 4/4 通过；探针批 17 组全过）

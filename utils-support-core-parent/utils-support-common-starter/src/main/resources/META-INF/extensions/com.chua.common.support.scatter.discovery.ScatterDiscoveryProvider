@@ -1,0 +1,3 @@
+seed=com.chua.common.support.scatter.discovery.SeedDiscoveryProvider
+udp=com.chua.common.support.scatter.discovery.UdpDiscoveryProvider
+route=com.chua.common.support.scatter.discovery.RouteDiscoveryProvider

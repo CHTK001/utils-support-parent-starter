@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-travel-parent</artifactId>
+    <packaging>pom</packaging>
+    <name>Utils Support Travel Parent</name>
+    <description>时间回溯父模块：原始行记录存储（TimeRawEngine）、变更捕获（ChangeCapture）与通用清理提供方</description>
+    <modules>
+        <module>utils-support-travel-starter</module>
+        <module>utils-support-travel-cdc-starter</module>
+        <module>utils-support-travel-redis-starter</module>
+    </modules>
+</project>

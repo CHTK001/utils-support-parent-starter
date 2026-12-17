@@ -19,7 +19,12 @@
         <module>utils-support-datalake-sink-starter</module>
         <module>utils-support-datalake-query-starter</module>
         <module>utils-support-datalake-webhook-starter</module>
-        <module>utils-support-datalake-deltalake-starter</module>
+        <!-- 工业协议主动采集器：S7 / BACnet / OPC UA / DNP3 / RFID，随数据湖采集侧发布 -->
+        <module>utils-support-datalake-sink-s7-starter</module>
+        <module>utils-support-datalake-sink-bacnet-starter</module>
+        <module>utils-support-datalake-sink-opcua-starter</module>
+        <module>utils-support-datalake-sink-dnp3-starter</module>
+        <module>utils-support-datalake-sink-rfid-starter</module>
     </modules>
 </project>
 

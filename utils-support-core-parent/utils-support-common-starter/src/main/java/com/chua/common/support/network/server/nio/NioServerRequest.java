@@ -437,6 +437,15 @@ public class NioServerRequest implements ServerRequest {
                             if (bodyRemaining > maxRequestSize) {
                                 return -1;
                             }
+                            // 流式请求体：体大于阈值时不物化，先派发 handler 再边收边喂
+                            if (streamBodyEnabled && bodyRemaining > streamBodyThreshold) {
+                                streamed = true;
+                                bodyChannel = new BodyChannel(8);
+                                parseState = ParseState.BODY;
+                                feedStreamBody();
+                                // 2 = 头已就绪、体仍在流（服务器据此立即派发 worker）
+                                return 2;
+                            }
                             if (bodyRemaining == 0) {
                                 body = new byte[0];
                                 parseState = ParseState.COMPLETE;
@@ -458,7 +467,7 @@ public class NioServerRequest implements ServerRequest {
                             return -1;
                         }
                     } else {
-                        int r = feedBufBody();
+                        int r = streamed ? feedStreamBody() : feedBufBody();
                         if (r == 0) {
                             return 0;
                         }
@@ -551,6 +560,23 @@ public class NioServerRequest implements ServerRequest {
      * 从解析缓冲消费请求体(非 chunked)。返回 0=还需更多;1=完成;-1=错误。
      * @return 结果数值
      */
+    /**
+     * 流式请求体开关（由 NIO 服务器在每次 feed 前置位；AIO 不开启，保持全量物化）。
+     */
+    private boolean streamBodyEnabled;
+    /**
+     * 流式请求体的触发阈值（字节）。
+     */
+    private long streamBodyThreshold = 1024L * 1024L;
+    /**
+     * 请求体通道（流式时非 null；事件循环 offer，worker 通过输入流消费）。
+     */
+    private BodyChannel bodyChannel;
+    /**
+     * 当前请求是否已进入流式。
+     */
+    private boolean streamed;
+
     private int feedBufBody() {
         if (bodyRemaining == 0) {
             parseState = ParseState.COMPLETE;
@@ -589,6 +615,86 @@ public class NioServerRequest implements ServerRequest {
      * 消费 chunked 编码:推进 chunk 头/体,直至终止 chunk(0)。返回 0=还需更多;1=完成;-1=错误。
      * @return 结果数值
      */
+    /**
+     * 由服务器在请求开始前配置流式能力（NIO 开启，AIO 不开启）。
+     *
+     * @param enabled   是否允许流式
+     * @param threshold 触发阈值（字节）
+     */
+    public void enableBodyStream(boolean enabled, long threshold) {
+        this.streamBodyEnabled = enabled;
+        this.streamBodyThreshold = Math.max(0L, threshold);
+    }
+
+    /**
+     * 消费流式请求体：只从解析缓冲取字节放进通道，不再物化 `byte[]`。
+     *
+     * <p>队列满时**不取字节**直接返回 0，由调用方摘除读兴趣实现背压——这样不会丢字节。</p>
+     *
+     * @return 0=还需更多（或背压），1=体已收完
+     */
+    private int feedStreamBody() {
+        if (bodyRemaining == 0) {
+            bodyChannel.finish();
+            return 1;
+        }
+        if (!bodyChannel.hasRoom()) {
+            return 0;
+        }
+        int avail = buf.remaining();
+        if (avail == 0) {
+            return 0;
+        }
+        int take = Math.min(avail, bodyRemaining);
+        byte[] segment = new byte[take];
+        buf.get(segment);
+        bodyRemaining -= take;
+        bodyChannel.offer(segment);
+        if (bodyRemaining == 0) {
+            bodyChannel.finish();
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
+     * 请求体通道（流式时非 null，供服务器挂钩重挂读兴趣的回调）。
+     *
+     * @return 通道；非流式返回 null
+     */
+    public BodyChannel getBodyChannel() {
+        return bodyChannel;
+    }
+
+    /**
+     * 体是否因队列满而需要暂停读（背压）。
+     *
+     * @return true 表示应摘除读兴趣
+     */
+    public boolean isBodyBackpressured() {
+        return streamed && bodyChannel != null && bodyRemaining > 0 && !bodyChannel.hasRoom();
+    }
+
+    /**
+     * 流式体是否已被消费方读完并全部取走（用于 keep-alive 判定）。
+     *
+     * @return true 表示已读完
+     */
+    public boolean isBodyConsumed() {
+        return streamed && bodyChannel != null && bodyChannel.isFinished() && bodyChannel.pendingSegments() == 0;
+    }
+
+    /**
+     * 让流式体以异常结束（断链 / 停机 / 读超时），唤醒阻塞中的消费者。
+     *
+     * @param cause 原因
+     */
+    public void failBodyStream(IOException cause) {
+        if (streamed && bodyChannel != null) {
+            bodyChannel.fail(cause);
+        }
+    }
+
     private int feedChunked() {
         while (true) {
             if (chunkHeaderPending) {
@@ -1346,6 +1452,9 @@ public class NioServerRequest implements ServerRequest {
     /** 共享空请求体(避免每次返回新分配的空数组) */
     private static final byte[] EMPTY_BODY = new byte[0];
     @Override public byte[] getBody() {
+        if (streamed) {
+            throw new IllegalStateException("请求体已流式（" + bodyRemaining + " 字节未读），请使用 getBodyStream()");
+        }
         if (body != null) {
             return body;
         }
@@ -1364,7 +1473,15 @@ public class NioServerRequest implements ServerRequest {
         byte[] bytes = getBody();
         return bytes.length == 0 ? "" : new String(bytes, resolveCharset());
     }
-    @Override public InputStream getInputStream() { return new ByteArrayInputStream(getBody()); }
+    @Override public InputStream getInputStream() { return streamed ? getBodyStream() : new ByteArrayInputStream(getBody()); }
+
+    @Override public boolean isBodyStreamed() {
+        return streamed;
+    }
+
+    @Override public InputStream getBodyStream() {
+        return streamed ? bodyChannel.newStream() : getInputStream();
+    }
     /** 远端地址缓存：地址与连接一一绑定且连接生命周期内不变，首次解析后复用 */
     private String remoteAddressCache;
     /** 远端端口缓存：同 {@link #remoteAddressCache}，Integer 仅作「已解析」标记 */
@@ -1652,6 +1769,9 @@ public class NioServerRequest implements ServerRequest {
         chunked = false;
         chunkRemaining = 0;
         chunkHeaderPending = false;
+        // 流式请求体状态按请求重置（streamBodyEnabled/threshold 由服务器在下一请求前重设）
+        streamed = false;
+        bodyChannel = null;
     }
 }
 

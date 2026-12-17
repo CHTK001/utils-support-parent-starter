@@ -24,12 +24,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link ConfigParser} 门户测试：yaml / toml / ini / xml 四实现的真实解析。
+ * {@link ConfigParser} 门户测试：yaml / toml / ini / dotenv / properties-xml / xml 六实现的真实解析。
  *
  * <p>门户入口 = SPI 按名取实现后 {@code parse(urlPath, InputStream)} 返回 {@link PropertySource}。
  * 断言落在业务结论上：注册表（含 {@code .yml} 别名）、嵌套结构与扁平结构都能按点号路径取值、
- * 节/元素/区段当分组整体取出、标量类型保持、引号/注释/续行的处理、XML 拒绝外部实体、
- * 未知实现回 null（ConfigParser 无默认回落）、解析不得关闭调用方传入的流。</p>
+ * 节/元素/区段当分组整体取出、标量类型保持、引号/注释/续行的处理、YAML 多文档与安全构造、
+ * XML 拒绝外部实体、未知实现回 null（ConfigParser 无默认回落）、解析不得关闭调用方传入的流。</p>
  */
 class ConfigParserTest {
 
@@ -50,6 +50,8 @@ class ConfigParserTest {
         assertTrue(names.contains("TOML"), "注册表必须含 TOML，实际 " + names);
         assertTrue(names.contains("INI"), "注册表必须含 INI，实际 " + names);
         assertTrue(names.contains("CFG"), "注册表必须含 CFG，实际 " + names);
+        assertTrue(names.contains("DOTENV"), "注册表必须含 DOTENV，实际 " + names);
+        assertTrue(names.contains("PROPERTIES-XML"), "注册表必须含 PROPERTIES-XML，实际 " + names);
         assertNull(ServiceProvider.of(ConfigParser.class).getExtension("no-such-parser"),
                 "未知实现必须返回 null");
     }
@@ -72,6 +74,54 @@ class ConfigParserTest {
         PropertySource source = parse("yml", "server:\n  port: 8080\n");
         assertEquals(8080, source.getInteger("server.port"),
                 ".yml 扩展名必须能取到 yaml 解析器（ObjectContextConfigLoader 直接用扩展名做 SPI 名）");
+    }
+
+    @Test
+    void yamlMergesMultiDocumentsAndAcceptsRootList() {
+        PropertySource multi = parse("yaml", "server:\n  port: 8080\n---\nserver:\n  host: localhost\n");
+        assertEquals(8080, multi.getInteger("server.port"), "第一份文档必须保留");
+        assertEquals("localhost", multi.getString("server.host"), "后一份文档必须合并进来");
+
+        PropertySource fromList = parse("yaml", "- name: a\n- name: b\n");
+        assertNotNull(fromList.getProperty("name"), "根是列表时必须解析成多属性源，不能整份丢弃");
+        assertEquals("b", fromList.toMap().get("name"), "toMap 必须按后出现者覆盖合并列表项");
+
+        PropertySource tagged = parse("yaml", "!!java.net.URL \"http://probe\"\n");
+        assertTrue(tagged.toMap().isEmpty(), "全局 !!类 标签必须被 SafeConstructor 拒绝，实际 " + tagged.toMap());
+    }
+
+    @Test
+    void dotenvKeepsKeysAndDecodesQuotes() {
+        String text = "# 注释\n"
+                + "PLAIN=value\n"
+                + "export EXPORTED=1\n"
+                + "SINGLE='a # b'\n"
+                + "DOUBLE=\"line1\\nline2\"\n"
+                + "URL=http://a#b\n"
+                + "EMPTY=\n"
+                + "PLAIN=last\n";
+        PropertySource source = parse("dotenv", text);
+
+        assertEquals("last", source.getString("PLAIN"), "重复键必须以后一次为准");
+        assertEquals("1", source.getString("EXPORTED"), "export 前缀必须被忽略");
+        assertEquals("a # b", source.getString("SINGLE"), "单引号是字面量，注释符不得被截断");
+        assertEquals("line1\nline2", source.getString("DOUBLE"), "双引号必须解转义");
+        assertEquals("http://a#b", source.getString("URL"), "紧邻字符的 # 不是注释");
+        assertEquals("", source.getString("EMPTY"), "空值必须解析为空串");
+    }
+
+    @Test
+    void propertiesXmlUsesJdkFormat() {
+        String text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<!DOCTYPE properties SYSTEM \"http://java.sun.com/dtd/properties.dtd\">\n"
+                + "<properties><entry key=\"server.port\">8080</entry>"
+                + "<entry key=\"app.name\">demo</entry>"
+                + "<entry key=\"app.desc\">中文说明</entry></properties>";
+        PropertySource source = parse("properties-xml", text);
+        assertEquals(8080, source.getInteger("server.port"));
+        assertEquals("demo", source.getString("app.name"));
+        assertEquals("中文说明", source.getString("app.desc"),
+                "XML 载体按 XML 声明解码，中文不受 properties 的 ISO-8859-1 限制");
     }
 
     @Test

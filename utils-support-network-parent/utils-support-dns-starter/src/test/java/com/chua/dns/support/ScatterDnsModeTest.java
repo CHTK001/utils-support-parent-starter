@@ -3,6 +3,9 @@ package com.chua.dns.support;
 import com.chua.common.support.network.discovery.Discovery;
 import com.chua.common.support.scatter.ScatterBuilder;
 import com.chua.common.support.scatter.discovery.AbstractScatterDiscovery;
+import com.chua.common.support.scatter.discovery.ScatterDiscoveryProvider;
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.dns.support.discovery.DnsScatterDiscovery;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
@@ -12,9 +15,11 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * scatter 的 DNS 发现模式：三种提供商（解析器 / 内嵌服务端 / 云记录管理器）全部按 SPI 名从门户取用。
+ * scatter 的 DNS 发现是 SPI 实现：核心只认 {@code ScatterDiscoveryProvider} 名与参数，
+ * DNS 门户三种提供商（解析器 / 内嵌服务端 / 云记录管理器）由本模块实现。
  *
- * <p>断言落在业务结论：本节点按名自建 dnsjava 服务端、发布 SRV/A/TXT 记录，再由解析器读回自身条目。</p>
+ * <p>断言落在业务结论：按 {@code discovery=dns} 选中本实现、按名自建 dnsjava 服务端、
+ * 发布 SRV/A/TXT 记录后由解析器读回自身条目。</p>
  *
  * @author CH
  * @since 4.0.0.51
@@ -23,17 +28,23 @@ class ScatterDnsModeTest {
 
     @Test
     void scatterDiscoversItselfThroughDnsPortal() throws Exception {
+        ScatterDiscoveryProvider provider =
+                ServiceProvider.of(ScatterDiscoveryProvider.class).getExtension("dns");
+        assertNotNull(provider, "dns 应登记到 ScatterDiscoveryProvider SPI");
+
         AbstractScatterDiscovery discovery = ScatterBuilder.tcp()
                 .nodeId("node-1")
                 .groupId("g1")
                 .port(19447)
                 .autoDiscovery(false)
-                .dnsZone("test.local")
-                .dnsResolverName("dnsjava")
-                .dnsServerName("dnsjava")
-                .dnsServerPort(0)
+                .discovery("dns")
+                .option("dns.zone", "test.local")
+                .option("dns.resolver", "dnsjava")
+                .option("dns.server", "dnsjava")
+                .option("dns.server-port", 0)
                 .buildDiscovery();
-        assertNotNull(discovery, "dnsZone 非空时应构建 DnsScatterDiscovery");
+        assertNotNull(discovery, "dns.zone 非空时应选中 dns 发现实现");
+        assertTrue(discovery instanceof DnsScatterDiscovery, "应创建 DnsScatterDiscovery");
         discovery.start();
         try {
             Set<Discovery> members = awaitMembers(discovery, 5_000L);

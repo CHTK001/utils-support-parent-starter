@@ -21,15 +21,14 @@
         <module>utils-support-okhttp-starter</module>
         <module>utils-support-retrofit-starter</module>
         <module>utils-support-dht-starter</module>
-        <module>utils-support-agnes-starter</module>
+        <module>utils-support-ip2region-starter</module>
+        <module>utils-support-geoip2-starter</module>
         <module>utils-support-webdav-starter</module>
         <module>utils-support-rpc-sofa-starter</module>
         <module>utils-support-rpc-json-starter</module>
         <module>utils-support-rpc-dubbo-starter</module>
         <module>utils-support-rpc-zmq-starter</module>
-        <module>utils-support-kitesurf-starter</module>
         <module>utils-support-armeria-starter</module>
-        <module>utils-support-jrebel-starter</module>
         <module>utils-support-socketio-starter</module>
         <module>utils-support-rsocket-starter</module>
         <module>utils-support-acme-starter</module>
@@ -41,11 +40,6 @@
         <module>utils-support-git-starter</module>
         <module>utils-support-kcp-starter</module>
         <module>utils-support-modbus-starter</module>
-        <module>utils-support-s7-starter</module>
-        <module>utils-support-bacnet-starter</module>
-        <module>utils-support-opcua-starter</module>
-        <module>utils-support-dnp3-starter</module>
-        <module>utils-support-rfid-starter</module>
         <module>utils-support-webrtc-starter</module>
         <module>utils-support-dns-starter</module>
         <!-- utils-support-kcp-starter 依赖 io.github.kcp-jvm:kcp-jvm:1.6.0，

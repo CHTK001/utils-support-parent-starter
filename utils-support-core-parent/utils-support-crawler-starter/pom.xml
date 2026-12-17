@@ -69,21 +69,18 @@
             <groupId>org.jsoup</groupId>
             <artifactId>jsoup</artifactId>
             <version>${jsoup.version}</version>
-            <scope>compile</scope>
         </dependency>
 
         <!-- JSON 序列化（运行时 new ObjectMapper） -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <scope>compile</scope>
         </dependency>
 
         <!-- Jakarta 注解（@PostConstruct / @PreDestroy 运行时反射） -->
         <dependency>
             <groupId>jakarta.annotation</groupId>
             <artifactId>jakarta.annotation-api</artifactId>
-            <scope>compile</scope>
         </dependency>
     </dependencies>
 </project>

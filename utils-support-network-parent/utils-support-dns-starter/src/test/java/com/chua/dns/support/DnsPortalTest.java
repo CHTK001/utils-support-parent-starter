@@ -83,6 +83,25 @@ class DnsPortalTest {
     }
 
     /**
+     * 门户约定：{@code port(0)} 表示由系统分配，不能被当成默认 53。
+     */
+    @Test
+    void portalPortZeroBindsEphemeral() throws Exception {
+        DnsServerProvider server = DnsServerProvider.create(DnsServerProvider.DNSJAVA);
+        assertNotNull(server, "dnsjava 服务端应已登记到 DnsServerProvider 门户");
+        server.port(0);
+        server.bindHost("127.0.0.1");
+        server.start();
+        try {
+            int port = server.getPort();
+            assertTrue(port > 0, "port(0) 应交给系统分配");
+            assertTrue(port != 53, "port(0) 不能被当成默认 53");
+        } finally {
+            server.stop();
+        }
+    }
+
+    /**
      * 服务端同时可被通用服务端框架按协议名装配（Server 门户）。
      */
     @Test

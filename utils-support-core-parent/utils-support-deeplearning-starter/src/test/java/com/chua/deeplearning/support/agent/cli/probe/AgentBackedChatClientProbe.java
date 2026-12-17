@@ -88,8 +88,9 @@ public final class AgentBackedChatClientProbe {
         // 主 Agent 用真实的 CLI 适配器（它有完整的编排入口），子 Agent 用适配器包假 Agent
         Agent owner;
         try {
-            owner = (Agent) Class.forName("com.chua.deeplearning.support.agent.cli.ClaudeCodeAgent")
-                    .getConstructor().newInstance();
+            owner = (Agent) com.chua.common.support.reflection.ReflectUtils.instantiate(
+                    com.chua.common.support.reflection.ReflectUtils.loadClass(
+                            "com.chua.deeplearning.support.agent.cli.ClaudeCodeAgent"));
         } catch (Exception e) {
             System.out.println("SKIP 编排链路验证：CLI 适配器不可用（" + e.getMessage() + "）");
             return;

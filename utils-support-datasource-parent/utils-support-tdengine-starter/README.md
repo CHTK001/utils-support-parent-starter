@@ -81,8 +81,9 @@ List<List<Object>> curve = series.series("cpu", 7L, "usage", 1, "5m");
 | 超级表 / 子表（STABLE / USING） | JDBC 侧不建模；`SeriesEngine` 依赖 Schemaless 自动建表 |
 | ILP 批量写入 | 仅 `SeriesEngine#writePoint` 单点 Schemaless 写入；批量 ILP 打包未做 |
 | 驱动 | 部署侧提供；`Engine`（JDBC）缺失驱动时首次建连报 `No suitable driver`，REST 客户端/SeriesEngine 不受影响。TAOS-RS 驱动自身还需 `httpclient/httpcore/commons-logging/fastjson`（按驱动版本），宿主需一并提供 |
+| 驱动上传（数据源中心「上传 jar」） | **单 jar 必须自包含**：该通道用「平台类加载器为父」的 `URLClassLoader` 隔离应用 classpath，因此需把 `slf4j-api` / `httpclient` / `httpcore` / `commons-logging` / `commons-codec` / `fastjson` 与驱动合并进一个 jar（示例脚本 `temp/tdengine-accept/build-fat-driver.ps1`，产物约 2.5 MB，单独作为唯一 classpath 实测可查 `SELECT COUNT(*)`）。只传驱动本体能在上传校验通过、建连时报 `ClassNotFoundException: org.apache.http.conn.HttpClientConnectionManager` |
 | 真实链路 | **已实测**（2026-12-17，TDengine 3.3.5.0 @ `192.168.200.200:6041`）：模块探针 10/10（REST、SeriesEngine、TAOS-RS JDBC `querySql`）、容器重启后数据仍在、错误口令回 `code=855`；证据 `D:\ch\验收报告\07-平台能力\TDengine 数据接入\` |
-| 浏览器验收 | **未做**：tdengine/tdengine 3.3 自带 taosExplorer 首次使用强制「邮箱+验证码」注册（需 Explorer 联网），本机/200.200 无该条件；已截图记录注册页作为阻塞证据 |
+| 浏览器验收 | taosExplorer 通道**不可用**：3.3 镜像首次使用强制「邮箱+验证码」注册（需 Explorer 配 SMTP 与联网），已截图记录注册页。**改走 monitor 数据源中心**（`#/datasource` → JDBC → 上传合并驱动 jar → 测试连接），通道条件已具备；2026-12-17 执行被 194 环境（monitor 重启循环 / 8848 属主轮换）阻塞，探针 `temp/tdengine-accept/probe/ui-datasource-accept.cjs` 已就绪 |
 
 ## 6. 构建
 

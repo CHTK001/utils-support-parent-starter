@@ -1,6 +1,9 @@
 package com.chua.common.support.scatter;
 
 import com.chua.common.support.network.discovery.Discovery;
+import com.chua.common.support.scatter.node.ScatterNodeServer;
+import com.chua.common.support.scatter.node.ScatterNodeServerProvider;
+import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collection;
@@ -9,6 +12,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -26,7 +30,8 @@ class ScatterPortalTest {
         assertEquals(30_000L, setting.getAutoDiscoveryIntervalMillis());
         assertEquals(3, setting.getFailRemoveCount());
         assertFalse(setting.isSeedMode());
-        assertFalse(setting.isDnsMode());
+        assertNull(setting.getDiscovery());
+        assertTrue(setting.getOptions().isEmpty());
         assertTrue(setting.isAutoDiscovery());
         assertEquals("demo@127.0.0.1:19901", ScatterBuilder.tcp()
                 .nodeId("demo@127.0.0.1:19901").buildDiscovery().getSetting().getNodeId());
@@ -43,6 +48,27 @@ class ScatterPortalTest {
         assertEquals("127.0.0.1", setting.effectiveHost());
         setting.setAnnounceHost("10.0.0.10");
         assertEquals("10.0.0.10", setting.effectiveHost());
+    }
+
+    @Test
+    void transportsAreSpiImplementations() {
+        assertNotNull(ServiceProvider.of(ScatterNodeServerProvider.class).getExtension("tcp"),
+                "tcp 节点服务端应登记为 SPI");
+        assertNotNull(ServiceProvider.of(ScatterNodeServerProvider.class).getExtension("udp"),
+                "udp 节点服务端应登记为 SPI");
+        assertNotNull(ServiceProvider.of(ScatterRemoteClient.class).getExtension("tcp"),
+                "tcp 远程客户端应登记为 SPI");
+        assertNotNull(ServiceProvider.of(ScatterRemoteClient.class).getExtension("udp"),
+                "udp 远程客户端应登记为 SPI");
+
+        ScatterNodeServer tcp = ScatterBuilder.tcp().port(0)
+                .buildNodeServer(frame -> new byte[0]);
+        assertNotNull(tcp, "tcp 节点服务端应由 SPI 创建");
+        ScatterNodeServer udp = ScatterBuilder.tcp().port(0)
+                .nodeServerName("udp")
+                .buildNodeServer(frame -> new byte[0]);
+        assertNotNull(udp, "nodeServerName=udp 应命中 udp 实现");
+        assertNotNull(ScatterBuilder.udp().port(0).buildRemoteClient(), "远程客户端应按 protocol 取 SPI 实现");
     }
 
     @Test

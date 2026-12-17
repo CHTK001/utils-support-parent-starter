@@ -116,7 +116,7 @@ if (geocode != null) {
 | 汇率 / 台风 | `ExchangeRateProvider`、`TyphoonProvider` | `open-exchange-rate`、`zhejiang-typhoon` | 汇率与台风数据实时性由上游决定 |
 | 快递 | `ExpressProvider` | **无注册实现** | 接口与模型已定义，但 `META-INF/services/...ExpressProvider` 为空且源码无实现类；`/datasearch/express` 返回 404 `express provider not found`，不能当作已有可用查询平台 |
 | 临时邮箱 | `EmailProvider` | `mail-tm`、`mailnest`、`luckmail`、`fce` | 邮箱地址与邮件来自第三方；四个实现都带 `@Spi`，`fce` 另在 `META-INF/services` 登记 |
-| 短信接码 | `SmsCodeProvider` | `jiemahao`、`freephonenum` | 号码与短信来自第三方；接码读取使用 Playwright，受站点挑战限制 |
+| 短信接码 | `SmsCodeProvider` | `freephonenum` | 号码与短信来自第三方；HTTP 直连读取，站点改版会导致解析失效 |
 | 表情 | `EmojiProvider` | `doutula`、`bing`、`memecub` | 在线图片检索，返回的是外链而非本地素材；`memecub` 需密钥（见下节） |
 | 代理列表 | `ProxyFetcher` | `databay`、`free-proxy-list`、`getfreeproxy`、`netvortex`、`proxy-scrape` | 只抓取公开列表；条目存在不证明代理可达 |
 | 软件包信息 | `SoftwareProvider` | `npm`、`pip`、`cargo`、`gem`、`composer`、`nuget`、`go`、`conda`、`helm`、`vcpkg`、`pacman`、`package-manager` | 查询包元数据；不负责安装或版本解析 |

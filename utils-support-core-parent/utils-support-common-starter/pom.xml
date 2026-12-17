@@ -111,13 +111,10 @@
             <artifactId>reactor-core</artifactId>
         </dependency>
         <!--
-            zip4j：ZipExtractor（Extractor SPI 的 "zip" 唯一实现）用于解压，
-            支持带密码保护的 ZIP。版本由根 POM dependencyManagement 统一管理。
+            本模块的 zip 解压（ZipExtractor，Extractor SPI 的 "zip" 实现）只用 JDK java.util.zip，
+            不引入任何三方压缩库；需要密码解压的加密 ZIP 由 utils-support-zip4j-starter 提供
+            （SPI 名 zip4j，order 高于本实现，ExtractorFactory 自动优先命中）。
         -->
-        <dependency>
-            <groupId>net.lingala.zip4j</groupId>
-            <artifactId>zip4j</artifactId>
-        </dependency>
 
         <!--
             单元测试：JUnit 5。版本由根 POM 导入的 spring-boot-dependencies BOM 托管，不写 inline 版本。

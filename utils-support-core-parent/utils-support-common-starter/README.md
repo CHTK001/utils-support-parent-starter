@@ -80,7 +80,7 @@
 | 轻量 IoC | `objects.DefaultObjectContext` | `createWithInitize()` 拿到即用 |
 | 类型转换 | `converter.Converter` | 标量/集合/枚举/日期/Bean |
 | SPI 扩展 | `spi.ServiceProvider` | `getExtension("name")`、优先级、降级代理 |
-| 配置读取 | `config.parser.ConfigParser` + `PropertySource` | properties/xml/json/jsonl/环境变量 |
+| 配置读取 | `config.parser.ConfigParser` + `PropertySource` | properties / properties-xml / xml / json / jsonl / ini / dotenv，见 `docs/CONFIG-FORMATS.md` |
 | 数据大小 | `math.unit.size.SizeValue` | `SizeValue.parse("12MB")` |
 | 目录监听 | `lang.directory.DirectoryWatcher` | 新增/修改/删除事件 |
 | 二维码 | `image.QrCode` + `lang.qr.*` | 接口与样式；生成实现在 zxing-starter |
@@ -318,7 +318,7 @@ Class 来源（SPI / 注解扫描 / registerBean / scan）
 
 ### 3.5 配置解析与属性源
 
-`ConfigParser` 把 properties / xml / json / jsonl 解析成统一的 `PropertySource`；`PropertySource` 则负责**键名归一化**与**类型化读取**。
+`ConfigParser` 把 properties / properties-xml / xml / json / jsonl / ini / dotenv 解析成统一的 `PropertySource`（yaml / toml 由 `utils-support-filesystem-starter` 提供）；`PropertySource` 则负责**键名归一化**与**类型化读取**。格式 × SPI 名 × 取值形态 × 已知边界见 [`docs/CONFIG-FORMATS.md`](docs/CONFIG-FORMATS.md)。
 
 ```java
 import com.chua.common.support.config.parser.ConfigParser;
@@ -1276,7 +1276,7 @@ server.start();
   | `registry-client` | `RegistryClientServiceDiscovery` | 注册中心客户端：本地注册即时生效并同步 hub；启动拉全量快照，之后靠 hub 增量事件保持一致 |
 
   `registry-hub` / `registry-client` 基于 `SyncServer` / `SyncClient` 传输（协议消息 `RegistrySyncMessage`）：上行与快照请求走共享主题，下行快照/事件走客户端专属主题，避免 HTTP 传输下事件串流。
-- `scatter`：无中心化集群，帧协议最小化，TCP/UDP 两种传输。**发现方式三选一：自动发现 / seed 引导 / DNS 服务发现**。
+- `scatter`：无中心化集群，帧协议最小化，TCP/UDP 两种传输。**三条 SPI 边界**：发现方式 `ScatterDiscoveryProvider`（内置 `seed` / `udp` / `route`；DNS 等扩展按 SPI 名引入）、节点服务端 `ScatterNodeServerProvider`（内置 `tcp` / `udp`）、远程客户端 `ScatterRemoteClient`（内置 `tcp` / `udp`）；核心零协议实现依赖，`nodeServerName` / `spiName` 可覆盖实现名。
 - 负载均衡：`getService(path, balance, protocol)` 内置 `weight`（默认）/ `random` / `round` 策略，seed 引导节点不参与业务选取；成员自动注册、变更可订阅（详见下文）。
 
 #### 发现方式三选一（`ScatterSetting`）
@@ -1285,7 +1285,8 @@ server.start();
 |---|---|---|
 | **自动发现**（默认） | 未配置 `seeds` 且 `autoDiscovery=true` | `tcp`（默认协议）：按网段 gossip 扫描，`subnet` 为空时**默认本机同网段**（自动推断本机非回环 IPv4 所在网段）；`udp`：**多播 + 广播**宣告（`multicastGroup`，默认 `239.255.0.1`） |
 | **seed 引导** | `seeds` 非空（优先于自动发现） | 仅与 seed 同步 hash、seed 扩散、最小 `nodeId` 选举；seed 全失联时自动降级 gossip + 选举 |
-| **DNS 服务发现** | `dnsZone` 非空（优先于自动发现，次于 seed） | 节点表承载在 DNS SRV/TXT/A 记录：发布走内嵌 `DnsServerProvider`（每轮刷新）或云 `DnsProvider`（启动登记一次），解析走 `DnsResolverProvider`；适合跨网段/跨机房、多播与网段扫描不可达的场景 |
+| **DNS 服务发现** | `discovery("dns")` 或 `options["dns.zone"]` 非空（低于 seed，高于 udp/tcp） | 节点表承载在 DNS SRV/TXT/A 记录：`DnsScatterDiscovery` 由 `utils-support-dns-starter` 作为 `ScatterDiscoveryProvider` SPI 实现提供；发布走内嵌 `DnsServerProvider`（每轮刷新）或云 `DnsProvider`（启动登记一次），解析走 `DnsResolverProvider`；适合跨网段/跨机房、多播与网段扫描不可达的场景 |
+| **扩展发现** | 显式 `discovery("<SPI 名>")` | scatter 核心只按 `ScatterDiscoveryProvider` 名字/支持度选择，不依赖具体协议类型；新增发现方式 = 引入一个注册了该 SPI 的 starter，核心零改动 |
 
 ```java
 import com.chua.common.support.network.dns.DnsConfig;
@@ -1322,22 +1323,23 @@ try (Scatter scatter = ScatterBuilder.tcp()
     scatter.start();
 }
 
-// ④ DNS 服务发现：内嵌 DNS 服务端承载节点表（云 DNS 场景改用 .dnsPublisher(provider)）
-DnsServerProvider dns = DnsServerProvider.create("simple")
-        .port(5353)
-        .config(DnsConfig.builder().zoneName("scatter.local").build());
-dns.start();
-
-try (Scatter scatter = ScatterBuilder.udp()
+// ④ DNS 服务发现：DNS 实现来自 utils-support-dns-starter（SPI：ScatterDiscoveryProvider=dns）
+// 本模块只认 SPI 名与 options，不 import 任何 network.dns 类型。
+try (Scatter scatter = ScatterBuilder.tcp()
         .nodeId("node-4")
         .groupId("order")
         .port(19001)
-        .dnsZone("scatter.local")        // 非空即启用 DNS 发现（SRV 名 _scatter-order._tcp.scatter.local）
-        .dnsServerAddress("127.0.0.1:5353")
-        .dnsServer(dns)                  // 记录直写内嵌服务端；每轮发现自动刷新自身记录
+        .discovery("dns")                    // 未显式指定时也可由 options["dns.zone"] 自动选中
+        .option("dns.zone", "scatter.local")  // SRV 名 _scatter-order._tcp.scatter.local
+        .option("dns.resolver", "dnsjava")    // 或 jndi
+        .option("dns.server", "dnsjava")      // 内嵌服务端按名创建并启动（0.19+ 内置 simple 亦可）
+        .option("dns.server-port", 5353)      // 53 需管理员权限
         .build()) {
     scatter.start();
 }
+
+// 也可注入现成实例（不再按名创建）：.option("dns.server-instance", provider)
+// 或云 DNS：.option("dns.publisher", "cloudflare") / .option("dns.publisher-instance", dnsProvider)
 ```
 
 > 注意：自动发现要求各节点使用**固定且一致**的 `port`（`port=0` 系统分配时无法定位对端，会告警并跳过发现）；自动发现/seed 均可显式传 `subnet("192.168.1.0/24")` 覆盖默认网段。
@@ -1346,7 +1348,7 @@ try (Scatter scatter = ScatterBuilder.udp()
 
 **相同服务自动注册**：节点 `start()` 后，每轮发现都会把自身写入 `servicePath` 成员表（默认 `/scatter`，可用 `.servicePath(...)` 修改），权重为按 CPU/内存负载计算的动态值（0.1~1.0，每轮刷新）；同 `groupId` 的节点经发现协议自动互见，**无需手工注册**即组成同一服务列表。`registerService` / `updateService` / `unregisterService` 用于登记**额外端点**（如本进程内其它服务端口）。
 
-> `nodeId` 即成员表中的实例标识（`serverId`），**全网必须唯一**，且框架**不生成默认值**（不设会以 null 互相覆盖）。Spring 侧建议默认取 `spring.application.name + "@" + ip + ":" + port`：单实例部署可直接用应用名；**多实例必须带实例后缀**，否则同应用多副本按 `serverId` 去重后成员表只剩一个，负载均衡也只剩一个。
+> `nodeId` 即成员表中的实例标识（`serverId`），**全网必须唯一**。零配置（不设 `nodeId`）时框架会在启动时按「宣告地址:组网端口-uuid」生成一个，避免 null 互覆盖，但该值不稳定（重启即变）；Spring 侧建议默认取 `spring.application.name + "@" + ip + ":" + port`：单实例部署可直接用应用名；**多实例必须带实例后缀**，否则同应用多副本按 `serverId` 去重后成员表只剩一个，负载均衡也只剩一个。
 
 ```java
 import com.chua.common.support.network.discovery.Discovery;
@@ -1737,7 +1739,7 @@ tcpProxy.start();
 | --- | --- | --- |
 | SMB 文件共享 | `utils-support-network-parent/utils-support-smb-starter` | `SmbClient` / `SmbServer` / `SmbFileStorage` |
 | SSH / SFTP / 隧道 | `utils-support-network-parent/utils-support-ssh-starter` | `SshClient` / `SftpClient` / `SshServer` / `SshTunnel` |
-| 操作系统系统日志采集 | `utils-support-filesystem-parent/utils-support-syslog-starter` | `SystemLogProvider`（journald / Windows Event Log / macOS unified log；区别于 7.8 的网络 Syslog 协议） |
+| 操作系统系统日志采集 | `utils-support-network-parent/utils-support-syslog-starter` | `SystemLogProvider`（journald / Windows Event Log / macOS unified log；区别于 7.8 的网络 Syslog 协议） |
 
 ### 7.12 DNS：记录管理、解析客户端与内嵌服务端（`network.dns`）
 
@@ -2698,7 +2700,7 @@ ServiceBuilder.remote()
 | `serialize` | `Serializer` / `SerializerProvider` / 反序列化策略 |
 | `function` | `SafeOptional`、`SafeConsumer` / `SafeFunction` / `SafeSupplier` / `SafePredicate`、`NamedThreadFactory` |
 | `base` | `Options`（字符串选项）、`Serialization`、`StringToConfigConverter`、校验分组 |
-| `config` | 配置中心、加载器、`ConfigParser`（json / jsonl / properties / xml）、配置源 |
+| `config` | 配置中心、加载器、`ConfigParser`（json / jsonl / properties / properties-xml / xml / ini / dotenv）、配置源 |
 | `expression` | `ExpressionResolver`（`default`） |
 | `document` | 文档生成请求/结果 |
 | `enums` | `Action` 业务动作 |
@@ -2985,7 +2987,7 @@ try (CmdSession session = CmdExecutors.getExecutor().open(
 | `ai.chat.ToolOutputImageHandler` | `text`（默认，`@SpiDefault`）、`follow-up-user`、`inline`；`-Dplugin.ai.tool-output-image.handler=<name>` 切换 |
 | `browser.BrowserEngine` | `cdp` |
 | `codec.Decoder` | `keylog` |
-| `config.parser.ConfigParser` | `properties`、`xml`、`json` / `json5`、`jsonl`（注解注册，无扩展文件） |
+| `config.parser.ConfigParser` | `properties`、`properties-xml`、`xml`、`json` / `json5`、`jsonl`、`ini` / `cfg`、`dotenv` / `env`（同包注解注册，无扩展文件） |
 | `collection.wrap.CollectionBackend` | JDK / Eclipse Collections |
 | `concurrent.lock.LockProvider` | `semaphore`、`circular` |
 | `concurrent.offset.OffsetStore` | 文件实现 |

@@ -24,17 +24,11 @@
 | [armeria](utils-support-armeria-starter/README.md) | Armeria HTTP Server |
 | [quarkus](utils-support-quarkus-starter/README.md) | Vert.x HTTP 与 JAX-RS/CDI 桥接 |
 | [modbus](utils-support-modbus-starter/README.md) | TCP/UDP/RTU/ASCII 主站、从站；数据湖主动/被动采集 |
-| [s7](utils-support-s7-starter/README.md) | S7comm（ISO-on-TCP）读取与数据湖主动采集（被动不支持） |
-| [bacnet](utils-support-bacnet-starter/README.md) | BACnet/IP 设备发现与 ReadProperty 主动采集（被动/写未实现） |
-| [opcua](utils-support-opcua-starter/README.md) | OPC UA（None 策略）单点/批量读取与数据湖主动采集（被动/写未实现） |
-| [dnp3](utils-support-dnp3-starter/README.md) | DNP3（TCP 主站）Class 0 读取与数据湖主动采集（被动/控制未实现） |
 | [dht](utils-support-dht-starter/README.md) | Kademlia、KRPC、资源发现及 BEP9 元数据 |
 | [dns](utils-support-dns-starter/README.md) | dnsjava 权威 DNS 服务端（`Server` + `DnsServerProvider`，UDP/TCP/EDNS）与解析客户端 |
-| [kitesurf](utils-support-kitesurf-starter/README.md) | 远程 URL 渲染、PDF、截图与 MCP |
 | [playwright](utils-support-playwright-starter/README.md) | 浏览器引擎、抓取/截图、网页对话与业务压测 |
 | [jvppeteer](utils-support-jvppeteer-starter/README.md) | Jvppeteer 浏览器、截图、抓取和网页对话 |
 | [cdp](utils-support-cdp-starter/README.md) | JDK CDP 引擎的抓取/解析适配 |
-| [agnes](utils-support-agnes-starter/README.md) | Agnes AI 自动注册：CDP 取人机验证票据 + PolledDirectory 全自动收邮箱验证码 |
 | [ngrok](utils-support-ngrok-starter/README.md) | ngrok Agent SDK 隧道 |
 | [cloudflared](utils-support-cloudflared-starter/README.md) | cloudflared 子进程与 Quick/命名隧道 |
 | [tailscale](utils-support-tailscale-starter/README.md) | Tailscale Funnel 进程管理 |
@@ -43,7 +37,8 @@
 | [tshark](utils-support-tshark-starter/README.md) | 实时/离线抓包、流重组和会话聚合 |
 | [webview](utils-support-webview-starter/README.md) | 系统内核桌面 WebView |
 | [webview-jcef](utils-support-webview-jcef-starter/README.md) | JCEF Chromium 与 JS/Java IPC |
-| [jrebel](utils-support-jrebel-starter/README.md) | 现有 JRebel 协议服务器实现 |
+
+> S7 / BACnet / OPC UA / DNP3 / RFID 属数据湖主动采集器，已迁至 `utils-support-datalake-parent`（`utils-support-datalake-sink-*-starter`）。
 
 ## 安装与运行条件
 
