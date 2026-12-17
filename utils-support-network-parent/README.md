@@ -27,6 +27,7 @@
 | [modbus](utils-support-modbus-starter/README.md) | TCP/UDP/RTU/ASCII 主站、从站；数据湖主动/被动采集 |
 | [s7](utils-support-s7-starter/README.md) | S7comm（ISO-on-TCP）读取与数据湖主动采集（被动不支持） |
 | [bacnet](utils-support-bacnet-starter/README.md) | BACnet/IP 设备发现与 ReadProperty 主动采集（被动/写未实现） |
+| [opcua](utils-support-opcua-starter/README.md) | OPC UA（None 策略）单点/批量读取与数据湖主动采集（被动/写未实现） |
 | [dht](utils-support-dht-starter/README.md) | Kademlia、KRPC、资源发现及 BEP9 元数据 |
 | [kitesurf](utils-support-kitesurf-starter/README.md) | 远程 URL 渲染、PDF、截图与 MCP |
 | [playwright](utils-support-playwright-starter/README.md) | 浏览器引擎、抓取/截图、网页对话与业务压测 |

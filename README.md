@@ -142,6 +142,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-acme-starter](utils-support-network-parent/utils-support-acme-starter/README.md)：ACME 证书申请、验证与管理。
 - [utils-support-agnes-starter](utils-support-network-parent/utils-support-agnes-starter/README.md)：Agnes AI 自动注册（**仅 pom、无源码**，pom 描述的能力未落地）。
 - [utils-support-armeria-starter](utils-support-network-parent/utils-support-armeria-starter/README.md)：Armeria HTTP 服务实现。
+- [utils-support-bacnet-starter](utils-support-network-parent/utils-support-bacnet-starter/README.md)：BACnet/IP 设备发现与 ReadProperty 主动采集（被动/写未实现）。
 - [utils-support-cloudflared-starter](utils-support-network-parent/utils-support-cloudflared-starter/README.md)：cloudflared Quick Tunnel / 命名隧道进程管理。
 - [utils-support-dht-starter](utils-support-network-parent/utils-support-dht-starter/README.md)：BitTorrent DHT 协议与节点处理。
 - [utils-support-duckduckgo-starter](utils-support-network-parent/utils-support-duckduckgo-starter/README.md)：Duck.ai 浏览器通道对话。
@@ -155,6 +156,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-modbus-starter](utils-support-network-parent/utils-support-modbus-starter/README.md)：Modbus TCP/UDP/RTU/ASCII 客户端与服务端。
 - [utils-support-ngrok-starter](utils-support-network-parent/utils-support-ngrok-starter/README.md)：Ngrok HTTP/TCP/TLS 隧道。
 - [utils-support-okhttp-starter](utils-support-network-parent/utils-support-okhttp-starter/README.md)：OkHttp HTTP 执行器。
+- [utils-support-opcua-starter](utils-support-network-parent/utils-support-opcua-starter/README.md)：OPC UA（None 策略）单点/批量读取与数据湖主动采集（被动/写未实现）。
 - [utils-support-quarkus-starter](utils-support-network-parent/utils-support-quarkus-starter/README.md)：基于 Vert.x 的 Quarkus HTTP 服务适配（**未登记**）。
 - [utils-support-retrofit-starter](utils-support-network-parent/utils-support-retrofit-starter/README.md)：Retrofit HTTP 调用器。
 - [utils-support-rfid-starter](utils-support-network-parent/utils-support-rfid-starter/README.md)：RFID 读写器协议适配。
@@ -163,6 +165,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-rpc-sofa-starter](utils-support-network-parent/utils-support-rpc-sofa-starter/README.md)：SOFA-RPC 适配。
 - [utils-support-rpc-zmq-starter](utils-support-network-parent/utils-support-rpc-zmq-starter/README.md)：ZeroMQ RPC 与消息分发。
 - [utils-support-rsocket-starter](utils-support-network-parent/utils-support-rsocket-starter/README.md)：RSocket 与消息分发/订阅 SPI。
+- [utils-support-s7-starter](utils-support-network-parent/utils-support-s7-starter/README.md)：S7comm（ISO-on-TCP）读取与数据湖主动采集（被动不支持）。
 - [utils-support-sinch-starter](utils-support-network-parent/utils-support-sinch-starter/README.md)：Sinch 语音电话。
 - [utils-support-smb-starter](utils-support-network-parent/utils-support-smb-starter/README.md)：SMB 客户端、Rust 服务端与文件存储。
 - [utils-support-socketio-starter](utils-support-network-parent/utils-support-socketio-starter/README.md)：Socket.IO 服务、消息分发与配置服务。

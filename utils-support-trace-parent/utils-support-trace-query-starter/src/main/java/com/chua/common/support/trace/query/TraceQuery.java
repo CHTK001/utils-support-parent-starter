@@ -60,4 +60,49 @@ public interface TraceQuery {
      * 清空实现内的全部记录（治理/排障用）。
      */
     void clear();
+
+    /**
+     * 服务链路图谱（本地视角）：按 {@code service → peer} 聚合最近记录形成关系边。
+     *
+     * <p>来源取节点属性 {@code service}（缺省 {@code local}），目标取属性 {@code peer}
+     * （缺省节点名称）。默认实现只基于 {@link #recent(int)} 计算，因此任何存储实现都自动具备该能力；
+     * 有索引的存储可覆写为更高效实现。</p>
+     *
+     * @param limit 参与聚合的最大记录数（跨链路，最近优先），&lt;1 视为 1000
+     * @return 关系边列表（按调用次数降序）
+     */
+    default List<TraceEdge> topology(int limit) {
+        int window = limit < 1 ? 1000 : limit;
+        java.util.Map<String, long[]> counters = new java.util.LinkedHashMap<>();
+        java.util.Map<String, long[]> costs = new java.util.LinkedHashMap<>();
+        java.util.Map<String, Long> lastSeen = new java.util.LinkedHashMap<>();
+        for (TraceSpan span : recent(window)) {
+            String from = span.attributes().getOrDefault("service", "local");
+            String to = span.attributes().getOrDefault("peer", span.name());
+            String key = from + "\u0000" + to;
+            long[] counter = counters.computeIfAbsent(key, k -> new long[2]);
+            counter[0]++;
+            if (span.error()) {
+                counter[1]++;
+            }
+            if (span.finished()) {
+                long[] cost = costs.computeIfAbsent(key, k -> new long[2]);
+                cost[0] += span.costMillis();
+                cost[1]++;
+            }
+            Long previous = lastSeen.get(key);
+            lastSeen.put(key, previous == null ? span.startTime() : Math.max(previous, span.startTime()));
+        }
+        List<TraceEdge> edges = new java.util.ArrayList<>(counters.size());
+        counters.forEach((key, counter) -> {
+            String[] parts = key.split("\u0000", 2);
+            long[] cost = costs.get(key);
+            long avg = cost == null || cost[1] == 0 ? -1L : cost[0] / cost[1];
+            edges.add(new TraceEdge(parts[0], parts[1], counter[0], counter[1], avg, lastSeen.get(key)));
+        });
+        edges.sort((left, right) -> right.calls() == left.calls()
+                ? Long.compare(right.lastSeen(), left.lastSeen())
+                : Long.compare(right.calls(), left.calls()));
+        return List.copyOf(edges);
+    }
 }

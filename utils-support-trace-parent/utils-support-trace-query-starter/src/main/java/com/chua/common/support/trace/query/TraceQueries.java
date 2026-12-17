@@ -96,16 +96,30 @@ public final class TraceQueries {
      * @return 执行体返回值
      */
     public static <T> T span(String name, Supplier<T> body) {
+        return span(name, null, body);
+    }
+
+    /**
+     * 埋点执行并标注下游目标（用于服务链路图谱）。
+     *
+     * @param name 业务名称
+     * @param peer 下游目标（服务/库/队列/外部 API），可为 {@code null}
+     * @param body 执行体
+     * @param <T>  返回值类型
+     * @return 执行体返回值
+     */
+    public static <T> T span(String name, String peer, Supplier<T> body) {
         TraceContext parent = TraceFlow.current();
         TraceContext context = parent == null ? TraceFlow.start() : TraceFlow.child(parent);
+        Map<String, String> attributes = peer == null || peer.isBlank() ? Map.of() : Map.of("peer", peer);
         long start = System.currentTimeMillis();
         TraceFlow.attach(context);
         try {
             T value = body.get();
-            record(finish(context, name, start, false));
+            record(finish(context, name, start, false, attributes));
             return value;
         } catch (RuntimeException e) {
-            record(finish(context, name, start, true));
+            record(finish(context, name, start, true, attributes));
             throw e;
         } finally {
             if (parent == null) {
@@ -123,7 +137,18 @@ public final class TraceQueries {
      * @param body 执行体
      */
     public static void span(String name, Runnable body) {
-        span(name, () -> {
+        span(name, null, body);
+    }
+
+    /**
+     * 埋点执行（无返回值）并标注下游目标。
+     *
+     * @param name 业务名称
+     * @param peer 下游目标，可为 {@code null}
+     * @param body 执行体
+     */
+    public static void span(String name, String peer, Runnable body) {
+        span(name, peer, () -> {
             body.run();
             return null;
         });
@@ -183,16 +208,32 @@ public final class TraceQueries {
     }
 
     /**
+     * 服务链路图谱（本地视角）：来源属性 {@code service}（缺省 {@code local}）→ 目标属性 {@code peer}。
+     *
+     * @param limit 参与聚合的最大记录数
+     * @return 关系边列表（按调用次数降序）
+     */
+    public static List<TraceEdge> topology(int limit) {
+        try {
+            return query().topology(limit);
+        } catch (Throwable ignored) {
+            return List.of();
+        }
+    }
+
+    /**
      * 生成一条结束记录。
      *
-     * @param context 上下文
-     * @param name    业务名称
-     * @param start   开始时刻
-     * @param error   是否异常结束
+     * @param context    上下文
+     * @param name       业务名称
+     * @param start      开始时刻
+     * @param error      是否异常结束
+     * @param attributes 扩展属性
      * @return 结束记录
      */
-    private static TraceSpan finish(TraceContext context, String name, long start, boolean error) {
+    private static TraceSpan finish(TraceContext context, String name, long start, boolean error,
+                                    Map<String, String> attributes) {
         return new TraceSpan(context.traceId(), context.spanId(), context.parentSpanId(), name,
-                context.source(), start, System.currentTimeMillis(), error, Map.of());
+                context.source(), start, System.currentTimeMillis(), error, attributes);
     }
 }
