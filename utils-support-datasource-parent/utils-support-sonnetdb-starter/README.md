@@ -1,6 +1,6 @@
 # utils-support-sonnetdb-starter
 
-> SonnetDB 单节点多模型数据库的 Java 接入：SQL 走 HTTP 数据面 `POST /v1/db/{db}/sql`（NDJSON 流），时序写入走 InfluxDB 兼容的 `POST /write` 行协议；提供 SPI 别名 `sonnetdb` 的 `Engine`（通用读写）与 `SeriesEngine`（时序点/曲线/保留期）实现，以及独立 HTTP 客户端 `SonnetdbClient`。
+> SonnetDB 单节点多模型数据库的 Java 接入：SQL 走 HTTP 数据面 `POST /v1/db/{db}/sql`（NDJSON 流），时序写入走 InfluxDB 兼容的 `POST /write` 行协议，大批量写入可走二进制帧 `/v1/frame`，并封装远程轻事务；提供 SPI 别名 `sonnetdb` 的 `Engine`（通用读写）与 `SeriesEngine`（时序点/曲线/保留期）实现，以及独立 HTTP 客户端 `SonnetdbClient`。
 >
 > 版本：`4.0.0.51`｜JDK：`25`（根 POM `java.version=25`）｜包名：`com.chua.sonnetdb.support`
 
@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | 实现 | `Engine` SPI（`SonnetdbEngine`）与 `SeriesEngine` SPI（`SonnetdbSeriesEngine`），均 `@Spi("sonnetdb")`；以及 HTTP 客户端 `SonnetdbClient` | 不是 SonnetDB 服务端，不含安装、部署、备份与运维能力 |
 | 查询 | HTTP `POST /v1/db/{db}/sql` 执行 SQL，按 `application/x-ndjson` 流式解析 | 不是 JDBC 驱动，不需要（也不存在）SonnetDB JDBC 驱动 |
-| 写入 | 同一 SQL 通道的 `INSERT/UPDATE/DELETE/DDL`，以及 InfluxDB 兼容的行协议 `/write` | 不含服务端事务会话、`RETURNING`、存储过程与多结果集 |
+| 写入 | 同一 SQL 通道的 `INSERT/UPDATE/DELETE/DDL`、InfluxDB 兼容的行协议 `/write`，以及二进制帧 `/v1/frame`（写/DDL） | 不含 `RETURNING`、存储过程与多结果集 |
 | 依赖 | 只依赖 `utils-support-common-starter`，`utils-support-datasource-starter` 为 provided | 不依赖 Spring，不提供自动装配，不引入三方 HTTP 客户端 |
 
 **判断口径**：需要 SonnetDB 参与统一 `Engine` 读写（Lambda ORM 或原生 SQL）时用 `Engine.create("sonnetdb")`；只需要发 SQL / 行协议、不想引入引擎抽象时直接用 `SonnetdbClient`。
@@ -59,6 +59,8 @@
 | 更新 / 删除 | `engine.update(Item.class).set(...).eq(...).update()` / `engine.delete(Item.class).eq(...).remove()` | 生成真实 `UPDATE` / `DELETE`，返回受影响行数 |
 | 原生 SQL | `engine.querySql(sql, params)` / `engine.executeSql(sql, params)` | 查询返回 `List<Map<String,Object>>` |
 | 行协议写入 | `engine.writeLineProtocol(lines, "ms")` | InfluxDB 兼容 `POST /write?db=&precision=`，成功 204 |
+| 二进制帧写入 | `client.executeFrame(sql, params)` | `POST /v1/frame`（service=3/op=Execute），只传真二进制参数；写/DDL 专用 |
+| 轻事务 | `client.beginTransaction(SonnetdbIsolation.SERIALIZABLE)` | `sql/execute/commit/rollback/refreshState`，终态 204 |
 | 时序点写入（SeriesEngine） | `ServiceProvider.of(SeriesEngine.class).getNewExtension("sonnetdb", props)` | measurement=`target`、tag=`monitor_id`、field=指标名，行协议写入 |
 | 均值曲线 / 指标发现 / 保留期 | `seriesPoint.series(target, monitorId, metric, hours, "5m")` · `.metrics(...)` · `.purge(...)` | SQL 查询 + 统一窗口降采样；保留期按时间点整行删除 |
 | 客户端直用 | `SonnetdbClient.of(settings).sql("SELECT 1")` | 返回 `SonnetdbSqlResult`（列 + 行 + 影响行数） |
@@ -187,6 +189,36 @@ NDJSON 三段结构（来自 SonnetDB Server 源码与官方文档）：
 - `update` / `delete`：生成真实 `UPDATE` / `DELETE`；影响行数取服务端 `recordsAffected`，DDL 与未回报语句按 0 处理，不伪造行数。
 - 结果行映射统一走 `EntityFieldMapper`（注解列名优先，其次宽松列名匹配），不另写一套字段映射。
 
+### 5.4 二进制帧（Frame Protocol v1）
+
+`SonnetdbClient#executeFrame(sql, params)` 走 `POST /v1/frame`（`Content-Type: application/x-sonnetdb-frame`），
+信封 12 字节 little-endian：`u32 payloadLength` + `u8 version=1` + `u8 service=3(SQL)` + `u8 op=2(Execute)` +
+`u8 flags`（0 请求 / 1 Response / 3 Response|Error）+ `u32 streamId`；payload 为
+`u8 executeVersion=1` + `varstr db` + `varstr sql` + `varuint 参数数` + 每个
+`varstr name(空=位置参数)` + `u8 kind` + `u8 hasValue` + 值。
+
+- 成功响应 10 字节：`u8 version=1` + `i64 recordsAffected` + `u8 outcome=1`（已提交）；
+  错误帧（HTTP 仍 200）payload 为 `varstr code` + `varstr message`，本模块统一抛 `SonnetdbException`。
+- 该 op 在服务端只接受关系表写入与 DDL（`CREATE/DROP/INSERT/UPDATE/DELETE`，无 `RETURNING`）；
+  只读查询会回 `unsupported_capability`，请走 REST NDJSON。
+- 参数按 Java 类型推断：`Long/Integer → Int64`、`Double/Float → Float64`、`Boolean`、`String`、
+  `byte[] → Blob`、`null → NULL`；时间/Decimal/向量需精确类型时改走 REST 字面量内联。
+- **传输**：`/v1/frame` 在 5080 主端口同时支持 HTTP/1.1（服务端逐帧流式响应）；专用 h2c 口 5081 不是本模块必需，
+  JDK `HttpClient` 明文不支持 h2c 先验知识，故实现走 HTTP/1.1 承载，二进制帧编解码不变。
+
+### 5.5 轻事务会话
+
+`SonnetdbClient#beginTransaction(isolation)` → `POST /v1/db/{db}/sql/transactions`（头
+`X-SonnetDB-Isolation-Level: read_committed|serializable`，响应 `{id, isolationLevel}`）；
+事务内语句 `POST .../transactions/{id}/sql`（NDJSON，与普通 SQL 同形）；终态
+`POST .../commit|rollback`（成功 204）、状态 `GET .../transactions/{id}` → `{state}`。
+
+- 事务句柄 `SonnetdbTransaction` 提供 `sql/execute/commit/rollback/refreshState/state`；
+  本地已终态时 commit/rollback 幂等；`close()` 在仍 active 时尽力 rollback（失败只告警）。
+- 服务端边界：只覆盖同库多张关系表的 DML 与受支持 DDL；measurement/文档写入、嵌套与跨库事务不支持；
+  `serializable` 是乐观提交校验（冲突 `table_serialization_conflict`，需重新 BEGIN），不是 MVCC 快照。
+- 连接会话（`/sql/sessions`）未封装：服务端在缺该头时按无会话处理，轻事务不需要它。
+
 ---
 
 ## 6. SPI 扩展点
@@ -232,7 +264,9 @@ mvn -o -pl utils-support-datasource-parent/utils-support-sonnetdb-starter -am co
 ## 8. 边界：这些能力不在本模块
 
 - **其它数据模型**：KV、JSON 文档、全文、向量、对象存储、SonnetMQ、Graph Beta 的专用客户端不在此模块；需要时按 SonnetDB 官方 API 直接调用。
-- **HTTP/2 Frame 协议**（`POST /v1/frame`，二进制信封）未实现：本模块只用 REST NDJSON 通道。
-- **事务会话 / `RETURNING` / 存储过程 / 多结果集 / 多语句脚本**：服务端这些能力挂在会话与批量端点上，本模块未封装。
+- **HTTP/2 h2c 先验知识通道未启用**：`/v1/frame` 已实现（走 5080 的 HTTP/1.1 承载，见 §5.4）；专用 5081 h2c 口需要
+  HTTP/2 先验知识客户端，JDK `HttpClient` 不支持明文 h2c，本模块不引入第三方 HTTP/2 实现。
+- **未封装的能力**：`RETURNING`、存储过程、多结果集、多语句脚本（`/sql/batch`）、连接会话（`/sql/sessions`）、
+  `sql/transactions/{id}/sql/batch` 的 DML 批次协议；需要时按 SonnetDB 官方端点自行调用。
 - **连接池与重试**：每次调用直接用 JDK `HttpClient` 的共享连接池；不做业务重试（写操作重试可能重复提交）。
 - **真实服务端未实测**：实现依据 SonnetDB 官方文档与 Server 源码（`get-started`、`sql-reference`、`sql-execute-frame`、`SqlEndpointHandler`、`InfluxLineProtocolEndpointHandler`）核对；本仓没有 SonnetDB 服务端，验收用本地 `HttpServer` 桩走真实 HTTP 链路，协议之外的运行期行为（权限模型、截断策略、超时默认值）以目标版本服务端为准。

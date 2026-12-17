@@ -1,10 +1,10 @@
-模块：utils-support-sonnetdb-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datasource-parent/utils-support-sonnetdb-starter｜构建：pom.xml｜最后更新：2026-12-16
+模块：utils-support-sonnetdb-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datasource-parent/utils-support-sonnetdb-starter｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 
-- 一句话定位：SonnetDB（单节点多模型数据库）的 Java 接入：SQL 经 HTTP 数据面 `POST /v1/db/{db}/sql` 的 NDJSON 流执行、时序写入经 InfluxDB 兼容的 `POST /write` 行协议，提供 SPI 别名 `sonnetdb` 的 `Engine`（通用读写）与 `SeriesEngine`（时序点/曲线/保留期）实现及独立客户端 `SonnetdbClient`。
+- 一句话定位：SonnetDB（单节点多模型数据库）的 Java 接入：SQL 经 HTTP 数据面 `POST /v1/db/{db}/sql` 的 NDJSON 流执行、时序写入经 InfluxDB 兼容的 `POST /write` 行协议、写/DDL 可走二进制帧 `POST /v1/frame`，并封装远程轻事务；提供 SPI 别名 `sonnetdb` 的 `Engine`（通用读写）与 `SeriesEngine`（时序点/曲线/保留期）实现及独立客户端 `SonnetdbClient`。
 - 依赖方向：上游 `utils-support-common-starter`（compile，Engine/SeriesEngine/Json/Wraps/SqlName 契约）、`utils-support-datasource-starter`（provided，AbstractEngine/EntityFieldMapper）；下游 = 任何需要 SonnetDB 作为 `Engine` 或时序后端的宿主（当前无本仓消费者，按需引入）。
-- 边界：本模块只做「协议客户端 + 引擎适配」；不实现 SonnetDB 服务端、不做 KV/文档/向量/对象存储/MQ/Graph 专用客户端、不实现 HTTP/2 Frame 协议、不封装事务会话与多语句脚本（见规则.md R1/R3：搬协议不等于搬服务端能力）。
+- 边界：本模块只做「协议客户端 + 引擎适配」；不实现 SonnetDB 服务端、不做 KV/文档/向量/对象存储/MQ/Graph 专用客户端、不实现 h2c 先验知识传输与连接会话（见规则.md R1/R3：搬协议不等于搬服务端能力）。
 - 装配入口：`META-INF/extensions/...engine.Engine`（`sonnetdb=...SonnetdbEngine`）与 `META-INF/extensions/...series.SeriesEngine`（`sonnetdb=...SonnetdbSeriesEngine`）。
 - 协作契约：提供 `Engine`（`Engine.create("sonnetdb")`）与 `SeriesEngine`（`getNewExtension("sonnetdb", props)`）；消费 `JsonProvider`（经 `com.chua.common.support.lang.json.Json` 门面解析 NDJSON，不直接依赖 Jackson）。
 
@@ -12,7 +12,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| HTTP SQL 执行（`POST /v1/db/{db}/sql`，NDJSON 解析） | 支持 | `SonnetdbClient#sql`；协议核对 SonnetDB `docs/getting-started.md` 与 `src/SonnetDB/Endpoints/Handlers/SqlEndpointHandler.cs`；`SonnetdbClientTest` 11/11 |
+| HTTP SQL 执行（`POST /v1/db/{db}/sql`，NDJSON 解析） | 支持 | `SonnetdbClient#sql`；协议核对 SonnetDB `docs/getting-started.md` 与 `src/SonnetDB/Endpoints/Handlers/SqlEndpointHandler.cs`；`SonnetdbClientTest` 17/17 |
 | 非 2xx 与流内错误行统一映射 `SonnetdbException`（statusCode/errorCode） | 支持 | `SonnetdbClient#error` / `parseNdjson`；`SonnetdbClientTest#httpErrorMapsToStatusAndCode`、`#streamErrorLineFailsEvenOn200` |
 | 缺失 `end` / `rowCount` 不一致判失败（不把截断当成功） | 支持 | `SonnetdbClient#parseNdjson`；`SonnetdbClientTest#missingEndIsIncompleteResult` |
 | 行协议写入（`POST /write?db=&precision=`，204） | 支持 | `SonnetdbClient#lineProtocolWrite`；`SonnetdbClientTest#lineProtocolWriteCarriesDatabaseAndPrecision` |
@@ -29,10 +29,12 @@
 | 指标发现（`SeriesEngine#metrics`，按样本行数值列） | 支持 | `SonnetdbSeriesEngine#metrics`；`SonnetdbSeriesEngineTest#metricsReturnsNumericFieldsSorted`、`#metricsReturnsEmptyWhenMeasurementMissing` |
 | 均值曲线（`SeriesEngine#series`，统一窗口降采样 + 指标唯一性约束） | 支持 | `SonnetdbSeriesEngine#series`、`#resolveSingleMetric`；`SonnetdbSeriesEngineTest#seriesDownsamplesIntoWindowBuckets`、`#seriesWithAmbiguousMetricThrows` |
 | 保留期清理（`SeriesEngine#purge`，按时间点整行删除） | 支持 | `SonnetdbSeriesEngine#purge`；`SonnetdbSeriesEngineTest#purgeDeletesRowsBeforeTimestamp` |
+| 二进制帧写入（`POST /v1/frame`，SQL Execute v1；信封 / varuint / 参数 kind / 错误帧） | 支持 | `SonnetdbFrame` 编解码 + `SonnetdbClient#executeFrame`；`SonnetdbFrameTest` 6/6、`SonnetdbClientTest#executeFrameSendsFrameAndReturnsAffected`、`#executeFrameErrorFrameMapsToException` |
+| 远程轻事务（创建 / 事务内语句 / commit / rollback / 状态） | 支持 | `SonnetdbClient#beginTransaction`、`SonnetdbTransaction`；`SonnetdbClientTest#transactionCommitsStatements`、`#transactionCloseRollsBack`、`#transactionRejectsStatementsAfterCommit`、`#transactionRefreshesServerState` |
 | 服务端参数绑定 | 不支持 | SonnetDB 线协议只接受 SQL 字符串；`?` 占位由 `SonnetdbEngine#bindLiterals` 在客户端转字面量（与官方 ADO 远程模式一致） |
-| 多语句脚本 / 事务会话 / `RETURNING` / 存储过程 / 多结果集 | 不支持 | 未封装 `/sql/batch`、`/sql/sessions`、`/sql/procedure` 端点；一条调用只发一条语句 |
-| HTTP/2 Frame 协议（`POST /v1/frame`） | 不支持 | 未实现二进制信封编解码，仅用 REST NDJSON |
-| 其它模型客户端（KV / JSON 文档 / 全文 / 向量 / 对象存储 / SonnetMQ / Graph） | 不支持 | 本模块只覆盖 SQL 与行协议两个入口 |
+| 多语句脚本 / `RETURNING` / 存储过程 / 多结果集 / 连接会话 / 事务 DML 批次 | 不支持 | 未封装 `/sql/batch`、`/sql/sessions`、`/sql/procedure`、`/transactions/{id}/sql/batch`；一条调用只发一条语句 |
+| HTTP/2 h2c 先验知识（5081 专用口） | 不支持 | `/v1/frame` 已实现但走 5080 的 HTTP/1.1 承载（服务端同端口可用）；JDK `HttpClient` 不支持明文 h2c，不为它引入第三方 HTTP/2 实现 |
+| 其它模型客户端（KV / JSON 文档 / 全文 / 向量 / 对象存储 / SonnetMQ / Graph） | 不支持 | 本模块只覆盖 SQL、行协议与 SQL 帧三个入口 |
 | 连接池与业务重试 | 降级 | 使用 JDK `HttpClient` 的共享连接池；不做业务重试（写操作重试可能重复提交），失败直接抛出 |
 | 真实 SonnetDB 服务端运行行为（权限模型、截断策略、超时默认值） | 未实测 | 本仓无 SonnetDB 服务端；验收为本地 `HttpServer` 桩走真实 HTTP 链路，协议依据官方文档与 Server 源码 |
 
@@ -49,6 +51,7 @@
 - ~~新增 SonnetDB 模块（Engine + Client）~~（2026-12-16，证据：`mvn -o -f utils-support-datasource-parent/utils-support-sonnetdb-starter/pom.xml clean compile` BUILD SUCCESS；`mvn -o ... test -Dmaven.test.skip=false -DskipTests=false` Tests run: 24, Failures: 0, Errors: 0, Skipped: 0，与源码 `@Test` 24 个一致）
 - ~~模块登记与索引同步~~（2026-12-16，证据：`utils-support-datasource-parent/pom.xml` `<modules>` 增行；父 README 模块表与根 README 模块计数同步）
 - ~~补 `SeriesEngine`（时序点/指标发现/均值曲线/保留期）~~（2026-12-17，证据：`clean test` Tests run: 36, Failures: 0, Errors: 0, Skipped: 0（Client 11 + Engine 13 + Series 12，与源码 `@Test` 36 个一致）；`SonnetdbSeriesEngineTest#spiResolvesSeriesEngine` 证明 `SeriesEngine` 索引可发现）
+- ~~补二进制帧（Frame v1 SQL Execute）与远程轻事务封装~~（2026-12-17，证据：`clean test` Tests run: 48, Failures: 0, Errors: 0, Skipped: 0（Client 17 + Frame 6 + Engine 13 + Series 12，与源码 `@Test` 48 个一致）；`SonnetdbFrameTest` 覆盖信封/参数 kind/错误帧/上限，`SonnetdbClientTest` 覆盖真实 `/v1/frame` 与 `/sql/transactions` 链路）
 
 ## 5. 任务：进行中
 
@@ -56,12 +59,12 @@
 
 ## 6. 任务：未完成
 
-- 真实 SonnetDB 服务端联调（TCP 5080）：本仓无服务端且未获授权启动外部容器，`ping`/建库/写入/权限拒绝等运行期行为待真实实例复验。
-- HTTP/2 Frame 协议与事务会话：如后续需要高吞吐写入或显式事务，再按 `docs/sql-execute-frame.md` 与 `/sql/sessions` 契约补齐，不在本次范围。
+- 真实 SonnetDB 服务端联调（TCP 5080）：本仓无服务端且未获授权启动外部容器，`ping`/建库/写入/权限拒绝/事务提交冲突等运行期行为待真实实例复验。
+- h2c 专用口（5081）与连接会话（`/sql/sessions`）：JDK `HttpClient` 不支持明文 h2c 先验知识，本模块走 5080 的 HTTP/1.1 承载；连接会话当前未封装（服务端缺头时按无会话处理）。
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：`SonnetdbSettings`（record 配置，地址归一化 + 路径即库名）、`SonnetdbClient`（REST/NDJSON/错误映射/行协议/建库/存活）、`SonnetdbSqlResult`（列+行+影响行数）、`SonnetdbException`（statusCode/errorCode）、`SonnetdbEngine`（`executeNewQuery` / `executeQueryFull` / `executeUpdate` / `executeDelete` / `store` / `getExecutor`）、`SonnetdbSeriesEngine`（`writePoint` / `metrics` / `series` / `purge`）。
-- 当前有效口径：线协议只收 SQL 字符串 → 参数在客户端内联字面量；`page()` 走 `COUNT(*)` + `LIMIT/OFFSET` 下推（覆盖了默认的「全量加载再内存截取」）；实体列名 = 注解列名或字段驼峰转下划线，标识符经 `SqlName` 白名单；结果行映射复用 `EntityFieldMapper`，不另写映射。时序侧：写入走行协议（measurement=`target`、tag=`monitor_id`、field=指标名），读取走 SQL（时间列固定 `time`，只读本引擎写入的形状）；指标发现按「样本行里是 JSON number 的列」判定；`purge` 按时间点整行删除（`metricName` 仅校验，同口径 QuestDB）。
-- 易踩坑：① `SonnetdbSettings` 的紧凑构造器会把 URL 路径首段当库名并剥离路径，所以 `http://host:5080/metrics` 与 `database=metrics` 等价，不要再手工拼 `/v1/db` 路径；② NDJSON 必须校验 `end` 行，缺它说明响应被截断（服务端流式输出）；③ 行协议 `precision` 缺省是纳秒（InfluxDB 行为），写毫秒时间戳要显式 `ms`；④ 本模块 `depends` 的 `utils-support-datasource-starter` 是 provided，宿主必须自己带（否则 `AbstractEngine` 缺类）；⑤ 点写入的值一律带小数点（`BigDecimal.valueOf(v).toPlainString()`），避免同一 field 先写整型再写浮点造成 schema 冲突，也不用科学计数法；⑥ `SeriesEngine` 有构造参数，门户是 `getNewExtension(name, props)`，`getExtension(name)` 对带参实现恒 null 属框架设计；⑦ 指标发现对「measurement 不存在」（服务端 `sql_error`）按无数据处理返回空，曲线查询失败仍照契约抛出。
-- 最近一次大任务结论：2026-12-16 新增模块（Client 11 + Engine 13 = 24/24）；2026-12-17 补 `SeriesEngine`（+12，累计 36/36）。协议依据 SonnetDB 官方文档与 Server 源码核对，未接真实服务端。
+- 关键类/入口：`SonnetdbSettings`（record 配置，地址归一化 + 路径即库名）、`SonnetdbClient`（REST/NDJSON/错误映射/行协议/建库/存活/帧/事务）、`SonnetdbSqlResult`（列+行+影响行数）、`SonnetdbException`（statusCode/errorCode）、`SonnetdbFrame`（Frame v1 编解码，含 `encodeResponse/encodeError`）、`SonnetdbTransaction` + `SonnetdbIsolation`（轻事务句柄与隔离级别）、`SonnetdbEngine`（`executeNewQuery` / `executeQueryFull` / `executeUpdate` / `executeDelete` / `store` / `getExecutor`）、`SonnetdbSeriesEngine`（`writePoint` / `metrics` / `series` / `purge`）。
+- 当前有效口径：线协议只收 SQL 字符串 → 参数在客户端内联字面量；`page()` 走 `COUNT(*)` + `LIMIT/OFFSET` 下推（覆盖了默认的「全量加载再内存截取」）；实体列名 = 注解列名或字段驼峰转下划线，标识符经 `SqlName` 白名单；结果行映射复用 `EntityFieldMapper`，不另写映射。时序侧：写入走行协议（measurement=`target`、tag=`monitor_id`、field=指标名），读取走 SQL（时间列固定 `time`，只读本引擎写入的形状）；指标发现按「样本行里是 JSON number 的列」判定；`purge` 按时间点整行删除（`metricName` 仅校验，同口径 QuestDB）。帧侧：service=3/op=2 只做写与 DDL（读会回 `unsupported_capability`），走 5080 HTTP/1.1，错误帧 HTTP 仍是 200（Flags=3）；事务侧：创建事务走 `/sql/transactions`，语句走 `.../{id}/sql`（NDJSON），终态 204，`serializable` 是乐观提交校验。
+- 易踩坑：① `SonnetdbSettings` 的紧凑构造器会把 URL 路径首段当库名并剥离路径，所以 `http://host:5080/metrics` 与 `database=metrics` 等价，不要再手工拼 `/v1/db` 路径；② NDJSON 必须校验 `end` 行，缺它说明响应被截断（服务端流式输出）；③ 行协议 `precision` 缺省是纳秒（InfluxDB 行为），写毫秒时间戳要显式 `ms`；④ 本模块 `depends` 的 `utils-support-datasource-starter` 是 provided，宿主必须自己带（否则 `AbstractEngine` 缺类）；⑤ 点写入的值一律带小数点（`BigDecimal.valueOf(v).toPlainString()`），避免同一 field 先写整型再写浮点造成 schema 冲突，也不用科学计数法；⑥ `SeriesEngine` 有构造参数，门户是 `getNewExtension(name, props)`，`getExtension(name)` 对带参实现恒 null 属框架设计；⑦ 指标发现对「measurement 不存在」（服务端 `sql_error`）按无数据处理返回空，曲线查询失败仍照契约抛出；⑧ 帧参数只支持 `Long/Double/Boolean/String/byte[]/null`（类型按 Java 类型推断），时间/Decimal/向量需精确类型时走 REST；`streamId` 必须落在 unsigned 32 位；⑨ 事务句柄非线程安全，`close()` 在 active 时会尽力 rollback，已终态时 commit/rollback 本地幂等；⑩ 构建若出现 `The POM for com.chua:utils-support-datasource-starter ... is invalid`，是本地仓里它引用的父 POM 过旧（缺 `mybatis-plus-annotation`/`org.mybatis` 的 dependencyManagement），已在本轮用 `mvn -o -N install -f pom.xml` 重装根 POM 修复，不要再改本模块 POM。
+- 最近一次大任务结论：2026-12-16 新增模块（Client 11 + Engine 13 = 24/24）；2026-12-17 依次补 `SeriesEngine`（+12=36）与 Frame/事务（+12=48）。协议依据 SonnetDB 官方文档与 Server 源码核对，未接真实服务端。
