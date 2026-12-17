@@ -22,5 +22,11 @@
             <artifactId>utils-support-crawler-starter</artifactId>
             <scope>provided</scope>
         </dependency>
+        <!-- 门户测试：解析器契约与 SPI 注册（静态解析路径，不启动浏览器） -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
