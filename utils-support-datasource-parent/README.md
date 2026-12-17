@@ -36,6 +36,7 @@
 | [sonnetdb](utils-support-sonnetdb-starter/README.md) | REST NDJSON SQL 执行、行协议写入与 Engine 适配 |
 | [greptimedb](utils-support-greptimedb-starter/README.md) | gRPC 写入与 MySQL 协议时序查询 |
 | [debezium](utils-support-debezium-starter/README.md) | Debezium 嵌入式 CDC |
+| [symmetric](utils-support-symmetric-starter/README.md) | SymmetricDS 轮询 CDC（PolledDirectory，SPI `symmetric`） |
 
 ## 安装与使用
 

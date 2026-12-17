@@ -2,7 +2,7 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **256 个 reactor 模块：本根模块、14 个分组父模块、241 个叶子模块**（含 `utils-support-affinity-starter`：亲和模块自 core 迁入 extra 后总数不变；支付渠道分组为后加入的第 13 个分组；第 14 个分组为 2026-12-16 新增的 `utils-support-trace-parent`：链路追踪门户 `utils-support-trace-starter` + 查询 `trace-query` + 4 个数据来源 `trace-mdc/arthas/skywalking/opentelemetry`）。另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注），因此叶子条目共 245 个。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
+当前源码目录包含 **263 个 reactor 模块：本根模块、15 个分组父模块、247 个叶子模块**（2026-12-17 盘点；分组含 `utils-support-trace-parent` 链路追踪与 `utils-support-pay-parent` 支付渠道。同日按能力归位：`duckduckgo`、`kimi`、`sinch`、`email` 迁入 cloud，`symmetric` 迁入 datasource，`groovy`、`json` 迁入 extra，`hprof` 迁入 runtime，叶子总数不变）。另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注），因此叶子条目共 251 个。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
 ## 安装与选择
 
@@ -45,14 +45,13 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-springboot-starter](utils-support-core-parent/utils-support-springboot-starter/README.md)：Spring Boot 自动配置与 API 配置桥接。
 - [utils-support-support-starter](utils-support-core-parent/utils-support-support-starter/README.md)：认证对象分片分发底座（清单/分片、keylog 传输复用、ScriptMarker 创建与热替换）。
 
-### 文件与格式（30）
+### 文件与格式（26）
 
 父模块：[utils-support-filesystem-parent](utils-support-filesystem-parent/README.md)。
 
 - [utils-support-aspose-starter](utils-support-filesystem-parent/utils-support-aspose-starter/README.md)：Aspose 文档格式转换。
 - [utils-support-cad-starter](utils-support-filesystem-parent/utils-support-cad-starter/README.md)：DXF 渲染为 SVG、DWG 头信息解析与预览。
 - [utils-support-dbf-starter](utils-support-filesystem-parent/utils-support-dbf-starter/README.md)：DBF 文件读写。
-- [utils-support-email-starter](utils-support-filesystem-parent/utils-support-email-starter/README.md)：SMTP 邮件发送与邮件解析。
 - [utils-support-excel-starter](utils-support-filesystem-parent/utils-support-excel-starter/README.md)：Apache POI Excel 文件系统与导出。
 - [utils-support-ffmpeg-javacv-starter](utils-support-filesystem-parent/utils-support-ffmpeg-javacv-starter/README.md)：JavaCV 音视频编解码实现。
 - [utils-support-ffmpeg-rust-starter](utils-support-filesystem-parent/utils-support-ffmpeg-rust-starter/README.md)：Rust 原生音视频编解码实现。
@@ -60,14 +59,11 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-filesearch-starter](utils-support-filesystem-parent/utils-support-filesearch-starter/README.md)：Rust/FFM 文件索引与搜索。
 - [utils-support-filestorage-starter](utils-support-filesystem-parent/utils-support-filestorage-starter/README.md)：文件存储服务器、过滤器与存储扩展。
 - [utils-support-geoip2-starter](utils-support-filesystem-parent/utils-support-geoip2-starter/README.md)：MaxMind MMDB IP 地理信息查询。
-- [utils-support-groovy-starter](utils-support-filesystem-parent/utils-support-groovy-starter/README.md)：Groovy 脚本、变量绑定与模板。
-- [utils-support-hprof-starter](utils-support-filesystem-parent/utils-support-hprof-starter/README.md)：HPROF 分析、JSON/Markdown 导出与 MCP 工具。
 - [utils-support-html-starter](utils-support-filesystem-parent/utils-support-html-starter/README.md)：HTML 文件系统与文档转 HTML。
 - [utils-support-ibd-starter](utils-support-filesystem-parent/utils-support-ibd-starter/README.md)：Python 数据处理脚本与资源管理。
 - [utils-support-image-apng-starter](utils-support-filesystem-parent/utils-support-image-apng-starter/README.md)：APNG 动画帧与格式处理。
 - [utils-support-image-starter](utils-support-filesystem-parent/utils-support-image-starter/README.md)：图像转换、缩放、裁剪、滤镜与压缩。
 - [utils-support-ip2region-starter](utils-support-filesystem-parent/utils-support-ip2region-starter/README.md)：IP2Region XDB 地理信息查询。
-- [utils-support-json-starter](utils-support-filesystem-parent/utils-support-json-starter/README.md)：JSONPath 查询与数据提取。
 - [utils-support-libreoffice-starter](utils-support-filesystem-parent/utils-support-libreoffice-starter/README.md)：LibreOffice 文档转换。
 - [utils-support-log-starter](utils-support-filesystem-parent/utils-support-log-starter/README.md)：日志文件 tail、grep、过滤与追加。
 - [utils-support-ofd-starter](utils-support-filesystem-parent/utils-support-ofd-starter/README.md)：OFD 版式文件操作。
@@ -94,13 +90,14 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-retry-starter](utils-support-datatask-parent/utils-support-retry-starter/README.md)：重试 SPI 实现。
 - [utils-support-ueba-starter](utils-support-datatask-parent/utils-support-ueba-starter/README.md)：异常流量、行为序列分析与语义解释。
 
-### 数据库与查询引擎（36）
+### 数据库与查询引擎（37）
 
 父模块：[utils-support-datasource-parent](utils-support-datasource-parent/README.md)。
 
 - [utils-support-calcite-starter](utils-support-datasource-parent/utils-support-calcite-starter/README.md)：Calcite 联邦 SQL 查询。
 - [utils-support-clickhouse-starter](utils-support-datasource-parent/utils-support-clickhouse-starter/README.md)：ClickHouse JDBC/R2DBC 适配。
 - [utils-support-debezium-starter](utils-support-datasource-parent/utils-support-debezium-starter/README.md)：Debezium CDC 数据变更采集。
+- [utils-support-symmetric-starter](utils-support-datasource-parent/utils-support-symmetric-starter/README.md)：SymmetricDS 数据库同步（轮询 CDC）。
 - [utils-support-duckdb-starter](utils-support-datasource-parent/utils-support-duckdb-starter/README.md)：DuckDB 嵌入式 OLAP 引擎。
 - [utils-support-elasticsearch-starter](utils-support-datasource-parent/utils-support-elasticsearch-starter/README.md)：Elasticsearch 检索与 Engine 适配。
 - [utils-support-greptimedb-starter](utils-support-datasource-parent/utils-support-greptimedb-starter/README.md)：GreptimeDB 时序写入、SQL 查询与清理。
@@ -146,13 +143,11 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-cloudflared-starter](utils-support-network-parent/utils-support-cloudflared-starter/README.md)：cloudflared Quick Tunnel / 命名隧道进程管理。
 - [utils-support-dht-starter](utils-support-network-parent/utils-support-dht-starter/README.md)：BitTorrent DHT 协议与节点处理。
 - [utils-support-dnp3-starter](utils-support-network-parent/utils-support-dnp3-starter/README.md)：DNP3（TCP 主站）Class 0 读取与数据湖主动采集（被动/控制未实现）。
-- [utils-support-duckduckgo-starter](utils-support-network-parent/utils-support-duckduckgo-starter/README.md)：Duck.ai 浏览器通道对话。
 - [utils-support-ftp-starter](utils-support-network-parent/utils-support-ftp-starter/README.md)：Apache Commons Net FTP 客户端与存储实现。
 - [utils-support-git-starter](utils-support-network-parent/utils-support-git-starter/README.md)：JGit 链式操作、异步拉取与仓库监听。
 - [utils-support-httpclient-starter](utils-support-network-parent/utils-support-httpclient-starter/README.md)：Apache HttpClient5 HTTP 执行器。
 - [utils-support-jrebel-starter](utils-support-network-parent/utils-support-jrebel-starter/README.md)：JRebel 许可证协议服务实现。
 - [utils-support-kcp-starter](utils-support-network-parent/utils-support-kcp-starter/README.md)：KCP 可靠 UDP 客户端与服务器。
-- [utils-support-kimi-starter](utils-support-network-parent/utils-support-kimi-starter/README.md)：Kimi 网页会话协议适配。
 - [utils-support-kitesurf-starter](utils-support-network-parent/utils-support-kitesurf-starter/README.md)：Kitesurf 截图、PDF、HTML 与 MCP 客户端。
 - [utils-support-modbus-starter](utils-support-network-parent/utils-support-modbus-starter/README.md)：Modbus TCP/UDP/RTU/ASCII 客户端与服务端。
 - [utils-support-ngrok-starter](utils-support-network-parent/utils-support-ngrok-starter/README.md)：Ngrok HTTP/TCP/TLS 隧道。
@@ -167,11 +162,9 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-rpc-zmq-starter](utils-support-network-parent/utils-support-rpc-zmq-starter/README.md)：ZeroMQ RPC 与消息分发。
 - [utils-support-rsocket-starter](utils-support-network-parent/utils-support-rsocket-starter/README.md)：RSocket 与消息分发/订阅 SPI。
 - [utils-support-s7-starter](utils-support-network-parent/utils-support-s7-starter/README.md)：S7comm（ISO-on-TCP）读取与数据湖主动采集（被动不支持）。
-- [utils-support-sinch-starter](utils-support-network-parent/utils-support-sinch-starter/README.md)：Sinch 语音电话。
 - [utils-support-smb-starter](utils-support-network-parent/utils-support-smb-starter/README.md)：SMB 客户端、Rust 服务端与文件存储。
 - [utils-support-socketio-starter](utils-support-network-parent/utils-support-socketio-starter/README.md)：Socket.IO 服务、消息分发与配置服务。
 - [utils-support-ssh-starter](utils-support-network-parent/utils-support-ssh-starter/README.md)：Apache MINA SSHD 的 SSH/SFTP 能力。
-- [utils-support-symmetric-starter](utils-support-network-parent/utils-support-symmetric-starter/README.md)：SymmetricDS 数据库同步。
 - [utils-support-tailscale-starter](utils-support-network-parent/utils-support-tailscale-starter/README.md)：Tailscale Funnel 进程管理。
 - [utils-support-tshark-starter](utils-support-network-parent/utils-support-tshark-starter/README.md)：TShark 抓包、过滤与协议解析。
 - [utils-support-webdav-starter](utils-support-network-parent/utils-support-webdav-starter/README.md)：Sardine WebDAV 文件存储。
@@ -211,7 +204,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-deeplearning-weka-starter](utils-support-deeplearning-parent/utils-support-deeplearning-weka-starter/README.md)：Weka 随机森林分类、回归与评估。
 - [utils-support-deeplearning-wevisone-starter](utils-support-deeplearning-parent/utils-support-deeplearning-wevisone-starter/README.md)：WeVisOne-VL HTTP 视觉任务客户端。
 
-### 云平台与 AI 服务（28）
+### 云平台与 AI 服务（32）
 
 父模块：[utils-support-cloud-parent](utils-support-cloud-parent/README.md)。
 
@@ -223,12 +216,15 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-cloudflare-starter](utils-support-cloud-parent/utils-support-cloudflare-starter/README.md)：Cloudflare API v4 全量客户端（Zone/DNS/D1/KV/R2/Workers/Pages/Tunnel/User/Cache）、D1 引擎与 DNS 管理。
 - [utils-support-dingding-starter](utils-support-cloud-parent/utils-support-dingding-starter/README.md)：钉钉 Bot、AI 助理与消息推送。
 - [utils-support-doubao-starter](utils-support-cloud-parent/utils-support-doubao-starter/README.md)：火山方舟 Ark 对话。
+- [utils-support-duckduckgo-starter](utils-support-cloud-parent/utils-support-duckduckgo-starter/README.md)：Duck.ai 浏览器通道对话。
+- [utils-support-email-starter](utils-support-cloud-parent/utils-support-email-starter/README.md)：SMTP 邮件发送与邮件解析。
 - [utils-support-feishu-starter](utils-support-cloud-parent/utils-support-feishu-starter/README.md)：飞书 Bot 与事件接收。
 - [utils-support-google-starter](utils-support-cloud-parent/utils-support-google-starter/README.md)：Gemini、Imagen、Cloud Storage 与 Colab。
 - [utils-support-huawei-starter](utils-support-cloud-parent/utils-support-huawei-starter/README.md)：华为 OBS 与盘古对话。
 - [utils-support-huggingface-starter](utils-support-cloud-parent/utils-support-huggingface-starter/README.md)：Hugging Face Hub 仓库与文件管理。
 - [utils-support-hunyuan-starter](utils-support-cloud-parent/utils-support-hunyuan-starter/README.md)：混元对话/生图、COS 存储与飞书推送实现。
 - [utils-support-ilink-starter](utils-support-cloud-parent/utils-support-ilink-starter/README.md)：微信 iLink 扫码、轮询收信与回复。
+- [utils-support-kimi-starter](utils-support-cloud-parent/utils-support-kimi-starter/README.md)：Kimi 网页会话协议适配。
 - [utils-support-liblib-starter](utils-support-cloud-parent/utils-support-liblib-starter/README.md)：LiblibAI ultra 文生图与任务轮询。
 - [utils-support-microsoft-starter](utils-support-cloud-parent/utils-support-microsoft-starter/README.md)：Azure OpenAI 对话与生图。
 - [utils-support-modelscope-starter](utils-support-cloud-parent/utils-support-modelscope-starter/README.md)：魔搭对话、生图与 Hub 文件操作。
@@ -236,6 +232,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-openai-starter](utils-support-cloud-parent/utils-support-openai-starter/README.md)：OpenAI 兼容对话、工具、嵌入、翻译、图像、视频与音频。
 - [utils-support-qiniu-starter](utils-support-cloud-parent/utils-support-qiniu-starter/README.md)：七牛 Kodo 存储；对话实现为提示桩，见模块边界。
 - [utils-support-qq-starter](utils-support-cloud-parent/utils-support-qq-starter/README.md)：QQ 开放平台 Bot。
+- [utils-support-sinch-starter](utils-support-cloud-parent/utils-support-sinch-starter/README.md)：Sinch 语音电话。
 - [utils-support-sms-starter](utils-support-cloud-parent/utils-support-sms-starter/README.md)：基于 sms4j 的短信推送（阿里云/腾讯云/百度云/华为云等）。
 - [utils-support-webhook-starter](utils-support-cloud-parent/utils-support-webhook-starter/README.md)：通用 Webhook 消息推送。
 - [utils-support-wechat-starter](utils-support-cloud-parent/utils-support-wechat-starter/README.md)：微信模板/订阅消息、企业机器人与个人微信 Hook。
@@ -282,7 +279,18 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-valkey-starter](utils-support-middleware-parent/utils-support-valkey-starter/README.md)：Valkey 引擎与客户端（复用 Redis 协议实现，SPI `valkey`）。
 - [utils-support-zookeeper-starter](utils-support-middleware-parent/utils-support-zookeeper-starter/README.md)：ZooKeeper 服务发现。
 
-### 扩展工具（19）
+### 链路追踪（6）
+
+父模块：[utils-support-trace-parent](utils-support-trace-parent/README.md)。
+
+- [utils-support-trace-starter](utils-support-trace-parent/utils-support-trace-starter/README.md)：链路门户 `TraceFlow`：start/child、attach/detach、跨进程注入与提取、来源/解析器/转换器 SPI。
+- [utils-support-trace-query-starter](utils-support-trace-parent/utils-support-trace-query-starter/README.md)：链路查询与聚合。
+- [utils-support-trace-mdc-starter](utils-support-trace-parent/utils-support-trace-mdc-starter/README.md)：MDC 链路上下文来源。
+- [utils-support-trace-arthas-starter](utils-support-trace-parent/utils-support-trace-arthas-starter/README.md)：Arthas 链路上下文来源。
+- [utils-support-trace-skywalking-starter](utils-support-trace-parent/utils-support-trace-skywalking-starter/README.md)：SkyWalking 链路上下文来源。
+- [utils-support-trace-opentelemetry-starter](utils-support-trace-parent/utils-support-trace-opentelemetry-starter/README.md)：OpenTelemetry 链路上下文来源。
+
+### 扩展工具（21）
 
 父模块：[utils-support-extra-parent](utils-support-extra-parent/README.md)。
 
@@ -296,6 +304,8 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-flow-starter](utils-support-extra-parent/utils-support-flow-starter/README.md)：流程编排、节点注册与 Spring Boot 装配。
 - [utils-support-fory-starter](utils-support-extra-parent/utils-support-fory-starter/README.md)：Apache Fory 序列化。
 - [utils-support-gson-starter](utils-support-extra-parent/utils-support-gson-starter/README.md)：Gson JSON SPI 实现。
+- [utils-support-groovy-starter](utils-support-extra-parent/utils-support-groovy-starter/README.md)：Groovy 脚本、变量绑定与模板。
+- [utils-support-json-starter](utils-support-extra-parent/utils-support-json-starter/README.md)：JSONPath 查询与数据提取。
 - [utils-support-metrics-starter](utils-support-extra-parent/utils-support-metrics-starter/README.md)：Rust 原生系统指标采集。
 - [utils-support-mock-starter](utils-support-extra-parent/utils-support-mock-starter/README.md)：姓名、电话、地址等字符串生成 SPI。
 - [utils-support-multipart-starter](utils-support-extra-parent/utils-support-multipart-starter/README.md)：Multipart 请求解析。
@@ -316,7 +326,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-captcha-starter](utils-support-algorithm-parent/utils-support-captcha-starter/README.md)：图片验证码生成。
 - [utils-support-tinypinyin-starter](utils-support-algorithm-parent/utils-support-tinypinyin-starter/README.md)：TinyPinyin 汉字转拼音 SPI 实现。
 
-### 运行时与插桩（8）
+### 运行时与插桩（9）
 
 父模块：[utils-support-runtime-parent](utils-support-runtime-parent/README.md)。
 
@@ -328,8 +338,9 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-runtime-shell](utils-support-runtime-parent/utils-support-runtime-shell/README.md)：Telnet Shell、命令与字符界面。
 - [utils-support-runtime-spy](utils-support-runtime-parent/utils-support-runtime-spy/README.md)：ASM 字节码插桩引擎。
 - [utils-support-runtime-starter](utils-support-runtime-parent/utils-support-runtime-starter/README.md)：运行时管理入口、软件管理与 Agent 注入。
+- [utils-support-hprof-starter](utils-support-runtime-parent/utils-support-hprof-starter/README.md)：HPROF 分析、JSON/Markdown 导出与 MCP 工具。
 
-### 支付渠道（7）
+### 支付渠道（8）
 
 父模块：[utils-support-pay-parent](utils-support-pay-parent/README.md)。
 
@@ -340,6 +351,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-pay-jdpay-starter](utils-support-pay-parent/utils-support-pay-jdpay-starter/README.md)：京东支付下单、查单、撤销与退款。
 - [utils-support-pay-paypal-starter](utils-support-pay-parent/utils-support-pay-paypal-starter/README.md)：PayPal Orders 创建、查单与退款。
 - [utils-support-pay-qq-starter](utils-support-pay-parent/utils-support-pay-qq-starter/README.md)：QQ 钱包统一下单、查单、关单与退款。
+- [utils-support-pay-wallet-starter](utils-support-pay-parent/utils-support-pay-wallet-starter/README.md)：钱包动账内核 `WalletLedger`（余额增减/冻结/解冻/确认/退还，持久化经三端口由宿主注入）。
 
 ## 构建
 

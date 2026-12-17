@@ -95,6 +95,15 @@ public interface IdempotentProvider extends AutoCloseable {
     boolean isProcessed(String key);
 
     /**
+     * 是否支持抢占令牌隔离（完成/释放只对自己那次抢占生效）。
+     *
+     * @return 支持返回 true；false 表示实现只能按键操作，过期抢占可能被晚到者覆盖
+     */
+    default boolean supportsTokenFencing() {
+        return false;
+    }
+
+    /**
      * 提供者类型。
      *
      * @return 类型标识

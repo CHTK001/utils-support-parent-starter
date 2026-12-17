@@ -60,11 +60,17 @@
 | `List<TemplateInfo> listTemplates()` | 已登记模板（sms4j 不提供模板枚举，默认空） |
 | `TemplateInfo getTemplate(String templateId)` | 按标识取模板，未登记返回 `null` |
 
-发送语义：
+发送语义（两种方式，都支持占位符）：
 
-1. 请求带 `templateId`，或环境配置了 `sms.templateCode` → 按运营商模板下发，变量取 `MessageRequest#getTemplateParams()`；
-2. 没有模板但带 `content` → 走厂商固定模板（`content` 作为模板变量）；
-3. 两者都没有 → 抛 `IllegalArgumentException`（国内短信必须使用运营商模板）。
+| 方式 | 触发条件 | 占位符处理 |
+| --- | --- | --- |
+| 模板 ID | 请求带 `templateId`，或未带而环境配置了 `sms.templateCode` | 参数值里的 `${var}` / `{{var}}` 先按同一参数表展开，再交给运营商模板 |
+| 自有内容 | 无模板且带 `content`；或用 `extra.sms.mode=content` 强制 | `content` 里的 `${var}` / `{{var}}` 用 `templateParams` 渲染后作为短信原文下发 |
+
+- 两种都支持 `${key}` 与 `{{key}}` 两种写法；缺失变量保留原占位符（不静默清空）。
+- 显式 `extra.sms.mode=template` 时即使带 `content` 也走模板；缺模板会抛可读错误。
+- 两者都没有 → 抛 `IllegalArgumentException`（提示同时给出 `templateId` 与 `content` 两条路）。
+- 自有内容是否被厂商接受取决于其产品能力（部分运营商只能发审核模板），本层只做原样下发。
 
 结果映射：`SmsResponse#isSuccess()` 透出为 `MessageResponse#isSuccess()`；`messageId` 从厂商原返回体里按常见键（`bizId` / `serialNo` / `requestId` 等）提取，取不到为 `null`；失败时 `errorMessage` 取原返回体的 `message` / `msg` 等字段，取不到则是原文。
 
@@ -108,6 +114,17 @@ public class SmsDemo {
         System.out.println(resp.isSuccess() + " / " + resp.getMessageId() + " / " + resp.getDurationMillis() + "ms");
     }
 }
+```
+
+自有内容（不填模板，占位符由参数渲染）：
+
+```java
+MessageResponse free = push.send(MessageRequest.builder()
+        .to("13800000000")
+        .content("你好 ${name}，本次验证码 {{code}}，5 分钟内有效")
+        .templateParams(Map.of("name", "张三", "code", "1234"))
+        .extra(Map.of("sms.mode", "content"))   // 可省略；省略时 content 优先于环境默认模板
+        .build());
 ```
 
 说明：

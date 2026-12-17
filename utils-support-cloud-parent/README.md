@@ -14,12 +14,15 @@
 | [cloudflare](utils-support-cloudflare-starter/README.md) | Cloudflare API v4 全量客户端（Zone/DNS/D1/KV/R2/Workers/Pages/Tunnel/User/Cache）、D1 引擎与 DNS 记录管理 |
 | [dingding](utils-support-dingding-starter/README.md) | 钉钉 AI 对话、机器人与 Webhook 推送 |
 | [doubao](utils-support-doubao-starter/README.md) | 火山方舟 Ark 对话 |
+| [duckduckgo](utils-support-duckduckgo-starter/README.md) | Duck.ai 网页对话通道（浏览器执行官方挑战脚本，无 API Key） |
+| [email](utils-support-email-starter/README.md) | SMTP/IMAP/POP3 邮件发送与解析 |
 | [feishu](utils-support-feishu-starter/README.md) | 飞书机器人长连接/Webhook 与消息收发 |
 | [google](utils-support-google-starter/README.md) | Gemini、Imagen、Cloud Storage 与 Colab 客户端 |
 | [huawei](utils-support-huawei-starter/README.md) | 盘古对话与 OBS 存储 |
 | [huggingface](utils-support-huggingface-starter/README.md) | Hub 仓库、文件上传下载与 LFS |
 | [hunyuan](utils-support-hunyuan-starter/README.md) | 混元对话/生图、COS 与飞书推送适配 |
 | [ilink](utils-support-ilink-starter/README.md) | 微信 iLink 扫码登录、长轮询消息 |
+| [kimi](utils-support-kimi-starter/README.md) | Kimi 网页会话协议客户端（Cookie/Token 通道） |
 | [liblib](utils-support-liblib-starter/README.md) | 星流 ultra 文生图、任务查询与签名 |
 | [microsoft](utils-support-microsoft-starter/README.md) | Azure OpenAI 对话与图片生成 |
 | [modelscope](utils-support-modelscope-starter/README.md) | 魔搭对话/生图与 Hub 模型文件管理 |
@@ -27,6 +30,7 @@
 | [openai](utils-support-openai-starter/README.md) | OpenAI 兼容对话、向量、翻译、决策、图像、音频、视频与能力探测 |
 | [qiniu](utils-support-qiniu-starter/README.md) | Kodo 存储；对话实现返回固定未支持提示 |
 | [qq](utils-support-qq-starter/README.md) | QQ Bot REST/WebSocket 消息 |
+| [sinch](utils-support-sinch-starter/README.md) | Sinch 语音电话（VoiceCall SPI 骨架，呼叫/查询/挂断尚未实现） |
 | [sms](utils-support-sms-starter/README.md) | 基于 sms4j 的多厂商短信推送（MessagePush） |
 | [webhook](utils-support-webhook-starter/README.md) | 通用文本/Markdown/JSON 消息推送 |
 | [wechat](utils-support-wechat-starter/README.md) | 公众号、小程序、企业微信推送与个人微信 Bot |

@@ -1,0 +1,9 @@
+aliyun=com.chua.captcha.verify.support.AliyunCaptchaVerifier
+aliyun-captcha=com.chua.captcha.verify.support.AliyunCaptchaVerifier
+captcha2=com.chua.captcha.verify.support.AliyunCaptchaVerifier
+geetest=com.chua.captcha.verify.support.GeetestCaptchaVerifier
+gt4=com.chua.captcha.verify.support.GeetestCaptchaVerifier
+tencent=com.chua.captcha.verify.support.TencentCaptchaVerifier
+tcaptcha=com.chua.captcha.verify.support.TencentCaptchaVerifier
+qcloud=com.chua.captcha.verify.support.TencentCaptchaVerifier
+turnstile=com.chua.captcha.verify.support.TurnstileCaptchaVerifier

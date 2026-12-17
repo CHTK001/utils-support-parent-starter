@@ -24,6 +24,8 @@
 | [protobuf](utils-support-protobuf-starter/README.md) | Protostuff 注解驱动编解码 |
 | [gson](utils-support-gson-starter/README.md) | Gson JsonProvider 与统一注解适配 |
 | [fastjson](utils-support-fastjson-starter/README.md) | Fastjson JsonProvider 与统一注解适配 |
+| [groovy](utils-support-groovy-starter/README.md) | Groovy 脚本引擎（ScriptMarker/ScriptProvider，SPI `groovy`）与模板 |
+| [json](utils-support-json-starter/README.md) | JSONPath 表达式解析与数据提取 |
 | [mock](utils-support-mock-starter/README.md) | MockString 合成数据工具；不代表真实业务数据 |
 | [otp](utils-support-otp-starter/README.md) | 一次性密码消息推送及记录；基于 `MessagePush` / `MessageEnvironment` |
 | [tika](utils-support-tika-starter/README.md) | 文档文本提取 |

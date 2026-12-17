@@ -12,9 +12,10 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 短信模板下发（templateId + templateParams） | 支持 | `SmsMessagePush#send` 走 `SmsBlend#sendMessage(phone, templateId, LinkedHashMap)` |
-| 无模板、仅 content 的固定模板下发 | 支持 | `SmsMessagePush#send` 走 `SmsBlend#sendMessage(phone, content)`；要求厂商已配置固定模板 |
-| 无模板且无 content 的发送 | 不支持 | `send` 直接抛 `IllegalArgumentException`（国内短信必须使用运营商模板） |
+| 模板 ID 发送（templateId + templateParams） | 支持 | `SmsMessagePush#send` 走 `SmsBlend#sendMessage(phone, templateId, LinkedHashMap)` |
+| 自有内容发送（content，可选 `extra.sms.mode=content`） | 支持 | `SmsMessagePush#send` 走 `SmsBlend#sendMessage(phone, content)`；是否被厂商接受取决于其产品能力 |
+| 占位符渲染（`${var}` 与 `{{var}}`，两种方式都支持） | 支持 | 统一走 `MessageTemplateRenderer`：内容模式渲染 content，模板模式渲染参数值；缺失变量保留原占位符 |
+| 既无模板也无内容 | 不支持 | `send` 抛 `IllegalArgumentException`，提示可给 `templateId` 或 `content` |
 | 多厂商切换（阿里云/腾讯云/百度云/华为云等 24 家） | 支持 | `registerFactories()` 注册 `sms4j-provider` 内置工厂；`resolveSupplier()` 解析 `sms.supplier` |
 | 京东云短信（`jdcloud`） | 不支持 | 需要额外 `com.jdcloud.sdk:sms`，本模块未注册该工厂 |
 | 环境 → 厂商配置映射（accessKey/secretKey/signName/templateCode/appId/regionId 与 `sms.<属性>`） | 支持 | `applyEnvironment` + `setProperty`（String/Integer/Boolean setter 反射写入） |

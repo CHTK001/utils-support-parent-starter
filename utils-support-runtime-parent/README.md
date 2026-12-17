@@ -14,6 +14,7 @@ JVM 运行时工具、插桩 Agent、APM 与交互命令的 Maven 聚合模块�
 | [runtime-agent](utils-support-runtime-agent/README.md) | premain/agentmain、Agent 打包与引导 |
 | [runtime-shell](utils-support-runtime-shell/README.md) | Telnet Shell、命令系统与终端输出 |
 | [runtime-starter](utils-support-runtime-starter/README.md) | 软件下载/启停、服务管理与 Agent 注入入口 |
+| [hprof](utils-support-hprof-starter/README.md) | HPROF 堆转储解析、JSON/Markdown 导出与 MCP 工具 |
 
 ## 安装与选择
 

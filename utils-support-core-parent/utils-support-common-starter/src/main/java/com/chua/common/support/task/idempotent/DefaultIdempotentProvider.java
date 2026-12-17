@@ -237,6 +237,11 @@ public class DefaultIdempotentProvider implements IdempotentProvider {
     }
 
     @Override
+    public boolean supportsTokenFencing() {
+        return true;
+    }
+
+    @Override
     public String getType() {
         if ("file".equalsIgnoreCase(name)) {
             return engine != null ? "file" : "memory";
