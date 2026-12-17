@@ -2,7 +2,7 @@
 
 ## 1. 模块说明
 
-- 一句话定位：验证码模块（utils-support-captcha-starter，utils-support-parent-starter/utils-support-extra-parent/utils-support-captcha-starter）
+- 一句话定位：验证码模块（utils-support-captcha-starter，utils-support-parent-starter/utils-support-algorithm-parent/utils-support-captcha-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
 - 装配入口：SPI 索引 META-INF/extensions 提供 1 个接口、2 条实现登记

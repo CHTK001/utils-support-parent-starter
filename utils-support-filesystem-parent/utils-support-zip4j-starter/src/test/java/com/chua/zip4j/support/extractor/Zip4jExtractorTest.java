@@ -3,6 +3,7 @@ package com.chua.zip4j.support.extractor;
 import com.chua.common.support.network.download.extractor.Extractor;
 import com.chua.common.support.network.download.extractor.ExtractorFactory;
 import net.lingala.zip4j.model.ZipParameters;
+import net.lingala.zip4j.model.enums.AesKeyStrength;
 import net.lingala.zip4j.model.enums.EncryptionMethod;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -94,5 +95,65 @@ class Zip4jExtractorTest {
         assertFalse(ExtractorFactory.getExtractor("evil.zip").extract(evil.toFile(), out),
                 "含 ../ 越界条目的 zip 必须整体拒绝");
         assertFalse(Files.exists(dir.resolve("evil.txt")), "越界文件不得落盘到目标外");
+    }
+
+    @Test
+    void wrongPasswordIsRejected(@TempDir Path dir) throws Exception {
+        Path zip = encryptedZip(dir, "wrongpwd.zip", EncryptionMethod.ZIP_STANDARD, "pwd123");
+        Extractor extractor = ExtractorFactory.getExtractor("wrongpwd.zip");
+        File out = dir.resolve("out-wrong").toFile();
+        assertFalse(((Zip4jExtractor) extractor).extract(zip.toFile(), out, "bad-password"),
+                "错误口令必须返回 false，不得抛异常或产出半解压结果");
+    }
+
+    @Test
+    void aesEncryptedZipExtractsWithPassword(@TempDir Path dir) throws Exception {
+        Path zip = encryptedZip(dir, "aes.zip", EncryptionMethod.AES, "pwd123");
+        Extractor extractor = ExtractorFactory.getExtractor("aes.zip");
+        File out = dir.resolve("out-aes").toFile();
+        assertTrue(((Zip4jExtractor) extractor).extract(zip.toFile(), out, "pwd123"),
+                "WinZip AES 加密包给出正确口令必须解压成功");
+        assertEquals("top-secret", Files.readString(out.toPath().resolve("secret.txt")));
+    }
+
+    @Test
+    void entryCountAboveLimitIsRejected(@TempDir Path dir) throws Exception {
+        Path bomb = dir.resolve("bomb.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(bomb))) {
+            for (int i = 0; i < 5001; i++) {
+                zos.putNextEntry(new ZipEntry("f" + i + ".txt"));
+                zos.closeEntry();
+            }
+        }
+        File out = dir.resolve("out-bomb").toFile();
+        assertFalse(ExtractorFactory.getExtractor("bomb.zip").extract(bomb.toFile(), out),
+                "条目数超过 5000 必须整体拒绝（防 zip 炸弹）");
+        assertFalse(Files.exists(out.toPath().resolve("f0.txt")), "拒绝时不得写出任何条目");
+    }
+
+    @Test
+    void corruptZipReturnsFalseWithoutThrow(@TempDir Path dir) throws Exception {
+        Path bad = dir.resolve("bad.zip");
+        Files.writeString(bad, "not-a-zip-at-all");
+        File out = dir.resolve("out-bad").toFile();
+        assertFalse(ExtractorFactory.getExtractor("bad.zip").extract(bad.toFile(), out),
+                "非 ZIP 内容的 .zip 必须返回 false，不得抛异常");
+    }
+
+    private static Path encryptedZip(Path dir, String name, EncryptionMethod method, String password)
+            throws Exception {
+        Path source = dir.resolve("secret.txt");
+        Files.writeString(source, "top-secret");
+        Path zip = dir.resolve(name);
+        ZipParameters parameters = new ZipParameters();
+        parameters.setEncryptFiles(true);
+        parameters.setEncryptionMethod(method);
+        if (method == EncryptionMethod.AES) {
+            parameters.setAesKeyStrength(AesKeyStrength.KEY_STRENGTH_256);
+        }
+        try (net.lingala.zip4j.ZipFile zipFile = new net.lingala.zip4j.ZipFile(zip.toFile(), password.toCharArray())) {
+            zipFile.addFile(source.toFile(), parameters);
+        }
+        return zip;
     }
 }

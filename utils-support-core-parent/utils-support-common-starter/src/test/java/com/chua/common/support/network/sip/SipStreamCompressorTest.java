@@ -19,9 +19,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>门户入口 = SPI {@code getExtension(name)}。内嵌默认实现 {@code Gzip}
  * 已补 {@code META-INF/extensions} 索引（别名 {@code gzip}）：
- * 空名与未知名回落默认实现、按名 {@code gzip} 取到默认实现；zstd 实现按名
- * {@code zstd-sip-stream-compressor} 取用需原生库（C 级），缺失时失败信息
- * 可定位。本类断言：注册表含 GZIP、默认回落、真实压缩后解压逐字节一致。</p>
+ * 空名与未知名回落默认实现、按名 {@code gzip} 取到默认实现；common 不内置 zstd
+ * （zstd 实现与原生库由 zstd starter 提供，未引入时不得按名取到）。本类断言：
+ * 注册表含 GZIP、未知名回落默认实现、真实压缩后解压逐字节一致。</p>
  */
 class SipStreamCompressorTest {
 
@@ -67,17 +67,16 @@ class SipStreamCompressorTest {
     }
 
     @Test
-    void zstdByNameIsReachableOrFailsLocatably() {
-        try {
-            SipStreamCompressor zstd = ServiceProvider.of(SipStreamCompressor.class)
-                    .getExtension("zstd-sip-stream-compressor");
-            if (zstd != null) {
-                assertEquals("zstd-sip-stream-compressor", zstd.name());
-            }
-        } catch (LinkageError e) {
-            String hint = e.getClass().getSimpleName() + ": " + e.getMessage();
-            assertTrue(hint.contains("zstd") || hint.contains("Zstd") || hint.contains("NoClassDefFound"),
-                    "缺原生库时失败信息必须可定位，实际 " + hint);
-        }
+    void unregisteredCompressorFallsBackToRegisteredDefault() {
+        ServiceProvider<SipStreamCompressor> provider = ServiceProvider.of(SipStreamCompressor.class);
+        Set<String> names = provider.getExtensions();
+        assertTrue(names.stream().anyMatch(n -> "GZIP".equalsIgnoreCase(n)),
+                "内置 GZIP 必须登记，实际 " + names);
+        assertTrue(names.stream().noneMatch(n -> n.toLowerCase().contains("zstd")),
+                "common 不内置 zstd（需 zstd starter + 原生库），实际 " + names);
+        // 未注册名称按门户契约回落默认实现，且默认实现就是 gzip
+        SipStreamCompressor fallback = provider.getExtension("zstd-sip-stream-compressor");
+        assertNotNull(fallback, "未注册名称必须回落默认实现而不是 null");
+        assertEquals("gzip", fallback.name(), "默认实现应为 gzip");
     }
 }

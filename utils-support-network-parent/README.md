@@ -23,6 +23,10 @@
 | [kcp](utils-support-kcp-starter/README.md) | KCP 消息、请求响应和同步通道 |
 | [armeria](utils-support-armeria-starter/README.md) | Armeria HTTP Server |
 | [quarkus](utils-support-quarkus-starter/README.md) | Vert.x HTTP 与 JAX-RS/CDI 桥接 |
+| [ip2region](utils-support-ip2region-starter/README.md) | xdb IP 定位 |
+| [geoip2](utils-support-geoip2-starter/README.md) | MaxMind mmdb IP 定位 |
+| [qqwry](utils-support-qqwry-starter/README.md) | 纯真 IP 库；未登记到本父 POM |
+| [syslog](utils-support-syslog-starter/README.md) | 跨平台系统日志查询与监听；未登记到本父 POM |
 | [modbus](utils-support-modbus-starter/README.md) | TCP/UDP/RTU/ASCII 主站、从站；数据湖主动/被动采集 |
 | [dht](utils-support-dht-starter/README.md) | Kademlia、KRPC、资源发现及 BEP9 元数据 |
 | [dns](utils-support-dns-starter/README.md) | dnsjava 权威 DNS 服务端（`Server` + `DnsServerProvider`，UDP/TCP/EDNS）与解析客户端 |

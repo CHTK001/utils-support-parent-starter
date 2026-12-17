@@ -78,7 +78,6 @@ class ServerFilterPortalTest {
         ARG_ONLY.put("REQUESTTIMEOUT", new Object[]{1000L});
         ARG_ONLY.put("SERVICEDISCOVERY", new Object[]{"default"});
         ARG_ONLY.put("RATELIMIT", new Object[]{"ip", 10.0});
-        ARG_ONLY.put("AI_TOKEN", new Object[]{null});
         ARG_ONLY.put("BENCHMARKREPORT", new Object[]{
                 new com.chua.common.support.network.server.ServerMetrics(),
                 new ServerSetting.ManagementConfig()});
@@ -123,7 +122,7 @@ class ServerFilterPortalTest {
                     "实现类命名不符合过滤器约定: " + filter.getClass().getName());
             resolved.add(name);
         }
-        assertEquals(19, resolved.size(), "无参可解析的过滤器数量: " + resolved);
+        assertEquals(20, resolved.size(), "无参可解析的过滤器数量: " + resolved);
     }
 
     /**

@@ -40,6 +40,12 @@
             <artifactId>h2</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- 门户测试需要 H2 的 Engine SPI 实现（Engine.create("h2") 按名解析） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-h2-starter</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>com.zaxxer</groupId>
             <artifactId>HikariCP</artifactId>

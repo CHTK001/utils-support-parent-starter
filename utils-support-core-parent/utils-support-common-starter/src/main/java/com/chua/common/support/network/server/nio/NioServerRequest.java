@@ -636,9 +636,15 @@ public class NioServerRequest implements ServerRequest {
     private int feedStreamBody() {
         if (bodyRemaining == 0) {
             bodyChannel.finish();
+            if (DEBUG) {
+                System.err.println("[stream] finish (all fed)");
+            }
             return 1;
         }
         if (!bodyChannel.hasRoom()) {
+            if (DEBUG) {
+                System.err.println("[stream] backpressure remain=" + bodyRemaining + " pending=" + bodyChannel.pendingSegments());
+            }
             return 0;
         }
         int avail = buf.remaining();
@@ -650,12 +656,19 @@ public class NioServerRequest implements ServerRequest {
         buf.get(segment);
         bodyRemaining -= take;
         bodyChannel.offer(segment);
+        if (DEBUG) {
+            System.err.println("[stream] offer take=" + take + " remain=" + bodyRemaining
+                    + " pending=" + bodyChannel.pendingSegments());
+        }
         if (bodyRemaining == 0) {
             bodyChannel.finish();
             return 1;
         }
         return 0;
     }
+
+    /** 流式诊断开关（`-Dstream.debug=true`，仅排查用） */
+    private static final boolean DEBUG = Boolean.getBoolean("stream.debug");
 
     /**
      * 请求体通道（流式时非 null，供服务器挂钩重挂读兴趣的回调）。

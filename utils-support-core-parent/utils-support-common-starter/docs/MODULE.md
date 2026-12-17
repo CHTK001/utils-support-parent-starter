@@ -478,7 +478,8 @@
 
 ## 5. 任务：进行中
 
-- **流式请求体 S2（NIO 真流式）**，开始 2026-12-17。已落地的基础设施：① `ServerSetting` 增加 `streamBody`（默认 false）、`streamBodyThreshold`（默认 1 MiB）、`bodyDrainLimit`（默认 64 KiB，handler 返回时允许丢弃的未读体上限）；② `network.server.nio.BodyChannel`——有界段队列（单生产单消费、`offer` 满返回 false 供背压、`finish/fail` 负责唤醒 `park` 中的 worker、`newStream()` 给 handler 一次性输入流）。**下一步（未做）**：把 `BodyChannel` 接进 `NioHttpServer`（头解析完成时按阈值进 `STREAM` 态、`feed` 只 `offer` 不物化、队列满摘 `OP_READ`、worker 消费后挂回并 `wakeup`、`closeConn`/`stop` 时 `fail()` 防挂死、handler 返回后按 `bodyDrainLimit` 决定排空还是 `Connection: close`），以及 `NioServerRequest` 的 `getBodyStream()/isBodyStreamed()` 与 `getBody()` 抛错语义。当前开关默认关闭，**行为与现状完全一致**。
+- **流式请求体 S2（NIO 真流式）——接线已写但实测卡住，开关必须保持关闭**，2026-12-17。已落地：`ServerSetting`（`streamBody`/`streamBodyThreshold`/`bodyDrainLimit`）、`BodyChannel`（有界段队列 + 背压 + `fail` 唤醒 + 一次性流）、`ServerRequest#getBodyStream()/isBodyStreamed()`、`NioServerRequest` 的流式解析（头解析完成即返回 `2`、`feedStreamBody` 只 `offer` 不物化、`getBody()` 抛错）、`NioHttpServer` 的 `r==2` 派发 + `inWorker` 期间继续读 + `pauseReadForBody/resumeReadForBody`（与 `inWorker/readCleared` 同锁）+ `closeConn` 里 `failBodyStream`。**阻塞症状（可复现）**：`perf.StreamUploadProbe` 在 32 KiB（低于阈值、走全量）**PASS**，在 100 KiB/1 MiB（走流式）**客户端读超时**，服务端没有任何响应——即「派发后体没有继续送到 handler」或「handler 读完但响应没写回」二者之一，尚未定位。**在修好之前 `streamBody` 必须保持 false（默认值）**，默认路径已用探针批 17 组回归确认无影响。下一步：给 `handleRead`/`BodyChannel` 加一次性诊断（bodyRemaining 递减轨迹、offer/unpark 计数、worker 是否进入 handler），先在单连接 100 KiB 上打通，再回到 64 MiB 的堆增量验收。
+
 
 - 通用清理门户 `CleanFlow` / `CleanProvider` / `CleanTrigger`（2026-12-17 开始）：门户与六个触发器实现（manual/query/on-write/scheduled/timewheel/threshold）已落 `com.chua.common.support.task.clean`，common `mvn -o -q compile` EXIT=0；待接入 `spring-support-travel-starter` 并补门户测试。
 

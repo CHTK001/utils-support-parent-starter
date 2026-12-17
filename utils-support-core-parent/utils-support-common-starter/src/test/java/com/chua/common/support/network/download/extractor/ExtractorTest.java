@@ -108,4 +108,67 @@ class ExtractorTest {
         Files.writeString(rar, "not-archive");
         assertEquals(rar.toFile(), ExtractorFactory.extract(rar.toFile(), dir.resolve("y").toFile(), true, "x.rar"));
     }
+
+    @Test
+    void entryCountAboveLimitIsRejected(@TempDir Path dir) throws Exception {
+        Path bomb = dir.resolve("bomb.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(bomb))) {
+            for (int i = 0; i < 5001; i++) {
+                zos.putNextEntry(new ZipEntry("f" + i + ".txt"));
+                zos.closeEntry();
+            }
+        }
+        File out = dir.resolve("out-bomb").toFile();
+        assertFalse(ExtractorFactory.getExtractor("bomb.zip").extract(bomb.toFile(), out),
+                "条目数超过 5000 必须整体拒绝（防 zip 炸弹）");
+        assertFalse(Files.exists(out.toPath().resolve("f0.txt")), "拒绝时不得写出任何条目");
+    }
+
+    @Test
+    void emptyZipSucceeds(@TempDir Path dir) throws Exception {
+        Path empty = dir.resolve("empty.zip");
+        try (ZipOutputStream ignored = new ZipOutputStream(Files.newOutputStream(empty))) {
+            // 仅写 EOCD，零条目
+        }
+        File out = dir.resolve("out-empty").toFile();
+        assertTrue(ExtractorFactory.getExtractor("empty.zip").extract(empty.toFile(), out),
+                "合法空 ZIP 必须成功（产物是空目录）");
+        assertTrue(out.isDirectory());
+    }
+
+    @Test
+    void explicitDirectoryEntriesAreCreated(@TempDir Path dir) throws Exception {
+        Path zip = zipWithEntries(dir, "dirs.zip", "dir/", "", "dir/a.txt", "a");
+        File out = dir.resolve("out-dirs").toFile();
+        assertTrue(ExtractorFactory.getExtractor("dirs.zip").extract(zip.toFile(), out));
+        assertTrue(Files.isDirectory(out.toPath().resolve("dir")), "显式目录条目必须建成目录");
+        assertEquals("a", Files.readString(out.toPath().resolve("dir").resolve("a.txt")));
+    }
+
+    @Test
+    void corruptZipReturnsFalseWithoutThrow(@TempDir Path dir) throws Exception {
+        Path bad = dir.resolve("bad.zip");
+        Files.writeString(bad, "not-a-zip-at-all");
+        File out = dir.resolve("out-bad").toFile();
+        assertFalse(ExtractorFactory.getExtractor("bad.zip").extract(bad.toFile(), out),
+                "非 ZIP 内容的 .zip 必须返回 false，不得抛异常");
+    }
+
+    @Test
+    void unicodeEntryNamesExtract(@TempDir Path dir) throws Exception {
+        Path zip = zipWithEntries(dir, "unicode.zip", "文档/说明.txt", "中文内容");
+        File out = dir.resolve("out-unicode").toFile();
+        assertTrue(ExtractorFactory.getExtractor("unicode.zip").extract(zip.toFile(), out));
+        assertEquals("中文内容", Files.readString(out.toPath().resolve("文档").resolve("说明.txt")));
+    }
+
+    @Test
+    void targetOccupiedByRegularFileIsRejected(@TempDir Path dir) throws Exception {
+        Path zip = zipWithEntries(dir, "occupied.zip", "a.txt", "a");
+        Path occupied = dir.resolve("occupied");
+        Files.writeString(occupied, "i-am-a-file");
+        assertFalse(ExtractorFactory.getExtractor("occupied.zip").extract(zip.toFile(), occupied.toFile()),
+                "目标被普通文件占用时必须返回 false（不得删掉调用方的文件）");
+        assertEquals("i-am-a-file", Files.readString(occupied), "调用方文件必须原样保留");
+    }
 }

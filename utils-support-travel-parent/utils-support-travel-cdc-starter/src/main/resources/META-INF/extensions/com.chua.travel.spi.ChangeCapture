@@ -1,1 +1,2 @@
 cdc=com.chua.travel.cdc.CdcChangeCapture
+jdbc-diff=com.chua.travel.cdc.JdbcDiffCapture

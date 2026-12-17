@@ -25,13 +25,11 @@
 | [filesearch](utils-support-filesearch-starter/README.md) | Rust/FFM 文件索引与搜索 |
 | [filestorage](utils-support-filestorage-starter/README.md) | 文件服务过滤器、桶、权限与存储扩展 |
 | [cad](utils-support-cad-starter/README.md) | DXF 解析/SVG 预览与 DWG 头信息 |
-| [geoip2](utils-support-geoip2-starter/README.md) | MaxMind mmdb IP 定位 |
-| [ip2region](utils-support-ip2region-starter/README.md) | xdb IP 定位 |
+| [minio](utils-support-minio-starter/README.md) | MinIO/S3 FileStorage |
+| [s3](utils-support-s3-starter/README.md) | S3 FileStorage（官方 AWS SDK） |
 | [ibd](utils-support-ibd-starter/README.md) | Python 脚本编排与资源处理 |
 | [log](utils-support-log-starter/README.md) | 日志 tail、grep、时间过滤与追加 |
 | [zip4j](utils-support-zip4j-starter/README.md) | 带密码 ZIP 解压（`Extractor` SPI 的 `zip4j` 实现） |
-| [qqwry](utils-support-qqwry-starter/README.md) | 纯真 IP 库；未登记到本父 POM |
-| [syslog](utils-support-syslog-starter/README.md) | 跨平台系统日志查询与监听；未登记到本父 POM |
 
 ## 安装与使用
 
