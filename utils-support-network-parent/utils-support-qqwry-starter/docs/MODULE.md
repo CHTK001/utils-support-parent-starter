@@ -23,6 +23,8 @@
 
 ## 4. 任务：已完成
 
+- ~~按能力族归位父模块：filesystem → network（IP 地理库归 network，保持未登记）~~（2026-12-17，证据：`mvn -o compile` EXIT=0）
+
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中

@@ -32,6 +32,8 @@
 
 ## 4. 任务：已完成
 
+- ~~归入数据湖并更名：network → datalake-parent/`utils-support-datalake-sink-s7-starter`~~（2026-12-17，证据：`mvn -o compile` EXIT=0、datalake 父 POM validate EXIT=0）
+
 - ~~S7 客户端（ISO-on-TCP / S7comm 读取）与主动采集器~~（2026-12-16，证据：新增 `S7Setting` / `S7Client` / `S7ActiveCollector` + 索引；`S7ActiveCollectorPortalTest` 2/2 真实 TCP（最小 S7 应答器：CC/Setup/Read Var；DB1 word=42、dint=42、raw 断言、管线投递、无点位 fail-fast）；模块 `mvn -o -f pom.xml test` BUILD SUCCESS）
 
 ## 5. 任务：进行中

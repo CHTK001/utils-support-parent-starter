@@ -11,12 +11,16 @@ import java.util.zip.GZIPInputStream;
  * <p>
  * 使用 Java GZIPInputStream 解压缩后解析 TAR 格式
  *
+ * <p>{@code order = 10} 高于 {@link GZipExtractor}（默认 0）：{@code .tar.gz} 同时命中
+ * 「.tar.gz」与「.gz」两个实现，order 保证它优先命中本类，一次解到条目；否则会退化成
+ * 「只 gunzip、产物是一个 data.tar，调用方还要再解一层」。
+ *
  * @author CH
  * @version 1.0.0
  * @since 2025/11/29
  */
 @Slf4j
-@Spi({"tar.gz", "tgz"})
+@Spi(value = {"tar.gz", "tgz"}, order = 10)
 public class TarGzExtractor implements Extractor {
 
     /**

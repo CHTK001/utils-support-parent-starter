@@ -35,6 +35,8 @@
 
 ## 4. 任务：已完成
 
+- ~~归入数据湖并更名：network → datalake-parent/`utils-support-datalake-sink-dnp3-starter`~~（2026-12-17，证据：`mvn -o compile` EXIT=0、datalake 父 POM validate EXIT=0）
+
 - ~~DNP3 主站（TCP 链路 + Class 0 读取）与主动采集器~~（2026-12-17，证据：新增 `Dnp3Setting` / `Dnp3Master` / `Dnp3ActiveCollector` + 索引；`Dnp3ActiveCollectorPortalTest` 3/3 在进程内真实 outstation（stepfunc，TCP 127.0.0.1）上读 Class 0，断言 `binary[0]=true`、`analog[2]=220.5`、全量输出与非法点位 fail-fast；Windows 原生库真实加载；模块 `mvn -o test` BUILD SUCCESS）
 
 ## 5. 任务：进行中

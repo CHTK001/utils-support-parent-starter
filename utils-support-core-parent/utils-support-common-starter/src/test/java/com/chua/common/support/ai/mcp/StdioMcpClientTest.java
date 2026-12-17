@@ -4,7 +4,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.net.URL;
@@ -58,12 +57,6 @@ class StdioMcpClientTest {
      * 当前客户端（每例一个，结束后关闭）。
      */
     private StdioMcpClient client;
-
-    /**
-     * 临时目录（进程工作目录）。
-     */
-    @TempDir
-    private Path tempDir;
 
     /**
      * 定位并编译假服务端（只编译一次），确认 {@code java}/{@code javac} 可用。
@@ -132,45 +125,17 @@ class StdioMcpClientTest {
     }
 
     /**
-     * 关闭当前客户端，并主动清理临时目录。
+     * 关闭当前客户端。
      *
-     * <p>Windows 上子进程（{@code java FakeMcpServer.java}，工作目录=tempDir）退出后，
-     * 目录句柄可能延迟释放；若留给 JUnit 的 {@code @TempDir} 清理，会偶发
-     * 「另一个程序正在使用此文件」。这里先按重试删除，删干净后 JUnit 清理即无事可做。</p>
+     * <p>子进程不再以 JUnit {@code @TempDir} 作为工作目录（见 {@link #newClient()}），
+     * 因此不需要手工清理临时目录；{@code close()} 内部已按「关 stdin → 等待 →
+     * destroy → destroyForcibly」收尾。</p>
      */
     @AfterEach
-    void closeClient() throws InterruptedException {
+    void closeClient() {
         if (client != null) {
             client.close();
             client = null;
-        }
-        for (int attempt = 0; attempt < 20 && Files.exists(tempDir); attempt++) {
-            deleteQuietly(tempDir);
-            if (Files.exists(tempDir)) {
-                Thread.sleep(50L);
-            }
-        }
-    }
-
-    /**
-     * 递归删除目录（尽力而为，不抛异常）。
-     *
-     * @param dir 目录
-     */
-    private static void deleteQuietly(Path dir) {
-        if (dir == null || !Files.exists(dir)) {
-            return;
-        }
-        try (java.util.stream.Stream<Path> walk = Files.walk(dir)) {
-            walk.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
-                try {
-                    Files.deleteIfExists(path);
-                } catch (IOException ignored) {
-                    // 句柄未释放时留给下一轮重试
-                }
-            });
-        } catch (IOException ignored) {
-            // 下一轮重试
         }
     }
 
@@ -265,7 +230,6 @@ class StdioMcpClientTest {
     void requestTimeoutDropsLateResponse() {
         client = StdioMcpClient.builder(fakeCommand())
                 .serverName("fake-mcp")
-                .workingDirectory(tempDir)
                 .requestTimeout(Duration.ofMillis(800))
                 .build();
         McpToolResult slow = client.callTool(new McpToolCall("run", Map.of("cmd", "slow please")));
@@ -320,12 +284,15 @@ class StdioMcpClientTest {
     /**
      * 按缺省参数创建客户端。
      *
+     * <p>子进程工作目录使用 surefire 工作目录（不绑定 JUnit {@code @TempDir}）：
+     * Windows 下子进程句柄释放存在延迟，绑定临时目录会让 JUnit 清理阶段偶发
+     * 「另一个程序正在使用此文件」。本类不断言 cwd，替身也不依赖 cwd。</p>
+     *
      * @return 客户端
      */
     private StdioMcpClient newClient() {
         return StdioMcpClient.builder(fakeCommand())
                 .serverName("fake-mcp")
-                .workingDirectory(tempDir)
                 .startupTimeout(Duration.ofSeconds(30))
                 .requestTimeout(Duration.ofSeconds(30))
                 .build();

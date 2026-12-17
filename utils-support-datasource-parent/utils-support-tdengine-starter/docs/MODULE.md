@@ -44,13 +44,14 @@
 
 ## 5. 任务：进行中
 
-- 数据源中心浏览器验收（2026-12-17 起）：monitor 前端 `#/datasource` 新建 JDBC 数据源 → 上传 TDengine REST 合并驱动 jar → 保存 → 测试连接 → 删除还原。当前阻塞：194 monitor 处于内存不足的重启循环（2–10 分钟一次），8848 属主每 1–2 分钟易主，登录请求间歇 502；探针 `temp/tdengine-accept/probe/ui-datasource-accept.cjs` 与合并 jar `temp/tdengine-accept/taos-jdbcdriver-3.3.0-all.jar` 已就绪，等服务稳定窗口后执行。
+- 数据源中心浏览器验收（2026-12-17 起）：monitor 前端 `#/datasource` 新建 JDBC 数据源 → 上传 TDengine REST 合并驱动 jar → 保存 → 测试连接 → 删除还原。**当前硬阻塞（非本模块）**：194 自 2026-12-17 21:30 起 `POST /v2/user/login` 统一回 `S0503C0000 请先完成人机验证`（`ThirdPartyCaptchaGate`，登录页不渲染任何验证控件），人工与自动化都登不进去；另叠加 monitor 内存重启循环（启动需 ~1.6GB）与 8848 属主轮换。探针 `temp/tdengine-accept/probe/ui-datasource-accept.cjs`（已把登录失败的响应抓出来记账）与合并 jar `temp/tdengine-accept/taos-jdbcdriver-3.3.0-all.jar` 就绪，闸门放开后即可执行。
 
 ## 6. 任务：未完成
 
-- 浏览器（taosExplorer）逐控件验收：3.3 镜像 Explorer 首次使用强制邮箱+验证码注册且要求 Explorer 配 SMTP 与联网，本机与 200.200 均不满足；不作为本模块验收载体，改用数据源中心（见 §5）。
+- 数据源中心逐控件验收：等 194 解除「人机验证」闸门（或让登录页重新渲染验证控件）后执行；在此之前派浏览器验收必然空转。
+- 浏览器（taosExplorer）逐控件验收：3.3 镜像 Explorer 首次使用强制邮箱+验证码注册且要求 Explorer 配 SMTP 与联网，本机与 200.200 均不满足；不作为本模块验收载体。
 - 批量 ILP 打包与 STABLE/子表显式建模：当前仅单点 Schemaless 写入与 JDBC 原生 SQL。
-- JDBC 驱动依赖收敛：TAOS-RS 除驱动 jar 外还需 `httpclient/httpcore/commons-logging/fastjson`，当前由部署侧提供（验收时手工加入 classpath），未写进任何 POM（驱动属部署决定）。
+- JDBC 驱动依赖收敛：TAOS-RS 除驱动 jar 外还需 `httpclient/httpcore/commons-logging/fastjson`，当前由部署侧提供，未写进任何 POM（驱动属部署决定）。
 
 ## 7. 上下文说明（大任务后必更新）
 

@@ -190,6 +190,7 @@
 
 ## 网络 QPS 压测口径（2026-12-01 定版）
 
+- **「探针全绿」不等于「改动被测到」：影子 classpath 必须置最前（2026-12-17 实证）**：`temp/dl-prod-run.ps1` 的 classpath 是 `probe-out;a\network;a\common;...`——`a\common` 是**基线类目录**，本轮改了 `NioHttpServer`/`NioServerRequest` 却只改在工作区、编译到 `opt34-out` 时，17 组 136 项全绿其实一次都没跑新代码。定版：改动能编译成独立类目录后，必须另写一份驱动（如 `dl-prod-run-opt34.ps1`）把该类目录**排在 `probe-out` 与 `a\common` 之前**再跑一遍，才是「改动侧回归」。**服务端流式能力同理**：`perf.StreamUploadProbe`（字节数/摘要/内存）过不代表契约过，`perf.StreamContractProbe` 只 1/3（c4 keep-alive 过；c5 未读完体响应头仍写 keep-alive、c3 中途 RST 收不到 `IOException`），故 `ServerSetting#streamBody` 保持默认 false。
 - **QPS 必须两进程测**：服务端与客户端各一个 JVM。同 JVM 时客户端与服务端争抢 CPU，且逐字节读响应头会严重低估——实测 NIO 64 连接从两进程 102,570 QPS 掉到同 JVM 13,854~25,022（5~7 倍），只能用于功能冒烟，不能出容量结论。
 - 现成测量台在 `temp/impl-bench/`：`probe/perf/{FastEchoClient,EchoServerMain}.java` + `run-two-process.ps1`；默认 8096、严格校验 HTTP 200/定界/逐字节回显、2 秒预热 + 5 秒计量、首错即停、每实现单独 JVM，结束后优雅停止并核对端口释放。
 - **`inlineDispatch` 不得为跑分开启**：NIO 16 连接交替三轮中位 88,002.80 → 66,957.00（−23.9%），写操作串行到事件循环线程的损失大于省下的线程提交；默认 false 是正确口径。

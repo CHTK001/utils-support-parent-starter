@@ -34,6 +34,8 @@
 
 ## 4. 任务：已完成
 
+- ~~归入数据湖并更名：network → datalake-parent/`utils-support-datalake-sink-opcua-starter`~~（2026-12-17，证据：`mvn -o compile` EXIT=0、datalake 父 POM validate EXIT=0）
+
 - ~~OPC UA 客户端（Milo，None 策略，单点/批量读）与主动采集器~~（2026-12-17，证据：新增 `OpcUaSetting` / `OpcUaClient` / `OpcUaActiveCollector` + 索引；`OpcUaActiveCollectorPortalTest` 3/3 在进程内真实 OPC UA 服务端（Milo SDK Server，127.0.0.1 随机端口）上读取 Double 42.5、String line-1、未知节点 BAD，及无点位/非法 nodeId fail-fast；模块 `mvn -o test` BUILD SUCCESS）
 
 ## 5. 任务：进行中

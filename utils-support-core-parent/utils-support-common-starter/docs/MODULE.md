@@ -407,7 +407,9 @@
 
 ## 4. 任务：已完成
 
-- ~~流式请求体 S2（NIO 真流式；`streamBody` 默认 false，按需开启）~~（2026-12-17，证据：① 正确性 —— `perf.StreamUploadProbe` 单请求 1 MiB / 64 MiB 在流式与全量两种模式下均 PASS：服务端字节数 == 发送字节数、客户端/服务端/回写三方 SHA-256 一致、流式下 `getBody()` 抛 `IllegalStateException`（`bodyContract=true`）；② 内存判别 —— 8 并发 × 64 MiB + `-Xmx96m`：流式 **8/8 成功**，全量 **1/8**，且 `-XX:+ExitOnOutOfMemoryError` 下全量侧 JVM 直接输出 `Terminating due to java.lang.OutOfMemoryError: Java heap space`；③ 回归 —— 把 5 个改动类以影子 classpath 置于最前重跑 17 组 **136 项 `fail_groups=0`**（`udp-scatter` 的「停机后端口释放」属既有偶发：基线 3 次里同样 1 次失败、opt34 3 次全过），`DrainProbe` 10/10；④ 编码 BOM=0 / U+FFFD=0。**两个真实根因**：`feed()` 顶部的「BODY 直接从 `data` 拷进 `body` 数组」快速路径绕过了流式分支（靠 `-Dstream.debug=true` 的 `[nio] feed r=2` 后无 `[stream] offer` 定位）；背压时残留在 `st.readBuf` 的字节没有新的可读事件驱动（`bodyPumpQueued` + 事件循环 `pumpBodyOnLoop` 重喂，worker 不得直接操作解析器）。**遗留**：`bodyDrainLimit` 排空未实现（体未消费完一律 `Connection: close`），S3/S4 见 §6）
+- ~~`StdioMcpClientTest` 稳定性根治：替身改为首次用例预编译（JDK 编译器）后 `java -cp` 启动，不再每例源码模式重编译；子进程 cwd 不再绑定 JUnit `@TempDir`（消除 Windows 句柄延迟释放导致的清理失败）~~（2026-12-17，证据：单类连续 4 次 `Tests run: 7, Failures: 0, Errors: 0`（11~14s/次）；全量 **686 run / 0F / 0E / 48 skipped** BUILD SUCCESS）
+
+- ~~流式请求体 S2 的**主体实现**（NIO 真流式通道；`streamBody` 默认 false）~~（2026-12-17，证据：① `perf.StreamUploadProbe` 单请求 1 MiB / 64 MiB 流式与全量均 PASS（字节数、三方 SHA-256 一致，流式下 `getBody()` 抛 `IllegalStateException`）；② 内存判别 8 并发 × 64 MiB + `-Xmx96m`：流式 **8/8**、全量 **1/8**，`-XX:+ExitOnOutOfMemoryError` 下全量侧 JVM 输出 `Terminating due to java.lang.OutOfMemoryError: Java heap space`；③ 回归：5 个改动类以影子 classpath 置最前重跑 17 组 **136 项 `fail_groups=0`**（`udp-scatter` 停机后端口释放属既有偶发：基线 3 次里同样 1 次失败、改动侧 3 次全过），`DrainProbe` 10/10；④ 编码 BOM=0 / U+FFFD=0。**两个真实根因已修**：`feed()` 顶部的「BODY 直接从 `data` 拷进 `body` 数组」快速路径绕过流式分支；背压时读缓冲残留无新可读事件驱动（`bodyPumpQueued` + 事件循环 `pumpBodyOnLoop` 重喂）。**契约验收未过**（见 §5）：`perf.StreamContractProbe` 只 1/3 通过 —— c4 keep-alive 过，c5「未读完体」响应头仍写 `keep-alive`（实际会关连接）、c3 中途 RST 时 handler 未收到 `IOException`（`streamError=null`，连接被静默丢弃）。**故 `streamBody` 必须保持默认 false**）
 
 - ~~清理 6 类既有红灯（与 scatter/DNS 改动无关）：备份/恢复测试缺 H2/SQLite 测试驱动、`LockProviderTest` 缓存键少 `strict` 段、`AiTokenServerFilter` 已有无参构造后仍列在 `ARG_ONLY`、`SipStreamCompressorTest` 按名取 zstd 与「未注册回落默认实现」契约不符~~（2026-12-17，证据：common 全量 **681 run / 0 failures / 0 errors / 48 skipped BUILD SUCCESS**；只加 test scope 依赖 `com.h2database:h2`、`org.xerial:sqlite-jdbc`；编码 BOM=0 / U+FFFD=0）
 
@@ -483,6 +485,11 @@
 
 ## 5. 任务：进行中
 
+- **流式请求体 S2 的契约收口（主体已落地、开关必须保持 false）**，2026-12-17。`perf.StreamContractProbe` 只 1/3 通过，两条缺陷已定位到行为、未修：
+  1. **c5 未读完的体仍回 `Connection: keep-alive`**：handler 只读 8 KiB 就返回时，响应头由 `resp.end()` 在 handler 内序列化，`Connection` 用的是**派发时**的 keep-alive 判定；而 `bodyLeft`（`isBodyStreamed() && !isBodyConsumed()`）是在 handler 之后才参与 `st.keepAlive` 计算，于是「头说复用、实际关连接」。**修法**：把 `Connection` 头的决定挪到写出时按 `bodyLeft` 复判（或在 `NioServerResponse` 序列化头时查 `req.isBodyStreamed() && !req.isBodyConsumed()`）。实测输出：`resp=HTTP/1.1 200 OK ... Connection: keep-alive` + 随后 `read()` 返回 EOF。
+  2. **c3 中途 RST 时 handler 收不到 `IOException`**：客户端发 128 KiB（1 MiB 的体）后 `SO_LINGER(0)` 直接 RST，等 10 s `streamError` 仍为 `null`（handler 阻塞在读上），服务端本身仍健康（新连接 200）。说明「背压暂停 → 对端死亡」这个窗口里没有谁去尝试读 socket，`closeConn` 与 `failBodyStream` 都没被触发。**修法方向**：暂停背压时不要彻底摘读兴趣，改成「读缓冲未满就保持 OP_READ、只在缓冲满时暂停」（读缓冲本身有 `maxReadBufferSize` 上限，天然有界），这样 RST/EOF 仍能被 `read()` 发现；否则需要暂停期定时探活。
+  另有一个**容量口径未落实**：设计是「8 段 × 8 KB」，实现里 `offer` 取 `min(readBuf.remaining(), bodyRemaining)`，读缓冲被 `resizeReadBuffer` 放大后单段可达数百 KB，实际常驻上限是 8 × maxReadBufferSize（探针 c5 的 `firstRead=8064` 说明当时读缓冲仅 8 KB，但不保证恒此）。
+
 
 - 通用清理门户 `CleanFlow` / `CleanProvider` / `CleanTrigger`（2026-12-17 开始）：门户与六个触发器实现（manual/query/on-write/scheduled/timewheel/threshold）已落 `com.chua.common.support.task.clean`，common `mvn -o -q compile` EXIT=0；待接入 `spring-support-travel-starter` 并补门户测试。
 
@@ -501,7 +508,7 @@
 
 - **流式请求体 S3~S4**（设计见 `docs/STREAM-BODY-DESIGN.md`；S2 已落地，见 §4）：S3 = AIO/JDK/Netty/Vert.x 适配（当前只有 NIO 实现，其余实现走 `ServerRequest` 默认方法即「全量」，语义不变）；S4 = multipart 流式落盘（`getFiles()` 不再整块缓冲）。另遗留：`bodyDrainLimit` 的「handler 未读完时按上限排空」尚未实现，现口径是**体未消费完一律 `Connection: close`**（安全但牺牲复用）。
 
-- **`StdioMcpClientTest` 环境敏感**：每例起独立子 JVM（`java FakeMcpServer.java`），满载时偶发 fork 崩溃/子进程启动超时与 Windows 临时目录句柄占用；已加固 `@TempDir` 清理（`@AfterEach` 重试删除），但仍建议单类重复跑确认再判红（本轮 3 次单跑：1 红 2 绿；随后全量轮次通过）。
+- **`StdioMcpClientTest` 稳定性（2026-12-17 已根治）**：原实现每个用例都走 `java FakeMcpServer.java` 源码模式（每次重新编译）且把子进程 cwd 绑到 JUnit `@TempDir`，满载时表现为子进程启动超时与 Windows「目录正在使用」导致的清理失败（曾 3 次单跑 1 红 2 绿）。现改为**首次用例用 JDK 编译器把替身编到临时目录**、之后统一 `java -cp <dir> FakeMcpServer` 启动，并让子进程使用 surefire 工作目录（不再绑定 `@TempDir`）；4 次单跑全绿（11~14s/次），全量轮次通过。
 
 - 暂无
 

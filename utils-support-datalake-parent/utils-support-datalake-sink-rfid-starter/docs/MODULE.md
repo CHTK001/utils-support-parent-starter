@@ -41,6 +41,8 @@
 
 ## 4. 任务：已完成
 
+- ~~归入数据湖并更名：network → datalake-parent/`utils-support-datalake-sink-rfid-starter`~~（2026-12-17，证据：`mvn -o compile` EXIT=0、datalake 父 POM validate EXIT=0）
+
 - ~~新增 utils-support-datalake-sink-rfid-starter（门面+双通道+编解码+采集器）与 SPI 索引登记、父 POM 模块登记~~（2026-12-14，证据：`mvn -o -pl utils-support-datalake-sink-rfid-starter compile`、门户测试 `RfidActiveCollectorPortalTest`）
 - ~~P3C 逐文件深度审查修复 MethaneActiveCollector 经典线程池工厂~~（2026-12-14，证据：`Executors.newCachedThreadPool` 改显式 `ThreadPoolExecutor(0, MAX, 60s, SynchronousQueue, datalake-methane-push 守护工厂)`，编码 BOM=0/UTF8=OK/FFFD=0；待模块编译输出回填）
 - ~~依赖瘦身：modbus/datalake 契约 optional→provided~~（2026-12-14，证据：`mvn -o -llr clean compile` EXIT=0；两契约本模块源码直接引用，转 provided 不传递）

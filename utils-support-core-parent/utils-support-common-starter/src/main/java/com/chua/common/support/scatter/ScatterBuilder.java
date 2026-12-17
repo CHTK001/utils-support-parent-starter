@@ -345,8 +345,16 @@ public abstract class ScatterBuilder<B extends ScatterBuilder<B>> {
             provider = ServiceProvider.of(ScatterNodeServerProvider.class).getExtension(protocol);
         }
         if (provider == null) {
+            // 历史行为：非 udp 的未知协议一律落到 tcp 节点服务端（如 protocol=vertx-tcp 只换客户端实现）
+            String fallback = "udp".equalsIgnoreCase(protocol) ? "udp" : "tcp";
+            provider = ServiceProvider.of(ScatterNodeServerProvider.class).getExtension(fallback);
+            if (provider != null && !fallback.equalsIgnoreCase(protocol)) {
+                log.warn("[Scatter] 节点服务端 SPI 未找到: {}，按历史行为回落 {}", name, fallback);
+            }
+        }
+        if (provider == null) {
             throw new IllegalStateException("scatter 节点服务端 SPI 未找到: " + name
-                    + "（按 protocol=" + protocol + " 也未注册；请引入对应传输 starter）");
+                    + "（按 protocol=" + protocol + " 与 tcp/udp 也未注册；请引入对应传输 starter）");
         }
         return provider.create(setting, handler);
     }

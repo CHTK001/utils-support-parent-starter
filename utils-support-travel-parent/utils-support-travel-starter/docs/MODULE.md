@@ -22,6 +22,7 @@
 | 变更捕获门户 | 支持 | `spi/ChangeCapture`、`spi/CaptureConfig` |
 | CDC 捕获实现（CdcEngine → 记录） | 支持 | `utils-support-travel-cdc-starter` 的 `CdcChangeCapture`（SPI `cdc`）；真实源库链路未实测 |
 | Redis 存储实现（自建分片 + 行级过期） | 支持 | `utils-support-travel-redis-starter` 的 `RedisTimeRawEngine`（SPI `redis`）；真实 Redis 链路未实测 |
+| File 存储实现（分片 JSONL + 重启载入 + 清理重写） | 支持 | `FileTimeRawEngine`（SPI `file`）；真实文件系统测试 1/1 |
 | 单测（门户级） | 支持 | `TimeRawEnginePortalTest` 3 run / 0 fail / 0 error / 0 skipped，@Test 3 一致 |
 
 ## 3. SPI 支持矩阵
@@ -31,6 +32,7 @@
 | `com.chua.travel.spi.TimeRawEngine` | `jdbc` | `JdbcTimeRawEngine` | 本模块 | 支持 | `META-INF/extensions/com.chua.travel.spi.TimeRawEngine` |
 | `com.chua.travel.spi.TimeRawEngine` | `memory` | `MemoryTimeRawEngine` | 本模块 | 支持 | 同上 |
 | `com.chua.travel.spi.TimeRawEngine` | `redis` | `RedisTimeRawEngine` | `utils-support-travel-redis-starter` | 支持 | `META-INF/extensions/com.chua.travel.spi.TimeRawEngine`（多 jar 同名索引合并） |
+| `com.chua.travel.spi.TimeRawEngine` | `file` | `FileTimeRawEngine` | 本模块 | 支持 | 同上索引 |
 | `com.chua.datalake.support.spi.sink.DataSink` | `history` | `TravelHistorySink` | 本模块 | 支持 | `META-INF/extensions/com.chua.datalake.support.spi.sink.DataSink` |
 | `com.chua.travel.spi.ChangeCapture` | `cdc` | `CdcChangeCapture` | `utils-support-travel-cdc-starter` | 支持 | `META-INF/extensions/com.chua.travel.spi.ChangeCapture`；真实源库未实测 |
 | `com.chua.common.support.lang.datasource.engine.cdc.CdcEngine`（消费） | `mysql` / `postgresql` / `sqlserver` / `redis` / `file` | Debezium / Redis / File 实现 | 既有模块 | 支持 | `Engine#cdcEngine()` 按方言协议名路由 |
@@ -42,6 +44,7 @@
 - ~~CDC 捕获实现（`ChangeCapture` 的 `cdc`，经 `CdcEngine` 路由）~~（2026-12-17，证据：`utils-support-travel-cdc-starter` `mvn -o -q install -f` EXIT=0）
 - ~~Redis 存储实现（自建分片键 + 行级过期）与共用匹配/编解码（`TimeRawMatcher`/`TimeRawCodec`）~~（2026-12-17，证据：`utils-support-travel-redis-starter` `mvn -o -q install -f` EXIT=0；travel 门户测试 3/3 无回归）
 - ~~JDBC 分片实现的真实库门户测试（H2 内存库：写入/回溯/行版本/策略清理/分片盘点）~~（2026-12-17，证据：`JdbcTimeRawEnginePortalTest` 真实 H2 `Tests run: 3, Failures: 0, Errors: 0`；同轮修复清理条件把 Timestamp 拼进 SQL 导致清理恒 0 的缺陷，改用 `?` 绑定）
+- ~~File 存储实现（分片 JSONL + 重启载入 + 清理重写）~~（2026-12-17，证据：`FileTimeRawEnginePortalTest` 真实文件系统 `Tests run: 1, Failures: 0, Errors: 0`）
 
 ## 5. 任务：进行中
 
@@ -51,13 +54,13 @@
 ## 6. 任务：未完成
 
 - Redis 引擎的真实链路验收（起 Redis 断言追加/回溯/清理），当前只有编译证据。
-- File / 其它存储实现：按各引擎原生分区与 TTL 补，未实现前不声明分片。
 - 真实链路验收：MySQL binlog / PostgreSQL WAL / SQL Server CDC 各一条，断言「源表写入 → travel 记录可回溯」，需要真实源库与本批 spring 装配。
 - `purge` 的 `limit` 在 JDBC 实现里按分片粒度近似（逐分片 DELETE），非精确上限，文档已注明。
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 新代码全部在 `com.chua.travel`：`model`（`TimeRawRecord`/`TimeRawQuery`/`TimeRawWindow`/`TimeRawPage`/`TimeRawStat`）、`spi`（`TimeRawEngine`/`ChangeCapture`/`CaptureConfig`）、`engine`（`MemoryTimeRawEngine`/`JdbcTimeRawEngine`）、`diff`（`RowDiffer`/`FieldChange`）、`sink`（`TravelHistorySink`）、`clean`（`TravelCleanProvider`）。
+- 新代码全部在 `com.chua.travel`：`model`（`TimeRawRecord`/`TimeRawQuery`/`TimeRawWindow`/`TimeRawPage`/`TimeRawStat`/`TimeRawMatcher`/`TimeRawCodec`）、`spi`（`TimeRawEngine`/`ChangeCapture`/`CaptureConfig`/`UrlConfigurableEngine`）、`engine`（`MemoryTimeRawEngine`/`JdbcTimeRawEngine`/`FileTimeRawEngine`）、`diff`（`RowDiffer`/`FieldChange`）、`sink`（`TravelHistorySink`）、`clean`（`TravelCleanProvider`）。
+- File 引擎：`<root>/travel_event_<后缀>.jsonl` 每分片一行记录；首次访问全量扫描载入内存索引，清理后「临时文件 + 原子替换」重写受影响分片；单进程单写者、适合中小体量，多实例并发写用 JDBC/Redis。
 - **三时间语义不可混**：`eventTime` 源端、`ingestTime` 落库（默认回溯轴与分片键）、`saveTime` 业务写入（0 表示未知，不伪造）。
 - JDBC 物理表：逻辑表 `travel_event`，分片 `travel_event_yyyyMMdd`（`ShardKey` 可配），计数表 `travel_seq`；列名避开关键字（`position` 用 `cdc_position`）。分片 DDL 由引擎在建表时写全字段，不复用 `Engine` 的自动推导（事件表结构固定）。
 - 读面先按 `ingest` 窗口经 `Engine#shardedQuery` 收窄分片，再在内存侧过滤其余条件；全表无时间窗的百万级扫描不在保障范围。

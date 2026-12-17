@@ -32,6 +32,8 @@
 
 ## 4. 任务：已完成
 
+- ~~归入数据湖并更名：network → datalake-parent/`utils-support-datalake-sink-bacnet-starter`~~（2026-12-17，证据：`mvn -o compile` EXIT=0、datalake 父 POM validate EXIT=0）
+
 - ~~BACnet/IP 客户端（Who-Is / ReadProperty）与主动采集器~~（2026-12-16，证据：新增 `BacnetSetting` / `BacnetClient` / `BacnetActiveCollector` + 索引；`BacnetActiveCollectorPortalTest` 3/3 真实 UDP（analogInput 1 presentValue=42.5f 并投递 `pipe-bacnet`、`whoIs` 命中设备实例 1、无点位 fail-fast）；`mvn -o -f pom.xml test` BUILD SUCCESS；模块已在 `utils-support-network-parent` 与根 POM `dependencyManagement` 登记）
 
 ## 5. 任务：进行中

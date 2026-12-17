@@ -67,7 +67,7 @@ default boolean isBodyStreamed() { return false; }
 | 期 | 内容 | 验收 |
 |---|---|---|
 | S1 | `ServerRequest` 加 `getBodyStream()/isBodyStreamed()` 默认方法（等价现状） | 编译 + 探针批无变化 |
-| S2 | NIO 流式读（上面 4 的 1~6） | `StreamUploadProbe` |
+| S2 | NIO 流式读（上面 4 的 1~6） | `StreamUploadProbe` 内存目标 **PASS**；`StreamContractProbe` 契约 **1/3**（c4 过，c3/c5 未修，见 §7.1）。`streamBody` 默认 false |
 | S3 | AIO / JDK / Netty / Vert.x 适配（Vert.x 有 `request.body()` 增量 API，Netty 有 `HttpContent`） | 各实现同一探针 |
 | S4 | multipart 流式落盘（`getFiles()` 不再整块缓冲） | 大文件上传内存峰值断言 |
 
@@ -80,6 +80,21 @@ default boolean isBodyStreamed() { return false; }
 3. 中途断链（客户端发一半即 RST）：流上必须抛 `IOException`，不挂死；
 4. 流读完后的 keep-alive：同连接再发一个普通请求必须 200；
 5. 未读完就返回：服务端必须回 `Connection: close` 并关闭，不把下一个请求当体。
+
+### 7.1 S2 实测结果（2026-12-17）
+
+| 项 | 实测 | 说明 |
+|---|---|---|
+| 1 + 2（字节数、摘要） | **PASS** | 1 MiB 与 64 MiB 各跑流式/全量：服务端字节数 == 发送字节数，客户端 / 服务端 / 回写三方 SHA-256 一致；流式下 `getBody()` 抛 `IllegalStateException` |
+| 2（内存不随体积线性增长） | **改为更强的判别并 PASS** | 采样堆峰值会被「8 KiB 分段的分配 churn」污染（流式实测峰值反而高于全量），不可作判据。改用 **小堆 + 并发**：8 并发 × 64 MiB、`-Xmx96m` —— 流式 **8/8 成功**；全量 **1/8**，且 `-XX:+ExitOnOutOfMemoryError` 下 JVM 直接输出 `Terminating due to java.lang.OutOfMemoryError: Java heap space` |
+| 3（中途 RST 抛 `IOException`） | **FAIL（未修）** | `perf.StreamContractProbe` c3：客户端发 128 KiB 后 `SO_LINGER(0)` 强制 RST，等 10 s handler 仍无 `IOException`（`streamError=null`，阻塞在读上）；服务端本身健康（新连接 200）。根因：背压暂停时读兴趣被摘，没人再去读 socket，`closeConn`/`failBodyStream` 都没触发 |
+| 4（流读完后 keep-alive） | **PASS** | c4：流式体读完后同一连接发 `GET /ping` 得 `200 ... pong`，首响应无 `Connection: close` |
+| 5（未读完 → `Connection: close`） | **FAIL（行为对、头错）** | c5：handler 只读 8 KiB 就返回 → 连接确实被关闭（`read()` 返回 EOF），但响应头写的是 `Connection: keep-alive`——头部在 handler 内 `resp.end()` 时序列化，用的是派发时判定，`bodyLeft` 之后才算进 `st.keepAlive` |
+
+### 7.2 S2 落地过程中踩到的两个真实根因
+
+1. **`feed()` 顶部有一条快速路径绕过了流式分支**：「BODY 阶段直接从 `data` 拷进 `body` 数组」在 `switch (parseState)` 之前，导致体被物化且 `feedStreamBody` 从不被调用。定位靠 `-Dstream.debug=true` 打出 `[nio] feed r=2 ... consumed=false` 之后**没有任何 `[stream] offer`**。修法：该快速路径在 `streamed` 时改走 `feedStreamBody(data)`。
+2. **背压后没有人再喂读缓冲残留**：队列满时 `feedStreamBody` 返回 0，未喂字节留在 `st.readBuf`（`buf.compact()` 保留），而此时客户端已把余量全部写进内核、不再产生可读事件 → 解析停在 1 MiB。修法：`BodyChannel.setOnSpaceAvailable` 只做「置 `bodyPumpQueued` + 入 `rearmReadQueues` + `wakeup`」，由**事件循环**线程执行 `pumpBodyOnLoop`（`st.readBuf` flip → `feed` → compact）补喂；仍有残留则保持暂停，喂空则恢复 `OP_READ`。**worker 线程不得直接操作解析器。**
 
 ## 8. 已知风险
 
