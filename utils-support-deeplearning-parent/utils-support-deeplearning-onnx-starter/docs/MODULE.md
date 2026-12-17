@@ -58,7 +58,7 @@
 | SPI 实现组 com.chua.deeplearning.support.speech.SpeechSynthesizer（1 个实现） | 支持 | META-INF/extensions/com.chua.deeplearning.support.speech.SpeechSynthesizer 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.deeplearning.support.timeseries.TimeSeriesForecaster（1 个实现） | 支持 | META-INF/extensions/com.chua.deeplearning.support.timeseries.TimeSeriesForecaster 索引（实现明细见 §3） |
 | cface 三件套（det 2.50M / rec 128 维 / attr 8 头） | 支持 | `face/CfaceFaceDetectorTranslator`、`face/CfaceFaceRecognizerTranslator`（`@OutputDimension(128)`）、`face/CfaceAttributeTranslator`；注册项 `cface-face-detector` / `cface-face-recognizer` / `cface-face-attribute`；真实 ONNX 推理 16/16，报告 `D:\ch\验收报告\01-AI控制台\cface三件套接入\` |
-| SPI 实现组 com.chua.deeplearning.support.face.FaceAttributeAnalyzer（1 个实现） | 支持 | `OnnxFaceAttributeAnalyzer`；`META-INF/extensions/com.chua.deeplearning.support.face.FaceAttributeAnalyzer` 索引（别名 onnx） |
+| 分类器门户多标签分支（`ImageClassifier#classifyAttributes`）的 ONNX 转发 | 支持 | `OnnxImageClassifier#classifyAttributes` → `ImageClassifier.create(model).classifyAttributes(...)`；cface 属性模型以 `ImageClassifier` 能力 + `Map` 输出注册（无独立 SPI 索引） |
 
 ## 3. SPI 支持矩阵
 

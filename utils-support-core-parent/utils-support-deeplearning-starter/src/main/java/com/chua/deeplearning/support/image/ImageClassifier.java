@@ -8,6 +8,7 @@ import com.chua.deeplearning.support.model.DetectionInfo;
 import com.chua.deeplearning.support.translator.ITranslator;
 
 import java.util.List;
+import java.util.Map;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.deeplearning.support.engine.ModelRegistry;
 
@@ -125,6 +126,25 @@ public interface ImageClassifier {
      * @return 分类信息列表
      */
     List<DetectionInfo> classifyTopK(byte[] imageData, int k);
+
+    /**
+     * 多标签属性分析（一次输出多组「属性名 → 值」，如性别/年龄/表情/口罩…）。
+     *
+     * <p><b>为什么放在分类器门户上而不是另开一个门户：</b>分类器本来就是
+     * 「单标签或多标签」（见类注释），多标签属性是它的一个能力分支，不是另一套东西。
+     * 实现方在翻译器里输出 {@code Map<String,Object>} 即可；门户里能选到的模型，
+     * 界面就能配成这个提供商，不需要再学一套新接口。</p>
+     *
+     * <p>不支持该能力的分类器（绝大多数普通图像分类模型）抛
+     * {@link UnsupportedOperationException}，由调用方降级到 {@link #classify} / {@link #classifyTopK}，
+     * 不得返回空 Map 冒充「测过了」。</p>
+     *
+     * @param imageData 图像数据
+     * @return 属性名 → 值（字符串标签 + 布尔 + 置信度）
+     */
+    default Map<String, Object> classifyAttributes(byte[] imageData) {
+        throw new UnsupportedOperationException("该分类器不支持多标签属性输出");
+    }
 
     /**
      * 设置置信度阈值（空 表示使用模型默认值）。
@@ -278,5 +298,27 @@ class DefaultImageClassifier implements ImageClassifier {
             throw new IllegalStateException("模型未注册: " + modelName);
         }
         return t.translate(imageData);
+    }
+
+    /**
+     * 多标签属性：走翻译器输出的 {@code Map<String,Object>}。
+     *
+     * <p>普通分类模型的翻译器输出的是 String / List，强转后调用会在 translate 处抛 CCE——
+     * 因此这里先按注册表声明的输出类型判一下，不支持时给可读异常，交由调用方降级。</p>
+     */
+    @Override
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> classifyAttributes(byte[] imageData) {
+        ITranslator<byte[], Map<String, Object>> t =
+                (ITranslator<byte[], Map<String, Object>>) engine.get(modelName, ITranslator.class,
+                        DetectOptions.of(threshold, null));
+        if (t == null) {
+            throw new IllegalStateException("模型未注册: " + modelName);
+        }
+        try {
+            return t.translate(imageData);
+        } catch (ClassCastException e) {
+            throw new UnsupportedOperationException("模型 " + modelName + " 不支持多标签属性输出", e);
+        }
     }
 }

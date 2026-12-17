@@ -3,6 +3,7 @@ package com.chua.deeplearning.support.onnx;
 import com.chua.deeplearning.support.image.ImageClassifier;
 import com.chua.deeplearning.support.model.DetectionInfo;
 import java.util.List;
+import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 /**
  * @作者 CH
@@ -104,6 +105,21 @@ public class OnnxImageClassifier implements ImageClassifier {
         return ImageClassifier.create(resolveModel()).topK(topK).modelPath(modelPath).device(device)
                 .classifyTopK(imageData,
                                       k);
+    }
+
+    /**
+     * 多标签属性：转给同一门户的默认实现（翻译器输出 {@code Map<String,Object>}）。
+     *
+     * <p>不覆写就会落到接口的默认实现（抛「不支持多标签」）——SPI 门面只转发自己认识的方法，
+     * 能力扩展后必须先在这里转发一次，否则「门户能力」在 SPI 实例上等于不存在。</p>
+     *
+     * @param imageData 图像数据
+     * @return 属性名 → 值
+     */
+    @Override
+    public Map<String, Object> classifyAttributes(byte[] imageData) {
+        return ImageClassifier.create(resolveModel()).topK(topK).modelPath(modelPath).device(device)
+                .classifyAttributes(imageData);
     }
 
 }

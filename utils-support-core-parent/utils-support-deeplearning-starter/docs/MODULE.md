@@ -16,7 +16,7 @@
 | SPI 实现组 com.chua.common.support.ai.agent.Agent（4 个实现） | 支持 | META-INF/extensions/com.chua.common.support.ai.agent.Agent 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.common.support.ai.audio.VirtualClient（4 个实现） | 支持 | META-INF/extensions/com.chua.common.support.ai.audio.VirtualClient 索引（实现明细见 §3） |
 | SPI 实现组 com.chua.deeplearning.support.engine.ModelRegistrar（1 个实现） | 支持 | META-INF/extensions/com.chua.deeplearning.support.engine.ModelRegistrar 索引（实现明细见 §3） |
-| 多标签人脸属性能力 `FaceAttributeAnalyzer`（一次输出 8 头） | 支持 | `face/FaceAttributeAnalyzer.java` + `model/FaceAttributeInfo.java`；ONNX 实现在 onnx-starter（`OnnxFaceAttributeAnalyzer`）；产品路径探针 16/16，报告 `D:\ch\验收报告\01-AI控制台\cface三件套接入\` |
+| 分类器门户的多标签分支（`ImageClassifier#classifyAttributes -> Map`，一次输出 8 头） | 支持 | `image/ImageClassifier.java` 的门户默认方法 + `DefaultImageClassifier` 实现；ONNX 侧由 `OnnxImageClassifier` 转发到同一实现；cface 属性模型按 `ImageClassifier` 注册（输出 `Map`）。产品路径探针 **18/18**，报告 `D:\ch\验收报告\01-AI控制台\cface三件套接入\` |
 
 ## 3. SPI 支持矩阵
 
@@ -69,9 +69,11 @@
 
 ## 4. 任务：已完成
 
+- ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：测试探针 `CliBudgetLogicProbe` 2 处、`AgentBackedChatClientProbe` 1 处（同时把 `getConstructor().newInstance()` 改为 `ReflectUtils.instantiate`）改用 `ReflectUtils.loadClass(...)`，保留 `Class.forName` 的受检异常语义；`mvn -o -q test-compile -Dmaven.test.skip=false` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
+
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~P3C 逐文件深度审查修复 DefaultSpeakerDiarizer 常量命名~~（2026-12-14，证据：DEFAULT_energy_THRESHOLD→DEFAULT_ENERGY_THRESHOLD 本类唯一引用同步；全仓 rg 旧名残留 0；待模块编译输出回填）
-- ~~新增多标签人脸属性契约 FaceAttributeAnalyzer + FaceAttributeInfo（cface 三件套之一）~~（2026-12-16，证据：`mvn -o install` EXIT=0；`FeatureModelMetadata.dimensionOf` 与 8 头结构化输出经产品路径探针验证，报告 `D:\ch\验收报告\01-AI控制台\cface三件套接入\`）
+- ~~新增多标签人脸属性契约 FaceAttributeAnalyzer + FaceAttributeInfo（cface 三件套之一）~~（2026-12-16 落码；**2026-12-17 按用户口径回退**：分类器门户本身已声明「单标签或多标签」，多标签是它的能力分支，不该另立门户——已删除该契约与实现，改为 `ImageClassifier#classifyAttributes` 门户默认方法 + `DefaultImageClassifier` 实现，cface 属性模型按 `ImageClassifier` 注册；探针 18/18，报告 `D:\ch\验收报告\01-AI控制台\cface三件套接入\`）
 
 ## 5. 任务：进行中
 

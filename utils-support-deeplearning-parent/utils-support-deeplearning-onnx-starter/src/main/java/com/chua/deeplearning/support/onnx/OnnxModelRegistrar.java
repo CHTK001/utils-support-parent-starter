@@ -12,10 +12,8 @@ import ai.djl.modality.cv.Image;
 import ai.djl.modality.cv.output.DetectedObjects;
 import ai.djl.ndarray.NDList;
 import com.chua.deeplearning.support.audio.AudioFingerprinter;
-import com.chua.deeplearning.support.face.FaceAttributeAnalyzer;
 import com.chua.deeplearning.support.face.FaceDetector;
 import com.chua.deeplearning.support.feature.FeatureExtractor;
-import com.chua.deeplearning.support.model.FaceAttributeInfo;
 import com.chua.deeplearning.support.image.ActionDetector;
 import com.chua.deeplearning.support.image.ImageClassifier;
 import com.chua.deeplearning.support.image.ImageDetector;
@@ -417,9 +415,11 @@ public class OnnxModelRegistrar implements ModelRegistrar {
             List.of("https://raw.githubusercontent.com/beixiaocai/cface/main/models/rec.onnx"),
             false, null);
         // 人脸属性(cface attr)：单次推理 8 个头（性别/年龄/表情/口罩/眼镜/帽子/胡子/肤色）；
-        // 0.54M 参数，112 输入，图内已含 /255（推理端直接喂 0~255）
+        // 0.54M 参数，112 输入，图内已含 /255（推理端直接喂 0~255）。
+        // 走**分类器门户的多标签分支**（ImageClassifier#classifyAttributes -> Map），
+        // 不另立门户：界面里配置的仍是同一个分类器提供商。
         reg("cface-face-attribute", "com.chua.deeplearning.support.onnx.face.CfaceAttributeTranslator", Image.class,
-            FaceAttributeInfo.class, FaceAttributeAnalyzer.class, "face/attribute/cface/attr.onnx",
+            Map.class, ImageClassifier.class, "face/attribute/cface/attr.onnx",
             "https://gitee.com/beixiaocai/cface/raw/main/models/attr.onnx",
             List.of("https://cdn.jsdelivr.net/gh/beixiaocai/cface@main/models/attr.onnx",
                     "https://raw.githubusercontent.com/beixiaocai/cface/main/models/attr.onnx"),
