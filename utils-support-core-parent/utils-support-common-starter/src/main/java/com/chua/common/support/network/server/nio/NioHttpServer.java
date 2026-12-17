@@ -962,11 +962,18 @@ public class NioHttpServer extends AbstractServer {
                 break; // 防御:本轮无进展则交还事件循环等待新数据
             }
         }
+        // 流式请求体：通道满导致读缓冲里还有没喂进去的字节时，先记下来，稍后暂停读。
+        // 否则对端已把数据发完、不会再有可读事件，这些字节会永久滞留（实测 1 MiB 挂住）。
+        boolean streamLeftover = r == 0 && st.request.isBodyStreamed()
+                && !st.request.isBodyConsumed() && buf.hasRemaining();
         buf.compact(); // 保留未消费数据
         // 读缓冲自适应:此时请求头/体状态已明确,按建议值扩容或缩回默认尺寸
         // (连续大请求间不缩,避免每请求「缩了又扩」的重配/GC 开销)
         buf = resizeReadBuffer(st, buf);
         st.readBuf = buf;
+        if (streamLeftover) {
+            pauseReadForBody(key, st);
+        }
         if (r == 1) {
             if (st.inWorker) {
                 // 流式请求体：worker 已在 r==2 时派发过，体刚收完不能再派发一次
