@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -21,6 +22,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.Collectors;
 
+import javax.tools.JavaCompiler;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.ToolProvider;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -29,19 +34,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@link StdioMcpClient} 的门户测试：只经公共入口（{@code init/listTools/callTool/isInitialized/close}）
- * 观测行为；替身是独立进程 {@code FakeMcpServer.java}（src/test/resources/mcp，
- * 经单文件源码启动器以真实 stdio JSON-RPC 协议应答），不 mock 本客户端逻辑。
+ * 观测行为；替身是独立进程 {@code FakeMcpServer}（src/test/resources/mcp 的源码在首次用例前
+ * 用 JDK 编译器编到临时目录，之后以 {@code java -cp <dir> FakeMcpServer} 启动，避免每个用例
+ * 重复走源码模式编译而拖慢/超时），经真实 stdio JSON-RPC 协议应答，不 mock 本客户端逻辑。</p>
  *
- * <p>{@code java} 不在 PATH 时整类跳过（计 skipped），不把环境缺失伪装成通过。</p>
+ * <p>{@code java}/{@code javac} 不可用时整类按用例跳过（计 skipped），不把环境缺失伪装成通过。</p>
  *
  * @author CH
  */
 class StdioMcpClientTest {
 
     /**
-     * 假服务端脚本路径（从测试类路径旁解析，缺失时整类跳过）。
+     * 编译后的假服务端目录（整个类共享，首次用例编译一次）。
      */
-    private Path fakeServer;
+    private static Path serverClasses;
+
+    /**
+     * 编译失败原因（非空时所有用例跳过）。
+     */
+    private static String compileFailure;
 
     /**
      * 当前客户端（每例一个，结束后关闭）。
@@ -55,19 +66,69 @@ class StdioMcpClientTest {
     private Path tempDir;
 
     /**
-     * 定位假服务端并确认 {@code java} 可用。
+     * 定位并编译假服务端（只编译一次），确认 {@code java}/{@code javac} 可用。
      *
-     * @throws IOException              脚本定位失败
-     * @throws java.net.URISyntaxException 资源 URI 解析失败
+     * @throws IOException 脚本定位或编译目录创建失败
      */
     @BeforeEach
-    void locateFakeServer() throws IOException, java.net.URISyntaxException {
+    void locateFakeServer() throws IOException {
         URL resource = getClass().getClassLoader().getResource("mcp/FakeMcpServer.java");
         Assumptions.assumeTrue(resource != null, "FakeMcpServer.java 不在测试类路径上");
-        fakeServer = Path.of(resource.toURI());
-        Assumptions.assumeTrue(Files.isRegularFile(fakeServer), "FakeMcpServer.java 不存在: " + fakeServer);
+        if (serverClasses == null && compileFailure == null) {
+            compileServer(Path.of(java.net.URI.create(resource.toString())));
+        }
+        Assumptions.assumeTrue(compileFailure == null, compileFailure);
         String javaExe = javaExecutable();
         Assumptions.assumeTrue(javaExe != null, "PATH 上无 java，跳过 stdio 客户端探针");
+    }
+
+    /**
+     * 用 JDK 编译器把假服务端源码编到临时目录（幂等，只做一次）。
+     *
+     * @param source 假服务端源码
+     */
+    private static synchronized void compileServer(Path source) {
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        if (compiler == null) {
+            compileFailure = "当前 JRE 无 javac，跳过 stdio 客户端探针";
+            return;
+        }
+        Path out = null;
+        try {
+            out = Files.createTempDirectory("fake-mcp-server-");
+            try (StandardJavaFileManager files = compiler.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
+                boolean ok = compiler.getTask(null, files, null, List.of("-d", out.toString()), null,
+                        files.getJavaFileObjects(source.toFile())).call();
+                if (!ok) {
+                    compileFailure = "FakeMcpServer 编译失败，跳过 stdio 客户端探针";
+                    return;
+                }
+            }
+            serverClasses = out;
+        } catch (IOException failure) {
+            compileFailure = "FakeMcpServer 编译目录创建失败: " + failure.getMessage();
+        }
+    }
+
+    /**
+     * 删除编译产物目录（尽力而为）。
+     */
+    @org.junit.jupiter.api.AfterAll
+    static void deleteServerClasses() {
+        if (serverClasses != null) {
+            try (java.util.stream.Stream<Path> walk = Files.walk(serverClasses)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException ignored) {
+                        // 进程仍持有句柄时留给系统临时目录清理
+                    }
+                });
+            } catch (IOException ignored) {
+                // 同上
+            }
+            serverClasses = null;
+        }
     }
 
     /**
@@ -271,12 +332,12 @@ class StdioMcpClientTest {
     }
 
     /**
-     * 假服务端启动命令：{@code java <FakeMcpServer.java>}。
+     * 假服务端启动命令：{@code java -cp <编译目录> FakeMcpServer}。
      *
      * @return 命令列表
      */
     private List<String> fakeCommand() {
-        return List.of(javaExecutable(), fakeServer.toString());
+        return List.of(javaExecutable(), "-cp", serverClasses.toString(), "FakeMcpServer");
     }
 
     /**

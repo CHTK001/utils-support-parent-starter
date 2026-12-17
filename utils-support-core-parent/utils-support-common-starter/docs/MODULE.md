@@ -407,9 +407,11 @@
 
 ## 4. 任务：已完成
 
+- ~~流式请求体 S2（NIO 真流式；`streamBody` 默认 false，按需开启）~~（2026-12-17，证据：① 正确性 —— `perf.StreamUploadProbe` 单请求 1 MiB / 64 MiB 在流式与全量两种模式下均 PASS：服务端字节数 == 发送字节数、客户端/服务端/回写三方 SHA-256 一致、流式下 `getBody()` 抛 `IllegalStateException`（`bodyContract=true`）；② 内存判别 —— 8 并发 × 64 MiB + `-Xmx96m`：流式 **8/8 成功**，全量 **1/8**，且 `-XX:+ExitOnOutOfMemoryError` 下全量侧 JVM 直接输出 `Terminating due to java.lang.OutOfMemoryError: Java heap space`；③ 回归 —— 把 5 个改动类以影子 classpath 置于最前重跑 17 组 **136 项 `fail_groups=0`**（`udp-scatter` 的「停机后端口释放」属既有偶发：基线 3 次里同样 1 次失败、opt34 3 次全过），`DrainProbe` 10/10；④ 编码 BOM=0 / U+FFFD=0。**两个真实根因**：`feed()` 顶部的「BODY 直接从 `data` 拷进 `body` 数组」快速路径绕过了流式分支（靠 `-Dstream.debug=true` 的 `[nio] feed r=2` 后无 `[stream] offer` 定位）；背压时残留在 `st.readBuf` 的字节没有新的可读事件驱动（`bodyPumpQueued` + 事件循环 `pumpBodyOnLoop` 重喂，worker 不得直接操作解析器）。**遗留**：`bodyDrainLimit` 排空未实现（体未消费完一律 `Connection: close`），S3/S4 见 §6）
+
 - ~~清理 6 类既有红灯（与 scatter/DNS 改动无关）：备份/恢复测试缺 H2/SQLite 测试驱动、`LockProviderTest` 缓存键少 `strict` 段、`AiTokenServerFilter` 已有无参构造后仍列在 `ARG_ONLY`、`SipStreamCompressorTest` 按名取 zstd 与「未注册回落默认实现」契约不符~~（2026-12-17，证据：common 全量 **681 run / 0 failures / 0 errors / 48 skipped BUILD SUCCESS**；只加 test scope 依赖 `com.h2database:h2`、`org.xerial:sqlite-jdbc`；编码 BOM=0 / U+FFFD=0）
 
-- ~~ZIP 解压去第三方依赖：`ZipExtractor` 改为纯 JDK（`java.util.zip`）实现，带密码能力拆成独立模块 `utils-support-zip4j-starter`（SPI 名 `zip4j`、order 100）~~（2026-12-17，证据：本模块 `ExtractorTest` 15/15（含 5001 拒绝与正好 5000 允许、空包、显式目录条目、坏包、Unicode 条目/中文目标目录、目标被文件占用、8 线程并发解压收敛、已解压跳过）、zip4j 模块 `Zip4jExtractorTest` 10/10、两种 classpath 的链路探针 14/14 + 12/12；common 不再声明 `net.lingala.zip4j:zip4j`，解析后的运行期 classpath 无 zip4j）
+- ~~ZIP 解压去第三方依赖：`ZipExtractor` 改为纯 JDK（`java.util.zip`）实现，带密码能力拆成独立模块 `utils-support-zip4j-starter`（SPI 名 `zip4j`、order 100）~~（2026-12-17，证据：本模块 `ExtractorTest` 20/20（含 5001 拒绝与正好 5000 允许、空包、显式目录条目、坏包、工厂失败清理半解压目录、Unicode 条目/中文目标目录、目标被文件占用、8 线程并发解压收敛、已解压跳过、tar/tgz/tar.gz 三层链路、绝对路径与反斜杠 `..\\` 越界拒绝、无害 `../` 规整放行）、zip4j 模块 `Zip4jExtractorTest` 11/11、两种 classpath 的链路探针 14/14 + 12/12；common 不再声明 `net.lingala.zip4j:zip4j`，解析后的运行期 classpath 无 zip4j）
 
 - ~~流式请求体 S1：`ServerRequest` 加 `getBodyStream()`/`isBodyStreamed()` 兼容层~~（2026-12-17，证据：两个默认方法（默认实现等价现状：`getInputStream()` + false），零行为变化，编译 EXIT=0；设计与分期见 `docs/STREAM-BODY-DESIGN.md`；探针批 17 组全过）
 
@@ -481,8 +483,6 @@
 
 ## 5. 任务：进行中
 
-- **流式请求体 S2（NIO 真流式）——接线已写但实测卡住，开关必须保持关闭**，2026-12-17。已落地：`ServerSetting`（`streamBody`/`streamBodyThreshold`/`bodyDrainLimit`）、`BodyChannel`（有界段队列 + 背压 + `fail` 唤醒 + 一次性流）、`ServerRequest#getBodyStream()/isBodyStreamed()`、`NioServerRequest` 的流式解析（头解析完成即返回 `2`、`feedStreamBody` 只 `offer` 不物化、`getBody()` 抛错）、`NioHttpServer` 的 `r==2` 派发 + `inWorker` 期间继续读 + `pauseReadForBody/resumeReadForBody`（与 `inWorker/readCleared` 同锁）+ `closeConn` 里 `failBodyStream`。**阻塞症状（可复现）**：`perf.StreamUploadProbe` 在 32 KiB（低于阈值、走全量）**PASS**，在 100 KiB/1 MiB（走流式）**客户端读超时**，服务端没有任何响应——即「派发后体没有继续送到 handler」或「handler 读完但响应没写回」二者之一，尚未定位。**在修好之前 `streamBody` 必须保持 false（默认值）**，默认路径已用探针批 17 组回归确认无影响。**2026-12-17 续查（定位到具体机制）**：① 修掉第一处——`feed()` 顶部有一条「BODY 阶段直接从 data 拷贝进 `body` 数组」的快速路径，绕过了我改的 switch 分支，导致体被物化且 `feedStreamBody` 从未被调用；已让该快速路径在 `streamed` 时走 `feedStreamBody(data)`。修后 **100 KiB 流式 PASS**（`serverBytes=102400 digestMatch=true bodyThrew=true`，全量/流式对拼一致）。② 仍卡在 **≥1 MiB**：真实原因是**背压暂停时残留在读缓冲（`st.readBuf`）里的字节没有再被喂**——`feedStreamBody` 因队列满返回 0，`buf.compact()` 把未喂的字节留在缓冲里，但此时读兴趣已不需要（对端已把数据全送进内核），**没有新的可读事件来驱动第二次 feed**，通道消费完也不会有人把它推进去。修法方向（未做）：给 `BodyChannel.onSpaceAvailable` 挂一个「把 `st.readBuf` 残留再喂一遍（`feedBuffered()`）→ 仍有残留则保持暂停、喂空则恢复读兴趣」的回调，且该回调只能**投递到事件循环**执行（不能让 worker 线程直接操作解析器）。调试开关 `-Dstream.debug=true`（`[stream] offer/backpressure`、`[nio] feed r=...`）保留在代码里，仅排查用。下一步：给 `handleRead`/`BodyChannel` 加一次性诊断（bodyRemaining 递减轨迹、offer/unpark 计数、worker 是否进入 handler），先在单连接 100 KiB 上打通，再回到 64 MiB 的堆增量验收。
-
 
 - 通用清理门户 `CleanFlow` / `CleanProvider` / `CleanTrigger`（2026-12-17 开始）：门户与六个触发器实现（manual/query/on-write/scheduled/timewheel/threshold）已落 `com.chua.common.support.task.clean`，common `mvn -o -q compile` EXIT=0；待接入 `spring-support-travel-starter` 并补门户测试。
 
@@ -499,7 +499,7 @@
 
 ## 6. 任务：未完成
 
-- **流式请求体 S2~S4**（设计见 `docs/STREAM-BODY-DESIGN.md`）：S2 = NIO 真流式（`ConnectionState` 体通道 8×8KB 有界队列、队列满摘 `OP_READ`、worker park 等待、断链注入 `IOException`、开关 `streamBody` + 阈值 1 MiB）；S3 = AIO/JDK/Netty/Vert.x 适配；S4 = multipart 流式落盘（`getFiles()` 不再整块缓冲）。前置：`perf.StreamUploadProbe` 五条验收（64 MiB RSS 涨幅 < 8 MiB、中途 RST、流读完 keep-alive、未读完必须 close）。
+- **流式请求体 S3~S4**（设计见 `docs/STREAM-BODY-DESIGN.md`；S2 已落地，见 §4）：S3 = AIO/JDK/Netty/Vert.x 适配（当前只有 NIO 实现，其余实现走 `ServerRequest` 默认方法即「全量」，语义不变）；S4 = multipart 流式落盘（`getFiles()` 不再整块缓冲）。另遗留：`bodyDrainLimit` 的「handler 未读完时按上限排空」尚未实现，现口径是**体未消费完一律 `Connection: close`**（安全但牺牲复用）。
 
 - **`StdioMcpClientTest` 环境敏感**：每例起独立子 JVM（`java FakeMcpServer.java`），满载时偶发 fork 崩溃/子进程启动超时与 Windows 临时目录句柄占用；已加固 `@TempDir` 清理（`@AfterEach` 重试删除），但仍建议单类重复跑确认再判红（本轮 3 次单跑：1 红 2 绿；随后全量轮次通过）。
 
@@ -508,6 +508,7 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - **ZIP 解压口径（2026-12-17 定版）**：`Extractor` SPI 的 `zip` 归本模块，用纯 JDK `java.util.zip`（普通 ZIP，**无密码支持**）；加密 ZIP 由独立模块 `utils-support-zip4j-starter` 的 `zip4j` 实现提供（`@Spi(value="zip4j", order=100)`）。`ExtractorFactory#getExtractor` 按 order 降序遍历 `ServiceProvider#collect()` 取首个 `supports(fileName)`，因此引入 zip4j 模块后 `.zip` 自动优先走它、未引入则回落本模块实现，调用方零改动。**不要为了加密 ZIP 往本模块加 zip4j 依赖**——本模块被 200+ 模块传递依赖，加回去等于所有宿主都背上压缩库（2026-12-17 已按此拆分）。
+- **`tar.gz` 与 `tgz` 走的是两个实现（2026-12-17 实测锁定）**：`.tgz` 只被 `TarGzExtractor` 认领 → 一次解到条目；`.tar.gz` 同时命中 `TarGzExtractor`（`.tar.gz`）与 `GZipExtractor`（`.gz`），两者 order 相同、实际由 `GZipExtractor` 先命中 → `getBaseName` 只剥一层 `.gz`，产物是单个 `data.tar`，调用方要自己再按 `.tar` 解一层。`ExtractorTest#tarAndTarGzExtractByContent` 把这条现状锁死；要改成一次解包，给 `TarGzExtractor` 提 order 即可（会让 `.tar.gz` 的产物语义变掉，属行为变更）。
 
 - **容量口径（2026-12-16 定版，必读）**：容量结论一律取 **Linux** 口径——`192.168.200.200` Docker（Engine 29.1.3）+ `eclipse-temurin:25-jdk`，容器内 3 核服务端 + 1 核客户端，64 连接 × depth=4 × 1 KiB，2 s 预热 + 8 s 计量。同窗口实测（HTTP）：`aio` 231,985 / `nio` 225,030 / `netty` 140,199 / `vertx` 85,265 / `jdk` 7,662；TCP：`tcp-nio` 594,163 / `vertx-tcp` 243,398；`ws-jdk` ≈104.7K（16 连接 depth=4 512B）、`udp` ≈66.2K（8 worker）。**WS 两实现随核数交叉**：3 核容器同窗口 `ws-vertx` 174,235 vs `ws-jdk` 106,282（vertx 高 64%、CPU 少 32%），8 核节点历史 `ws-jdk` 180.3K vs `ws-vertx` 73.7K——≤4 核用 vertx、≥8 核用 jdk，报容量必须带核数。**Windows 数字只作链路证据**（同配置 6 轮跨度 118K~200K，且 `aio` 因 IOCP 只有 NIO 的约 1/5；Linux 上 AIO 与 NIO 同档）。复现脚本 `temp/docker-nio/{pack,matrix,matrix-ws}.ps1`；两个坑：`archive?path=` 是**解包目标目录**（tar 内含 `bench/` 时传 `/`，否则落到 `/bench/bench/`）、`DELETE` 返回 204 后容器名释放是**异步**的（要轮询 `/containers/{name}/json` 到 404 再创建）。
 

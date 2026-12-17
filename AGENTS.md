@@ -414,6 +414,7 @@
 
 - `Extractor` SPI 的 `zip` 在 `utils-support-common-starter`，**纯 JDK `java.util.zip`**（普通 ZIP，不支持密码）；加密 ZIP（ZipCrypto / WinZip AES）由独立模块 `utils-support-zip4j-starter` 的 `Zip4jExtractor` 提供，SPI 名 `zip4j`、`@Spi(order = 100)`。
 - 两者都认领 `.zip`，靠 order 决定优先级：`ExtractorFactory#getExtractor` 遍历 `ServiceProvider#collect()`（order 降序）取首个 `supports()`，**引入 zip4j 模块即优先命中它，未引入回落 JDK 实现**，调用方零改动；别名必须保持 `zip` / `zip4j` 两个（同名就回到 R4 的 S0）。
+- **`tar.gz` 与 `tgz` 不是同一个实现（2026-12-17 实测锁定）**：`.tgz` 只被 `TarGzExtractor` 认领，一次解到条目；`.tar.gz` 同时被 `TarGzExtractor`（`.tar.gz`）和 `GZipExtractor`（`.gz`）认领，order 相同、实际 `GZipExtractor` 先命中 → 产物是单个 `data.tar`，要再按 `.tar` 解一层。`ExtractorTest#tarAndTarGzExtractByContent` 锁住这条现状；想让 `.tar.gz` 一次解包就给 `TarGzExtractor` 提 order（属行为变更，需评估调用方）。
 - **不要把 zip4j 加回 common**：common 被 200+ 模块传递依赖（2026-12-17 前它把 zip4j 当唯一 zip 实现，等于所有宿主都背压缩库）。
 - ZIP 打包/加密写入仍归 `utils-support-filesystem-starter` 的 `Zip4jFileSystem`（`FileSystem` SPI 名 `zip4j`），与 `Extractor` 侧互不相干。
 

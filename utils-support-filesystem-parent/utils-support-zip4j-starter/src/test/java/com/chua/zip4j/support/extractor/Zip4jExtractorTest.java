@@ -166,7 +166,6 @@ class Zip4jExtractorTest {
         byte[] got = Files.readAllBytes(out.toPath().resolve("big.bin"));
         assertTrue(java.util.Arrays.equals(payload, got), "分卷解压内容必须逐字节一致（长度 " + got.length + "）");
     }
-}
 
     @Test
     void aesEncryptedZipExtractsWithPassword(@TempDir Path dir) throws Exception {

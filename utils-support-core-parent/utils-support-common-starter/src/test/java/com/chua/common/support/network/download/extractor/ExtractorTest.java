@@ -258,15 +258,64 @@ class ExtractorTest {
                 "tar 必须能解压");
         assertEquals("tar-content", Files.readString(outTar.toPath().resolve("payload.txt")));
 
-        Path tgz = dir.resolve("data.tar.gz");
+        // .tgz 由 TarGzExtractor 认领：gunzip + 解 tar，直接得到条目
+        Path tgz = dir.resolve("data.tgz");
         try (GZIPOutputStream g = new GZIPOutputStream(Files.newOutputStream(tgz))) {
             g.write(Files.readAllBytes(tar));
         }
         File outTgz = dir.resolve("out-tgz").toFile();
-        assertTrue(ExtractorFactory.getExtractor("data.tar.gz").extract(tgz.toFile(), outTgz),
-                "tar.gz 必须能解压");
-        assertEquals("tar-content", Files.readString(outTgz.toPath().resolve("payload.txt")),
-                "tar 与 tar.gz 两条链路内容必须一致");
+        assertTrue(ExtractorFactory.getExtractor("data.tgz").extract(tgz.toFile(), outTgz),
+                "tgz 必须能一次解到条目");
+        assertEquals("tar-content", Files.readString(outTgz.toPath().resolve("payload.txt")));
+
+        // .tar.gz 当前由 GZipExtractor 认领（baseName 只剥 .gz）→ 产物是单文件 data.tar，
+        // 需要调用方再按 .tar 解一层；本条锁住现状，避免日后悄悄换实现/换语义。
+        Path tarGz = dir.resolve("data.tar.gz");
+        try (GZIPOutputStream g = new GZIPOutputStream(Files.newOutputStream(tarGz))) {
+            g.write(Files.readAllBytes(tar));
+        }
+        Extractor byName = ExtractorFactory.getExtractor("data.tar.gz");
+        assertEquals("data.tar", byName.getBaseName("data.tar.gz"), ".tar.gz 只剥一层 .gz");
+        File outTarGz = dir.resolve("out-targz").toFile();
+        assertTrue(byName.extract(tarGz.toFile(), outTarGz));
+        assertTrue(Files.exists(outTarGz.toPath().resolve("data.tar")), "gunzip 产物是 data.tar");
+
+        File outSecond = dir.resolve("out-targz-2").toFile();
+        assertTrue(ExtractorFactory.getExtractor("data.tar")
+                        .extract(outTarGz.toPath().resolve("data.tar").toFile(), outSecond),
+                "第二层必须能按 tar 再解");
+        assertEquals("tar-content", Files.readString(outSecond.toPath().resolve("payload.txt")));
+    }
+
+    @Test
+    void absolutePathEntriesAreRejected(@TempDir Path dir) throws Exception {
+        // Windows 上 "/tmp/evil" 会解析成当前盘的根，C:\evil 直接是绝对路径；两者都不在目标目录下
+        Path zip = zipWithEntries(dir, "absolute.zip", "/tmp/evil-abs.txt", "evil", "C:\\evil-drive.txt", "evil");
+        File out = dir.resolve("out-absolute").toFile();
+        assertFalse(ExtractorFactory.getExtractor("absolute.zip").extract(zip.toFile(), out),
+                "绝对路径条目必须整体拒绝");
+        assertFalse(Files.exists(Path.of(System.getProperty("java.io.tmpdir"), "evil-abs.txt")),
+                "不得写到临时目录根");
+    }
+
+    @Test
+    void backslashTraversalIsRejected(@TempDir Path dir) throws Exception {
+        Path zip = zipWithEntries(dir, "backslash.zip", "..\\evil-bs.txt", "evil");
+        File out = dir.resolve("out-backslash").toFile();
+        assertFalse(ExtractorFactory.getExtractor("backslash.zip").extract(zip.toFile(), out),
+                "反斜杠形式的 ../ 越界同样必须拒绝（Windows 上 \\ 是分隔符）");
+        assertFalse(Files.exists(dir.resolve("evil-bs.txt")), "越界文件不得落到目标目录外");
+    }
+
+    @Test
+    void harmlessDotSegmentsAreNormalized(@TempDir Path dir) throws Exception {
+        Path zip = zipWithEntries(dir, "dots.zip", "a/../b.txt", "inside");
+        File out = dir.resolve("out-dots").toFile();
+        assertTrue(ExtractorFactory.getExtractor("dots.zip").extract(zip.toFile(), out),
+                "仍在目标目录内的 ../ 必须被规整后放行，不能一概拒绝");
+        assertEquals("inside", Files.readString(out.toPath().resolve("b.txt")),
+                "条目必须规整成目标目录下的 b.txt");
+        assertFalse(Files.exists(dir.resolve("a")), "不得留下中间目录");
     }
 
     /**

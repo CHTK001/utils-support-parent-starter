@@ -11,6 +11,7 @@ import com.chua.travel.model.TimeRawQuery;
 import com.chua.travel.model.TimeRawRecord;
 import com.chua.travel.model.TimeRawStat;
 import com.chua.travel.spi.TimeRawEngine;
+import com.chua.travel.spi.UrlConfigurableEngine;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
 
@@ -42,7 +43,7 @@ import java.util.Set;
  * @since 4.0.0.53
  */
 @Spi(value = "redis", order = 20)
-public class RedisTimeRawEngine implements TimeRawEngine {
+public class RedisTimeRawEngine implements TimeRawEngine, UrlConfigurableEngine {
 
     /**
      * 逻辑前缀（仅用于生成分片名与管理键）。
