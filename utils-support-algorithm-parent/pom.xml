@@ -12,12 +12,13 @@
     <artifactId>utils-support-algorithm-parent</artifactId>
     <packaging>pom</packaging>
     <name>Utils Support Algorithm Parent</name>
-    <description>算法能力父模块：加解密与密钥管理、国密算法、动态口令(OTP)、验证码图形算法、汉字转拼音</description>
+    <description>算法能力父模块：加解密与密钥管理、国密算法、动态口令(OTP)、验证码图形算法与第三方验证码校验、汉字转拼音</description>
     <modules>
         <module>utils-support-crypto-starter</module>
         <module>utils-support-jdk15on-starter</module>
         <module>utils-support-otp-starter</module>
         <module>utils-support-captcha-starter</module>
+        <module>utils-support-captcha-verify-starter</module>
         <module>utils-support-tinypinyin-starter</module>
     </modules>
 </project>

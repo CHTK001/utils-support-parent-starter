@@ -1,8 +1,8 @@
-模块：utils-support-hprof-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-filesystem-parent/utils-support-hprof-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-hprof-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-runtime-parent/utils-support-hprof-starter｜构建：pom.xml｜最后更新：2026-12-14
 
 ## 1. 模块说明
 
-- 一句话定位：HPROF memory dump module: hprof to json / markdown conversion and MCP provider（utils-support-hprof-starter，utils-support-parent-starter/utils-support-filesystem-parent/utils-support-hprof-starter）
+- 一句话定位：HPROF memory dump module: hprof to json / markdown conversion and MCP provider（utils-support-hprof-starter，utils-support-parent-starter/utils-support-runtime-parent/utils-support-hprof-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
 - 装配入口：SPI 索引 META-INF/extensions 提供 1 个接口、3 条实现登记
@@ -22,7 +22,7 @@
 | com.chua.common.support.file.converter.FileConvertSystem | hprof2html | com.chua.hprof.support.converter.HprofToHtmlFileConvertSystem | utils-support-hprof-starter | 支持 | META-INF/extensions/com.chua.common.support.file.converter.FileConvertSystem 索引登记；本模块源码含实现类 |
 | com.chua.common.support.file.converter.FileConvertSystem | hprof2json | com.chua.hprof.support.converter.HprofToJsonFileConvertSystem | utils-support-hprof-starter | 支持 | META-INF/extensions/com.chua.common.support.file.converter.FileConvertSystem 索引登记；本模块源码含实现类 |
 | com.chua.common.support.file.converter.FileConvertSystem | hprof2markdown | com.chua.hprof.support.converter.HprofToMarkdownFileConvertSystem | utils-support-hprof-starter | 支持 | META-INF/extensions/com.chua.common.support.file.converter.FileConvertSystem 索引登记；本模块源码含实现类 |
-| com.chua.common.support.ai.mcp.McpProvider | - | -（消费） | utils-support-hprof-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-filesystem-parent/utils-support-hprof-starter/src/main/java/com/chua/hprof/support/mcp/HprofMcpProvider.java |
+| com.chua.common.support.ai.mcp.McpProvider | - | -（消费） | utils-support-hprof-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-runtime-parent/utils-support-hprof-starter/src/main/java/com/chua/hprof/support/mcp/HprofMcpProvider.java |
 
 ## 4. 任务：已完成
 

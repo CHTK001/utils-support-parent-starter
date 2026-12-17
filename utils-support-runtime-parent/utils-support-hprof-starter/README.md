@@ -2,7 +2,7 @@
 
 > 把 JVM 的 **HPROF 堆转储（`.hprof`）** 解析为结构化 Java 数据，并产出供人与 AI 阅读的 **JSON / Markdown / HTML 报告**，同时把整条分析链路注册为 **MCP 工具**与**文件转换 SPI** 的文件系统模块。
 >
-> 版本：`4.0.0.51`（随父 POM `utils-support-filesystem-parent`）｜JDK：`25`｜包名：`com.chua.hprof.support`（代码自 `4.0.0.42` 引入）
+> 版本：`4.0.0.51`（随父 POM `utils-support-runtime-parent`）｜JDK：`25`｜包名：`com.chua.hprof.support`（代码自 `4.0.0.42` 引入）
 
 ---
 
@@ -40,7 +40,7 @@
 </dependency>
 ```
 
-模块位于仓库路径 `utils-support-filesystem-parent/utils-support-hprof-starter`，父模块为 `utils-support-filesystem-parent`。
+模块位于仓库路径 `utils-support-runtime-parent/utils-support-hprof-starter`，父模块为 `utils-support-runtime-parent`。
 
 ### 1.2 它是什么 / 不是什么
 
@@ -332,7 +332,7 @@ String html = HprofSupport.toHtml(dump, HprofAiSummarizer.of(client));
 
 ```bash
 # 在 utils-support-parent-starter 仓库根目录
-mvn -pl utils-support-filesystem-parent/utils-support-hprof-starter -am clean package
+mvn -pl utils-support-runtime-parent/utils-support-hprof-starter -am clean package
 ```
 
 ### 7.2 依赖清单

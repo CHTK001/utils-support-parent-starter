@@ -2928,6 +2928,12 @@
                 <version>8.17.0</version>
             </dependency>
             <dependency>
+                <groupId>com.sinch.sdk</groupId>
+                <artifactId>sinch-sdk-java</artifactId>
+                <!-- 版本单源：原 utils-support-network-parent 的 sinch.version 属性（模块 2026-12-17 迁入 cloud-parent） -->
+                <version>2.2.0</version>
+            </dependency>
+            <dependency>
                 <groupId>org.gridkit.jvmtool</groupId>
                 <artifactId>hprof-heap</artifactId>
                 <!-- 版本单源：原 utils-support-hprof-starter 内联声明 -->

@@ -1,4 +1,4 @@
-模块：utils-support-groovy-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-filesystem-parent/utils-support-groovy-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-groovy-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-extra-parent/utils-support-groovy-starter｜构建：pom.xml｜最后更新：2026-12-14
 
 ## 1. 模块说明
 
@@ -18,7 +18,7 @@
         - 动态业务逻辑
         - 模板代码生成
         - 自动化测试脚本
-        - 系统配置管理（utils-support-groovy-starter，utils-support-parent-starter/utils-support-filesystem-parent/utils-support-groovy-starter）
+        - 系统配置管理（utils-support-groovy-starter，utils-support-parent-starter/utils-support-extra-parent/utils-support-groovy-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
 - 装配入口：SPI 索引 META-INF/extensions 提供 4 个接口、4 条实现登记

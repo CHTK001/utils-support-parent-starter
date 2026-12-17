@@ -247,7 +247,7 @@ symmetric=com.chua.symmetric.support.directory.SymmetricPolledDirectory
 ```xml
 <parent>
     <groupId>com.chua</groupId>
-    <artifactId>utils-support-network-parent</artifactId>
+    <artifactId>utils-support-datasource-parent</artifactId>
     <version>4.0.0.51</version>
 </parent>
 <artifactId>utils-support-symmetric-starter</artifactId>

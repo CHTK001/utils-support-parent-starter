@@ -30,7 +30,7 @@
 </dependency>
 ```
 
-模块源码位置：`utils-support-parent-starter/utils-support-filesystem-parent/utils-support-email-starter`，父模块为 `utils-support-filesystem-parent`。pom 描述：**邮件发送与解析模块（SMTP/IMAP/POP3）**。主要类标注 `@since 4.0.0.42`。
+模块源码位置：`utils-support-parent-starter/utils-support-cloud-parent/utils-support-email-starter`，父模块为 `utils-support-cloud-parent`。pom 描述：**邮件发送与解析模块（SMTP/IMAP/POP3）**。主要类标注 `@since 4.0.0.42`。
 
 ### 1.2 它是什么 / 不是什么
 
@@ -294,7 +294,7 @@ MessageResponse response = push.send(buildRequest());
 # 在本模块目录
 mvn -o -q compile -DskipTests
 
-# 或从 utils-support-filesystem-parent 目录按模块构建
+# 或从 utils-support-cloud-parent 目录按模块构建
 mvn -o -q -pl utils-support-email-starter compile -DskipTests
 ```
 

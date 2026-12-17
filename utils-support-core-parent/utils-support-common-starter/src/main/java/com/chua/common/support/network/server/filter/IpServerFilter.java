@@ -135,10 +135,23 @@ public class IpServerFilter implements ServerFilter {
      * @param ips  IP 列表，可为 null
      */
     private void applyParams(String mode, String ips) {
+        boolean modeChanged = false;
         if (StringUtils.isNotBlank(mode)) {
-            whitelistMode = "whitelist".equalsIgnoreCase(mode.trim());
+            boolean next = "whitelist".equalsIgnoreCase(mode.trim());
+            modeChanged = next != whitelistMode;
+            whitelistMode = next;
         }
         if (ips == null) {
+            if (!modeChanged) {
+                return;
+            }
+            // 只切模式、没有新名单：把已有条目按新模式重新归类，避免名单留在另一集合里静默失效
+            Set<String> carried = ConcurrentHashMap.newKeySet();
+            carried.addAll(whitelist);
+            carried.addAll(blacklist);
+            whitelist.clear();
+            blacklist.clear();
+            (whitelistMode ? whitelist : blacklist).addAll(carried);
             return;
         }
         whitelist.clear();

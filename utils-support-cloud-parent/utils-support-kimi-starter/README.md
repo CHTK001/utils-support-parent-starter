@@ -2,7 +2,7 @@
 
 > 把 Kimi 网页版（`https://www.kimi.com`）的 connect-rpc 会话协议封装成统一的 `ChatClient`：无需浏览器、无需官方开放平台 API Key，凭网页版 access token / refresh token 即可对话，支持思考链、联网搜索、多轮上下文与图片/视频链接提取。
 >
-> 版本：`4.0.0.51`（随父 POM `utils-support-network-parent`，核心类自 `4.0.0.42` 引入）｜JDK：`25`（`maven.compiler.release=25`）｜包名：`com.chua.kimi.support`
+> 版本：`4.0.0.51`（随父 POM `utils-support-cloud-parent`，核心类自 `4.0.0.42` 引入）｜JDK：`25`（`maven.compiler.release=25`）｜包名：`com.chua.kimi.support`
 
 ---
 
@@ -174,7 +174,7 @@ kimi-proxy=com.chua.kimi.support.KimiChatClient
 
 ```bash
 # 在 utils-support-parent-starter 仓库根目录执行
-mvn -pl utils-support-network-parent/utils-support-kimi-starter -am clean package
+mvn -pl utils-support-cloud-parent/utils-support-kimi-starter -am clean package
 ```
 
 | 依赖 | 用途 |

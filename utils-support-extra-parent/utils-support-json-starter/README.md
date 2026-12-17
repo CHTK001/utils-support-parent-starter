@@ -212,13 +212,13 @@ public class JsonPathDemo {
 
 ### 6.1 构建
 
-在模块目录（`utils-support-filesystem-parent/utils-support-json-starter`）执行仓库约定命令：
+在模块目录（`utils-support-extra-parent/utils-support-json-starter`）执行仓库约定命令：
 
 ```bash
 mvn -o -q compile -DskipTests    # 期望 EXIT=0
 ```
 
-父模块 `utils-support-filesystem-parent` 预留了 GraalVM `native` profile（`native-maven-plugin` 1.1.14）。
+GraalVM `native` profile 原由 `utils-support-filesystem-parent` 提供；2026-12-17 模块迁入 `utils-support-extra-parent` 后不再继承该 profile，需要 native 构建时须在模块内显式声明 `native-maven-plugin` 1.1.14。
 
 ### 6.2 依赖清单（pom.xml）
 

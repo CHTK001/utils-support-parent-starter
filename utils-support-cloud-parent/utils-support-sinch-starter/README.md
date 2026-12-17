@@ -30,7 +30,7 @@
 </dependency>
 ```
 
-模块 POM 名称：`Utils Support Sinch Starter`；POM 描述：**Sinch 语音电话集成**；父模块：`utils-support-network-parent`（网络协议集成父模块）。
+模块 POM 名称：`Utils Support Sinch Starter`；POM 描述：**Sinch 语音电话集成**；父模块：`utils-support-cloud-parent`（云平台与 AI 服务父模块）。
 
 ### 1.2 它是什么 / 不是什么
 
@@ -192,7 +192,7 @@ mvn -o -q compile -DskipTests
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | 随父 POM | `VoiceCall` / `CallRequest` / `CallResponse` 契约与 SPI 设施 |
 | `com.chua:utils-support-network-starter` | `${project.version}` | 网络模块基础 |
-| `com.sinch.sdk:sinch-sdk-java` | `${sinch.version}` = `2.2.0`（由 `utils-support-network-parent` 的 `dependencyManagement` 统一管理） | Sinch 官方 SDK；**当前源码尚未 import 使用** |
+| `com.sinch.sdk:sinch-sdk-java` | `2.2.0`（由根 POM 的 `dependencyManagement` 统一管理；原 `utils-support-network-parent` 的 `sinch.version` 属性已随模块迁入根 POM） | Sinch 官方 SDK；**当前源码尚未 import 使用** |
 
 依赖方向：本模块只依赖同层 `utils-*` 模块，不依赖任何 `spring-*` 上层业务模块（符合仓库铁律：最底层工具库不反向依赖上层）。
 

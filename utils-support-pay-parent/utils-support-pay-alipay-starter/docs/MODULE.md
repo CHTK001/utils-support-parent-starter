@@ -29,7 +29,7 @@
 ## 4. 任务：已完成
 
 - ~~支付宝四产品 SPI 实现与静态 API 适配~~（2026-12-15，证据：`mvn -o install` SUCCESS；探针 `PASS=16/16` 含四个 ALIPAY 子类型，`IMPL_LOADED=7/7`）
-- ~~沙箱网关换域（旧域证书过期）~~（2026-12-17，证据：`openapi.alipaydev.com` 证书 `NotAfter=2026-06-05` 已过期、curl `SEC_E_CERT_EXPIRED`；`openapi-sandbox.dl.alipaydev.com` 证书有效到 2027-05-23，实测 `GET gateway.do` 返回 `{"code":"40002","isv.invalid-app-id"}`（链路已通）；沙箱默认网关已改为新域并抽成 `SANDBOX_GATEWAY` 常量，`mvn -o clean install` BUILD SUCCESS）
+- ~~沙箱网关换域（旧域证书过期）~~（2026-12-17，证据：`openapi.alipaydev.com` 证书 `NotAfter=2026-06-05` 已过期；`openapi-sandbox.dl.alipaydev.com` 证书有效到 2027-05-23；`mvn -o clean install` BUILD SUCCESS；**19127 真实链路**：沙箱渠道凭据自检返回「交易不存在」（签名被上游受理），0.01 元预下单表单 `action` 指向新域、无 TLS 错误）
 
 ## 5. 任务：进行中
 

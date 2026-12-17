@@ -1,8 +1,8 @@
-模块：utils-support-duckduckgo-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-network-parent/utils-support-duckduckgo-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-duckduckgo-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-cloud-parent/utils-support-duckduckgo-starter｜构建：pom.xml｜最后更新：2026-12-14
 
 ## 1. 模块说明
 
-- 一句话定位：Duck.ai 网页对话客户端：浏览器通道执行官方挑战脚本，无需 API Key（utils-support-duckduckgo-starter，utils-support-parent-starter/utils-support-network-parent/utils-support-duckduckgo-starter）
+- 一句话定位：Duck.ai 网页对话客户端：浏览器通道执行官方挑战脚本，无需 API Key（utils-support-duckduckgo-starter，utils-support-parent-starter/utils-support-cloud-parent/utils-support-duckduckgo-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
 - 装配入口：SPI 索引 META-INF/extensions 提供 1 个接口、2 条实现登记

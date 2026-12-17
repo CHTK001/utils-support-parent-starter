@@ -33,6 +33,8 @@
 
 ## 4. 任务：已完成
 
+- ~~`NettyHttpServer` 解码器参数：关头名校验 +13.2% RPS~~（2026-12-17，证据：`HttpServerCodec` 五参化，`VALIDATE_HEADERS` 缺省 false（与 NIO/AIO 参考实现同口径，`-Dplugin.netty.http.validate-headers=true` 回开）、`INITIAL_BUFFER` 1024；同窗口三档（3 核 Linux 容器、64 连接 depth=4 1 KiB、各 2 轮）A 126,183 RPS / 26.69 µs、B 123,869 / 27.21 µs、C **142,880 / 23.44 µs**（+13.2% / −12.2%，C 两轮均高于 A/B 任一轮）；复验新默认 137,942.5 ≈ 显式关头 134,954 且均高于旧 A 133,242；探针批 17 组 135 项全过）
+
 - ~~VertxWebSocketServer 端口回写与二进制回帧~~（2026-12-12，证据：54111753e；WsVertxFixProbe 7/7）
 - ~~VertxWebSocketServer @OnMessage 参数注册期预解析~~（2026-12-12，证据：f2ce11a48；WsVertxOnMessageProbe 三参回执 PASS）
 - ~~VertxWebSocketServer @OnOpen/@OnClose 回调快照缓存~~（2026-12-14，证据：ecda0d1ef；已入库）
