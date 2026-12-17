@@ -35,6 +35,7 @@
 - ~~新增 sms-starter 并以 sms4j 实现 MessagePush~~（2026-12-16，证据：`mvn -o -q compile -pl utils-support-cloud-parent/utils-support-sms-starter` EXIT=0；索引登记 `sms`）
 - ~~从 cloud 各模块删除按厂商实现的短信 MessagePush~~（2026-12-16，证据：`AlibabaSmsMessagePush` / `BaiduSmsMessagePush` / `TencentSmsMessagePush` 与各自索引行已删除，`dysmsapi20170525`、`tencentcloud-sdk-java-sms` 依赖与 DM 条目已删除；baidu 保留 `bce-java-sdk` 供 BOS）
 - ~~渠道目录去掉重复的 `SMS4J` 条目~~（2026-12-17，证据：`@Spi("sms")` + 索引单行；`forDefinitionEach` 只返回 `SMS` 一条）
+- ~~短信支持「自有内容 / 模板 ID」两种发送且都处理占位符~~（2026-12-17，证据：`SmsModesProbe` 7/7——两种模式调用形态、显式内容模式忽略环境模板、模板参数渲染、缺模板可读错误；`MessageTemplateRenderer` 双语法与缺失保留）
 
 ## 5. 任务：进行中
 
@@ -52,6 +53,8 @@
 - 当前有效口径：
   - 通道名是 `sms`；厂商由 `sms.supplier` 决定，缺省 `alibaba`，兼容 `aliyun/阿里云/tencent/腾讯/baidu/huawei` 写法。
   - 环境键沿用旧厂商实现的键名：`sms.accessKey` / `sms.secretKey` / `sms.signName` / `sms.templateCode` / `sms.appId` / `sms.regionId`，因此上层无需改注入代码。
+  - **两种发送方式（2026-12-17）**：模板 ID（请求 `templateId` 或环境 `sms.templateCode`）与自有内容（`content`；可用 `extra.sms.mode=content|template` 强制）。内容优先于环境默认模板；两者都没有时抛可读错误。
+  - **占位符统一走 `com.chua.common.support.task.message.MessageTemplateRenderer`**（`${var}` / `{{var}}` 等价，缺失保留）：内容模式渲染正文，模板模式渲染参数值；Spring 侧 `MessageTemplateService.substitute` 同实现。不要在通道里另写一套 `replace`。
   - 不走 `SmsFactory#createSmsBlend`（会向进程级 `BLENDS` 与负载均衡表注册，短生命周期实例会无界累积）；直接 `ProviderFactoryHolder` + 厂商工厂创建，按环境指纹缓存。
   - 厂商工厂由本模块在首次使用前注册一次（sms4j 自身不做静态注册，Spring starter 才逐个注册）。
 - 易踩坑：

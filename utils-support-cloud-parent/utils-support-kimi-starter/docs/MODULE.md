@@ -1,4 +1,4 @@
-模块：utils-support-kimi-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-cloud-parent/utils-support-kimi-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-kimi-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-cloud-parent/utils-support-kimi-starter｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 
@@ -22,6 +22,8 @@
 | com.chua.common.support.ai.chat.ChatClient | kimi-proxy | com.chua.kimi.support.KimiChatClient | utils-support-kimi-starter | 支持 | META-INF/extensions/com.chua.common.support.ai.chat.ChatClient 索引登记；本模块源码含实现类 |
 
 ## 4. 任务：已完成
+
+- ~~父模块归位（network → cloud）~~（2026-12-17，证据：目录与 POM `<parent>` 已改；`mvn -o -q validate` EXIT=0、`mvn -o -q compile` EXIT=0；README 构建路径与父模块说明同步）
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 

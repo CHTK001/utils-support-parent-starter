@@ -1,4 +1,4 @@
-模块：utils-support-filesystem-parent｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-filesystem-parent｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-filesystem-parent｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-filesystem-parent｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 
@@ -49,6 +49,8 @@
 | 无 | - | - | utils-support-filesystem-parent | 不支持 | 扫描依据：META-INF/extensions 索引 0 条、@Spi 命中 0 处（无 @Spi 登记）、ServiceProvider.of 命中 0 处；本模块无 SPI 提供与消费 |
 
 ## 4. 任务：已完成
+
+- ~~迁出能力错位模块（email / groovy / json / hprof）~~（2026-12-17，证据：分别迁入 cloud / extra / extra / runtime；`mvn -o -q validate` EXIT=0；README 表格与根索引行数同步）
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 

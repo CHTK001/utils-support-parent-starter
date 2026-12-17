@@ -1,4 +1,4 @@
-模块：utils-support-network-parent｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-network-parent｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-network-parent｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-network-parent｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 
@@ -62,6 +62,8 @@
 | 无 | - | - | utils-support-network-parent | 不支持 | 扫描依据：META-INF/extensions 索引 0 条、@Spi 命中 0 处（无 @Spi 登记）、ServiceProvider.of 命中 0 处；本模块无 SPI 提供与消费 |
 
 ## 4. 任务：已完成
+
+- ~~迁出能力错位模块（duckduckgo / kimi / sinch / symmetric）~~（2026-12-17，证据：前三个迁入 cloud、symmetric 迁入 datasource；sinch SDK 版本托管上提根 POM；空壳 `utils-support-register-starter` 已删除；`mvn -o -q validate` EXIT=0）
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 

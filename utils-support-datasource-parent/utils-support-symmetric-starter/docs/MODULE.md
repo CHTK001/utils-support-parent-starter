@@ -1,4 +1,4 @@
-模块：utils-support-symmetric-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datasource-parent/utils-support-symmetric-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-symmetric-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datasource-parent/utils-support-symmetric-starter｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 
@@ -24,6 +24,8 @@
 | com.chua.datasource.support.config.symmetric.SymmetricEnvironmentSetup | - | -（消费） | utils-support-symmetric-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-datasource-parent/utils-support-symmetric-starter/src/main/java/com/chua/symmetric/support/directory/SymmetricPolledDirectory.java |
 
 ## 4. 任务：已完成
+
+- ~~父模块归位（network → datasource）~~（2026-12-17，证据：目录与 POM `<parent>` 已改；`mvn -o -q validate` EXIT=0、`mvn -o -q compile` EXIT=0；与 debezium 同属 PolledDirectory CDC）
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 

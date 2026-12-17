@@ -1,4 +1,4 @@
-模块：utils-support-hprof-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-runtime-parent/utils-support-hprof-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-hprof-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-runtime-parent/utils-support-hprof-starter｜构建：pom.xml｜最后更新：2026-12-17
 
 ## 1. 模块说明
 
@@ -25,6 +25,8 @@
 | com.chua.common.support.ai.mcp.McpProvider | - | -（消费） | utils-support-hprof-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-runtime-parent/utils-support-hprof-starter/src/main/java/com/chua/hprof/support/mcp/HprofMcpProvider.java |
 
 ## 4. 任务：已完成
+
+- ~~父模块归位（filesystem → runtime）~~（2026-12-17，证据：目录与 POM `<parent>` 已改；`mvn -o -q validate` EXIT=0、`mvn -o -q compile` EXIT=0；与 runtime-spy/apm 同属 JVM 运行时工具）
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 

@@ -45,6 +45,8 @@
 
 ## 4. 任务：已完成
 
+- ~~接纳能力归位模块（groovy / json）~~（2026-12-17，证据：登记进 `<modules>` 且 `mvn -o -q compile` EXIT=0；json 不再继承 filesystem-parent 的 native profile）
+
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~收纳 utils-support-affinity-starter（自 core-parent 迁入，坐标不变）~~（2026-12-15，证据：extra-parent `pom.xml` 新增 `<module>utils-support-affinity-starter</module>`；新路径 `mvn -o clean test` BUILD SUCCESS（`OpenHftThreadAffinityPortalTest` 4/4）；根 `mvn -o validate` BUILD SUCCESS）
 
