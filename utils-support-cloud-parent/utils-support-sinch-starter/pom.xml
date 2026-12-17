@@ -5,25 +5,25 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.chua</groupId>
-        <artifactId>utils-support-filesystem-parent</artifactId>
+        <artifactId>utils-support-cloud-parent</artifactId>
         <version>4.0.0.51</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
-    <artifactId>utils-support-email-starter</artifactId>
-    <name>Utils Support Email Starter</name>
-    <description>邮件发送与解析模块（SMTP/IMAP/POP3）</description>
+    <artifactId>utils-support-sinch-starter</artifactId>
+    <name>Utils Support Sinch Starter</name>
+    <description>Sinch 语音电话集成</description>
     <dependencies>
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
         <dependency>
-            <groupId>jakarta.mail</groupId>
-            <artifactId>jakarta.mail-api</artifactId>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-network-starter</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.eclipse.angus</groupId>
-            <artifactId>angus-mail</artifactId>
+            <groupId>com.sinch.sdk</groupId>
+            <artifactId>sinch-sdk-java</artifactId>
         </dependency>
     </dependencies>
 </project>

@@ -5,13 +5,13 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.chua</groupId>
-        <artifactId>utils-support-network-parent</artifactId>
+        <artifactId>utils-support-cloud-parent</artifactId>
         <version>4.0.0.51</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
-    <artifactId>utils-support-kimi-starter</artifactId>
-    <name>Utils Support Kimi Starter</name>
-    <description>Kimi 网页版逆代：Cookie/Token 免费调用 chat.kimi.com 会话能力</description>
+    <artifactId>utils-support-duckduckgo-starter</artifactId>
+    <name>Utils Support DuckDuckGo Starter</name>
+    <description>Duck.ai 网页对话客户端：浏览器通道执行官方挑战脚本，无需 API Key</description>
     <dependencies>
         <dependency>
             <groupId>com.chua</groupId>

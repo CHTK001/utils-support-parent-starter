@@ -75,11 +75,7 @@ public interface MessagePush {
         if (template == null) {
             throw new IllegalArgumentException("模板不存在: " + templateId);
         }
-        String content = template.content();
-        for (java.util.Map.Entry<String, String> entry : params.entrySet()) {
-            String pattern = new StringBuilder().append("{{").append(entry.getKey()).append("}}").toString();
-            content = content.replace(pattern, entry.getValue());
-        }
+        String content = MessageTemplateRenderer.render(template.content(), params);
         request.setContent(content);
         return send(request);
     }
@@ -91,7 +87,7 @@ public interface MessagePush {
      *
      * @param templateId 模板 标识
      * @param to         接收人
-     * @param params     模板参数（键 → 值，替换模板中的 {{键}} 占位符）
+     * @param params     模板参数（键 → 值，替换模板中的 ${键} 或 {{键}} 占位符）
      * @return 消息响应
      * @throws Exception 发送失败时抛出
      */

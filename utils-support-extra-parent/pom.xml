@@ -33,5 +33,7 @@
         <module>utils-support-tika-starter</module>
         <module>utils-support-video-processor-starter</module>
         <module>utils-support-affinity-starter</module>
+        <module>utils-support-groovy-starter</module>
+        <module>utils-support-json-starter</module>
     </modules>
 </project>

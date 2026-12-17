@@ -42,6 +42,10 @@
         <module>utils-support-webhook-starter</module>
         <module>utils-support-whatsapp-starter</module>
         <module>utils-support-bilibili-starter</module>
+        <module>utils-support-duckduckgo-starter</module>
+        <module>utils-support-kimi-starter</module>
+        <module>utils-support-sinch-starter</module>
+        <module>utils-support-email-starter</module>
     </modules>
 </project>
 

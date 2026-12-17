@@ -85,7 +85,7 @@
 | 其余 70+ 处理器 | Jedis / Lettuce / Redisson / Kafka / RocketMQ / MySQL / PostgreSQL / Oracle / SQL Server / H2 / DB2 / ClickHouse / 达梦 / 人大金仓 / Cassandra / MongoDB / Elasticsearch / gRPC / Dubbo / Tomcat / Jetty / Undertow / Netty / Spring MVC / Spring Data JPA / MyBatis / Hibernate / WebClient / OkHttp / Feign / RestTemplate 等 |
 | `SoftwareDetector` | 工具类：从调用栈按包名前缀识别第三方客户端库（零版本绑定） |
 
-应用层传输处理器统一继承 `AbstractAppHandler`：子类只声明名称、协议、软件栈、拦截点与端点构建；基类负责有界记录（`BoundedRecordList`，容量 10000）、依赖图同步与生命周期。
+应用层传输处理器统一继承 `AbstractAppHandler`：子类只声明名称、协议、软件栈、拦截点与端点构建；基类负责有界记录（`com.chua.common.support.collection.BoundedRecordList`，容量 10000）、依赖图同步与生命周期。`BoundedRecordList` 属 utils-common 的定长记录窗口（`CircularCollection` 存储 + 互斥 + 快照），本模块的 `LogHandler` / `NetHandler` / `FileHandler` / `TraceHandler` 等都用它保存「最近 N 条」；`TraceHandler` 还用它原子拿到被淘汰的 Span 以清理 `spanMap`。
 
 ### 2.3 常用能力速查
 

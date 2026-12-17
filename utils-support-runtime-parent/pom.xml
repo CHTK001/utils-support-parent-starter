@@ -27,6 +27,7 @@
         <module>utils-support-runtime-shell</module>
         <module>utils-support-runtime-starter</module>
         <module>utils-support-runtime-protocol</module>
+        <module>utils-support-hprof-starter</module>
     </modules>
 
     <properties>

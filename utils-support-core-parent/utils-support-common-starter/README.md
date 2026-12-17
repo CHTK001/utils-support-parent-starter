@@ -104,7 +104,7 @@
 | `objects` | 79 | 轻量 IoC：BeanDefinition、注册器、注入器、生命周期、事件、环境 | `objects.ObjectContext`、`objects.DefaultObjectContext` |
 | `file` | 51 | 文件系统 SPI、读写构建器、归档、资源、文本抽取 | `file.FileSystem`、`file.impl.ZipFileSystem` |
 | `converter` | 52 | 类型转换器定义与统一入口 | `converter.Converter` |
-| `collection` | 42 | 增强集合：多值 Map、环形结构、位图、堆外存储、大小写不敏感 | `collection.MultiValueMap`、`collection.BitList` |
+| `collection` | 43 | 增强集合：多值 Map、环形结构、位图、堆外存储、大小写不敏感 | `collection.MultiValueMap`、`collection.BitList` |
 | `utils` | 45 | 静态工具类 | `utils.StringUtils`、`utils.MapUtils`、`utils.DigestUtils` |
 | `export` | 30 | 数据导出与模板填充 SPI | `export.Documents`、`export.spi.DocumentGenerator` |
 | `spi` | 30 | SPI 注解、条件、解析器、自动注入 | `spi.ServiceProvider`、`spi.annotations.Spi` |
@@ -567,11 +567,13 @@ BufferedImageUtils.writeToFile(img, "png", file);
 | `BitList` / `IntList` / `LongList` | 原始类型列表 |
 | `SortedArrayList` / `SortedList` | 有序列表 |
 | `BoundedCollection` / `OverflowPolicy` | 有界集合与溢出策略 |
+| `BoundedRecordList` | 定长「最近 N 条」记录窗口：线程安全追加、原子返回被淘汰项、`tail(n)`/`snapshot()` 不可变快照 |
 | `DataStore` / `OnHeapDataStore` / `OffHeapDataStore` | 堆内/堆外数据存储 |
 | `Multiset` | 计数集合 |
 | `collection.wrap.Wraps` | 统一集合创建入口，底层可切 Eclipse Collections（`CollectionBackend` SPI） |
 
 ```java
+import com.chua.common.support.collection.BoundedRecordList;
 import com.chua.common.support.collection.MultiValueMap;
 import com.chua.common.support.collection.MultiLinkedValueMap;
 import com.chua.common.support.collection.ConcurrentReferenceHashMap;
@@ -584,6 +586,15 @@ tags.add("tag", "b");
 tags.get("tag");          // [a, b]
 tags.getFirst("tag");     // a
 tags.toSingleValueMap();  // 取每个 key 的第一个值
+
+// 定长「最近 N 条」记录窗口（线程安全追加 + 不可变快照）
+BoundedRecordList<String> history = new BoundedRecordList<>(3);
+history.add("a");
+history.add("b");
+history.add("c");
+String evicted = history.add("d"); // 容量满，淘汰并返回 "a"
+history.tail(2);                   // [c, d]
+history.snapshot();                // [b, c, d]
 
 // 弱引用缓存（SPI 缓存同款）
 Map<String, Object> cache = new ConcurrentReferenceHashMap<>(256);
