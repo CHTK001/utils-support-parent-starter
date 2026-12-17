@@ -6,14 +6,12 @@
 
 | 模块 README | 主要能力 |
 |---|---|
-| [email](utils-support-email-starter/README.md) | SMTP/IMAP/POP3 邮件发送与解析 |
 | [pdf](utils-support-pdf-starter/README.md) | PDF 读写、合并/拆分与页面处理 |
 | [word](utils-support-word-starter/README.md) | Word 文档读写与模板 |
 | [excel](utils-support-excel-starter/README.md) | POI Excel 文件读写 |
 | [dbf](utils-support-dbf-starter/README.md) | dBASE DBF 文件 |
 | [ofd](utils-support-ofd-starter/README.md) | OFD 版式文档 |
 | [html](utils-support-html-starter/README.md) | HTML 文件系统与转换 |
-| [json](utils-support-json-starter/README.md) | JSONPath 数据提取 |
 | [aspose](utils-support-aspose-starter/README.md) | Aspose 文档转换 |
 | [libreoffice](utils-support-libreoffice-starter/README.md) | 外部 LibreOffice 转换 |
 | [onlyoffice](utils-support-onlyoffice-starter/README.md) | OnlyOffice 服务端转换 |
@@ -29,11 +27,9 @@
 | [cad](utils-support-cad-starter/README.md) | DXF 解析/SVG 预览与 DWG 头信息 |
 | [geoip2](utils-support-geoip2-starter/README.md) | MaxMind mmdb IP 定位 |
 | [ip2region](utils-support-ip2region-starter/README.md) | xdb IP 定位 |
-| [groovy](utils-support-groovy-starter/README.md) | Groovy 脚本与模板 |
 | [ibd](utils-support-ibd-starter/README.md) | Python 脚本编排与资源处理 |
 | [wechat-restore](utils-support-wechat-restore-starter/README.md) | 本机微信数据提取/还原 |
 | [log](utils-support-log-starter/README.md) | 日志 tail、grep、时间过滤与追加 |
-| [hprof](utils-support-hprof-starter/README.md) | 堆转储 JSON/Markdown 分析及 MCP |
 | [qqwry](utils-support-qqwry-starter/README.md) | 纯真 IP 库；未登记到本父 POM |
 | [syslog](utils-support-syslog-starter/README.md) | 跨平台系统日志查询与监听；未登记到本父 POM |
 

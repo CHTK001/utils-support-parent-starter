@@ -11,7 +11,6 @@
 | [ftp](utils-support-ftp-starter/README.md) | FTP/FTPS 客户端及轮询 |
 | [smb](utils-support-smb-starter/README.md) | SMB 客户端、Rust 服务端及 FileStorage |
 | [webdav](utils-support-webdav-starter/README.md) | WebDAV FileStorage 与配置加载 |
-| [symmetric](utils-support-symmetric-starter/README.md) | SymmetricDS 数据库同步轮询 |
 | [httpclient](utils-support-httpclient-starter/README.md) | Apache HttpClient5 执行器 |
 | [okhttp](utils-support-okhttp-starter/README.md) | OkHttp HTTP/SSE 实现 |
 | [retrofit](utils-support-retrofit-starter/README.md) | Retrofit 声明式 HTTP 调用 |
@@ -34,9 +33,7 @@
 | [playwright](utils-support-playwright-starter/README.md) | 浏览器引擎、抓取/截图、网页对话与业务压测 |
 | [jvppeteer](utils-support-jvppeteer-starter/README.md) | Jvppeteer 浏览器、截图、抓取和网页对话 |
 | [cdp](utils-support-cdp-starter/README.md) | JDK CDP 引擎的抓取/解析适配 |
-| [duckduckgo](utils-support-duckduckgo-starter/README.md) | Duck.ai 浏览器对话通道 |
 | [agnes](utils-support-agnes-starter/README.md) | Agnes AI 自动注册：CDP 取人机验证票据 + PolledDirectory 全自动收邮箱验证码 |
-| [kimi](utils-support-kimi-starter/README.md) | Kimi 网页会话协议客户端 |
 | [ngrok](utils-support-ngrok-starter/README.md) | ngrok Agent SDK 隧道 |
 | [cloudflared](utils-support-cloudflared-starter/README.md) | cloudflared 子进程与 Quick/命名隧道 |
 | [tailscale](utils-support-tailscale-starter/README.md) | Tailscale Funnel 进程管理 |
@@ -45,7 +42,6 @@
 | [tshark](utils-support-tshark-starter/README.md) | 实时/离线抓包、流重组和会话聚合 |
 | [webview](utils-support-webview-starter/README.md) | 系统内核桌面 WebView |
 | [webview-jcef](utils-support-webview-jcef-starter/README.md) | JCEF Chromium 与 JS/Java IPC |
-| [sinch](utils-support-sinch-starter/README.md) | 语音 SPI 骨架，呼叫/查询/挂断尚未实现 |
 | [jrebel](utils-support-jrebel-starter/README.md) | 现有 JRebel 协议服务器实现 |
 
 ## 安装与运行条件
