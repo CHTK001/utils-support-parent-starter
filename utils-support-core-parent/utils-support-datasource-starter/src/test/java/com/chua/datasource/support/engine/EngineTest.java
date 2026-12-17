@@ -167,6 +167,36 @@ class EngineTest {
     }
 
     /**
+     * 计数与无排序分页：计数不得依赖「先建出整张结果表」，无 ORDER BY 的分页按插入顺序切片。
+     */
+    @Test
+    void memoryEngineCountAndUnsortedPage() {
+        Engine engine = Engine.create("memory");
+        assertNotNull(engine);
+        for (int i = 1; i <= 5; i++) {
+            engine.insert(SliceSample.class, new SliceSample((long) i, "s" + i));
+        }
+
+        assertEquals(3L, engine.query(SliceSample.class).gt(SliceSample::getId, 2L).count(),
+                "条件计数必须只算命中行");
+        assertEquals(0L, engine.query(SliceSample.class).gt(SliceSample::getId, 99L).count(),
+                "无命中必须返回 0");
+        assertEquals(5L, engine.query(SliceSample.class).count(), "无条件计数必须等于总行数");
+
+        com.chua.common.support.lang.datasource.page.Page<SliceSample> second =
+                engine.query(SliceSample.class).page(2, 2);
+        assertEquals(5L, second.getTotal(), "总数必须回传命中行数");
+        assertEquals(2, second.getRecords().size());
+        assertEquals(3L, second.getRecords().get(0).getId(), "无 ORDER BY 必须按插入顺序切片");
+        assertEquals(4L, second.getRecords().get(1).getId());
+
+        com.chua.common.support.lang.datasource.page.Page<SliceSample> beyond =
+                engine.query(SliceSample.class).page(9, 2);
+        assertTrue(beyond.isEmpty(), "越界页必须为空");
+        assertEquals(5L, beyond.getTotal());
+    }
+
+    /**
      * 测试用实体：字段名即列名。
      */
     public static final class Sample {
@@ -349,6 +379,40 @@ class EngineTest {
         @Override
         public String toString() {
             return "OpSample(" + id + "," + name + ")";
+        }
+    }
+
+    /**
+     * 计数与无排序分页用例实体（独立表，避免与其它用例共用同一张内存表）。
+     */
+    public static final class SliceSample {
+
+        private Long id;
+
+        private String name;
+
+        public SliceSample() {
+        }
+
+        public SliceSample(Long id, String name) {
+            this.id = id;
+            this.name = name;
+        }
+
+        public Long getId() {
+            return id;
+        }
+
+        public void setId(Long id) {
+            this.id = id;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
         }
     }
 }

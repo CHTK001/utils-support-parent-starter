@@ -64,5 +64,19 @@
             <artifactId>sqlite-jdbc</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- 门户测试（JdbcEntityMappingTest）：只取 MyBatis-Plus 注解制品，验证 @TableName/@TableId/@TableField
+             驱动的实体映射；主代码按 FQN 反射读取，缺此依赖也能跑 -->
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-annotation</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 门户测试：@TableField 的 jdbcType 成员指向 org.apache.ibatis.type.JdbcType，
+             反射读注解值需要该类在 classpath；生产代码对缺失已按「无注解」兜底 -->
+        <dependency>
+            <groupId>org.mybatis</groupId>
+            <artifactId>mybatis</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

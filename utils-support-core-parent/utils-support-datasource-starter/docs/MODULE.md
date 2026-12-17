@@ -103,11 +103,15 @@
 
 - ~~InMemoryEngine 查询热路径优化~~（2026-12-16，证据：`mvn -o test -Dtest=EngineTest` `Tests run: 6, Failures: 0, Errors: 0`；`mvn -o -q compile` `MVN_EXIT=0`；新增门户用例覆盖降序、IN、LIKE、BETWEEN、范围+升序）
 
+- ~~InMemoryEngine 计数与无排序分页不再物化整表结果~~（2026-12-17，证据：`EngineTest` 7/7、模块全量 `142 run / 0 fail / 0 error / 6 skipped`、`MVN_EXIT=0`；新增用例 `memoryEngineCountAndUnsortedPage` 断言条件计数、无条件计数、无 ORDER BY 第 2 页按插入顺序切片、越界页 total 正确）
+
 - ~~SQL Server CDC 真实订阅验收~~（2026-12-16，证据：`SQLSERVER_CDC_LIVE_PASS`，SQL Server 2022（14330，`MSSQL_AGENT_ENABLED=true`）上库级+表级开 CDC 后 `EVENTS=4 OPS=[INSERT, UPDATE, DELETE]`；三处产品修复见 §2 对应行；探针 `temp/cdc-live/SqlServerCdcProbe.java`，容器验后已删）
 
 - ~~CDC 多表过滤 / 批量背压 / 跨进程续读~~（2026-12-16，证据：`CDC_FILTER_PASS`（订阅 t_a/t_b，t_c 不投递）、`CDC_BURST_PASS`（一次 300 行，300/300、3.9s）、`CDC_CROSS_PROCESS_RESUME_PASS`（A 进程写 700 并落盘位点退出 → 无订阅时写 701 → B 新 JVM 用位点续读，701/702 均到达，700 属 at-least-once 重放）；探针 `temp/cdc-live/CdcExtraProbe.java`，容器验后已删）
 
 - ~~CDC 跨 schema / 跨库过滤与持续写入~~（2026-12-16，证据：`PG_CROSS_SCHEMA_PASS`（订阅 `cdc2.t_cross`，I/U/D 全到）、`CDC_SUSTAINED_PASS`（10 批 × 500 行、批间隔 1s，`arrived=5000/5000`、`costMs=10537`）；两处过滤缺陷（PG schema 写死 public、MySQL 库白名单未并入表前缀）已改为按表名推导；探针 `temp/cdc-live/{PgSchemaProbe,CdcExtraProbe}.java`，容器验后已删）
+
+- ~~CDC 端到端吞吐与门户回归~~（2026-12-16，证据：`CDC_THROUGHPUT_PASS`——4 批 × 5000 行无间隔，`arrived=20000/20000`、`writeMs=453`、`deliveryMs=4564`、≈3986 行/秒（单实例/极小行/本机网络）；`CdcCapabilityPortalTest` 4/4 并补 SQL Server URL 断言（`databaseName=` 与旧 `database=`、端口与 tail、两条非法串）；探针 `temp/cdc-live/CdcExtraProbe.java` throughput 段）
 
 ## 5. 任务：进行中
 
@@ -118,7 +122,8 @@
 - CSV 直灌真实落库回归（原因：本轮只实测 H2；MySQL `LOAD DATA LOCAL INFILE`、MariaDB、PostgreSQL `COPY FROM STDIN`、DuckDB `COPY` 需各自可用目标库，本轮不允许私自起容器/进程；前置：目标库可用后经 `spring-support-datapool-starter` 的全量同步「文件导入」通道真实调用，断言写入行数与目标表行数）
 - 功能矩阵与 SPI 矩阵待随全仓引擎电池复跑逐行更新依据（原因：`src/acceptance/harness` 历史探针本次未复跑；前置：各数据库 starter 编译与外部服务可用性）
 - ShardingSphere 复合分库分表（MOD/INTERVAL 多库）运行时验收待 spring 层模块覆盖（原因：归 `spring-support-datasource-starter` 运行时管理，非本模块契约）
-- InMemoryEngine 二级索引重建与分页下推（原因：`buildIndex` 只在 `store()` 触发，写后索引被 `invalidateIndexes` 摘除且不再重建，`tryIndexLookup` 恒回落全表扫描；`evaluatePage` 先全量过滤 + 全量排序再 `subList`；索引 `Map<Object, List<Object>>` 对高基数字段内存放大 3~5 倍。**范围限定（2026-12-16 核对）**：只影响「直接 `insert` 进 InMemoryEngine」的用法；`CachingEngine` 的只读副本走 `new InMemoryEngine().store(table, rows).index()` 整表重建，索引有效且够用，不在此列。前置：先按真实写查比例定策略——惰性重建还是增量维护，再改索引结构与分页契约）
+- InMemoryEngine 二级索引重建（原因：`buildIndex` 只在 `store()` 触发，写后索引被 `invalidateIndexes` 摘除且不再重建，`tryIndexLookup` 恒回落全表扫描；索引 `Map<Object, List<Object>>` 对高基数字段内存放大 3~5 倍。**范围限定（2026-12-16 核对）**：只影响「直接 `insert` 进 InMemoryEngine」的用法；`CachingEngine` 的只读副本走 `new InMemoryEngine().store(table, rows).index()` 整表重建，索引有效且够用，不在此列。前置：先按真实写查比例定策略——惰性重建还是增量维护，再改索引结构）
+- InMemoryEngine 有 ORDER BY 的分页仍全量排序（2026-12-17 记录：无 ORDER BY 的路径已改为「只计数 + 只收集目标页」，不再物化整表；有 ORDER BY 时保留全量过滤 + 稳定排序后切片的原路径——换成 top-K 会改变同键行的相对顺序，属可观测的结果变化，需先确认调用方不依赖稳定顺序再动）
 
 ## 7. 上下文说明（大任务后必更新）
 

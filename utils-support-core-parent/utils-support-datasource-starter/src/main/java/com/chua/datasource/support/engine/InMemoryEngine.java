@@ -1433,14 +1433,122 @@ public class InMemoryEngine extends AbstractEngine {
         if (isBypassed(table)) {
             return fallbackStructured().executePage(wrapper, wrapper.getEntityClass(), pn, ps);
         }
-        List<T> all = evaluateQuery(wrapper);
-        int from = (pn - 1) * ps;
-        int to = Math.min(from + ps, all.size());
-        if (from >= all.size()) {
-            return new Page<>(pn, ps, all.size(), Collections.emptyList());
+        // 有 ORDER BY 时保留「全量过滤 + 稳定排序 + 切片」：top-K 会让同键行的相对顺序
+        // 与稳定排序不同，属可观测的结果变化，不在这条路径上做优化。
+        if (!wrapper.getOrderBys().isEmpty()) {
+            List<T> all = evaluateQuery(wrapper);
+            int from = (pn - 1) * ps;
+            int to = Math.min(from + ps, all.size());
+            if (from >= all.size()) {
+                return new Page<>(pn, ps, all.size(), Collections.emptyList());
+            }
+            // 独立副本，避免 subList 视图持有内存存储引用
+            return new Page<>(pn, ps, all.size(), Wraps.list(all.subList(from, to)));
         }
-        // 独立副本，避免 subList 视图持有内存存储引用
-        return new Page<>(pn, ps, all.size(), Wraps.list(all.subList(from, to)));
+        // 无 ORDER BY：总数单独计数、只收集目标页，不物化整表求值结果。
+        touch(table);
+        long total = countMatches(wrapper);
+        if (pn <= 0 || ps <= 0) {
+            return new Page<>(pn, ps, total, Collections.emptyList());
+        }
+        long from = (long) (pn - 1) * ps;
+        if (from >= total) {
+            return new Page<>(pn, ps, total, Collections.emptyList());
+        }
+        return new Page<>(pn, ps, total, pageSlice(wrapper, from, ps));
+    }
+
+    /**
+     * 按顺序收集目标页的命中行（无 ORDER BY 路径）。
+     *
+     * @param wrapper 查询包装器
+     * @param from    跳过前多少个命中行
+     * @param ps      本页条数
+     * @param <T>     行类型
+     * @return 本页记录
+     */
+    private <T> List<T> pageSlice(EngineQueryWrapper<T> wrapper, long from, int ps) {
+        List<Condition> conditions = wrapper.getConditions();
+        List<T> candidates = candidatesOf(wrapper, conditions);
+        Predicate<T> predicate = conditions.isEmpty()
+                ? null : buildPredicate(wrapper.getEntityClass(), conditions);
+        List<T> records = Wraps.list(ps);
+        long matched = 0;
+        for (T row : candidates) {
+            if (predicate != null && !predicate.test(row)) {
+                continue;
+            }
+            if (matched++ < from) {
+                continue;
+            }
+            records.add(row);
+            if (records.size() >= ps) {
+                break;
+            }
+        }
+        return records;
+    }
+
+    /**
+     * 计数查询：只数命中行，不物化结果集合。
+     *
+     * <p>口径与 {@link #evaluateQuery(EngineQueryWrapper)} 完全一致（同一候选集与同一谓词），
+     * 供 {@code wrapper.count()} 与缓存层复用——原先两者都靠 {@code list().size()}
+     * 把整张结果表建出来只为取个长度。</p>
+     *
+     * @param wrapper 查询包装器
+     * @param <T>     行类型
+     * @return 命中行数
+     */
+    <T> long countQuery(EngineQueryWrapper<T> wrapper) {
+        String table = getTableName(wrapper.getEntityClass());
+        if (isBypassed(table)) {
+            return fallbackStructured().queryCount(wrapper);
+        }
+        touch(table);
+        return countMatches(wrapper);
+    }
+
+    /**
+     * 统计命中行数（不物化结果）。
+     *
+     * @param wrapper 查询包装器
+     * @param <T>     行类型
+     * @return 命中行数
+     */
+    private <T> long countMatches(EngineQueryWrapper<T> wrapper) {
+        List<Condition> conditions = wrapper.getConditions();
+        List<T> candidates = candidatesOf(wrapper, conditions);
+        if (candidates.isEmpty()) {
+            return 0L;
+        }
+        if (conditions.isEmpty()) {
+            return candidates.size();
+        }
+        Predicate<T> predicate = buildPredicate(wrapper.getEntityClass(), conditions);
+        long count = 0;
+        for (T row : candidates) {
+            if (predicate.test(row)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * 取候选行：无条件下用整表，有条件时按等值二级索引收窄（不可用则回落整表）。
+     *
+     * @param wrapper    查询包装器
+     * @param conditions 条件
+     * @param <T>        行类型
+     * @return 候选行
+     */
+    private <T> List<T> candidatesOf(EngineQueryWrapper<T> wrapper, List<Condition> conditions) {
+        List<T> data = getData(wrapper.getEntityClass());
+        if (data.isEmpty() || conditions.isEmpty()) {
+            return data;
+        }
+        return tryIndexLookup(wrapper.getEntityClass(), conditions, data);
     }
 
     /**
@@ -1889,14 +1997,14 @@ public class InMemoryEngine extends AbstractEngine {
 
         /**
          * Count
-         * <p>内存引擎无物理 COUNT 可下推，直接复用 {@link #list()} 的内存求值结果计数，
-         * 与 {@code page()} 保持同一套过滤语义。</p>
+         * <p>内存引擎无物理 COUNT 可下推，走只计数不物化结果的同语义通道
+         * （{@link InMemoryEngine#countQuery}），与 {@code list()} / {@code page()} 保持同一套过滤语义。</p>
          *
          * @return 命中行数
          */
         @Override
         public long count() {
-            return list().size();
+            return countQuery(this);
         }
     }
 

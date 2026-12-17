@@ -62,6 +62,14 @@
 - **依赖表必须写清来源**：`dependencyManagement` 与根 POM 的 `<dependencies>` 是两回事——前者**只管理版本，不引入依赖**。README 依赖表里出现的每个坐标都要能回答「它从哪来」：本模块 `pom.xml` 直接声明、父 POM `<dependencies>` 继承（本仓根 POM 只有 `lombok`、`jsr305`），或经某个 starter 传递（如 `org.slf4j:slf4j-api` 由 `utils-support-common-starter` compile 传递）。**禁止写「由父 pom 管理」「顶层管理」这类含糊口径**——会把版本托管误读成依赖引入。
 - **文档自查**：交付前至少跑本仓库 README 链接/编码检查，并确认代码块里的 `com.chua` import 能解析到源码或已发布制品；链接通过、编译通过不等于内容完整。
 
+## 短信与消息推送归属（2026-12-16 用户定版）
+
+- **短信只有一个 `MessagePush` 实现**：`utils-support-cloud-parent/utils-support-sms-starter` 的 `com.chua.sms.support.SmsMessagePush`（SPI 名 `sms`，别名 `sms4j`），底层用 `org.dromara.sms4j:sms4j-core`。厂商由 `sms.supplier` 决定（alibaba/tencent/baidu/huawei 等 24 家），**不得**再在 cloud 的厂商模块里写第二份短信 `MessagePush`（`AlibabaSmsMessagePush` / `BaiduSmsMessagePush` / `TencentSmsMessagePush` 已删除，`utils-support-tencentcloud-starter` 整体删除）。
+- 环境键沿用旧口径：`sms.accessKey` / `sms.secretKey` / `sms.signName` / `sms.templateCode` / `sms.appId` / `sms.regionId`，另有 `sms.<属性>` 直写厂商配置；空串视为未配置。
+- **不要用 `SmsFactory#createSmsBlend` 做按请求创建**：它会把这些实例注册进进程级 `BLENDS` 与负载均衡表，而 `MessagePush` 是按发送调用创建的短生命周期对象。`SmsMessagePush` 直接经 `ProviderFactoryHolder` 取厂商工厂（工厂由本模块首次使用时注册一次，sms4j 自身不做静态注册）。
+- 上层（api 的 message/account、parent 的 email-starter）只按 `sms` 通道取用：`MailboxService` 依账号 `vendor` 设置 `sms.supplier`，发送日志的 provider 列仍沿用 `alibaba-sms` / `tencent-sms` / `baidu-sms` 展示别名。
+- **能力边界**：sms4j 只做下发、没有模板枚举接口，`listTemplates()` 恒为已登记项（当前空），短信模板同步的 `fetched=0` 属真实读数；京东云需额外 `com.jdcloud.sdk:sms`，未注册。
+
 ## 重排 / 内容审核 / 艺术二维码（2026-11-30 定版）
 
 - **重排与内容审核走门户**：契约与门户在 `com.chua.common.support.ai.rerank` / `ai.moderation`，本地 ONNX 实现在 `utils-support-deeplearning-onnx-starter`（SPI 名 `bge`/`onnx`、`toxic-bert`），模型按「嵌入式 + downloadUrl」注册；业务侧只依赖门户，不直接 new 实现。

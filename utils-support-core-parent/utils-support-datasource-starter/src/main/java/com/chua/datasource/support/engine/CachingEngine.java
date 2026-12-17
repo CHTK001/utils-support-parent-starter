@@ -876,7 +876,8 @@ public class CachingEngine extends AbstractEngine {
         if (cache == null || cache.bypass()) {
             return delegate.queryCount(wrapper);
         }
-        return cache.replica().evaluateQuery(engineWrapper).size();
+        // 只计数不物化结果：原先 evaluateQuery(...).size() 会把整张命中表建出来只为取长度
+        return cache.replica().countQuery(engineWrapper);
     }
 
     /**
