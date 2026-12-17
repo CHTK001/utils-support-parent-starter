@@ -230,6 +230,10 @@ public class BotSniffGuard {
      * 取码 / 换票 / 绑定等 XHR 端点都不在这个前缀下（它们在 {@code /v2/user/third/**}），
      * 因此本豁免不放宽任何可编程接口。</p>
      *
+     * <p><b>为什么策略中心也豁免</b>：{@code /v2/policy-center/**} 是关闭嗅探开关的唯一写入口。
+     * 若它被挑战拦下，开启爬虫拦截后就再也存不了 {@code enable=false}，只能重启进程解除——属自锁。
+     * 2026-12-17 验收实测（浏览器保存被 428 拦截）后加入本条。</p>
+     *
      * @return 豁免模式
      */
     private static List<String> defaultExcludePatterns() {
@@ -239,6 +243,9 @@ public class BotSniffGuard {
         patterns.add("/v2/user/logout");
         patterns.add("/v2/captcha/**");
         patterns.add("/v2/third/**");
+        // 策略中心必须豁免：它是「关掉嗅探」的唯一写入口，被挑战挡下就形成自锁
+        // （开启爬虫拦截后再也存不了 enable=false，只能重启进程）。见 2026-12-17 验收。
+        patterns.add("/v2/policy-center/**");
         return Collections.unmodifiableList(patterns);
     }
 

@@ -76,6 +76,20 @@ class CdcCapabilityPortalTest {
         JdbcUrl.Parsed ipv6 = JdbcUrl.parse("jdbc:postgresql://[::1]:5432/db");
         assertEquals("[::1]", ipv6.host());
         assertEquals(5432, ipv6.port());
+
+        // SQL Server 是分号属性串，库名在 databaseName= 里（按 / 拆会连端口都解析失败）
+        JdbcUrl.Parsed sqlserver = JdbcUrl.parse(
+                "jdbc:sqlserver://db.internal:1433;databaseName=cdc_test;encrypt=false;trustServerCertificate=true");
+        assertEquals("sqlserver", sqlserver.protocol());
+        assertEquals("db.internal", sqlserver.host());
+        assertEquals(1433, sqlserver.port());
+        assertEquals("cdc_test", sqlserver.database());
+        assertTrue(sqlserver.tail().contains("encrypt=false"));
+
+        // 旧写法 database= 同样要认
+        JdbcUrl.Parsed sqlserverLegacy = JdbcUrl.parse("jdbc:sqlserver://db.internal;database=legacy_db");
+        assertEquals(-1, sqlserverLegacy.port());
+        assertEquals("legacy_db", sqlserverLegacy.database());
     }
 
     @Test
@@ -84,5 +98,7 @@ class CdcCapabilityPortalTest {
         assertThrows(IllegalArgumentException.class, () -> JdbcUrl.parse("mysql://localhost/db"));
         assertThrows(IllegalArgumentException.class, () -> JdbcUrl.parse("jdbc:mysql://:3306/db"));
         assertThrows(IllegalArgumentException.class, () -> JdbcUrl.parse("jdbc:mysql://localhost:notaport/db"));
+        assertThrows(IllegalArgumentException.class, () -> JdbcUrl.parse("jdbc:sqlserver://localhost:notaport;databaseName=db"));
+        assertThrows(IllegalArgumentException.class, () -> JdbcUrl.parse("jdbc:sqlserver://;databaseName=db"));
     }
 }

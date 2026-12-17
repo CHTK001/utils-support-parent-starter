@@ -2606,6 +2606,12 @@
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
+                <artifactId>utils-support-bacnet-starter</artifactId>
+                <!-- 本仓制品版本单源：BACnet/IP 客户端与数据湖主动采集器 -->
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
                 <artifactId>utils-support-kcp-starter</artifactId>
                 <!-- 本仓制品版本单源：供数据湖 KCP 主动采集器桥接 KcpClient -->
                 <version>${project.version}</version>
