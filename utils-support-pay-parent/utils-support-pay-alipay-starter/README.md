@@ -47,7 +47,7 @@ PaymentResult result = channel.pay(config, request);
 | `extConfig.charset` | 缺省 `UTF-8` | 字符集 |
 | `extConfig.signType` | 缺省 `RSA2` | 签名类型 |
 | `extConfig.serverUrl` | 可空 | 显式网关，非空时优先 |
-| `sandboxMode = 1` | 沙箱 | 网关 `https://openapi.alipaydev.com/gateway.do` |
+| `sandboxMode = 1` | 沙箱 | 网关 `https://openapi-sandbox.dl.alipaydev.com/gateway.do`（旧域名 `openapi.alipaydev.com` 证书已过期，别再用） |
 | 其它 | 生产 | 网关 `https://openapi.alipay.com/gateway.do` |
 
 IJPay 支付宝是静态 API + ThreadLocal 配置：每次调用先 `AliPayApiConfigKit.setThreadLocalAliPayApiConfig(config)`，`finally` 中移除，避免串号。

@@ -527,6 +527,23 @@ public class SmsMessagePush implements MessagePush {
     }
 
     /**
+     * 渲染模板参数里的占位符（模板 ID 模式）
+     *
+     * <p>部分调用方把参数拼成 {@code ${base}/${code}} 这类引用，这里按同一变量表单次展开，
+     * 运营商模板收到的已是最终值；未解析的占位符原样保留。</p>
+     *
+     * @param params 模板参数
+     * @return 渲染后的参数（保持原顺序）
+     */
+    private static LinkedHashMap<String, String> renderParams(Map<String, String> params) {
+        LinkedHashMap<String, String> resolved = new LinkedHashMap<>(params.size());
+        for (Map.Entry<String, String> entry : params.entrySet()) {
+            resolved.put(entry.getKey(), MessageTemplateRenderer.render(entry.getValue(), params));
+        }
+        return resolved;
+    }
+
+    /**
      * 提取消息标识
      *
      * @param data 厂商原返回体

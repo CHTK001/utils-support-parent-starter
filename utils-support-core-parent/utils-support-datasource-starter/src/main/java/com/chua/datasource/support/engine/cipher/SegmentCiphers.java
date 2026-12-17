@@ -45,14 +45,22 @@ public final class SegmentCiphers {
      * @return 实现，非 null
      */
     public static SegmentCipher resolve(String name) {
-        String key = name == null || name.isBlank() ? DEFAULT_NAME : name.trim().toLowerCase();
+        boolean named = name != null && !name.isBlank();
+        String key = named ? name.trim().toLowerCase() : DEFAULT_NAME;
         SegmentCipher cached = CACHE.get(key);
         if (cached != null) {
             return cached;
         }
-        SegmentCipher resolved = name == null || name.isBlank()
-                ? defaultCipher()
-                : ServiceProvider.of(SegmentCipher.class).getExtension(key);
+        SegmentCipher resolved;
+        if (named) {
+            // getExtension 未命中会回落默认实现（SPI 语义），必须先按名目录校验：
+            // 否则「写错了算法名」会被静默当成 aes-gcm，读旧段时解不开却找不到原因
+            java.util.Set<String> catalog = ServiceProvider.of(SegmentCipher.class).getExtensions();
+            boolean registered = catalog != null && catalog.contains(key.toUpperCase(java.util.Locale.ROOT));
+            resolved = registered ? ServiceProvider.of(SegmentCipher.class).getExtension(key) : null;
+        } else {
+            resolved = defaultCipher();
+        }
         if (resolved == null) {
             throw new IllegalStateException("未注册的段加解密算法: " + name
                     + "（请检查 META-INF/extensions/com.chua.common.support.lang.datasource.engine.cipher.SegmentCipher）");

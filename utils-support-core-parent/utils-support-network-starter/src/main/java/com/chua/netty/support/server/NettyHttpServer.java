@@ -50,6 +50,26 @@ public class NettyHttpServer extends AbstractServer {
     private ExecutorService executor;
     private boolean epoll;
 
+    /**
+     * 头名校验开关（一次读取，避免每连接读 {@code System.getProperty}）。
+     *
+     * <p>Netty 的 {@code HttpServerCodec} 默认开启头名校验（逐字符 token 表查询），
+     * 而本仓 NIO/AIO 的参考实现只按冒号与 OWS 切分、不做 token 校验；这里保持缺省
+     * 开启（安全优先），需要与 NIO 对齐或压测时用
+     * {@code -Dplugin.netty.http.validate-headers=false} 关闭。</p>
+     */
+    private static final boolean VALIDATE_HEADERS =
+            Boolean.parseBoolean(System.getProperty("plugin.netty.http.validate-headers", "true"));
+
+    /**
+     * 解码器首块初始缓冲（Netty 默认 128 字节）。
+     *
+     * <p>1 KiB 请求的「请求行 + 头块」约 200~400 字节，128 起步要经历 2 次扩容拷贝；
+     * 提到 1024 让绝大多数请求一次分配到位（超出时仍按 Netty 的倍增策略扩容）。</p>
+     */
+    private static final int INITIAL_BUFFER =
+            Integer.getInteger("plugin.netty.http.initial-buffer", 1024);
+
     public NettyHttpServer(ServerSetting setting) {
         super(setting);
     }
@@ -84,7 +104,8 @@ public class NettyHttpServer extends AbstractServer {
                             return;
                         }
                         channel.closeFuture().addListener(future -> releaseConnection());
-                        channel.pipeline().addLast(new HttpServerCodec());
+                        channel.pipeline().addLast(new HttpServerCodec(4096, 8192, 8192,
+                                VALIDATE_HEADERS, INITIAL_BUFFER));
                         channel.pipeline().addLast(new HttpObjectAggregator(aggregatorMax));
                         channel.pipeline().addLast(new NettyHttpHandler());
                     }

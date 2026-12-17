@@ -194,7 +194,8 @@ public final class IdempotentFlow {
         IdempotentProvider target = provider != null ? provider : resolve("default");
         String idempotentKey = name + ":" + key;
         long started = System.nanoTime();
-        if (!target.tryAcquire(idempotentKey, ttl)) {
+        String token = target.tryAcquireWithToken(idempotentKey, ttl);
+        if (token == null) {
             return IdempotentResult.duplicate(elapsedSince(started));
         }
         int attempt = 0;
@@ -206,7 +207,7 @@ public final class IdempotentFlow {
                 value = action.get();
             } catch (Throwable error) {
                 if (opts.releaseOnFailure()) {
-                    target.release(idempotentKey);
+                    target.releaseWithToken(idempotentKey, token);
                 }
                 if (error instanceof Error fatal && !opts.captureErrors()) {
                     throw rethrow(fatal);
@@ -219,7 +220,8 @@ public final class IdempotentFlow {
                     return IdempotentResult.interrupted(
                             new IllegalStateException("重试等待被中断"), attempt, elapsedSince(started));
                 }
-                if (!target.tryAcquire(idempotentKey, ttl)) {
+                token = target.tryAcquireWithToken(idempotentKey, ttl);
+                if (token == null) {
                     return IdempotentResult.duplicate(elapsedSince(started));
                 }
                 continue;
@@ -229,7 +231,7 @@ public final class IdempotentFlow {
                 TimeoutException timeout = new TimeoutException(
                         "耗时 " + cost.toMillis() + "ms 超出预算 " + opts.timeout().toMillis() + "ms");
                 if (opts.releaseOnFailure()) {
-                    target.release(idempotentKey);
+                    target.releaseWithToken(idempotentKey, token);
                 }
                 if (!canRetry(opts, attempt)) {
                     return IdempotentResult.timedOut(value, timeout, attempt, elapsedSince(started));
@@ -238,12 +240,16 @@ public final class IdempotentFlow {
                     Thread.currentThread().interrupt();
                     return IdempotentResult.timedOut(value, timeout, attempt, elapsedSince(started));
                 }
-                if (!target.tryAcquire(idempotentKey, ttl)) {
+                token = target.tryAcquireWithToken(idempotentKey, ttl);
+                if (token == null) {
                     return IdempotentResult.duplicate(elapsedSince(started));
                 }
                 continue;
             }
-            target.complete(idempotentKey, ttl);
+            if (!target.completeWithToken(idempotentKey, token, ttl)) {
+                // 令牌已失效：抢占过期后被其它请求接手，本次结果不得标记完成
+                return IdempotentResult.superseded(value, elapsedSince(started));
+            }
             return IdempotentResult.succeeded(value, attempt, elapsedSince(started));
         }
     }
