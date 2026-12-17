@@ -1,0 +1,34 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-trace-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-trace-query-starter</artifactId>
+    <name>Utils Support Trace Query Starter</name>
+    <description>链路查询：TraceQuery SPI（默认内存环形缓冲）+ 按 traceId 查链路 / 按时间看最近记录</description>
+
+    <properties>
+        <maven.test.skip>false</maven.test.skip>
+        <skipTests>false</skipTests>
+    </properties>
+
+    <dependencies>
+        <!-- 门户契约：TraceFlow / TraceContext（记录与查询都以门户上下文为唯一标识来源） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-trace-starter</artifactId>
+        </dependency>
+        <!-- 单元测试：JUnit 5（版本由根 POM BOM 托管） -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

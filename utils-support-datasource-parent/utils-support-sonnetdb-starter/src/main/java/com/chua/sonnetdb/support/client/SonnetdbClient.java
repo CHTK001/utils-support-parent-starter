@@ -63,6 +63,27 @@ public final class SonnetdbClient implements AutoCloseable {
     private static final String WRITE_PATH = "/write";
 
     /**
+     * 二进制帧端点路径
+     */
+    private static final String FRAME_PATH = "/v1/frame";
+
+    /**
+     * 事务隔离级别请求头
+     */
+    private static final String ISOLATION_HEADER = "X-SonnetDB-Isolation-Level";
+
+    /**
+     * 数据库端点在库名之后的部分（事务与会话共用）
+     */
+    private static final String TRANSACTIONS_SUFFIX = "/sql/transactions";
+
+    /**
+     * 帧关联 id 生成器（取低 32 位）
+     */
+    private static final java.util.concurrent.atomic.AtomicLong STREAM_IDS =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    /**
      * 连接配置（地址已归一化）
      */
     private final SonnetdbSettings settings;
@@ -146,15 +167,107 @@ public final class SonnetdbClient implements AutoCloseable {
      * @throws SonnetdbException 服务端拒绝（状态码 + 错误标识）或链路失败
      */
     public SonnetdbSqlResult sql(String statement) {
-        String sql = requireStatement(statement);
         String database = requireDatabase();
-        URI uri = URI.create(baseUrl() + SQL_PATH_PREFIX + encode(database) + "/sql");
-        String payload = Json.toJson(Map.of("sql", sql));
-        HttpRequest request = newRequest(uri)
-                .header("Content-Type", "application/json; charset=utf-8")
-                .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+        return executeJson(URI.create(baseUrl() + SQL_PATH_PREFIX + encode(database) + "/sql"),
+                requireStatement(statement));
+    }
+
+    /**
+     * 经二进制帧通道执行一条写入 / DDL（{@code POST /v1/frame}，service=SQL, op=Execute）。
+     *
+     * <p>服务端对该 op 只接受关系表 {@code CREATE/DROP TABLE} 与无 {@code RETURNING} 的
+     * {@code INSERT/UPDATE/DELETE}；只读查询请走 {@link #sql(String)}（否则服务端回
+     * {@code unsupported_capability} 错误帧）。</p>
+     *
+     * <p>参数按 Java 类型推断（Long/Integer → Int64、Double/Float → Float64、Boolean、String、
+     * byte[]、null）；时间/Decimal/向量等精确类型不支持，需要时改走 REST。</p>
+     *
+     * @param statement SQL 语句
+     * @param params    位置参数（{@code ?}）
+     * @return 影响行数（服务端回报的 {@code recordsAffected}）
+     * @throws SonnetdbException 服务端错误帧或链路失败
+     */
+    public long executeFrame(String statement, Object... params) {
+        ensureOpen();
+        String database = requireDatabase();
+        String sql = requireStatement(statement);
+        long streamId = STREAM_IDS.incrementAndGet() & 0xFFFFFFFFL;
+        byte[] payload = SonnetdbFrame.encodeExecute(streamId, database, sql, params);
+        HttpRequest request = newRequest(URI.create(baseUrl() + FRAME_PATH))
+                .header("Content-Type", SonnetdbFrame.CONTENT_TYPE)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
                 .build();
-        return exchange(request);
+        try {
+            HttpResponse<byte[]> response = httpClient.send(request,
+                    HttpResponse.BodyHandlers.ofByteArray());
+            int status = response.statusCode();
+            if (status < 200 || status >= 300) {
+                throw error(status, new String(response.body(), StandardCharsets.UTF_8));
+            }
+            SonnetdbFrame.Result result = SonnetdbFrame.decode(response.body());
+            if (result.error()) {
+                throw new SonnetdbException(200, result.errorCode(),
+                        "SonnetDB 帧错误[" + result.errorCode() + "]: " + result.errorMessage());
+            }
+            return result.recordsAffected();
+        } catch (IOException e) {
+            throw SonnetdbException.transport("SonnetDB 帧请求失败: " + e.getMessage(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw SonnetdbException.transport("SonnetDB 帧请求被中断: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 开启远程轻事务（缺省 {@link SonnetdbIsolation#READ_COMMITTED}）。
+     *
+     * @return 事务句柄
+     * @throws SonnetdbException 服务端拒绝（权限、事务数达上限等）
+     */
+    public SonnetdbTransaction beginTransaction() {
+        return beginTransaction(SonnetdbIsolation.READ_COMMITTED);
+    }
+
+    /**
+     * 开启远程轻事务。
+     *
+     * <p>服务端 {@code Serializable} 是表级首次读的乐观提交校验（冲突回
+     * {@code table_serialization_conflict}），不是 MVCC 快照。</p>
+     *
+     * @param isolation 隔离级别；null 按 READ_COMMITTED
+     * @return 事务句柄
+     * @throws SonnetdbException 服务端拒绝（权限、事务数达上限、隔离级别不支持等）
+     */
+    public SonnetdbTransaction beginTransaction(SonnetdbIsolation isolation) {
+        ensureOpen();
+        String database = requireDatabase();
+        SonnetdbIsolation level = isolation == null ? SonnetdbIsolation.READ_COMMITTED : isolation;
+        HttpRequest request = newRequest(URI.create(baseUrl() + SQL_PATH_PREFIX + encode(database)
+                        + "/sql/transactions"))
+                .header(ISOLATION_HEADER, level.wire())
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        try {
+            HttpResponse<String> response = httpClient.send(request,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            int status = response.statusCode();
+            if (status < 200 || status >= 300) {
+                throw error(status, response.body());
+            }
+            JsonNode root = Json.parse(response.body());
+            String id = root.get("id").toStringValue("");
+            if (StringUtils.isBlank(id)) {
+                throw new SonnetdbException(status, "bad_response",
+                        "SonnetDB 事务创建响应缺少 id: " + response.body());
+            }
+            String acknowledged = root.get("isolationLevel").toStringValue(level.wire());
+            return new SonnetdbTransaction(this, database, id, SonnetdbIsolation.from(acknowledged));
+        } catch (IOException e) {
+            throw SonnetdbException.transport("SonnetDB 事务创建失败: " + e.getMessage(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw SonnetdbException.transport("SonnetDB 事务创建被中断: " + e.getMessage(), e);
+        }
     }
 
     /**
@@ -289,6 +402,104 @@ public final class SonnetdbClient implements AutoCloseable {
     }
 
     // ==================== 内部实现 ====================
+
+    /**
+     * 在事务内执行一条语句（由 {@link SonnetdbTransaction} 调用）。
+     *
+     * @param database  数据库名
+     * @param id        事务 id
+     * @param statement SQL 语句
+     * @return 执行结果
+     */
+    SonnetdbSqlResult transactionSql(String database, String id, String statement) {
+        ensureOpen();
+        return executeJson(transactionUri(database, id, "/sql"), requireStatement(statement));
+    }
+
+    /**
+     * 提交 / 回滚事务（由 {@link SonnetdbTransaction} 调用）。
+     *
+     * @param database 数据库名
+     * @param id       事务 id
+     * @param action   {@code commit} 或 {@code rollback}
+     * @return 成功的动作名
+     */
+    String transactionFinish(String database, String id, String action) {
+        ensureOpen();
+        HttpRequest request = newRequest(transactionUri(database, id, "/" + action))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        try {
+            HttpResponse<String> response = httpClient.send(request,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            int status = response.statusCode();
+            if (status < 200 || status >= 300) {
+                throw error(status, response.body());
+            }
+            return action;
+        } catch (IOException e) {
+            throw SonnetdbException.transport("SonnetDB 事务 " + action + " 失败: " + e.getMessage(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw SonnetdbException.transport("SonnetDB 事务 " + action + " 被中断: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 查询事务终态（由 {@link SonnetdbTransaction} 调用）。
+     *
+     * @param database 数据库名
+     * @param id       事务 id
+     * @return 终态名（active/commit/rollback/unknown）
+     */
+    String transactionState(String database, String id) {
+        ensureOpen();
+        HttpRequest request = newRequest(transactionUri(database, id, "")).GET().build();
+        try {
+            HttpResponse<String> response = httpClient.send(request,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            int status = response.statusCode();
+            if (status < 200 || status >= 300) {
+                throw error(status, response.body());
+            }
+            String state = Json.parse(response.body()).get("state").toStringValue("");
+            return StringUtils.isBlank(state) ? "unknown" : state;
+        } catch (IOException e) {
+            throw SonnetdbException.transport("SonnetDB 事务状态查询失败: " + e.getMessage(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw SonnetdbException.transport("SonnetDB 事务状态查询被中断: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 事务端点地址。
+     *
+     * @param database 数据库名
+     * @param id       事务 id
+     * @param suffix   端点后缀（{@code /sql}、{@code /commit}、{@code /rollback} 或空串）
+     * @return 地址
+     */
+    private URI transactionUri(String database, String id, String suffix) {
+        return URI.create(baseUrl() + SQL_PATH_PREFIX + encode(database)
+                + TRANSACTIONS_SUFFIX + "/" + encode(id) + suffix);
+    }
+
+    /**
+     * 执行一条 SQL（JSON 请求体）并按 NDJSON 解析响应。
+     *
+     * @param uri       端点地址
+     * @param statement SQL 语句
+     * @return 执行结果
+     */
+    private SonnetdbSqlResult executeJson(URI uri, String statement) {
+        String payload = Json.toJson(Map.of("sql", statement));
+        HttpRequest request = newRequest(uri)
+                .header("Content-Type", "application/json; charset=utf-8")
+                .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+                .build();
+        return exchange(request);
+    }
 
     /**
      * 发送 SQL 请求并按 NDJSON 解析响应。

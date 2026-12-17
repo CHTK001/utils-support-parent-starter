@@ -38,5 +38,18 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- 进程内 OPC UA 服务端（仅测试用，做真实协议主从互测） -->
+        <dependency>
+            <groupId>org.eclipse.milo</groupId>
+            <artifactId>sdk-server</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Milo 服务端加载标准 XML 节点集用到 javax.xml.bind.DatatypeConverter（JDK 11+ 已移除），
+             测试期补回；仅测试作用域，不影响运行（客户端路径不需要） -->
+        <dependency>
+            <groupId>javax.xml.bind</groupId>
+            <artifactId>jaxb-api</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

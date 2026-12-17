@@ -1,6 +1,6 @@
 # utils-support-sonnetdb-starter
 
-> SonnetDB 单节点多模型数据库的 Java 接入：SQL 走 HTTP 数据面 `POST /v1/db/{db}/sql`（NDJSON 流），时序写入走 InfluxDB 兼容的 `POST /write` 行协议；提供 SPI 别名 `sonnetdb` 的 `Engine` 实现与独立 HTTP 客户端 `SonnetdbClient`。
+> SonnetDB 单节点多模型数据库的 Java 接入：SQL 走 HTTP 数据面 `POST /v1/db/{db}/sql`（NDJSON 流），时序写入走 InfluxDB 兼容的 `POST /write` 行协议；提供 SPI 别名 `sonnetdb` 的 `Engine`（通用读写）与 `SeriesEngine`（时序点/曲线/保留期）实现，以及独立 HTTP 客户端 `SonnetdbClient`。
 >
 > 版本：`4.0.0.51`｜JDK：`25`（根 POM `java.version=25`）｜包名：`com.chua.sonnetdb.support`
 
@@ -35,7 +35,7 @@
 
 | 维度 | 是 | 不是 |
 | --- | --- | --- |
-| 实现 | `Engine` SPI 的 SonnetDB 实现（`SonnetdbEngine`，`@Spi("sonnetdb")`）与 HTTP 客户端（`SonnetdbClient`） | 不是 SonnetDB 服务端，不含安装、部署、备份与运维能力 |
+| 实现 | `Engine` SPI（`SonnetdbEngine`）与 `SeriesEngine` SPI（`SonnetdbSeriesEngine`），均 `@Spi("sonnetdb")`；以及 HTTP 客户端 `SonnetdbClient` | 不是 SonnetDB 服务端，不含安装、部署、备份与运维能力 |
 | 查询 | HTTP `POST /v1/db/{db}/sql` 执行 SQL，按 `application/x-ndjson` 流式解析 | 不是 JDBC 驱动，不需要（也不存在）SonnetDB JDBC 驱动 |
 | 写入 | 同一 SQL 通道的 `INSERT/UPDATE/DELETE/DDL`，以及 InfluxDB 兼容的行协议 `/write` | 不含服务端事务会话、`RETURNING`、存储过程与多结果集 |
 | 依赖 | 只依赖 `utils-support-common-starter`，`utils-support-datasource-starter` 为 provided | 不依赖 Spring，不提供自动装配，不引入三方 HTTP 客户端 |
@@ -59,6 +59,8 @@
 | 更新 / 删除 | `engine.update(Item.class).set(...).eq(...).update()` / `engine.delete(Item.class).eq(...).remove()` | 生成真实 `UPDATE` / `DELETE`，返回受影响行数 |
 | 原生 SQL | `engine.querySql(sql, params)` / `engine.executeSql(sql, params)` | 查询返回 `List<Map<String,Object>>` |
 | 行协议写入 | `engine.writeLineProtocol(lines, "ms")` | InfluxDB 兼容 `POST /write?db=&precision=`，成功 204 |
+| 时序点写入（SeriesEngine） | `ServiceProvider.of(SeriesEngine.class).getNewExtension("sonnetdb", props)` | measurement=`target`、tag=`monitor_id`、field=指标名，行协议写入 |
+| 均值曲线 / 指标发现 / 保留期 | `seriesPoint.series(target, monitorId, metric, hours, "5m")` · `.metrics(...)` · `.purge(...)` | SQL 查询 + 统一窗口降采样；保留期按时间点整行删除 |
 | 客户端直用 | `SonnetdbClient.of(settings).sql("SELECT 1")` | 返回 `SonnetdbSqlResult`（列 + 行 + 影响行数） |
 | 释放资源 | `engine.close()` / `client.close()` | 关闭 HTTP 客户端；关闭后拒绝后续请求 |
 
@@ -192,10 +194,20 @@ NDJSON 三段结构（来自 SonnetDB Server 源码与官方文档）：
 | SPI | 别名 | 实现 | 索引 |
 | --- | --- | --- | --- |
 | `com.chua.common.support.lang.datasource.engine.Engine` | `sonnetdb` | `com.chua.sonnetdb.support.engine.SonnetdbEngine` | `META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine` |
+| `com.chua.common.support.lang.datasource.series.SeriesEngine` | `sonnetdb` | `com.chua.sonnetdb.support.engine.SonnetdbSeriesEngine` | `META-INF/extensions/com.chua.common.support.lang.datasource.series.SeriesEngine` |
 
 ```java
 Engine engine = Engine.create("sonnetdb");                 // = ServiceProvider.of(Engine.class).getExtension("sonnetdb")
+
+Properties props = new Properties();
+props.setProperty("url", "http://127.0.0.1:5080/metrics"); // 路径首段即库名
+props.setProperty("token", "your-token");
+SeriesEngine series = ServiceProvider.of(SeriesEngine.class).getNewExtension("sonnetdb", props);
+series.writePoint("ms_monitor_metric_cpu", 1L, "cpu_usage", 25.5, System.currentTimeMillis());
+List<List<Object>> curve = series.series("ms_monitor_metric_cpu", 1L, "cpu_usage", 1, "5m");
 ```
+
+`SeriesEngine` 有构造参数（配置 / 连接），因此门户是 `getNewExtension(name, props)`；`getExtension(name)` 只适用于无参实现。
 
 SPI 名经框架规范化为大写，`getExtension("SONNETDB")` 与 `getExtension("sonnetdb")` 等价。
 

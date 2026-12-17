@@ -292,7 +292,7 @@ public class ApmBootstrap {
         handlers.add(new CuratorHandler());
         handlers.add(new PahoMqttHandler());
         handlers.add(new AsyncHttpClientHandler());
- // 每个 处理器 独立 尝试/卡扣,单个失败不阻断其他
+        // 每个 处理器 独立 尝试/卡扣,单个失败不阻断其他
         for (Plugin handler : handlers) {
             try {
                 handler.init(context);

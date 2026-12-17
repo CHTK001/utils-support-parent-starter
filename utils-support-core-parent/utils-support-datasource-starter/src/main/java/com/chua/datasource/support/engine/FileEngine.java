@@ -1479,6 +1479,21 @@ public class FileEngine extends AbstractEngine {
     }
 
     /**
+     * 文件引擎没有 JDBC 方言，按别名 {@code file} 解析 CDC 实现（分段文件追加追尾）。
+     *
+     * <p>默认实现按 {@code getDialect().protocol()} 取 SPI，而文件引擎没有方言，
+     * 不显式按别名解析就永远是「不支持 CDC」（2026-12-17 修）。</p>
+     *
+     * @return CDC 实现（未装实现时为空）
+     */
+    @Override
+    public java.util.Optional<com.chua.common.support.lang.datasource.engine.cdc.CdcEngine> cdcEngine() {
+        return java.util.Optional.ofNullable(ServiceProvider
+                .of(com.chua.common.support.lang.datasource.engine.cdc.CdcEngine.class)
+                .getExtension("file"));
+    }
+
+    /**
      * 内存通道插入后的收尾
      * <p>文件引擎的内存表是源文件的投影，插入后需按 autopersist 配置写回，
      * 否则新数据只存在于内存、下次 load 就消失。</p>

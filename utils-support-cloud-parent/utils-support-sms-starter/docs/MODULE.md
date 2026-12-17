@@ -5,8 +5,8 @@
 - 一句话定位：基于 sms4j 的多厂商短信推送模块，提供 `MessagePush` 的 `sms` 通道（utils-support-sms-starter，utils-support-parent-starter/utils-support-cloud-parent/utils-support-sms-starter）
 - 依赖方向：上游依赖 `utils-support-common-starter`（`MessagePush` 契约与工具）与 `org.dromara.sms4j:sms4j-core`（多厂商短信门面）；不依赖任何 Spring 模块；下游由宿主按需引入（邮件/消息模块经 SPI 取用）
 - 边界：归属本模块——短信 `MessagePush` 实现、环境到厂商配置的映射、厂商工厂注册；不归属——`MessagePush` 契约本身（common）、其它通道（email/webhook/dingding 等）、运营商模板管理（厂商控制台）
-- 装配入口：SPI 索引 `META-INF/extensions/com.chua.common.support.task.message.MessagePush`（`sms` / `sms4j` 两个名字指向同一实现）；无 Spring 自动配置
-- 协作契约：提供 SPI：`com.chua.common.support.task.message.MessagePush`（别名 `sms`/`sms4j`）；消费 SPI：无（厂商工厂取 sms4j 的 `ProviderFactoryHolder`，不属本仓 SPI）
+- 装配入口：SPI 索引 `META-INF/extensions/com.chua.common.support.task.message.MessagePush`（只登记 `sms`，同一实现登记多个名字会让渠道目录重复）；无 Spring 自动配置
+- 协作契约：提供 SPI：`com.chua.common.support.task.message.MessagePush`（`sms`）；消费 SPI：无（厂商工厂取 sms4j 的 `ProviderFactoryHolder`，不属本仓 SPI）
 
 ## 2. 功能矩阵
 
@@ -26,13 +26,14 @@
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| com.chua.common.support.task.message.MessagePush | sms / sms4j | com.chua.sms.support.SmsMessagePush | utils-support-sms-starter | 支持 | `META-INF/extensions/com.chua.common.support.task.message.MessagePush` 两行登记 + 类上 `@Spi({"sms","sms4j"})` |
+| com.chua.common.support.task.message.MessagePush | sms | com.chua.sms.support.SmsMessagePush | utils-support-sms-starter | 支持 | `META-INF/extensions/com.chua.common.support.task.message.MessagePush` 一行登记 + 类上 `@Spi("sms")`；只登记一个名字（多名字会让 `/v2/message/channel/list` 重复） |
 | org.dromara.sms4j.provider.factory.BaseProviderFactory（消费，第三方 SPI） | 见 README §5 服务商表 | sms4j 内置工厂（`AlibabaFactory` 等 24 个） | sms4j-provider | 支持 | `ProviderFactoryHolder.registerFactory(...)` 与 `requireForSupplier(...)`；`SmsMessagePush#registerFactories/createBlend` |
 
 ## 4. 任务：已完成
 
-- ~~新增 sms-starter 并以 sms4j 实现 MessagePush~~（2026-12-16，证据：`mvn -o -q compile -pl utils-support-cloud-parent/utils-support-sms-starter` EXIT=0；索引登记 `sms`/`sms4j`）
+- ~~新增 sms-starter 并以 sms4j 实现 MessagePush~~（2026-12-16，证据：`mvn -o -q compile -pl utils-support-cloud-parent/utils-support-sms-starter` EXIT=0；索引登记 `sms`）
 - ~~从 cloud 各模块删除按厂商实现的短信 MessagePush~~（2026-12-16，证据：`AlibabaSmsMessagePush` / `BaiduSmsMessagePush` / `TencentSmsMessagePush` 与各自索引行已删除，`dysmsapi20170525`、`tencentcloud-sdk-java-sms` 依赖与 DM 条目已删除；baidu 保留 `bce-java-sdk` 供 BOS）
+- ~~渠道目录去掉重复的 `SMS4J` 条目~~（2026-12-17，证据：`@Spi("sms")` + 索引单行；`forDefinitionEach` 只返回 `SMS` 一条）
 
 ## 5. 任务：进行中
 
@@ -46,7 +47,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：`com.chua.sms.support.SmsMessagePush`（唯一实现类，`@Spi({"sms","sms4j"})`）
+- 关键类/入口：`com.chua.sms.support.SmsMessagePush`（唯一实现类，`@Spi("sms")`）
 - 当前有效口径：
   - 通道名是 `sms`；厂商由 `sms.supplier` 决定，缺省 `alibaba`，兼容 `aliyun/阿里云/tencent/腾讯/baidu/huawei` 写法。
   - 环境键沿用旧厂商实现的键名：`sms.accessKey` / `sms.secretKey` / `sms.signName` / `sms.templateCode` / `sms.appId` / `sms.regionId`，因此上层无需改注入代码。

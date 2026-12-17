@@ -1,6 +1,7 @@
 package com.chua.sonnetdb.support;
 
 import com.chua.common.support.lang.json.Json;
+import com.chua.sonnetdb.support.client.SonnetdbFrame;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
@@ -67,6 +68,16 @@ public final class FakeSonnetdb implements AutoCloseable {
     }
 
     /**
+     * 解析后的 SQL Execute 请求帧。
+     *
+     * @param streamId 关联 id
+     * @param database 数据库名
+     * @param sql      SQL 文本
+     */
+    public record FrameCall(long streamId, String database, String sql) {
+    }
+
+    /**
      * 服务端
      */
     private final HttpServer server;
@@ -105,6 +116,42 @@ public final class FakeSonnetdb implements AutoCloseable {
      * 建库请求体
      */
     private final List<String> createBodies = new CopyOnWriteArrayList<>();
+
+    /**
+     * 帧请求（解析后的 streamId / 库 / SQL）
+     */
+    private final List<FrameCall> frameCalls = new CopyOnWriteArrayList<>();
+
+    /**
+     * 事务端点请求（{@code METHOD path}）
+     */
+    private final List<String> transactionRequests = new CopyOnWriteArrayList<>();
+
+    /**
+     * 事务内语句
+     */
+    private final List<String> transactionStatements = new CopyOnWriteArrayList<>();
+
+    /**
+     * 事务创建时收到的隔离级别头
+     */
+    private final List<String> isolationHeaders = new CopyOnWriteArrayList<>();
+
+    /**
+     * 帧响应生成器
+     */
+    private volatile java.util.function.Function<FrameCall, byte[]> frameHandler =
+            call -> SonnetdbFrame.encodeResponse(call.streamId(), 1);
+
+    /**
+     * 事务语句回报的影响行数
+     */
+    private volatile int transactionAffected = 1;
+
+    /**
+     * 事务服务端终态
+     */
+    private volatile String transactionState = "active";
 
     /**
      * SQL 响应生成器
@@ -184,6 +231,69 @@ public final class FakeSonnetdb implements AutoCloseable {
      */
     public List<String> statements() {
         return statements;
+    }
+
+    /**
+     * 设置帧响应生成器。
+     *
+     * @param handler 由请求帧生成响应帧
+     */
+    public void onFrame(java.util.function.Function<FrameCall, byte[]> handler) {
+        this.frameHandler = handler;
+    }
+
+    /**
+     * 收到的帧请求。
+     *
+     * @return 请求列表
+     */
+    public List<FrameCall> frameCalls() {
+        return frameCalls;
+    }
+
+    /**
+     * 事务端点请求（{@code METHOD path}）。
+     *
+     * @return 请求列表
+     */
+    public List<String> transactionRequests() {
+        return transactionRequests;
+    }
+
+    /**
+     * 事务内语句。
+     *
+     * @return 语句列表
+     */
+    public List<String> transactionStatements() {
+        return transactionStatements;
+    }
+
+    /**
+     * 事务创建时收到的隔离级别头。
+     *
+     * @return 头值列表
+     */
+    public List<String> isolationHeaders() {
+        return isolationHeaders;
+    }
+
+    /**
+     * 设置事务语句回报的影响行数。
+     *
+     * @param affected 影响行数
+     */
+    public void transactionAffected(int affected) {
+        this.transactionAffected = affected;
+    }
+
+    /**
+     * 设置事务服务端终态（status 端点返回值）。
+     *
+     * @param state active/commit/rollback/unknown
+     */
+    public void transactionState(String state) {
+        this.transactionState = state;
     }
 
     /**
@@ -301,7 +411,8 @@ public final class FakeSonnetdb implements AutoCloseable {
             if (auth != null) {
                 authHeaders.add(auth);
             }
-            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            byte[] rawBody = exchange.getRequestBody().readAllBytes();
+            String body = new String(rawBody, StandardCharsets.UTF_8);
             if ("/healthz/live".equals(path)) {
                 respond(exchange, healthStatus, "text/plain; charset=utf-8", "");
                 return;
@@ -312,6 +423,12 @@ public final class FakeSonnetdb implements AutoCloseable {
                 respond(exchange, 204, "text/plain; charset=utf-8", "");
                 return;
             }
+            if ("/v1/frame".equals(path)) {
+                FrameCall call = parseFrame(rawBody);
+                frameCalls.add(call);
+                respondBytes(exchange, 200, SonnetdbFrame.CONTENT_TYPE, frameHandler.apply(call));
+                return;
+            }
             if ("/v1/db".equals(path)) {
                 createBodies.add(body);
                 String name = Json.parse(body).get("name").toStringValue("");
@@ -319,6 +436,10 @@ public final class FakeSonnetdb implements AutoCloseable {
                 payload.put("name", name);
                 payload.put("status", createStatus == 201 ? "created" : "exists");
                 respond(exchange, createStatus, "application/json; charset=utf-8", Json.toJson(payload));
+                return;
+            }
+            if (path.contains("/sql/transactions")) {
+                handleTransaction(exchange, path, body);
                 return;
             }
             if (path.startsWith("/v1/db/") && path.endsWith("/sql")) {
@@ -360,6 +481,120 @@ public final class FakeSonnetdb implements AutoCloseable {
         try (OutputStream out = exchange.getResponseBody()) {
             out.write(bytes);
         }
+    }
+
+    /**
+     * 写回二进制响应。
+     *
+     * @param exchange    HTTP 交换
+     * @param status      状态码
+     * @param contentType 内容类型
+     * @param bytes       响应体
+     * @throws IOException 写失败
+     */
+    private static void respondBytes(HttpExchange exchange, int status, String contentType, byte[] bytes)
+            throws IOException {
+        exchange.getResponseHeaders().add("Content-Type", contentType);
+        exchange.sendResponseHeaders(status, bytes.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(bytes);
+        }
+    }
+
+    /**
+     * 处理事务端点：创建 / 语句 / commit / rollback / status。
+     *
+     * @param exchange HTTP 交换
+     * @param path     路径
+     * @param body     请求体
+     * @throws IOException 写失败
+     */
+    private void handleTransaction(HttpExchange exchange, String path, String body) throws IOException {
+        String method = exchange.getRequestMethod();
+        transactionRequests.add(method + " " + path);
+        String isolation = exchange.getRequestHeaders().getFirst("X-SonnetDB-Isolation-Level");
+        if (isolation != null) {
+            isolationHeaders.add(isolation);
+        }
+        if (path.endsWith("/sql")) {
+            String sql = Json.parse(body).get("sql").toStringValue("");
+            transactionStatements.add(sql);
+            respond(exchange, 200, "application/x-ndjson; charset=utf-8", affected(transactionAffected));
+            return;
+        }
+        if (path.endsWith("/commit") || path.endsWith("/rollback")) {
+            transactionState = path.endsWith("/commit") ? "commit" : "rollback";
+            respond(exchange, 204, "text/plain; charset=utf-8", "");
+            return;
+        }
+        if ("GET".equalsIgnoreCase(method)) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("state", transactionState);
+            respond(exchange, 200, "application/json; charset=utf-8", Json.toJson(payload));
+            return;
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("id", "tx-0001");
+        payload.put("isolationLevel", isolation == null ? "read_committed" : isolation);
+        respond(exchange, 200, "application/json; charset=utf-8", Json.toJson(payload));
+    }
+
+    /**
+     * 解析 SQL Execute 请求帧（只取 streamId / database / sql，参数不解析）。
+     *
+     * @param frame 完整帧
+     * @return 解析结果
+     */
+    private static FrameCall parseFrame(byte[] frame) {
+        long streamId = (frame[8] & 0xffL)
+                | ((frame[9] & 0xffL) << 8)
+                | ((frame[10] & 0xffL) << 16)
+                | ((frame[11] & 0xffL) << 24);
+        int position = 13;
+        int databaseLength = readVarUInt(frame, position);
+        position = skipVarUInt(frame, position);
+        String database = new String(frame, position, databaseLength, StandardCharsets.UTF_8);
+        position += databaseLength;
+        int sqlLength = readVarUInt(frame, position);
+        position = skipVarUInt(frame, position);
+        String sql = new String(frame, position, sqlLength, StandardCharsets.UTF_8);
+        return new FrameCall(streamId, database, sql);
+    }
+
+    /**
+     * 读 LEB128 varuint。
+     *
+     * @param bytes  字节
+     * @param offset 偏移
+     * @return 值
+     */
+    private static int readVarUInt(byte[] bytes, int offset) {
+        int result = 0;
+        int shift = 0;
+        int position = offset;
+        while (true) {
+            int next = bytes[position++] & 0xff;
+            result |= (next & 0x7f) << shift;
+            if ((next & 0x80) == 0) {
+                return result;
+            }
+            shift += 7;
+        }
+    }
+
+    /**
+     * 跳过 LEB128 varuint。
+     *
+     * @param bytes  字节
+     * @param offset 偏移
+     * @return 跳过后的偏移
+     */
+    private static int skipVarUInt(byte[] bytes, int offset) {
+        int position = offset;
+        while ((bytes[position++] & 0x80) != 0) {
+            // 继续读
+        }
+        return position;
     }
 
     /**

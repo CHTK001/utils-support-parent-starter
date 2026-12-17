@@ -2,9 +2,18 @@ package com.chua.datasource.support.engine;
 
 import com.chua.common.support.lang.datasource.engine.Engine;
 import com.chua.common.support.lang.datasource.engine.cdc.CdcEngine;
+import com.chua.common.support.lang.datasource.engine.cdc.CdcEvent;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datasource.support.url.JdbcUrl;
 import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -29,7 +38,8 @@ class CdcCapabilityPortalTest {
 
         Engine file = Engine.create("file");
         assertNotNull(file);
-        assertFalse(file.supportsCdc());
+        assertTrue(file.supportsCdc(), "file 引擎按别名解析到分段追尾实现后应声明支持 CDC");
+        assertTrue(file.cdcEngine().isPresent());
     }
 
     @Test
@@ -100,5 +110,38 @@ class CdcCapabilityPortalTest {
         assertThrows(IllegalArgumentException.class, () -> JdbcUrl.parse("jdbc:mysql://localhost:notaport/db"));
         assertThrows(IllegalArgumentException.class, () -> JdbcUrl.parse("jdbc:sqlserver://localhost:notaport;databaseName=db"));
         assertThrows(IllegalArgumentException.class, () -> JdbcUrl.parse("jdbc:sqlserver://;databaseName=db"));
+    }
+
+    @Test
+    void fileEngineExposesCdcBySegmentTail() throws Exception {
+        Engine file = Engine.create("file");
+        assertNotNull(file);
+        assertTrue(file.supportsCdc(), "file 引擎应能按别名解析到 CDC 实现（分段追尾）");
+        CdcEngine cdc = file.cdcEngine().orElseThrow();
+
+        Path base = Files.createTempDirectory("file-cdc");
+        Path dir = base.resolve("orders.csv.d");
+        Files.createDirectories(dir);
+        Path part = dir.resolve("part-000000001.jsonl");
+        Files.writeString(part, "{\"id\":1,\"name\":\"a\"}" + "\n", StandardCharsets.UTF_8);
+
+        List<CdcEvent> events = new CopyOnWriteArrayList<>();
+        cdc.subscribe(base.resolve("orders.csv").toString(), null, null, Set.of("orders"), null, events::add);
+        try {
+            Files.writeString(part, "{\"id\":2,\"name\":\"b\"}" + "\n",
+                    StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+            long deadline = System.currentTimeMillis() + 8000;
+            while (System.currentTimeMillis() < deadline && events.size() < 2) {
+                Thread.sleep(100);
+            }
+            assertEquals(2, events.size(), "两行追加应产生两个 INSERT 事件");
+            assertEquals("INSERT", events.get(0).op());
+            assertEquals("orders", events.get(0).table());
+            assertEquals("a", events.get(0).after().get("name"));
+            assertEquals(2, ((Number) events.get(1).after().get("id")).intValue());
+            assertNotNull(cdc.position(), "位点应随追加推进");
+        } finally {
+            cdc.stop();
+        }
     }
 }

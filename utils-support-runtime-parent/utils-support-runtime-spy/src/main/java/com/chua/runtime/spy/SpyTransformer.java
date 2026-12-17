@@ -267,9 +267,9 @@ public class SpyTransformer implements ClassFileTransformer {
      */
     private byte[] transformClass(String className, byte[] classfileBuffer, ClassLoader loader) {
         ClassReader reader = new ClassReader(classfileBuffer);
- // COMPUTE_帧 + EXPAND_帧 是 advice适配器（继承 本地变量排序）的标准配置
- // 自定义 类writer 覆盖 获取通用父类：用目标类自身的 加载 加载引用类型，
- // 否则三方库（如 MySQL-connector）方法签名中引用尚未加载的异常类型时抛 类型notpresent异常
+         // COMPUTE_帧 + EXPAND_帧 是 advice适配器（继承 本地变量排序）的标准配置
+        // 自定义 类writer 覆盖 获取通用父类：用目标类自身的 加载 加载引用类型，
+         // 否则三方库（如 MySQL-connector）方法签名中引用尚未加载的异常类型时抛 类型notpresent异常
         ClassWriter writer = new ResolvingClassWriter(reader, loader,
                 ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
         ClassVisitor visitor = new SpyClassVisitor(writer, className);
@@ -467,8 +467,8 @@ public class SpyTransformer implements ClassFileTransformer {
             if (mv == null) {
                 return null;
             }
- // 关键修复：从 类rules 中取出**仅匹配当前方法**的插桩点
- // 否则 类rules 包含该类任意方法注册的规则，会污染其他无关方法
+            // 关键修复：从 类rules 中取出**仅匹配当前方法**的插桩点
+            // 否则 类rules 包含该类任意方法注册的规则，会污染其他无关方法
             Set<InterceptPoint> points = pointsOf(targetClass, name);
             boolean exact = !points.isEmpty();
             // 跳过构造器与静态块（除非有针对 <init>/<clinit> 的精确插桩规则）
@@ -476,7 +476,7 @@ public class SpyTransformer implements ClassFileTransformer {
             if (isInitLike && !exact) {
                 return mv;
             }
- // 无精确规则时仅插桩 公共/受保护 方法
+            // 无精确规则时仅插桩 公共/受保护 方法
             if (!exact && !((access & Opcodes.ACC_PUBLIC) != 0 || (access & Opcodes.ACC_PROTECTED) != 0)) {
                 return mv;
             }

@@ -5,6 +5,7 @@ import com.chua.common.support.condition.Precondition;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.utils.CollectionUtils;
 import com.chua.common.support.utils.StringUtils;
+import com.chua.common.support.trace.TraceFlow;
 import com.chua.runtime.plugin.InterceptPoint;
 import java.lang.instrument.Instrumentation;
 import java.util.logging.Level;
@@ -430,7 +431,8 @@ public class RuntimeSpy {
     public static TraceContextSnapshot capture() {
         Deque<TraceStackFrame> stack = TRACE_STACK.get();
         if (CollectionUtils.isEmpty(stack)) {
-            return new TraceContextSnapshot(null, Collections.emptyList());
+            // 插桩栈为空时回落到追踪门户的当前链路：请求入口由门户开立，插桩内层可直接加入同一链路
+            return new TraceContextSnapshot(TraceFlow.traceId(), Collections.emptyList());
         }
         TraceStackFrame top = stack.peek();
         return new TraceContextSnapshot(top.traceId(), Wraps.list(stack));

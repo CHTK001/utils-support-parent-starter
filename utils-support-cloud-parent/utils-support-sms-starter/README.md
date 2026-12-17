@@ -45,7 +45,7 @@
 ### 1.3 规模
 
 - Java 源文件 **1** 个：`com.chua.sms.support.SmsMessagePush`。
-- SPI 登记文件 **1** 个：`src/main/resources/META-INF/extensions/com.chua.common.support.task.message.MessagePush`（登记 `sms` 与别名 `sms4j`）。
+- SPI 登记文件 **1** 个：`src/main/resources/META-INF/extensions/com.chua.common.support.task.message.MessagePush`（登记 `sms`）。
 
 ---
 
@@ -170,9 +170,9 @@ public class SmsDemo {
 | 项 | 值 |
 | --- | --- |
 | SPI 接口 | `com.chua.common.support.task.message.MessagePush` |
-| 提供者名 | `sms`（`@Spi({"sms", "sms4j"})`，`getProvider()` 返回 `sms`） |
+| 提供者名 | `sms`（`@Spi("sms")`，`getProvider()` 返回 `sms`） |
 | 实现 | `com.chua.sms.support.SmsMessagePush` |
-| 登记文件 | `src/main/resources/META-INF/extensions/com.chua.common.support.task.message.MessagePush`，内容两行：`sms=…` 与 `sms4j=…` |
+| 登记文件 | `src/main/resources/META-INF/extensions/com.chua.common.support.task.message.MessagePush`，内容一行：`sms=…` |
 
 ```java
 import com.chua.common.support.spi.ServiceProvider;

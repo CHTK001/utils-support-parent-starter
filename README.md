@@ -2,7 +2,7 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **255 个 reactor 模块：本根模块、14 个分组父模块、240 个叶子模块**（含 `utils-support-affinity-starter`：亲和模块自 core 迁入 extra 后总数不变；支付渠道分组为后加入的第 13 个分组；第 14 个分组为 2026-12-16 新增的 `utils-support-trace-parent`：链路追踪门户 `utils-support-trace-starter` + 4 个数据来源 `trace-mdc/arthas/skywalking/opentelemetry`）。另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注），因此叶子条目共 244 个。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
+当前源码目录包含 **256 个 reactor 模块：本根模块、14 个分组父模块、241 个叶子模块**（含 `utils-support-affinity-starter`：亲和模块自 core 迁入 extra 后总数不变；支付渠道分组为后加入的第 13 个分组；第 14 个分组为 2026-12-16 新增的 `utils-support-trace-parent`：链路追踪门户 `utils-support-trace-starter` + 查询 `trace-query` + 4 个数据来源 `trace-mdc/arthas/skywalking/opentelemetry`）。另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注），因此叶子条目共 245 个。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
 ## 安装与选择
 

@@ -63,7 +63,7 @@ import lombok.extern.slf4j.Slf4j;
  * @author CH
  * @since 4.0.0.51
  */
-@Spi({"sms", "sms4j"})
+@Spi("sms")
 @SpiDescribe(
         value = "短信推送(sms4j)",
         type = "SMS",

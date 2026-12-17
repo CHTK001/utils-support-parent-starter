@@ -269,6 +269,11 @@
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>
+                <artifactId>utils-support-trace-query-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
                 <artifactId>utils-support-trace-mdc-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -2609,6 +2614,24 @@
                 <artifactId>utils-support-bacnet-starter</artifactId>
                 <!-- 本仓制品版本单源：BACnet/IP 客户端与数据湖主动采集器 -->
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-opcua-starter</artifactId>
+                <!-- 本仓制品版本单源：OPC UA（Milo）客户端与数据湖主动采集器 -->
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.milo</groupId>
+                <artifactId>sdk-client</artifactId>
+                <!-- 版本单源：OPC UA 客户端 SDK（stack 制品由它传递引入） -->
+                <version>0.6.16</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.milo</groupId>
+                <artifactId>sdk-server</artifactId>
+                <!-- 版本单源：仅测试用（进程内 OPC UA 服务端做真实主从互测），不进生产依赖 -->
+                <version>0.6.16</version>
             </dependency>
             <dependency>
                 <groupId>com.chua</groupId>

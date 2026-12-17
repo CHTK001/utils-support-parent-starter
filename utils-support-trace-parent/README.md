@@ -5,6 +5,7 @@
 | 模块 | 作用 | 依赖 |
 |---|---|---|
 | `utils-support-trace-starter` | 门户：`TraceFlow` / `TraceContext` / `TraceContextHolder` / `TraceIdGenerator`；SPI：`TraceSource` / `TraceParser` / `TraceConverter`；`ThreadTraceHook` 实现（线程链路透传） | `utils-support-common-starter` |
+| `utils-support-trace-query-starter` | 查询：`TraceQuery` SPI（默认内存环形缓冲）+ `TraceQueries` 门面（埋点、按 traceId 看链路、按时间看最近记录） | 门户 |
 | `utils-support-trace-mdc-starter` | 数据来源 `mdc`：读写 SLF4J MDC（`traceId` / `spanId` / `segmentId`） | 门户 + `slf4j-api` |
 | `utils-support-trace-arthas-starter` | 数据来源 `arthas`：反射读 Arthas 上下文，缺失时回退 MDC / 系统属性 | 门户 + `slf4j-api` |
 | `utils-support-trace-skywalking-starter` | 数据来源 `skywalking`：反射读 `TraceContext.traceId/segmentId/spanId` | 门户 |

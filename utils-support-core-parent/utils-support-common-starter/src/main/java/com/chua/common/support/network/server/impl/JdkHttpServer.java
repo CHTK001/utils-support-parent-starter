@@ -71,6 +71,11 @@ public class JdkHttpServer extends AbstractServer {
         // 万级长连接下连接数会被钳制在 200。该值仅在 ServerConfig 类加载时读取一次、
         // 无公开 API，只能在创建 HttpServer 前注入系统属性；宿主已显式配置时不覆盖。
         tuneMaxIdleConnections();
+        // JDK HttpServer 的 TCP_NODELAY 也只能靠系统属性控制（sun.net.httpserver.nodelay）：
+        // 默认 false = 开着 Nagle，响应头/体分成两次小写时会被延迟 ACK 卡 ~40 ms。
+        // pipeline（depth≥2）下这是致命的：实测 depth=4 只有 7.6K RPS、batchP50=41 ms，
+        // 而 depth=1 是 73K——塌陷点正是 Nagle。这里在未被显式配置时默认打开。
+        tuneTcpNoDelay();
         try {
             InetSocketAddress addr = new InetSocketAddress(setting.getHost(), setting.getPort());
             ServerSetting.SslConfig ssl = setting.getSsl();
@@ -106,6 +111,22 @@ public class JdkHttpServer extends AbstractServer {
         final String key = "sun.net.httpserver.maxIdleConnections";
         if (System.getProperty(key) == null) {
             System.setProperty(key, "65536");
+        }
+    }
+
+    /**
+     * 打开 JDK HttpServer 的 {@code TCP_NODELAY}（同样只能在创建 HttpServer 前注入）。
+     *
+     * <p>{@code sun.net.httpserver.nodelay} 默认 false，即 accept 后的连接开着 Nagle；
+     * 本实现的响应是「先 sendResponseHeaders 再写体」，两次小写会被延迟 ACK 卡住约 40 ms。
+     * 单请求（depth=1）时客户端已在下一次往返，看不出问题；pipeline 批量发送时每个响应
+     * 都要吃一次 40 ms，吞吐直接掉到 1/10（实测 depth=4：7.6K RPS / batchP50 41 ms）。
+     * 与 {@code ServerSetting#tcpNoDelay} 的默认值一致，宿主显式配置时不覆盖。</p>
+     */
+    private static void tuneTcpNoDelay() {
+        final String key = "sun.net.httpserver.nodelay";
+        if (System.getProperty(key) == null) {
+            System.setProperty(key, "true");
         }
     }
 

@@ -175,4 +175,77 @@ class SonnetdbClientTest {
         assertEquals("server-01", rows.get(0).get("host"));
         assertEquals(0.71d, ((Number) rows.get(0).get("usage")).doubleValue());
     }
+
+    @Test
+    void executeFrameSendsFrameAndReturnsAffected() {
+        server.onFrame(call -> SonnetdbFrame.encodeResponse(call.streamId(), 2L));
+
+        long affected = client.executeFrame("INSERT INTO devices (id) VALUES (?)", 5L);
+
+        assertEquals(2L, affected);
+        assertEquals(1, server.frameCalls().size());
+        FakeSonnetdb.FrameCall call = server.frameCalls().get(0);
+        assertEquals("metrics", call.database());
+        assertEquals("INSERT INTO devices (id) VALUES (?)", call.sql());
+    }
+
+    @Test
+    void executeFrameErrorFrameMapsToException() {
+        server.onFrame(call -> SonnetdbFrame.encodeError(call.streamId(),
+                "unsupported_capability", "只读查询请走 REST"));
+
+        SonnetdbException error = assertThrows(SonnetdbException.class,
+                () -> client.executeFrame("SELECT 1"));
+
+        assertEquals(200, error.statusCode(), error.getMessage());
+        assertEquals("unsupported_capability", error.errorCode());
+        assertTrue(error.getMessage().contains("只读查询请走 REST"));
+    }
+
+    @Test
+    void transactionCommitsStatements() {
+        SonnetdbTransaction transaction = client.beginTransaction(SonnetdbIsolation.SERIALIZABLE);
+
+        assertEquals("tx-0001", transaction.id());
+        assertEquals(SonnetdbIsolation.SERIALIZABLE, transaction.isolation());
+        assertEquals(List.of("serializable"), server.isolationHeaders());
+        assertEquals(1, transaction.execute("INSERT INTO devices (id) VALUES (1)"));
+
+        transaction.commit();
+
+        assertEquals("commit", transaction.state());
+        assertTrue(server.transactionRequests().contains("POST /v1/db/metrics/sql/transactions"));
+        assertTrue(server.transactionRequests()
+                .contains("POST /v1/db/metrics/sql/transactions/tx-0001/commit"));
+        assertEquals("INSERT INTO devices (id) VALUES (1)", server.transactionStatements().get(0));
+    }
+
+    @Test
+    void transactionCloseRollsBack() {
+        SonnetdbTransaction transaction = client.beginTransaction();
+
+        transaction.close();
+
+        assertEquals("rollback", transaction.state());
+        assertTrue(server.transactionRequests()
+                .contains("POST /v1/db/metrics/sql/transactions/tx-0001/rollback"));
+        assertEquals(List.of("read_committed"), server.isolationHeaders());
+    }
+
+    @Test
+    void transactionRejectsStatementsAfterCommit() {
+        SonnetdbTransaction transaction = client.beginTransaction();
+        transaction.commit();
+
+        assertThrows(IllegalStateException.class,
+                () -> transaction.sql("INSERT INTO devices (id) VALUES (2)"));
+    }
+
+    @Test
+    void transactionRefreshesServerState() {
+        SonnetdbTransaction transaction = client.beginTransaction();
+        server.transactionState("unknown");
+
+        assertEquals("unknown", transaction.refreshState());
+    }
 }

@@ -26,13 +26,15 @@
 |---|---|---|---|---|---|
 | `com.chua.common.support.trace.TraceSource` | flow / local | `TraceFlowSource` | utils-support-trace-starter | 支持 | `META-INF/extensions/com.chua.common.support.trace.TraceSource` |
 | `com.chua.common.support.trace.TraceSource` | mdc | `MdcTraceSource` | utils-support-trace-mdc-starter | 支持 | 同接口索引（多 jar 合并） |
-| `com.chua.common.support.trace.TraceSource` | arthas | `ArthasTraceSource` | utils-support-trace-arthas-starter | 未实测 | 索引登记齐；本机未安装 Arthas，反射路径未实测（MDC/系统属性回退由门户测试覆盖） |
+| `com.chua.common.support.trace.TraceSource` | arthas | `ArthasTraceSource` | utils-support-trace-arthas-starter | 支持（消费方接入已验证） | 索引登记齐；2026-12-17 `spring-support-logger-arthas-starter` 已接入：诊断期间写 `arthas.traceId/arthas.spanId` 系统属性，`available()` 的 Arthas 核心类探测仍按宿主是否 attach 决定；本机无 Arthas 真实上下文，读取路径未实测 |
 | `com.chua.common.support.trace.TraceSource` | skywalking | `SkywalkingTraceSource` | utils-support-trace-skywalking-starter | 未实测 | 索引登记齐；需宿主挂 SkyWalking Agent 才有活动上下文 |
 | `com.chua.common.support.trace.TraceSource` | opentelemetry / otel / opnl | `OtelTraceSource` | utils-support-trace-opentelemetry-starter | 未实测 | 索引登记齐；需业务线程 Span 处于 current 状态 |
 | `com.chua.common.support.trace.TraceParser` | w3c / key-value / skywalking | `W3cTraceParser` / `KeyValueTraceParser` / `SkywalkingTraceParser` | utils-support-trace-starter | 支持 | `TraceFlowPortalTest` 三种载体解析 + 无关文本返回 null |
 | `com.chua.common.support.trace.TraceConverter` | hex / base64 | `HexTraceConverter` / `Base64TraceConverter` | utils-support-trace-starter | 支持 | `TraceFlowPortalTest` 归一与往返；未注册名回落恒等 |
 | `com.chua.common.support.trace.TraceIdGenerator` | default | `DefaultTraceIdGenerator` | utils-support-trace-starter | 支持 | `TraceFlowPortalTest` 32 hex 唯一性 |
 | `com.chua.common.support.concurrent.threadflow.ThreadTraceHook`（消费） | trace | `ThreadTraceHookBridge` | utils-support-trace-starter | 支持 | 索引登记；`ThreadFlow` 经 `ServiceProvider` 取用，跨线程继承 traceId 已断言 |
+| `com.chua.common.support.trace.query.TraceQuery` | memory / default | `MemoryTraceQuery` | utils-support-trace-query-starter | 支持 | 索引登记 + `TraceQueryPortalTest` 5/5（链路顺序、最近记录、limit、清空、单实例） |
+| `com.chua.runtime.spy.RuntimeTrace`（消费，非 SPI） | — | 运行时薄别名 | utils-support-runtime-spy | 支持 | 只委托 `TraceFlow`（scope/call/run/traceparent）；`RuntimeSpy.capture()` 插桩栈为空时回落门户 traceId |
 
 ## 4. 任务：已完成
 
@@ -42,6 +44,7 @@
 - ~~修 `SkywalkingTraceParser` 误把 `segmentId=` 当 `TID=` 解析（正则加标识符前置断言）~~（2026-12-16，证据：`TraceFlowPortalTest` 从 8/9 转 9/9）
 - ~~补齐 OpenTelemetry 来源的门户测试（旧 `OtelTraceContextProviderTest` 随实现删除），并把实现从反射改为直接调用 OTel API（provided）~~（2026-12-16，证据：`OtelTraceSourcePortalTest` 3/3 真实 API 注入）
 - ~~跨平台验收：`TraceProbe`（27 断言）本机 Windows + 192.168.200.200 Docker（Temurin 25 / Ubuntu 26.04 / x86_64）各 27/27 PASS~~（2026-12-16，证据：`temp/trace-probe/linux-out.txt`、`linux-env.txt`；容器与镜像验后已删）
+- ~~消费方接入：`spring-support-logger-arthas-starter` 接入本门户——`traceId` 改由 `TraceFlow` 生成/派生、父链路读 `TraceFlow.current()`（缺失回落 MDC）、诊断期间把标识写进 `arthas.traceId/arthas.spanId` 供 `ArthasTraceSource` 读取~~（2026-12-17，证据：该模块 pom 增加 `utils-support-trace-starter` + `utils-support-trace-arthas-starter`；`mvn -o -q -pl spring-support-logger-arthas-starter compile` EXIT=0；`LoggerArthasBridgeTest` 5 run / 0 fail / 0 error / 0 skipped；在消费方运行时 classpath 上跑 `temp/trace-portal-wiring/TracePortalWiringProbe`：`fromSource("arthas")` 命中 `ArthasTraceSource`、`TraceFlow.start()` 产出 32 位 hex、自带 `newTraceId()` 已不存在；`available()=false` 属正确读数——本机未 attach 时 Arthas 核心类不在 classpath）
 
 ## 5. 任务：进行中
 

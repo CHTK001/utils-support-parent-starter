@@ -16,6 +16,7 @@
 
     <modules>
         <module>utils-support-trace-starter</module>
+        <module>utils-support-trace-query-starter</module>
         <module>utils-support-trace-mdc-starter</module>
         <module>utils-support-trace-arthas-starter</module>
         <module>utils-support-trace-skywalking-starter</module>
@@ -28,6 +29,12 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-trace-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 链路查询：按 traceId 看链路 / 按时间看最近记录 -->
+            <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-trace-query-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>
