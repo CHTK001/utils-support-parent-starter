@@ -506,6 +506,22 @@ public class NioServerRequest implements ServerRequest {
     }
 
     /**
+     * 把解析缓冲里**残留的请求体字节**继续投进通道（不读 socket）。
+     *
+     * <p>背压场景的关键入口：队列空出位置后，事件循环用它把 `st.readBuf` 里已读到、
+     * 但当时通道满没喂进去的字节补喂进去；否则那些字节会静静躺在缓冲里，而对端已把
+     * 数据全部送进内核、不再产生可读事件（实测 1 MiB 流式就是这样挂住的）。</p>
+     *
+     * @return 1=体已收完；0=还需更多（含通道仍满）
+     */
+    public int pumpStreamBody() {
+        if (!streamed) {
+            return 1;
+        }
+        return feedStreamBody();
+    }
+
+    /**
      * 当前解析缓冲里是否还有未消费的字节（可能是下一条 pipeline 请求的前缀）。
      *
      * @return 有残留字节返回 true

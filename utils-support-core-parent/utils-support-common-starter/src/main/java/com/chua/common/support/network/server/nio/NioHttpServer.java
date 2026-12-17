@@ -543,6 +543,12 @@ public class NioHttpServer extends AbstractServer {
                     try {
                         if (rk.isValid()) {
                             ConnectionState rst = (ConnectionState) rk.attachment();
+                            if (rst != null && rst.bodyPumpQueued) {
+                                // 流式请求体：worker 消费出空位后，由事件循环补喂读缓冲残留
+                                rst.bodyPumpQueued = false;
+                                pumpBodyOnLoop(rk, rst);
+                                continue;
+                            }
                             if (rst != null && rst.keepAlive && running) {
                                 rk.interestOps(SelectionKey.OP_READ);
                                 rst.inWorker = false;
@@ -807,7 +813,16 @@ public class NioHttpServer extends AbstractServer {
         }
         BodyChannel channel = st.request.getBodyChannel();
         if (channel != null) {
-            channel.setOnSpaceAvailable(() -> resumeReadForBody(key, st));
+            // 消费端（worker）不能直接操作解析器：只把「该重喂残留」这件事投递给本分片
+            // 事件循环，由它调用 pumpStreamBody()。
+            channel.setOnSpaceAvailable(() -> {
+                if (st.bodyPumpQueued) {
+                    return;
+                }
+                st.bodyPumpQueued = true;
+                rearmReadQueues[st.shard].add(key);
+                selectors[st.shard].wakeup();
+            });
         }
     }
 
@@ -829,6 +844,46 @@ public class NioHttpServer extends AbstractServer {
         if (changed) {
             selectors[st.shard].wakeup();
         }
+    }
+
+    /**
+     * 事件循环线程：把读缓冲里残留的请求体字节补喂进通道，喂空则恢复读兴趣。
+     *
+     * @param key 选择键
+     * @param st  连接状态
+     */
+    private void pumpBodyOnLoop(SelectionKey key, ConnectionState st) {
+        ByteBuffer b = st.readBuf;
+        if (b == null) {
+            resumeReadForBody(key, st);
+            return;
+        }
+        int r;
+        b.flip();
+        try {
+            // 只把缓冲里的残留喂进通道，不读 socket（对端可能已经没有新数据了）
+            r = st.request.feed(b);
+        } catch (Exception e) {
+            b.compact();
+            closeConn(key, st);
+            return;
+        }
+        b.compact();
+        if (r < 0) {
+            closeConn(key, st);
+            return;
+        }
+        if (st.request.isBodyBackpressured()) {
+            // 通道仍满：保持暂停，等消费方再次触发 onSpaceAvailable
+            if (DEBUG_STREAM) {
+                System.err.println("[nio] pump keeps paused remain=" + st.request.remainingFixedBody());
+            }
+            return;
+        }
+        if (DEBUG_STREAM) {
+            System.err.println("[nio] pump resume remain=" + st.request.remainingFixedBody() + " r=" + r);
+        }
+        resumeReadForBody(key, st);
     }
 
     private void handleRead(SelectionKey key) throws IOException {
@@ -1574,6 +1629,10 @@ public class NioHttpServer extends AbstractServer {
          * 摘兴趣，并在 worker 完成后挂回。</p>
          */
         volatile boolean readCleared = false;
+        /**
+         * 是否已把「重喂请求体残留」的任务投递给事件循环（避免重复入队）。
+         */
+        volatile boolean bodyPumpQueued = false;
         /**
          * 连接关闭标志(幂等关闭):closeConn 可能被事件循环、worker 与背压路径并发调用,
          * 若不判重会重复递减 activeConnections,导致连接数上限被提前耗尽。
