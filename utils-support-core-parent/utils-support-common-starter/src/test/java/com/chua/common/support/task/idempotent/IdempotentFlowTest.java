@@ -89,4 +89,134 @@ class IdempotentFlowTest {
         assertEquals(1, calls.get());
         assertTrue(flow.isProcessed("pay-1"));
     }
+
+    @Test
+    void executeResultRetriesUntilSuccess() {
+        String name = "flow-result-retry-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMinutes(1))
+                .provider(DefaultIdempotentProvider.of(name));
+        AtomicInteger calls = new AtomicInteger();
+
+        IdempotentResult<String> result = flow.executeResult("order-1",
+                new IdempotentOptions(Duration.ofSeconds(5), 3, Duration.ZERO, true, false),
+                () -> {
+                    int current = calls.incrementAndGet();
+                    if (current < 3) {
+                        throw new IllegalStateException("boom-" + current);
+                    }
+                    return "OK-" + current;
+                });
+
+        assertTrue(result.succeeded());
+        assertEquals("OK-3", result.value());
+        assertEquals(3, result.attempts());
+        assertEquals(3, calls.get());
+        assertTrue(flow.isProcessed("order-1"));
+    }
+
+    @Test
+    void executeResultReturnsDuplicateWithoutRunningAction() {
+        String name = "flow-result-dup-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMinutes(1))
+                .provider(DefaultIdempotentProvider.of(name));
+        AtomicInteger calls = new AtomicInteger();
+
+        assertTrue(flow.executeResult("order-1", () -> {
+            calls.incrementAndGet();
+            return "FIRST";
+        }).succeeded());
+        IdempotentResult<String> second = flow.executeResult("order-1", () -> {
+            calls.incrementAndGet();
+            return "SECOND";
+        });
+
+        assertTrue(second.duplicate());
+        assertNull(second.value());
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    void executeResultJudgesTimeoutAfterActionCompletes() {
+        String name = "flow-result-timeout-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMinutes(1))
+                .provider(DefaultIdempotentProvider.of(name));
+
+        IdempotentResult<String> slow = flow.executeResult("order-1",
+                new IdempotentOptions(Duration.ofMillis(30), 1, Duration.ZERO, true, false),
+                () -> {
+                    sleepQuietly(60);
+                    return "SLOW";
+                });
+
+        assertTrue(slow.timedOut());
+        assertEquals("SLOW", slow.value(), "超时是事后判定，已完成的结果仍可读");
+        assertFalse(flow.isProcessed("order-1"), "超时不得标记完成，否则重试会被挡住");
+
+        IdempotentResult<String> retried = flow.executeResult("order-1", () -> "FAST");
+        assertTrue(retried.succeeded());
+        assertEquals("FAST", retried.value());
+    }
+
+    @Test
+    void executeResultCapturesErrorOnlyWhenEnabled() {
+        String name = "flow-result-error-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMinutes(1))
+                .provider(DefaultIdempotentProvider.of(name));
+
+        AssertionError rethrown = assertThrows(AssertionError.class, () ->
+                flow.executeResult("task-1", () -> {
+                    throw new AssertionError("fatal");
+                }));
+        assertEquals("fatal", rethrown.getMessage());
+        assertFalse(flow.isProcessed("task-1"), "Error 上抛前必须已释放抢占");
+
+        IdempotentResult<String> captured = flow.executeResult("task-2",
+                new IdempotentOptions(null, 1, Duration.ZERO, true, true),
+                () -> {
+                    throw new AssertionError("captured");
+                });
+        assertTrue(captured.failed());
+        assertInstanceOf(Error.class, captured.error());
+        assertEquals("captured", captured.error().getMessage());
+    }
+
+    @Test
+    void executeBuilderAppliesChainedOptions() {
+        String name = "flow-builder-" + System.nanoTime();
+        IdempotentFlow flow = IdempotentFlow.of(name)
+                .ttl(Duration.ofMinutes(1))
+                .provider(DefaultIdempotentProvider.of(name));
+        AtomicInteger calls = new AtomicInteger();
+
+        IdempotentResult<String> result = flow.executeBuilder(() -> {
+                    int current = calls.incrementAndGet();
+                    if (current < 2) {
+                        throw new IllegalStateException("first-fail");
+                    }
+                    return "OK-" + current;
+                })
+                .key("order-1")
+                .timeoutMillis(2000)
+                .attempts(2)
+                .retryMillis(1)
+                .execute();
+
+        assertTrue(result.succeeded());
+        assertEquals("OK-2", result.value());
+        assertEquals(2, result.attempts());
+        assertTrue(flow.isProcessed("order-1"));
+    }
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(error);
+        }
+    }
 }

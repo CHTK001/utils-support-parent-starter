@@ -5,6 +5,7 @@ import com.chua.common.support.spi.ServiceProvider;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 /**
@@ -125,6 +126,190 @@ public final class IdempotentFlow {
             action.run();
             return null;
         });
+    }
+
+    /**
+     * 带结果与异常语义的执行（默认选项）。
+     *
+     * <p>异常与 {@link Error} 不再上抛（Error 默认仍上抛，见 {@link IdempotentOptions#captureErrors()}），
+     * 统一由 {@link IdempotentResult} 表达；等价于 {@code executeResult(key, IdempotentOptions.defaults(), action)}。</p>
+     *
+     * @param key    业务幂等键
+     * @param action 待执行任务
+     * @param <T>    返回值类型
+     * @return 执行结果
+     */
+    public <T> IdempotentResult<T> executeResult(String key, Supplier<T> action) {
+        return executeResult(key, IdempotentOptions.defaults(), action);
+    }
+
+    /**
+     * 带结果与异常语义的执行（默认选项，无返回值）。
+     *
+     * @param key    业务幂等键
+     * @param action 待执行任务
+     * @return 执行结果
+     */
+    public IdempotentResult<Void> executeResult(String key, Runnable action) {
+        return executeResult(key, IdempotentOptions.defaults(), action);
+    }
+
+    /**
+     * 带结果与异常语义的执行（无返回值）。
+     *
+     * @param key     业务幂等键
+     * @param options 执行选项
+     * @param action  待执行任务
+     * @return 执行结果
+     */
+    public IdempotentResult<Void> executeResult(String key, IdempotentOptions options, Runnable action) {
+        return executeResult(key, options, () -> {
+            action.run();
+            return null;
+        });
+    }
+
+    /**
+     * 带选项的执行：失败重试、事后超时判定、异常与 Error 收口。
+     *
+     * <p>语义要点：</p>
+     * <ul>
+     *   <li>抢占失败直接返回 {@link IdempotentResult.Status#DUPLICATE}，不执行动作；</li>
+     *   <li>超时是<b>事后判定</b>——动作返回后才比较本次耗时，不中断正在执行的动作；</li>
+     *   <li>失败/超时默认释放抢占（{@code releaseOnFailure=true}）后按 {@code attempts} 重试，
+     *       重试前重新抢占，抢不到说明已被其它请求接手，返回 DUPLICATE 且不再执行；</li>
+     *   <li>动作抛出 {@link Error} 且未开启 {@code captureErrors} 时，释放抢占后原样重新抛出。</li>
+     * </ul>
+     *
+     * @param key     业务幂等键
+     * @param options 执行选项，null 走默认选项
+     * @param action  待执行任务
+     * @param <T>     返回值类型
+     * @return 执行结果
+     */
+    public <T> IdempotentResult<T> executeResult(String key, IdempotentOptions options, Supplier<T> action) {
+        IdempotentOptions opts = options == null ? IdempotentOptions.defaults() : options;
+        IdempotentProvider target = provider != null ? provider : resolve("default");
+        String idempotentKey = name + ":" + key;
+        long started = System.nanoTime();
+        if (!target.tryAcquire(idempotentKey, ttl)) {
+            return IdempotentResult.duplicate(elapsedSince(started));
+        }
+        int attempt = 0;
+        while (true) {
+            attempt++;
+            long attemptStarted = System.nanoTime();
+            T value;
+            try {
+                value = action.get();
+            } catch (Throwable error) {
+                if (opts.releaseOnFailure()) {
+                    target.release(idempotentKey);
+                }
+                if (error instanceof Error fatal && !opts.captureErrors()) {
+                    throw rethrow(fatal);
+                }
+                if (!canRetry(opts, attempt)) {
+                    return IdempotentResult.failed(error, attempt, elapsedSince(started));
+                }
+                if (!awaitBackoff(opts)) {
+                    Thread.currentThread().interrupt();
+                    return IdempotentResult.interrupted(
+                            new IllegalStateException("重试等待被中断"), attempt, elapsedSince(started));
+                }
+                if (!target.tryAcquire(idempotentKey, ttl)) {
+                    return IdempotentResult.duplicate(elapsedSince(started));
+                }
+                continue;
+            }
+            Duration cost = elapsedSince(attemptStarted);
+            if (opts.limited() && cost.compareTo(opts.timeout()) > 0) {
+                TimeoutException timeout = new TimeoutException(
+                        "耗时 " + cost.toMillis() + "ms 超出预算 " + opts.timeout().toMillis() + "ms");
+                if (opts.releaseOnFailure()) {
+                    target.release(idempotentKey);
+                }
+                if (!canRetry(opts, attempt)) {
+                    return IdempotentResult.timedOut(value, timeout, attempt, elapsedSince(started));
+                }
+                if (!awaitBackoff(opts)) {
+                    Thread.currentThread().interrupt();
+                    return IdempotentResult.timedOut(value, timeout, attempt, elapsedSince(started));
+                }
+                if (!target.tryAcquire(idempotentKey, ttl)) {
+                    return IdempotentResult.duplicate(elapsedSince(started));
+                }
+                continue;
+            }
+            target.complete(idempotentKey, ttl);
+            return IdempotentResult.succeeded(value, attempt, elapsedSince(started));
+        }
+    }
+
+    /**
+     * 链式构建一次执行（有返回值）。链式状态只属于本次构建，不写回本单例。
+     *
+     * @param action 待执行任务
+     * @param <T>    返回值类型
+     * @return 构建器
+     */
+    public <T> IdempotentExecuteBuilder<T> executeBuilder(Supplier<T> action) {
+        return new IdempotentExecuteBuilder<>(this, action);
+    }
+
+    /**
+     * 链式构建一次执行（无返回值）。
+     *
+     * @param action 待执行任务
+     * @return 构建器
+     */
+    public IdempotentExecuteBuilder<Void> executeBuilder(Runnable action) {
+        return new IdempotentExecuteBuilder<>(this, () -> {
+            action.run();
+            return null;
+        });
+    }
+
+    /**
+     * 是否还能再试一次：必须开启释放抢占，否则状态仍在、重新抢占必然失败。
+     */
+    private static boolean canRetry(IdempotentOptions opts, int attempt) {
+        return opts.releaseOnFailure() && attempt < opts.attempts();
+    }
+
+    /**
+     * 退避等待。
+     *
+     * @return 正常等待返回 true；被中断返回 false（由调用方恢复中断标记）
+     */
+    private static boolean awaitBackoff(IdempotentOptions opts) {
+        Duration backoff = opts.retryBackoff();
+        if (backoff == null || backoff.isZero()) {
+            return true;
+        }
+        try {
+            Thread.sleep(backoff.toMillis());
+            return true;
+        } catch (InterruptedException ignored) {
+            return false;
+        }
+    }
+
+    private static Duration elapsedSince(long startedNanos) {
+        return Duration.ofNanos(System.nanoTime() - startedNanos);
+    }
+
+    /**
+     * 原样重新抛出：Error 与运行时异常保持类型，受检异常包成运行时异常。
+     */
+    private static RuntimeException rethrow(Throwable error) {
+        if (error instanceof RuntimeException runtime) {
+            throw runtime;
+        }
+        if (error instanceof Error fatal) {
+            throw fatal;
+        }
+        throw new IllegalStateException(error);
     }
 
     /**

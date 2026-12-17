@@ -100,6 +100,40 @@ class TraceQueryPortalTest {
     }
 
     @Test
+    void topologyBuildsLocalSourceTargetEdges() {
+        TraceQueries.span("SELECT", "db:mysql", () -> {
+        });
+        TraceQueries.span("SELECT", "db:mysql", () -> {
+        });
+        assertThrows(IllegalStateException.class, () -> TraceQueries.span("SELECT", "db:mysql",
+                (java.util.function.Supplier<Object>) () -> {
+                    throw new IllegalStateException("boom");
+                }));
+        TraceQueries.span("GET", "redis", () -> {
+        });
+
+        List<TraceEdge> edges = TraceQueries.topology(100);
+        assertEquals(2, edges.size(), "应聚合出两条关系边，实际=" + edges);
+        TraceEdge db = edges.get(0);
+        assertEquals("local", db.from(), "来源缺省为 local");
+        assertEquals("db:mysql", db.to());
+        assertEquals(3, db.calls(), "db 边应聚合 3 次调用");
+        assertEquals(1, db.errors(), "其中 1 次异常");
+        assertTrue(db.errorRate() > 0.3D && db.errorRate() < 0.34D, "错误率应约 1/3，实际=" + db.errorRate());
+        assertEquals("redis", edges.get(1).to(), "按调用次数降序，redis 在后");
+    }
+
+    @Test
+    void topologyFallsBackToSpanNameWhenPeerMissing() {
+        TraceQueries.span("localOnly", () -> {
+        });
+        List<TraceEdge> edges = TraceQueries.topology(10);
+        assertEquals(1, edges.size(), "实际=" + edges);
+        assertEquals("localOnly", edges.get(0).to(), "无 peer 属性时目标回落为节点名称");
+        assertTrue(edges.get(0).avgCostMillis() >= 0, "已结束节点应能算出平均耗时");
+    }
+
+    @Test
     void queryUsesRegisteredSpiImplementation() {
         TraceQuery query = TraceQueries.query();
         assertEquals("memory", query.name(), "默认实现应为 memory");
