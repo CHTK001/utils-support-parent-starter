@@ -407,6 +407,8 @@
 
 ## 4. 任务：已完成
 
+- ~~清理 6 类既有红灯（与 scatter/DNS 改动无关）：备份/恢复测试缺 H2/SQLite 测试驱动、`LockProviderTest` 缓存键少 `strict` 段、`AiTokenServerFilter` 已有无参构造后仍列在 `ARG_ONLY`、`SipStreamCompressorTest` 按名取 zstd 与「未注册回落默认实现」契约不符~~（2026-12-17，证据：common 全量 **681 run / 0 failures / 0 errors / 48 skipped BUILD SUCCESS**；只加 test scope 依赖 `com.h2database:h2`、`org.xerial:sqlite-jdbc`；编码 BOM=0 / U+FFFD=0）
+
 - ~~ZIP 解压去第三方依赖：`ZipExtractor` 改为纯 JDK（`java.util.zip`）实现，带密码能力拆成独立模块 `utils-support-zip4j-starter`（SPI 名 `zip4j`、order 100）~~（2026-12-17，证据：本模块 `ExtractorTest` 15/15（含 5001 拒绝与正好 5000 允许、空包、显式目录条目、坏包、Unicode 条目/中文目标目录、目标被文件占用、8 线程并发解压收敛、已解压跳过）、zip4j 模块 `Zip4jExtractorTest` 10/10、两种 classpath 的链路探针 14/14 + 12/12；common 不再声明 `net.lingala.zip4j:zip4j`，解析后的运行期 classpath 无 zip4j）
 
 - ~~流式请求体 S1：`ServerRequest` 加 `getBodyStream()`/`isBodyStreamed()` 兼容层~~（2026-12-17，证据：两个默认方法（默认实现等价现状：`getInputStream()` + false），零行为变化，编译 EXIT=0；设计与分期见 `docs/STREAM-BODY-DESIGN.md`；探针批 17 组全过）
@@ -478,7 +480,7 @@
 
 ## 5. 任务：进行中
 
-- **流式请求体 S2（NIO 真流式）——接线已写但实测卡住，开关必须保持关闭**，2026-12-17。已落地：`ServerSetting`（`streamBody`/`streamBodyThreshold`/`bodyDrainLimit`）、`BodyChannel`（有界段队列 + 背压 + `fail` 唤醒 + 一次性流）、`ServerRequest#getBodyStream()/isBodyStreamed()`、`NioServerRequest` 的流式解析（头解析完成即返回 `2`、`feedStreamBody` 只 `offer` 不物化、`getBody()` 抛错）、`NioHttpServer` 的 `r==2` 派发 + `inWorker` 期间继续读 + `pauseReadForBody/resumeReadForBody`（与 `inWorker/readCleared` 同锁）+ `closeConn` 里 `failBodyStream`。**阻塞症状（可复现）**：`perf.StreamUploadProbe` 在 32 KiB（低于阈值、走全量）**PASS**，在 100 KiB/1 MiB（走流式）**客户端读超时**，服务端没有任何响应——即「派发后体没有继续送到 handler」或「handler 读完但响应没写回」二者之一，尚未定位。**在修好之前 `streamBody` 必须保持 false（默认值）**，默认路径已用探针批 17 组回归确认无影响。下一步：给 `handleRead`/`BodyChannel` 加一次性诊断（bodyRemaining 递减轨迹、offer/unpark 计数、worker 是否进入 handler），先在单连接 100 KiB 上打通，再回到 64 MiB 的堆增量验收。
+- **流式请求体 S2（NIO 真流式）——接线已写但实测卡住，开关必须保持关闭**，2026-12-17。已落地：`ServerSetting`（`streamBody`/`streamBodyThreshold`/`bodyDrainLimit`）、`BodyChannel`（有界段队列 + 背压 + `fail` 唤醒 + 一次性流）、`ServerRequest#getBodyStream()/isBodyStreamed()`、`NioServerRequest` 的流式解析（头解析完成即返回 `2`、`feedStreamBody` 只 `offer` 不物化、`getBody()` 抛错）、`NioHttpServer` 的 `r==2` 派发 + `inWorker` 期间继续读 + `pauseReadForBody/resumeReadForBody`（与 `inWorker/readCleared` 同锁）+ `closeConn` 里 `failBodyStream`。**阻塞症状（可复现）**：`perf.StreamUploadProbe` 在 32 KiB（低于阈值、走全量）**PASS**，在 100 KiB/1 MiB（走流式）**客户端读超时**，服务端没有任何响应——即「派发后体没有继续送到 handler」或「handler 读完但响应没写回」二者之一，尚未定位。**在修好之前 `streamBody` 必须保持 false（默认值）**，默认路径已用探针批 17 组回归确认无影响。**2026-12-17 续查（定位到具体机制）**：① 修掉第一处——`feed()` 顶部有一条「BODY 阶段直接从 data 拷贝进 `body` 数组」的快速路径，绕过了我改的 switch 分支，导致体被物化且 `feedStreamBody` 从未被调用；已让该快速路径在 `streamed` 时走 `feedStreamBody(data)`。修后 **100 KiB 流式 PASS**（`serverBytes=102400 digestMatch=true bodyThrew=true`，全量/流式对拼一致）。② 仍卡在 **≥1 MiB**：真实原因是**背压暂停时残留在读缓冲（`st.readBuf`）里的字节没有再被喂**——`feedStreamBody` 因队列满返回 0，`buf.compact()` 把未喂的字节留在缓冲里，但此时读兴趣已不需要（对端已把数据全送进内核），**没有新的可读事件来驱动第二次 feed**，通道消费完也不会有人把它推进去。修法方向（未做）：给 `BodyChannel.onSpaceAvailable` 挂一个「把 `st.readBuf` 残留再喂一遍（`feedBuffered()`）→ 仍有残留则保持暂停、喂空则恢复读兴趣」的回调，且该回调只能**投递到事件循环**执行（不能让 worker 线程直接操作解析器）。调试开关 `-Dstream.debug=true`（`[stream] offer/backpressure`、`[nio] feed r=...`）保留在代码里，仅排查用。下一步：给 `handleRead`/`BodyChannel` 加一次性诊断（bodyRemaining 递减轨迹、offer/unpark 计数、worker 是否进入 handler），先在单连接 100 KiB 上打通，再回到 64 MiB 的堆增量验收。
 
 
 - 通用清理门户 `CleanFlow` / `CleanProvider` / `CleanTrigger`（2026-12-17 开始）：门户与六个触发器实现（manual/query/on-write/scheduled/timewheel/threshold）已落 `com.chua.common.support.task.clean`，common `mvn -o -q compile` EXIT=0；待接入 `spring-support-travel-starter` 并补门户测试。
@@ -497,6 +499,8 @@
 ## 6. 任务：未完成
 
 - **流式请求体 S2~S4**（设计见 `docs/STREAM-BODY-DESIGN.md`）：S2 = NIO 真流式（`ConnectionState` 体通道 8×8KB 有界队列、队列满摘 `OP_READ`、worker park 等待、断链注入 `IOException`、开关 `streamBody` + 阈值 1 MiB）；S3 = AIO/JDK/Netty/Vert.x 适配；S4 = multipart 流式落盘（`getFiles()` 不再整块缓冲）。前置：`perf.StreamUploadProbe` 五条验收（64 MiB RSS 涨幅 < 8 MiB、中途 RST、流读完 keep-alive、未读完必须 close）。
+
+- **`StdioMcpClientTest` 环境敏感**：每例起独立子 JVM（`java FakeMcpServer.java`），满载时偶发 fork 崩溃/子进程启动超时与 Windows 临时目录句柄占用；已加固 `@TempDir` 清理（`@AfterEach` 重试删除），但仍建议单类重复跑确认再判红（本轮 3 次单跑：1 红 2 绿；随后全量轮次通过）。
 
 - 暂无
 
