@@ -35,6 +35,19 @@ public class TaskManager {
      */
     private final Map<String, TaskHolder> tasks = new ConcurrentHashMap<>();
 
+    /**
+     * 早到结果缓冲：结果先于任务登记到达时暂存，{@link #addTask} 时补投。
+     *
+     * <p>远端派发场景：执行端可能在派发端拿到 taskId 并登记影子任务之前就写回结果，
+     * 直接丢弃会让派发侧任务永远停在 RUNNING。缓冲上限 1024，超出丢最旧。</p>
+     */
+    private final Map<String, TaskResult<?>> earlyResults = new ConcurrentHashMap<>();
+
+    /**
+     * 早到结果缓冲上限
+     */
+    private static final int EARLY_RESULT_LIMIT = 1024;
+
 /**
  * 状态变更监听器
  */
@@ -130,6 +143,12 @@ private long cleanExpireMs = 60000;
         tasks.put(task.getTaskId(), holder);
         if (store != null) {
             store.saveTask(task, TaskStatus.PENDING);
+        }
+        TaskResult<?> early = earlyResults.remove(task.getTaskId());
+        if (early != null) {
+            log.info("补投早到结果: {} -> {}", task.getTaskId(), early.isSuccess() ? "SUCCESS" : "FAILED");
+            handleResult(early);
+            return;
         }
         log.debug("任务添加: {}", task.getTaskId());
     }
@@ -253,7 +272,12 @@ private long cleanExpireMs = 60000;
         }
         TaskHolder holder = tasks.get(result.getTaskId());
         if (holder == null) {
-            log.warn("结果无对应任务: {}", result.getTaskId());
+            // 结果可能早于任务登记到达（远端写回快于派发端登记影子任务），先缓冲、登记时补投
+            if (earlyResults.size() >= EARLY_RESULT_LIMIT) {
+                earlyResults.keySet().stream().findFirst().ifPresent(earlyResults::remove);
+            }
+            earlyResults.put(result.getTaskId(), result);
+            log.debug("结果早于任务登记，已缓冲: {}", result.getTaskId());
             return;
         }
         holder.result = result;
@@ -319,6 +343,7 @@ private long cleanExpireMs = 60000;
             return false;
         }
         boolean existed = tasks.remove(taskId) != null;
+        earlyResults.remove(taskId);
         if (store != null) {
             store.removeTask(taskId);
         }
