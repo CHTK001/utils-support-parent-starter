@@ -47,7 +47,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-springboot-starter](utils-support-core-parent/utils-support-springboot-starter/README.md)：Spring Boot 自动配置与 API 配置桥接。
 - [utils-support-support-starter](utils-support-core-parent/utils-support-support-starter/README.md)：认证对象分片分发底座（清单/分片、keylog 传输复用、ScriptMarker 创建与热替换）。
 
-### 文件与格式（26）
+### 文件与格式（25）
 
 父模块：[utils-support-filesystem-parent](utils-support-filesystem-parent/README.md)。
 
@@ -75,7 +75,6 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-qqwry-starter](utils-support-network-parent/utils-support-qqwry-starter/README.md)：纯真 IP 数据库查询；**未登记**。
 - [utils-support-syslog-starter](utils-support-network-parent/utils-support-syslog-starter/README.md)：跨平台系统日志查询与监听；**未登记**。
 - [utils-support-tika-starter](utils-support-filesystem-parent/utils-support-tika-starter/README.md)：Tika 文档文本提取（`TextExtractor` 的 `tika` 实现）。
-- [utils-support-video-processor-starter](utils-support-filesystem-parent/utils-support-video-processor-starter/README.md)：Rust JNI 视频转 HLS。
 - [utils-support-word-starter](utils-support-filesystem-parent/utils-support-word-starter/README.md)：Word 文件操作与导出。
 - [utils-support-zip4j-starter](utils-support-filesystem-parent/utils-support-zip4j-starter/README.md)：带密码 ZIP 解压（`Extractor` SPI 的 `zip4j` 实现，普通 ZIP 仍由 common 的 JDK 实现处理）。
 - [utils-support-zxing-starter](utils-support-filesystem-parent/utils-support-zxing-starter/README.md)：二维码、条码识别与生成。

@@ -116,8 +116,16 @@ public final class SqlStatements {
         if (value instanceof Boolean b) {
             return b ? "TRUE" : "FALSE";
         }
-        if (value instanceof Number) {
-            return String.valueOf(value);
+        if (value instanceof Number number) {
+            // 反向解析会把 "18" 读成 18.0，落成 SQL 前还原整数形态（18.0 与 18 在 SQL 里等价，
+            // 但 18.0 会污染回读结果并让相等断言失败）。
+            double decimal = number.doubleValue();
+            if ((number instanceof Double || number instanceof Float)
+                    && !Double.isNaN(decimal) && !Double.isInfinite(decimal)
+                    && decimal == Math.rint(decimal) && Math.abs(decimal) < 1e15) {
+                return String.valueOf((long) decimal);
+            }
+            return String.valueOf(number);
         }
         return "'" + String.valueOf(value).replace("'", "''") + "'";
     }

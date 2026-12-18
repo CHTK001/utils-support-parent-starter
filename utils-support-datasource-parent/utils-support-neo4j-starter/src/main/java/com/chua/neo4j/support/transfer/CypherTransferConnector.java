@@ -433,11 +433,29 @@ public class CypherTransferConnector implements SqlTransferConnector {
     private String parseLabelOnly(String text) {
         int open = text.indexOf('(');
         int colon = text.indexOf(':', open);
-        int close = text.indexOf(')', open);
-        if (open < 0 || colon < 0 || close < 0) {
+        if (open < 0 || colon < 0) {
             throw new IllegalArgumentException("无法解析节点标签: " + abbreviate(text));
         }
-        return unquoteLabel(text.substring(colon + 1, close));
+        int start = colon + 1;
+        while (start < text.length() && Character.isWhitespace(text.charAt(start))) {
+            start++;
+        }
+        if (start < text.length() && text.charAt(start) == '`') {
+            int end = text.indexOf('`', start + 1);
+            if (end < 0) {
+                throw new IllegalArgumentException("节点标签未闭合: " + abbreviate(text));
+            }
+            return text.substring(start + 1, end).replace("``", "`");
+        }
+        int end = start;
+        while (end < text.length() && (Character.isLetterOrDigit(text.charAt(end))
+                || text.charAt(end) == '_')) {
+            end++;
+        }
+        if (end == start) {
+            throw new IllegalArgumentException("无法解析节点标签: " + abbreviate(text));
+        }
+        return text.substring(start, end);
     }
 
     /**

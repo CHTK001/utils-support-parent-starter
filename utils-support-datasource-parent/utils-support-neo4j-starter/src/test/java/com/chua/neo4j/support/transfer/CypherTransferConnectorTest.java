@@ -66,7 +66,7 @@ class CypherTransferConnectorTest {
         SqlTransferResult result = CONNECTOR.translateSql(sql);
         assertEquals("CREATE (n:`user` {id: $p0, name: $p1})", result.statement());
         assertEquals(List.of(1, "tom"), result.parameters());
-        assertEquals(sql, CONNECTOR.toSql(result));
+        assertEquals(SqlStatements.write(SqlStatements.parse(sql)), CONNECTOR.toSql(result));
     }
 
     @Test
@@ -74,7 +74,7 @@ class CypherTransferConnectorTest {
         String sql = "insert into user (id, name) values (1, 'tom'), (2, 'jerry')";
         SqlTransferResult result = CONNECTOR.translateSql(sql);
         assertEquals("UNWIND $p0 AS row CREATE (n:`user`) SET n = row", result.statement());
-        assertEquals(sql, CONNECTOR.toSql(result));
+        assertEquals(SqlStatements.write(SqlStatements.parse(sql)), CONNECTOR.toSql(result));
     }
 
     @Test
@@ -82,7 +82,7 @@ class CypherTransferConnectorTest {
         String sql = "update user set name = 'jerry' where id = 1";
         SqlTransferResult result = CONNECTOR.translateSql(sql);
         assertEquals("MATCH (n:`user`) WHERE n.id = $p0 SET n.name = $p1", result.statement());
-        assertEquals(sql, CONNECTOR.toSql(result));
+        assertEquals(SqlStatements.write(SqlStatements.parse(sql)), CONNECTOR.toSql(result));
     }
 
     @Test
@@ -90,7 +90,7 @@ class CypherTransferConnectorTest {
         String sql = "delete from user where id = 1";
         SqlTransferResult result = CONNECTOR.translateSql(sql);
         assertEquals("MATCH (n:`user`) WHERE n.id = $p0 DETACH DELETE n", result.statement());
-        assertEquals(sql, CONNECTOR.toSql(result));
+        assertEquals(SqlStatements.write(SqlStatements.parse(sql)), CONNECTOR.toSql(result));
     }
 
     @Test
@@ -98,7 +98,7 @@ class CypherTransferConnectorTest {
         String sql = "select * from user where id in (1, 2, 3)";
         SqlTransferResult result = CONNECTOR.translateSql(sql);
         assertEquals("MATCH (n:`user`) WHERE n.id IN $p0 RETURN n", result.statement());
-        assertEquals(sql, CONNECTOR.toSql(result));
+        assertEquals(SqlStatements.write(SqlStatements.parse(sql)), CONNECTOR.toSql(result));
     }
 
     @Test

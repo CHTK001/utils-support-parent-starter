@@ -50,7 +50,7 @@ public final class HttpTaskDispatchClient implements TaskDispatchClient {
      * 因此派发客户端必须显式带一个稳定的非机器人 UA。</p>
      */
     private static final String DEFAULT_USER_AGENT =
-            "Mozilla/5.0 (compatible; chua-task-dispatch/1.0; +https://chua.starter)";
+            "Mozilla/5.0 (compatible; chua-task-dispatch/1.0)";
 
     /**
      * 节点注册表

@@ -39,7 +39,6 @@
         <module>utils-support-log-starter</module>
         <module>utils-support-zip4j-starter</module>
         <module>utils-support-tika-starter</module>
-        <module>utils-support-video-processor-starter</module>
     </modules>
     <dependencies>
     </dependencies>

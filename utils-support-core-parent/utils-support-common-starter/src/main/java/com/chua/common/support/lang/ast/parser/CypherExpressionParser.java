@@ -281,6 +281,7 @@ public class CypherExpressionParser implements ExpressionParser {
                 while (!match(']')) {
                     if (count > 0) {
                         match(',');
+                        list.append(',');
                         skipWhitespace();
                     }
                     list.append(readValue());
@@ -298,6 +299,7 @@ public class CypherExpressionParser implements ExpressionParser {
             while (!match(')')) {
                 if (count > 0) {
                     match(',');
+                    list.append(',');
                     skipWhitespace();
                 }
                 list.append(readValue());

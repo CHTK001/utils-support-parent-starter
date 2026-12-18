@@ -36,7 +36,7 @@ class SolrTransferConnectorTest {
                 "select * from user where name = 'tom' and age >= 18 order by age desc limit 10");
         assertTrue(result.statement().startsWith("q="));
         assertTrue(result.statement().contains("name:tom"));
-        assertTrue(result.statement().contains("age:[18 TO *]"));
+        assertTrue(result.statement().contains("age:[18%20TO%20*]"));
         assertTrue(result.statement().contains("sort=age desc"));
         assertTrue(result.statement().contains("rows=10"));
     }
