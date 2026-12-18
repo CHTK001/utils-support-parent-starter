@@ -5,8 +5,8 @@
 - 一句话定位：给 `Extractor` SPI 补一个**带密码 ZIP 解压**实现（ZipCrypto / WinZip AES），供 AI 训练数据、知识库/Agent 包、tshark 工件包等「用户上传的压缩包」场景使用。
 - 依赖方向：上游 `utils-support-common-starter`（`Extractor` 契约 + `ExtractorFactory` 门户）、`net.lingala.zip4j:zip4j`；下游：需要密码解压的宿主（本仓暂无硬依赖，按需引入）。
 - 边界：本模块只做 ZIP 解压这一件事。普通 ZIP 解压归 `utils-support-common-starter` 的 `ZipExtractor`（JDK `java.util.zip`，零三方依赖）；ZIP **打包/加密写入**归 `utils-support-filesystem-starter` 的 `Zip4jFileSystem`（`FileSystem` SPI）；tar/tar.gz/gz 归 common 的其它 `Extractor`。不得在本模块重复实现上述能力（R4）。
-- 装配入口：SPI 索引 `META-INF/extensions/com.chua.common.support.network.download.extractor.Extractor`，登记 `zip4j=com.chua.zip4j.support.extractor.Zip4jExtractor`；`@Spi(value = "zip4j", order = 100)`。
-- 协作契约：实现 `com.chua.common.support.network.download.extractor.Extractor`；与 common 的 `zip` 实现按 **SPI 别名**区分（不抢同名，避免 R4 的 S0），并按 **order** 让 `ExtractorFactory` 在引入本模块时优先命中（工厂按 `ServiceProvider#collect()` 的 order 降序遍历候选）。未引入本模块的宿主自动回落 JDK 实现，调用方代码零改动。
+- 装配入口：SPI 索引 `META-INF/extensions/com.chua.common.support.network.download.extractor.Extractor`，登记 `zip=com.chua.zip4j.support.extractor.Zip4jExtractor`；`@Spi(value = "zip", order = 100)`。
+- 协作契约：实现 `com.chua.common.support.network.download.extractor.Extractor`；**与 common 的 JDK 实现同名（`zip`）覆盖**——`ServiceProvider` 在同一别名下按 order 降序取第一个（本模块 100 > common 0），所以引入即覆盖、未引入自动回落，调用方代码零改动，也不需要额外记第二个别名。
 
 ## 2. 功能矩阵
 
@@ -28,13 +28,14 @@
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| com.chua.common.support.network.download.extractor.Extractor | zip4j | com.chua.zip4j.support.extractor.Zip4jExtractor | utils-support-zip4j-starter | 支持 | `META-INF/extensions/com.chua.common.support.network.download.extractor.Extractor` 登记；`@Spi(value="zip4j", order=100)` |
-| com.chua.common.support.network.download.extractor.Extractor | zip | com.chua.common.support.network.download.extractor.ZipExtractor | utils-support-common-starter | 支持（消费/共存） | common 侧 JDK 实现，本模块不替换它；两者靠 order 决定优先级 |
+| com.chua.common.support.network.download.extractor.Extractor | zip | com.chua.zip4j.support.extractor.Zip4jExtractor | utils-support-zip4j-starter | 支持 | `META-INF/extensions/com.chua.common.support.network.download.extractor.Extractor` 登记；`@Spi(value="zip", order=100)`，同名覆盖 common 的 zip 实现（order 0） |
+| com.chua.common.support.network.download.extractor.Extractor | zip | com.chua.common.support.network.download.extractor.ZipExtractor | utils-support-common-starter | 支持（消费/兜底） | 同一个别名 `zip` 下的 JDK 实现（order 0）；本模块在类路径上时被 order 高的本实现覆盖，`getExtensions()` 里 ZIP 只出现一次（指向本实现） |
 | com.chua.common.support.network.download.extractor.Extractor | tar / tar.gz / tgz / gz | TarExtractor / TarGzExtractor / GZipExtractor | utils-support-common-starter | 支持（消费） | `ExtractorFactory#getExtractor` 按扩展名分发，与本模块无耦合 |
 
 ## 4. 任务：已完成
 
-- ~~拆分 zip4j 解压实现：common 的 `ZipExtractor` 改回纯 JDK，带密码能力独立成 `utils-support-zip4j-starter`（SPI 名 `zip4j`，order 100）~~（2026-12-17，证据：common `ExtractorTest` 17/17、本模块 `Zip4jExtractorTest` 11/11（优先级 / 普通包 / Zip Slip / 无口令 / 错误口令且目标目录零残留 / AES-256 / 5001 拒绝与正好 5000 允许 / 坏包 / Unicode 条目 / 分卷 `.z01`）、链路探针 14/14 + 12/12）
+- ~~拆分 zip4j 解压实现：common 的 `ZipExtractor` 改回纯 JDK，带密码能力独立成 `utils-support-zip4j-starter`（SPI 名 `zip`、order 100 同名覆盖）~~（2026-12-17，证据：common `ExtractorTest` 20/20、本模块 `Zip4jExtractorTest` 12/12（同别名覆盖 / 优先级 / 普通包 / Zip Slip / 无口令 / 错误口令且目标目录零残留 / AES-256 / 5001 拒绝与正好 5000 允许 / 坏包 / Unicode 条目 / 分卷 `.z01`）、链路探针 14/14 + 12/12）
+- ~~SPI 别名收敛：`zip4j` 改为 `zip`，与 common 的 JDK 实现同名，靠 `order = 100 > 0` 覆盖~~（2026-12-18，证据：`Zip4jExtractorTest#sameAliasOverridesJdkImplementation` 断言 `getExtension("zip")` 返回 `Zip4jExtractor` 且注册表里没有 `ZIP4J` 名字）
 - ~~新增模块登记：`utils-support-filesystem-parent` 的 `<modules>`、根 POM `dependencyManagement`、根 README 索引与计数、filesystem-parent README 表格~~（2026-12-17，证据：同批文件修改）
 
 ## 5. 任务：进行中
@@ -48,6 +49,6 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - **为什么不是「common 直接带 zip4j」**：common 被 200+ 模块传递依赖，历史上它曾把 zip4j 当唯一 `zip` 实现（`520ef5802` 从 filesystem 下沉），等于让所有宿主都背上一个压缩库。现定版：common 只用 JDK 解普通 ZIP，加密 ZIP 作为**可选能力**由本模块提供，谁需要谁引入。
-- **两个实现共存不会撞车**：`zip` / `zip4j` 是两个别名，`getExtension("zip")` 永远拿到 JDK 实现；`ExtractorFactory#getExtractor` 遍历 `collect()`（order 降序）取第一个 `supports(fileName)`，所以**引入本模块后 `.zip` 优先走 zip4j**，未引入则回落 JDK 实现。
-- **改优先级 = 改 order**：把本实现的 order 调到 0 以下（或删掉）都会让工厂回到 JDK 实现，普通 ZIP 仍能解、加密 ZIP 变「不支持」。断言见 `Zip4jExtractorTest#factoryPrefersZip4jImplementationForZipFiles`。
+- **同名覆盖而不是另起别名（2026-12-18 定版）**：common 登记 `zip=...ZipExtractor`（`@Spi(order = 0)`），本模块登记 `zip=...Zip4jExtractor`（`@Spi(order = 100)`）。`ServiceProvider#getExtension(name)` 在同一别名下按 order 降序取第一个（`ServiceDefinitionFinder` 用 `COMPARATOR` 选 order 最大的定义），`ExtractorFactory#getExtractor` 遍历 `collect()` 同理，所以**引入本模块即覆盖默认实现、未引入回落 JDK 实现**；`getExtensions()` 里 `ZIP` 只出现一次（指向覆盖者），不产生 `ZIP4J` 这种第二名字，调用方不需要判断实现来源。
+- **改优先级 = 改 order**：把本实现 order 调到 0 以下就退回 JDK 实现（普通 ZIP 仍能解、加密 ZIP 变「不支持」）。断言 `Zip4jExtractorTest#sameAliasOverridesJdkImplementation` 与 `#factoryPrefersZip4jImplementationForZipFiles`。
 - 运行期 `zip4j` 版本由根 POM `dependencyManagement` 单源管理（当前 2.11.6），子模块不写 inline 版本。

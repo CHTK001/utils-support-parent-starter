@@ -455,7 +455,74 @@ public class CypherTransferConnector implements SqlTransferConnector {
             matcher.appendReplacement(sb, Matcher.quoteReplacement(literal));
         }
         matcher.appendTail(sb);
-        return stripVar(whereParser.parse(sb.toString()));
+        return normalizeLike(stripVar(whereParser.parse(sb.toString())));
+    }
+
+    /**
+     * 把本类生成的 {@code =~} 正则还原成 LIKE 条件（反向解析用）。
+     *
+     * <p>正向把 LIKE 渲染成 `{@code =~ '(?s)^…$'}`，只认这一种形状；
+     * 其它正则保持 {@code =~} 原样，不做猜测。</p>
+     *
+     * @param node 表达式树
+     * @return 规范化后的表达式树
+     */
+    private BTreeNode normalizeLike(BTreeNode node) {
+        if (node == null) {
+            return null;
+        }
+        return switch (node.getType()) {
+            case LOGIC -> BTreeNode.logic(node.getOperator(), normalizeLike(node.getLeft()),
+                    normalizeLike(node.getRight()));
+            case NOT -> BTreeNode.not(normalizeLike(node.getRight()));
+            case COMPARE -> normalizeCompare(node);
+            default -> node;
+        };
+    }
+
+    /**
+     * 单个比较节点的 LIKE 还原。
+     *
+     * @param node 比较节点
+     * @return 规范化节点
+     */
+    private BTreeNode normalizeCompare(BTreeNode node) {
+        BTreeNode left = normalizeLike(node.getLeft());
+        BTreeNode right = normalizeLike(node.getRight());
+        if ("=~".equals(node.getOperator()) && right != null && right.getValue() instanceof String regex
+                && regex.startsWith("(?s)^") && regex.endsWith("$")) {
+            return BTreeNode.compare("LIKE", left, BTreeNode.value(regexToLike(regex)));
+        }
+        return BTreeNode.compare(node.getOperator(), left, right);
+    }
+
+    /**
+     * 把 {@code (?s)^…$} 正则还原成 SQL LIKE 模式。
+     *
+     * @param regex 正则
+     * @return LIKE 模式
+     */
+    private static String regexToLike(String regex) {
+        String body = regex.substring(5, regex.length() - 1);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < body.length(); i++) {
+            char ch = body.charAt(i);
+            if (ch == '\\' && i + 1 < body.length()) {
+                sb.append(body.charAt(++i));
+                continue;
+            }
+            if (ch == '.') {
+                if (i + 1 < body.length() && body.charAt(i + 1) == '*') {
+                    sb.append('%');
+                    i++;
+                } else {
+                    sb.append('_');
+                }
+                continue;
+            }
+            sb.append(ch);
+        }
+        return sb.toString();
     }
 
     /**
@@ -549,14 +616,39 @@ public class CypherTransferConnector implements SqlTransferConnector {
     }
 
     /**
-     * 参数值的 SQL 字面量（用于把 $pN 代回表达式文本）。
+     * 参数值的 Cypher 字面量（用于把 $pN 代回表达式文本）。
+     *
+     * <p>集合要展开成 Cypher 列表 {@code [a, b]}，否则 {@code IN $p0} 无法还原成列表条件。</p>
      *
      * @param index  序号
      * @param params 参数
      * @return 字面量文本
      */
     private static String literalOf(int index, List<Object> params) {
-        return SqlStatements.literal(paramOf(index, params));
+        Object value = paramOf(index, params);
+        if (value instanceof java.util.Collection<?> collection) {
+            StringBuilder sb = new StringBuilder("[");
+            int i = 0;
+            for (Object item : collection) {
+                if (i++ > 0) {
+                    sb.append(", ");
+                }
+                sb.append(SqlStatements.literal(item));
+            }
+            return sb.append(']').toString();
+        }
+        if (value != null && value.getClass().isArray()) {
+            StringBuilder sb = new StringBuilder("[");
+            int length = java.lang.reflect.Array.getLength(value);
+            for (int i = 0; i < length; i++) {
+                if (i > 0) {
+                    sb.append(", ");
+                }
+                sb.append(SqlStatements.literal(java.lang.reflect.Array.get(value, i)));
+            }
+            return sb.append(']').toString();
+        }
+        return SqlStatements.literal(value);
     }
 
     /**

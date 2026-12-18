@@ -1,6 +1,6 @@
 # utils-support-zip4j-starter
 
-带密码 ZIP 解压：`Extractor` SPI 的 `zip4j` 实现（ZipCrypto / WinZip AES）。普通 ZIP 不需要它——`utils-support-common-starter` 的 `ZipExtractor` 用 JDK `java.util.zip` 就能解；本模块只补 JDK 做不到的**加密 ZIP**。
+带密码 ZIP 解压：`Extractor` SPI 的 `zip` 实现（与 common 的 JDK 实现**同名覆盖**，order 100 压过 order 0），支持 ZipCrypto / WinZip AES。普通 ZIP 不需要它——`utils-support-common-starter` 的 `ZipExtractor` 用 JDK `java.util.zip` 就能解；本模块只补 JDK 做不到的**加密 ZIP**。
 
 版本 `4.0.0.51`，JDK 25。
 
@@ -19,14 +19,14 @@
 解压统一走门户 `ExtractorFactory`，不需要 `new` 实现类：
 
 ```java
-// 引入本模块后，.zip 由 zip4j 实现处理（order 100 高于 common 的 JDK 实现）
+// 引入本模块后，.zip 由本实现处理（同名 zip、order 100 覆盖 common 的 JDK 实现）
 File dir = ExtractorFactory.extract(new File("pkg.zip"), new File("/tmp/out"), true, "pkg.zip");
 ```
 
-带口令时用 SPI 名取实例再调用扩展方法（`Extractor` 契约只定义两参 `extract`，口令是本实现的扩展）：
+带口令时按同一个 SPI 名 `zip` 取实例，再调用扩展方法（`Extractor` 契约只定义两参 `extract`，口令是本实现的扩展）：
 
 ```java
-Extractor extractor = ServiceProvider.of(Extractor.class).getExtension("zip4j");
+Extractor extractor = ServiceProvider.of(Extractor.class).getExtension("zip");
 if (extractor instanceof Zip4jExtractor zip4j) {
     zip4j.extract(new File("pkg.zip"), new File("/tmp/out"), "pwd123");
 }
@@ -36,10 +36,11 @@ if (extractor instanceof Zip4jExtractor zip4j) {
 
 | 接口 | 别名 | 实现类 |
 |---|---|---|
-| `com.chua.common.support.network.download.extractor.Extractor` | `zip4j` | `com.chua.zip4j.support.extractor.Zip4jExtractor` |
+| `com.chua.common.support.network.download.extractor.Extractor` | `zip` | `com.chua.zip4j.support.extractor.Zip4jExtractor` |
 
-- 索引文件：`META-INF/extensions/com.chua.common.support.network.download.extractor.Extractor`。
-- 与 common 的 `zip`（JDK 实现）**别名不同**，不产生「同一能力两份实现抢同一个名字」；两者都认领 `.zip`，`ExtractorFactory` 按 SPI `order` 降序取第一个命中者，因此引入本模块后 `.zip` 优先走本实现，未引入则回落 JDK 实现，调用方代码不变。
+- 索引文件：`META-INF/extensions/com.chua.common.support.network.download.extractor.Extractor`（与 common 的同名索引合并）。
+- **同名覆盖**：common 也登记 `zip=...ZipExtractor`（`@Spi(order = 0)`），本模块登记 `zip=...Zip4jExtractor`（`@Spi(order = 100)`）。`ServiceProvider` 在同一别名下按 order 降序取第一个，因此引入本模块后 `getExtension("zip")` 与 `ExtractorFactory` 都命中本实现；未引入时回落 JDK 实现，调用方代码不变。
+- 覆盖是**有意的**：加密 ZIP 只有本实现能解，JDK 实现作为「不引任何三方库」的兜底；不额外造 `zip4j` 这类第二别名，避免调用方要判断「用的是哪个名字」。
 
 ## 能力边界
 

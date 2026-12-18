@@ -1040,119 +1040,17 @@ public class SolrEngine extends AbstractEngine {
     }
 
     /**
-     * 构建Solr查询
+     * 构建 Solr 查询（q 参数）。
+     *
+     * <p>条件到 Solr 语法的渲染统一在 {@link com.chua.solr.support.transfer.SolrTransferConnector}
+     * 一处，引擎不再自带第二份手写规则。</p>
      *
      * @param conditions 条件
-     * @return 构建Solr查询的结果
+     * @return q 文本
      */
     static String buildSolrQuery(List<Condition> conditions) {
-        if (CollectionUtils.isEmpty(conditions)) {
-            return "*:*";
-        }
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < conditions.size(); i++) {
-            if (i > 0) {
-                sb.append(" AND ");
-            }
-            sb.append(buildConditionQuery(conditions.get(i)));
-        }
-        return sb.toString();
-    }
-
-    /**
-     * 构建条件查询
-     *
-     * @param c c
-     * @return 构建条件查询的结果
-     */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    static String buildConditionQuery(Condition c) {
-        if (c.isNested()) {
-            List<Condition> nested = c.getNested();
-            if (CollectionUtils.isEmpty(nested)) {
-                return "*:*";
-            }
-            StringBuilder sb = new StringBuilder("(");
-            for (int i = 0; i < nested.size(); i++) {
-                if (i > 0) {
-                    sb.append(" ").append(c.getNestedOperator()).append(" ");
-                }
-                sb.append(buildConditionQuery(nested.get(i)));
-            }
-            sb.append(")");
-            return sb.toString();
-        }
-
-        String col = c.getColumnName();
-        String op = c.getOperator();
-        Object val = c.getValue();
-
-        if (col == null) {
-            throw new IllegalArgumentException("查询条件缺少列名: op=" + op);
-        }
-
-        switch (op) {
-            case "=":
-                return escape(col) + ":" + escapeValue(val);
-            case "!=":
-                return "-" + escape(col) + ":" + escapeValue(val);
-            case ">":
-                return escape(col) + ":{" + escapeValue(val) + " TO *}";
-            case ">=":
-                return escape(col) + ":[" + escapeValue(val) + " TO *]";
-            case "<":
-                return escape(col) + ":{* TO " + escapeValue(val) + "}";
-            case "<=":
-                return escape(col) + ":[* TO " + escapeValue(val) + "]";
-            case "LIKE":
-                return escape(col) + ":" + likePattern(val == null ? "*" : val.toString());
-            case "NOT LIKE":
-                return "-" + escape(col) + ":" + likePattern(val == null ? "*" : val.toString());
-            case "IN": {
-                Collection<?> values = (Collection<?>) val;
-                if (CollectionUtils.isEmpty(values)) {
-                    return "-*:*";
-                }
-                StringBuilder sb = new StringBuilder();
-                sb.append(escape(col)).append(":(");
-                Iterator<?> it = values.iterator();
-                while (it.hasNext()) {
-                    sb.append(escapeValue(it.next()));
-                    if (it.hasNext()) {
-                        sb.append(" ");
-                    }
-                }
-                sb.append(")");
-                return sb.toString();
-            }
-            case "NOT IN": {
-                Collection<?> values = (Collection<?>) val;
-                if (CollectionUtils.isEmpty(values)) {
-                    return "*:*";
-                }
-                StringBuilder sb = new StringBuilder();
-                sb.append("-").append(escape(col)).append(":(");
-                Iterator<?> it = values.iterator();
-                while (it.hasNext()) {
-                    sb.append(escapeValue(it.next()));
-                    if (it.hasNext()) {
-                        sb.append(" ");
-                    }
-                }
-                sb.append(")");
-                return sb.toString();
-            }
-            case "IS NULL":
-                return "-" + escape(col) + ":[* TO *]";
-            case "IS NOT NULL":
-                return "+" + escape(col) + ":[* TO *]";
-            case "BETWEEN": {
-                Object[] range = (Object[]) val;
-                return escape(col) + ":[" + escapeValue(range[0]) + " TO " + escapeValue(range[1]) + "]";
-            }
-            default:
-                throw new UnsupportedOperationException("Solr 不支持操作符: " + op);
-        }
+        return new com.chua.solr.support.transfer.SolrTransferConnector()
+                .filter(com.chua.common.support.lang.datasource.transfer.SqlConditions.toTree(conditions));
     }
 
     /**

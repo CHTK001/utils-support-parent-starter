@@ -34,6 +34,7 @@
         <module>utils-support-prometheus-starter</module>
         <module>utils-support-tomcat-starter</module>
         <module>utils-support-undertow-starter</module>
+        <module>utils-support-jetty-parent</module>
     </modules>
     <properties>
         <nats.version>2.26.4</nats.version>
@@ -42,6 +43,8 @@
         <sentinel.version>1.8.10</sentinel.version>
         <tomcat.version>9.0.93</tomcat.version>
         <undertow.version>2.3.26.Final</undertow.version>
+        <!-- Jetty 12.1：WebContainer/RuntimeLauncher 采用 ee10（jakarta.servlet 6），版本整族同线，禁与 11.x 混用 -->
+        <jetty.version>12.1.15</jetty.version>
     </properties>
     <dependencyManagement>
         <dependencies>
@@ -84,6 +87,41 @@
                 <groupId>io.undertow</groupId>
                 <artifactId>undertow-servlet</artifactId>
                 <version>${undertow.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-server</artifactId>
+                <version>${jetty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-util</artifactId>
+                <version>${jetty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-io</artifactId>
+                <version>${jetty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty</groupId>
+                <artifactId>jetty-http</artifactId>
+                <version>${jetty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty.ee10</groupId>
+                <artifactId>jetty-ee10-servlet</artifactId>
+                <version>${jetty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty.ee10</groupId>
+                <artifactId>jetty-ee10-webapp</artifactId>
+                <version>${jetty.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jetty.http2</groupId>
+                <artifactId>jetty-http2-server</artifactId>
+                <version>${jetty.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

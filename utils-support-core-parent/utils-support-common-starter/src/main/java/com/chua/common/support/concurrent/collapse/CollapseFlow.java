@@ -9,8 +9,8 @@ import java.util.Objects;
 /**
  * 折叠执行器门面，提供链式配置与受保护执行。
  *
- * <p>通过 SPI 加载 {@link CollapseExecutorFactory} 创建执行器；未引入实现模块
- * （utils-support-collapse-starter）时自动降级为直接调用，语义不变、无折叠收益。</p>
+ * <p>通过 SPI 加载 {@link CollapseExecutorFactory} 创建执行器；默认实现随本模块提供
+ * （SPI 名 {@code collapse}），SPI 目录里没有实现时自动降级为直接调用，语义不变、无折叠收益。</p>
  *
  * <p>两种模式：</p>
  * <ul>
@@ -157,7 +157,7 @@ public final class CollapseFlow<INPUT, OUTPUT> implements AutoCloseable {
      * 设置自定义执行器工厂回调。
      *
      * <p>设置后优先使用回调创建折叠执行器——可注入纯 JDK 实现的折叠执行器工厂，
-     * 无需依赖 utils-support-collapse-starter 模块与 SPI 发现；未设置时回退 SPI 探测，
+     * 无需依赖 SPI 索引与发现；未设置时回退 SPI 探测，
      * 探测不到实现则降级为直接执行（语义不变、无折叠收益）。</p>
      *
      * <p>需在首次 {@link #execute(Object)} 之前设置；之后设置将抛出

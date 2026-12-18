@@ -247,6 +247,33 @@ class NioHttpStreamBodyTest {
         return socket;
     }
 
+    /** 只发请求头（用于「先确认 handler 启动再发体」的场景）。 */
+    private static void sendUploadHead(Socket socket, String path, int bytes, String connection) throws IOException {
+        String head = "POST " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                + "Content-Type: application/octet-stream\r\n"
+                + "Content-Length: " + bytes + "\r\nConnection: " + connection + "\r\n\r\n";
+        socket.getOutputStream().write(head.getBytes(StandardCharsets.US_ASCII));
+        socket.getOutputStream().flush();
+    }
+
+    /** 只发请求体（配合 {@link #sendUploadHead}）。 */
+    private static void sendBody(Socket socket, int bytes) throws IOException {
+        OutputStream out = socket.getOutputStream();
+        byte[] buf = new byte[16 * KIB];
+        long seq = 0;
+        int remaining = bytes;
+        while (remaining > 0) {
+            int n = Math.min(buf.length, remaining);
+            for (int i = 0; i < n; i++) {
+                buf[i] = (byte) ((seq + i) * 31 + 7);
+            }
+            out.write(buf, 0, n);
+            seq += n;
+            remaining -= n;
+        }
+        out.flush();
+    }
+
     /** 发一条 POST，返回 {字节数, 摘要}。 */
     private static String[] sendUpload(Socket socket, String path, int bytes, String connection) throws Exception {
         String head = "POST " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n"

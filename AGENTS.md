@@ -413,10 +413,10 @@
 - **验收用例**：`OtlpExportersTest`（6：端点补全、Basic 认证、报文形状、失败语义、空集合、批量处理器、协议拒绝）+ `SkywalkingTransferConnectorsTest`（4：11.0 ID 改写、10.x Zipkin 转换、未知连接器回落、导出器走配置连接器）+ `OtelTraceContextProviderTest`（2：活动 Span 读取、无线程上下文返回 null）= 12，全部走本地 `HttpServer` 桩的真实 HTTP 或官方 API，不 mock 产品逻辑、不依赖外网。跑法：`mvn -o test -f <module>/pom.xml '-Dmaven.test.skip=false' '-DskipTests=false'`（PowerShell 下 `-D` 参数**必须加引号**，否则被拆成 lifecycle phase 报 `Unknown lifecycle phase ".test.skip=false"`）。**注意 `Span.current()` 不能用 `OpenTelemetrySdk.builder().setTracerProvider(...)` 造**：本仓的 sdk(1.66)+sdk-trace(1.68) 组合下该路径产出的 Span 是 invalid，测试要用 `Context.root().with(Span.wrap(SpanContext.create(...)))` 注入。
 - **Langfuse 曾评估后删除（2026-12-10 用户决定）**：一般 APM 由 OTel + SkyWalking 已覆盖，Langfuse 的 LLM 维度（token/成本/prompt/会话/评分）本仓无落点，故不保留读侧引擎与预设。要重新接入时需新增独立 starter + `ApmProvider`，不要塞回本模块。
 
-## ZIP 解压分层（2026-12-17 定版）
+## ZIP 解压分层（2026-12-17 定版；2026-12-18 别名收敛为同名覆盖）
 
-- `Extractor` SPI 的 `zip` 在 `utils-support-common-starter`，**纯 JDK `java.util.zip`**（普通 ZIP，不支持密码）；加密 ZIP（ZipCrypto / WinZip AES）由独立模块 `utils-support-zip4j-starter` 的 `Zip4jExtractor` 提供，SPI 名 `zip4j`、`@Spi(order = 100)`。
-- 两者都认领 `.zip`，靠 order 决定优先级：`ExtractorFactory#getExtractor` 遍历 `ServiceProvider#collect()`（order 降序）取首个 `supports()`，**引入 zip4j 模块即优先命中它，未引入回落 JDK 实现**，调用方零改动；别名必须保持 `zip` / `zip4j` 两个（同名就回到 R4 的 S0）。
+- `Extractor` SPI 的 `zip` 在 `utils-support-common-starter`，**纯 JDK `java.util.zip`**（普通 ZIP，不支持密码）；加密 ZIP（ZipCrypto / WinZip AES）由独立模块 `utils-support-zip4j-starter` 的 `Zip4jExtractor` 提供，**同别名 `zip`**、`@Spi(order = 100)` 覆盖 common 的 `@Spi(order = 0)`。
+- `ServiceProvider#getExtension(name)` 在同一别名下按 order 降序取第一个（`ExtractorFactory#getExtractor` 遍历 `collect()` 同理），所以**引入 zip4j 模块即覆盖默认实现、未引入回落 JDK 实现**，调用方零改动。**不要再新增 `zip4j` 这类第二别名**：同一能力一个名字 + order 覆盖才是定版口径（旧「两个别名并存」的说法已作废）。
 - **`tar.gz` 与 `tgz` 走同一个实现（2026-12-17 修正，覆盖旧口径）**：`.tar.gz` 同时命中 `TarGzExtractor`（`.tar.gz`）和 `GZipExtractor`（`.gz`）；修复前 order 相同、`GZipExtractor` 先命中 → 只 gunzip、产物是单个 `data.tar`，调用方还得再解一层。现 `TarGzExtractor` 标 `@Spi(value = {"tar.gz","tgz"}, order = 10)`，`.tar.gz` 一次解到条目、`baseName` 剥双层（`a.tar.gz` → `a`）；纯 `.gz` 仍归 `GZipExtractor`（只剥一层）。`ExtractorTest` 三个断言同时锁住这三点。
 - **不要把 zip4j 加回 common**：common 被 200+ 模块传递依赖（2026-12-17 前它把 zip4j 当唯一 zip 实现，等于所有宿主都背压缩库）。
 - ZIP 打包/加密写入仍归 `utils-support-filesystem-starter` 的 `Zip4jFileSystem`（`FileSystem` SPI 名 `zip4j`），与 `Extractor` 侧互不相干。

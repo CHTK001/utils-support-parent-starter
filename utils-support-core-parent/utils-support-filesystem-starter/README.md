@@ -272,7 +272,7 @@ rb.extractAll(new File("out"));
 | `com.chua.common.support.storage.FileStorage` | `com.chua.filesystem.support.storage.FileSystemFileStorage`（`@Spi({"filesystem","file","local"})`） |
 | `com.chua.common.support.config.parser.ConfigParser` | `yaml=...config.parser.impl.YamlConfigParser`、`toml=...config.parser.TomlConfigParser` |
 | `com.chua.common.support.base.serialize.Serialization` | `smile=...serialize.SmileSerialization` |
-| `com.chua.common.support.network.download.extractor.Extractor` | 无（原 `zip=...extractor.ZipExtractor` 已按 R4 下沉：普通 ZIP 在 `utils-support-common-starter`（JDK 实现），带密码 ZIP 在 `utils-support-zip4j-starter`（SPI 名 `zip4j`）；本模块两个都不提供，避免 "zip" 键双实现歧义） |
+| `com.chua.common.support.network.download.extractor.Extractor` | 无（原 `zip=...extractor.ZipExtractor` 已按 R4 下沉：普通 ZIP 在 `utils-support-common-starter`（JDK 实现，order 0），带密码 ZIP 在 `utils-support-zip4j-starter`（**同别名 `zip`，order 100 覆盖**）；本模块两个都不提供） |
 
 `stream` 包的流式实现**没有**注册文件，仅以 `@Spi` 注解声明（源码头部可见）：
 

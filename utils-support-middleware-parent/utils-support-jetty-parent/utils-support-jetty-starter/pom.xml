@@ -1,0 +1,47 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-jetty-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-jetty-starter</artifactId>
+    <name>Utils Support Jetty Starter</name>
+    <description>Jetty 12 嵌入式容器集成，提供 WebContainer、RuntimeLauncher 的 Jetty 实现</description>
+    <dependencies>
+        <!-- WebContainer/AbstractWebContainer/ServerSetting 等契约与通用工具 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- RuntimeLauncher 契约与 RuntimeArtifact/RuntimeStatus 模型 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-runtime-core</artifactId>
+        </dependency>
+        <!-- Jetty 12 核心服务器（Server/ServerConnector/HttpConfiguration/线程池） -->
+        <dependency>
+            <groupId>org.eclipse.jetty</groupId>
+            <artifactId>jetty-server</artifactId>
+        </dependency>
+        <!-- jakarta.servlet 6 的 Servlet 上下文实现（jetty-ee10 系列） -->
+        <dependency>
+            <groupId>org.eclipse.jetty.ee10</groupId>
+            <artifactId>jetty-ee10-servlet</artifactId>
+        </dependency>
+        <!-- WebAppContext：WAR 包部署与上下文热装卸 -->
+        <dependency>
+            <groupId>org.eclipse.jetty.ee10</groupId>
+            <artifactId>jetty-ee10-webapp</artifactId>
+        </dependency>
+        <!-- h2c / HTTP2 连接工厂（明文 HTTP/2 升级） -->
+        <dependency>
+            <groupId>org.eclipse.jetty.http2</groupId>
+            <artifactId>jetty-http2-server</artifactId>
+        </dependency>
+    </dependencies>
+</project>

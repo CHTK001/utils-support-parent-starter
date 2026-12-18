@@ -297,7 +297,7 @@ public class UserService {
 
 | 类 | 声明 | 说明 |
 | --- | --- | --- |
-| `CollapsibleIntercept` | `@Spi("com.chua.spring.support.annotation.Collapsible")`，`order=100` | 折叠拦截器；折叠执行器取自 SPI 名 `collapse`（需 `utils-support-collapse-starter`）；`DisposableBean` + `ApplicationContextAware`（注册全局降级容器） |
+| `CollapsibleIntercept` | `@Spi("com.chua.spring.support.annotation.Collapsible")`，`order=100` | 折叠拦截器；折叠执行器取自 SPI 名 `collapse`（默认实现随 `utils-support-common-starter`）；`DisposableBean` + `ApplicationContextAware`（注册全局降级容器） |
 | `DistributedLockIntercept` | `@Spi("com.chua.common.support.concurrent.lock.annotation.DistributedLock")` | `LockFlow.of(name)` 链式加锁执行 |
 | `RateLimiterIntercept` | `@Spi("com.chua.common.support.concurrent.rate.annotation.RateLimiter")` | 属性支持 SpEL / 占位符解析（继承 `AbstractMethodAnnotationIntercept`） |
 | `CircuitBreakerIntercept` | `@Spi("com.chua.common.support.concurrent.circuitbreaker.annotation.CircuitBreaker")` | 同上 |
@@ -343,7 +343,7 @@ utils-support-spring-starter 4.0.0.51
 | 数据源 / Flyway / 网络 | 属于 `utils-support-datasource-starter`、`utils-support-flyway-starter`、`utils-support-network-starter` |
 | Spring Boot 自动配置 | 在 `utils-support-springboot-starter`（本模块配置类 Javadoc 明示） |
 | 锁 / 限流 / 熔断 / 舱壁 / 超时底层实现 | 拦截器只做门面适配，具体实现依赖 common 及对应 `*-starter` 的 SPI，未引入时相应注解不生效 |
-| 请求折叠执行器 | 未引入 `utils-support-collapse-starter` 时，`@Collapsible` 记录警告并直调不折叠 |
+| 请求折叠执行器 | classpath 里 SPI 名 `collapse` 无实现（缺 `utils-support-common-starter`）时，`@Collapsible` 记录警告并直调不折叠 |
 | Request / Response 工具 | pom 描述文字曾提及，但当前源码中不存在对应实现类（以源码为准，未杜撰） |
 | `registerController` / `unregisterController` | `@Deprecated(since="4.0.0.42", forRemoval=true)`，依赖 Spring 内部 API（`detectHandlerMethods` / `getMappingForMethod`） |
 | 内置 Server 路由 | `SpringServerHandlerAnnotationParser` 仅解析 `@Controller` / `@RestController` 及 6 种映射注解，且需要 `UrlMappingServerFilter` 才能生效 |
