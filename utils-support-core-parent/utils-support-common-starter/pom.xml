@@ -111,9 +111,9 @@
             <artifactId>reactor-core</artifactId>
         </dependency>
         <!--
-            本模块的 zip 解压（ZipExtractor，Extractor SPI 的 "zip" 实现）只用 JDK java.util.zip，
-            不引入任何三方压缩库；需要密码解压的加密 ZIP 由 utils-support-zip4j-starter 提供
-            （SPI 名 zip4j，order 高于本实现，ExtractorFactory 自动优先命中）。
+            ZIP 解压/打包内核（ZipExtractor + ...extractor.zip.*）为自研纯 JDK 实现：
+            store/deflate、ZipCrypto、WinZip AES、Zip64、分卷、压缩等级，运行期不引任何三方压缩库；
+            zip4j 只在测试作用域做互操作夹具（ZipSelfTest）。
         -->
 
         <!--

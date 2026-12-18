@@ -1111,9 +1111,9 @@ public class CypherTransferConnector implements SqlTransferConnector {
             if (node == null) {
                 return "";
             }
-            String text = where(node);
-            if (aliases.containsKey(text)) {
-                return aliases.get(text);
+            if (node.getType() == BTreeNode.Type.FUNCTION || node.getType() == BTreeNode.Type.COLUMN) {
+                String text = where(node);
+                return aliases.getOrDefault(text, text);
             }
             if (node.getType() == BTreeNode.Type.LOGIC) {
                 return "(" + having(node.getLeft(), aliases) + " " + node.getOperator() + " "
@@ -1131,11 +1131,11 @@ public class CypherTransferConnector implements SqlTransferConnector {
                 }
                 if ("IN".equals(upper) || "NOT IN".equals(upper)
                         || "BETWEEN".equals(upper) || "NOT BETWEEN".equals(upper)) {
-                    return text;
+                    return where(node);
                 }
                 return left + " " + op + " " + having(node.getRight(), aliases);
             }
-            return text;
+            return where(node);
         }
     }
 

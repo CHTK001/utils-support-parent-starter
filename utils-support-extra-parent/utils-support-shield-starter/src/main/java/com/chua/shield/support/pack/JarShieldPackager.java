@@ -115,6 +115,10 @@ public final class JarShieldPackager {
             byte[] masterKey = ShieldKeyBox.open(keyBox, binding,
                     CryptoSupport.sha256(issued.payloadBytes()), issued.signature());
             byte[] stringKey = KeyDerivation.entryKey(masterKey, binding, ShieldFormat.STRING_LABEL);
+            if (Boolean.getBoolean("shield.debug")) {
+                System.out.println("[shield-debug] pack binding=" + binding
+                        + " master=" + CryptoSupport.hex(CryptoSupport.sha256(masterKey)));
+            }
             try (ZipFile zip = new ZipFile(source.toFile());
                  ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(temp))) {
                 Set<String> written = new HashSet<>();

@@ -102,6 +102,36 @@ class CypherTransferConnectorTest {
     }
 
     @Test
+    void whereFunctionIsMappedToCypher() {
+        SqlTransferResult result = CONNECTOR.translateSql(
+                "select * from user where lower(name) = 'tom'");
+        assertEquals("MATCH (n:`user`) WHERE toLower(n.name) = $p0 RETURN n", result.statement());
+        assertEquals(List.of("tom"), result.parameters());
+    }
+
+    @Test
+    void aggregateProjectionGroupByHavingRender() {
+        SqlTransferResult result = CONNECTOR.translateSql(
+                "select lower(name) as n, count(*) as c from user "
+                        + "group by lower(name) having count(*) > 1 order by c desc");
+        assertEquals("MATCH (n:`user`) WITH toLower(n.name) AS n, count(*) AS c "
+                + "WHERE c > $p0 RETURN n, c ORDER BY c DESC", result.statement());
+        assertEquals(List.of(1), result.parameters());
+    }
+
+    @Test
+    void unknownFunctionIsRejected() {
+        assertThrows(UnsupportedOperationException.class, () -> CONNECTOR.translateSql(
+                "select appx(name) as n from user"));
+    }
+
+    @Test
+    void groupByExpressionMustAppearInProjection() {
+        assertThrows(UnsupportedOperationException.class, () -> CONNECTOR.translateSql(
+                "select count(*) as c from user group by name"));
+    }
+
+    @Test
     void unknownCypherIsRejected() {
         assertThrows(IllegalArgumentException.class,
                 () -> CONNECTOR.reverse("MERGE (n:User {id: 1})"));
