@@ -5,7 +5,6 @@
 
 use std::env;
 
-use tokio::io::AsyncWriteExt;
 use wtransport::{ClientConfig, Endpoint};
 
 #[tokio::main]

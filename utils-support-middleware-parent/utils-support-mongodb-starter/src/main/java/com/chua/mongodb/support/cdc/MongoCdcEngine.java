@@ -6,7 +6,6 @@ import com.chua.common.support.lang.datasource.engine.cdc.CdcEvent;
 import com.chua.common.support.lang.datasource.engine.cdc.CdcHandler;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.utils.StringUtils;
-import com.mongodb.Block;
 import com.mongodb.ConnectionString;
 import com.mongodb.MongoClientSettings;
 import com.mongodb.MongoCredential;
@@ -342,16 +341,15 @@ public class MongoCdcEngine implements CdcEngine {
     }
 
     /**
-     * 从连接串查询参数决定是否请求 pre-image。
+     * 设置是否请求 pre-image（{@code mongodb.before}）。
      *
-     * @param connectionString 连接串
+     * <p>服务端需 MongoDB 6.0+ 且集合开启 {@code changeStreamPreAndPostImages}；
+     * 默认不请求（旧版本服务端会拒绝未知选项），此时 UPDATE/DELETE 的 {@code before} 只有主键列。</p>
+     *
+     * @param mode {@code required} / {@code when_available} / 其它值表示关闭
      */
-    private void applyBeforeImage(ConnectionString connectionString) {
-        String mode = null;
-        if (connectionString.getHosts() != null && connectionString.getHosts().isEmpty()) {
-            mode = null;
-        }
-        beforeImage = switch (mode == null ? "" : mode.toLowerCase(Locale.ROOT)) {
+    public void setBeforeImage(String mode) {
+        beforeImage = switch (mode == null ? "" : mode.trim().toLowerCase(Locale.ROOT)) {
             case "required" -> FullDocumentBeforeChange.REQUIRED;
             case "when_available", "whenavailable" -> FullDocumentBeforeChange.WHEN_AVAILABLE;
             default -> null;

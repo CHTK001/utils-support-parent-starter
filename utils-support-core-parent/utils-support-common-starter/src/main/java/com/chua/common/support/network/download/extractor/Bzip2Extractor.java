@@ -39,9 +39,10 @@ public class Bzip2Extractor implements Extractor {
         String name = sourceFile.getName();
         String baseName = name.toLowerCase().endsWith(".bz2") ? name.substring(0, name.length() - 4) : name;
         File outFile = new File(targetDir, baseName);
-        try (Bzip2InputStream input = new Bzip2InputStream(
-                new BufferedInputStream(new FileInputStream(sourceFile)));
-             FileOutputStream output = new FileOutputStream(outFile)) {
+        // 流要分层开在 try-with-resources 里：Bzip2InputStream 构造失败时也必须关掉底层文件句柄
+        try (BufferedInputStream raw = new BufferedInputStream(new FileInputStream(sourceFile));
+             FileOutputStream output = new FileOutputStream(outFile);
+             Bzip2InputStream input = new Bzip2InputStream(raw)) {
             byte[] buffer = new byte[8192];
             int read;
             while ((read = input.read(buffer)) > 0) {

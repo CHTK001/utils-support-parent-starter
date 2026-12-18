@@ -32,8 +32,8 @@ public class TarBz2Extractor implements Extractor {
         if (log.isDebugEnabled()) {
             log.debug("开始解压 TAR.BZ2 文件：{} -> {}", sourceFile.getName(), targetDir.getAbsolutePath());
         }
-        try (FileInputStream fis = new FileInputStream(sourceFile);
-             Bzip2InputStream bz2 = new Bzip2InputStream(new BufferedInputStream(fis))) {
+        try (BufferedInputStream raw = new BufferedInputStream(new FileInputStream(sourceFile));
+             Bzip2InputStream bz2 = new Bzip2InputStream(raw)) {
             TarSupport.extractTar(bz2, targetDir);
             if (log.isDebugEnabled()) {
                 log.debug("TAR.BZ2 文件解压成功：{}", sourceFile.getName());
