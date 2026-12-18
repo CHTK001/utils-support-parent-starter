@@ -96,7 +96,7 @@ launcher.stop(artifact);
 
 ## 6. 已知限制与未完成项
 
-1. **WebTransport 引擎不支持（Jetty 侧无帧层）**。`Server` SPI 的 WebTransport 实现已落到兄弟模块 `utils-support-webtransport-starter`（会话/桥/引擎监管），但**帧层引擎仍是侧车职责**，Jetty 12.1 本身不提供。实测依据（2026-12-18）：
+1. **WebTransport 引擎不支持（Jetty 侧无帧层）**。`Server` SPI 的 WebTransport 实现已落到兄弟模块 `utils-support-webtransport-starter`（会话/桥/引擎监管 + Rust `wtransport` 侧车），但**帧层引擎仍是侧车职责**，Jetty 12.1 本身不提供。实测依据（2026-12-18）：
    - `jetty-http3-common-12.1.15.jar` 的 `StreamType` 只有 control(0x0) / push(0x1) / qpack(0x2,0x3)，**没有 WebTransport 流类型 0x41**；`frames` 包只有 `Headers/Data/Settings/GoAway/Frame`，**没有 `Http3Datagram`**（RFC 9297 数据报）。
    - Maven Central 搜 `webtransport` 命中 0 个制品；Jetty 的 `:protocol`（`HttpHeader.C_PROTOCOL`）存在，但**没有 WT 会话/流/数据报实现**。
    - 结论：在 Jetty 12.1 上做 WebTransport = 自研 HTTP/3 帧层（extended CONNECT + capsule + WT 流类型 + 数据报），不属于本模块范围。

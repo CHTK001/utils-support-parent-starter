@@ -47,14 +47,15 @@
 
 ## 6. 任务：未完成
 
-- **侧车引擎源码**：仓库内尚无引擎实现，`plugin.webtransport.sidecar` 未配置时 `start()` 直接失败（设计如此，不提供假引擎）。Node 方案需 node-gyp 现场编译 quiche，不推荐；Rust `wtransport` 与 Python `aioquic` 可行。
-- **真实链路验收**：起引擎 + Java 宿主 + 浏览器 `new WebTransport()`（UDP + TLS）未执行；Java 侧已由 `WebTransportServerPortalTest`（3/3）覆盖 SPI 发现、fail-fast、桥协议与引擎进程监管（引擎用 `FakeWebTransportEngine` 替身，非真实 QUIC）。
+- **浏览器侧验收**：`new WebTransport()` 需要可信证书（或浏览器忽略证书参数）与真实页面；目前只有仓库自带 `wt-client` 在回环上完成 `ping`/`pong` 往返。
+- **数据报（datagram）未接入**：引擎只转发双向流的行消息；桥行协议没有通道标识，接入前要扩协议（如 `MSG <sid> <kind> <payload>`）。
+- **生产 TLS**：`plugin.webtransport.self-signed=true` 仅开发/验收；生产必须配置 PEM 证书链与私钥（`WT_CERT`/`WT_KEY` 已透传）。
 - **`ProtocolType.WEB_TRANSPORT` 枚举**：本应新增到 `utils-support-common-starter` 的 `ProtocolType`，但该模块当时被其它会话改坏（`AioHttpServer` 缺 `attachBodyPump` / `pumpBodyThenRead`，`mvn install` 失败），无法发布新枚举；当前以 `HTTP` + `getProtocol()="webtransport"` 表达。待 common 恢复后补枚举并改回。
 
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：`WebTransportServer`（SPI 入口）、`WebTransportBridge`（线协议）、`WebTransportSidecar`（进程监管）、`WebTransportSession`（会话句柄）、`WebTransportSettings`（配置）。
 - 当前有效口径：Java 侧不碰 QUIC；一切帧层与 TLS 在引擎进程里；桥只绑回环，不做公网鉴权。
-- 易踩坑：① 桥是**单引擎连接**模型，引擎重连会清空会话表（旧句柄自动标记关闭）；② 桥字段用空格分隔，`reason` 里的空格会占满第 4 段（解析用 `split(" ",4)`），因此 reason 必须 Base64，不能裸写；③ 空字段必须写 `-`，否则连续空格会被 `split` 吞掉；④ `READY` 未打印会按超时强杀并抛错，不要只靠进程存活判断就绪。
-- 最近一次大任务结论：2026-12-18 落地 WebTransport 的 `Server` SPI 与桥/监管层，编译通过；帧层引擎与真实链路仍待落地。
+- 易踩坑：① 桥是**单引擎连接**模型，引擎重连会清空会话表（旧句柄自动标记关闭）；② 桥字段用空格分隔，`reason` 里的空格会占满第 4 段（解析用 `split(" ",4)`），因此 reason 必须 Base64，不能裸写；③ 空字段必须写 `-`，否则连续空格会被 `split` 吞掉；④ `READY` 未打印会按超时强杀并抛错，不要只靠进程存活判断就绪；⑤ `ProcessBuilder.environment().put(k, null)` 会 NPE——自签模式没有 cert/key，Sidecar 已把 `null` 归一为空串；⑥ Windows 上 `cargo build` 的 `ring` 需要 C 编译器，默认 `%TEMP%` 被策略拒绝时报 `cc-rs: Cannot create temporary file ... Permission denied`，构建时把 `TMP`/`TEMP` 指到可写目录，并用 `CARGO_TARGET_DIR` 把产物放仓外。
+- 最近一次大任务结论：2026-12-18 落地 WebTransport 的 `Server` SPI、桥/监管层与 Rust 侧车，真实 WT 客户端回环往返通过（`Tests run: 4`）；浏览器与 datagram 仍待接入。
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）
