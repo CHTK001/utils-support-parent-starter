@@ -12,17 +12,11 @@
     <artifactId>utils-support-extra-parent</artifactId>
     <packaging>pom</packaging>
     <name>Utils Support Extra Parent</name>
-    <description>扩展模块父模块：ASM、AST、验证码等</description>
+    <description>扩展模块父模块：字节码/AST、序列化与 JSON、脚本引擎、Mock 与日期等通用工具</description>
     <modules>
         <module>utils-support-asm-starter</module>
         <module>utils-support-ast-starter</module>
-        <module>utils-support-desktop-starter</module>
         <module>utils-support-enhance-starter</module>
-        <module>utils-support-flow-starter</module>
-        <module>utils-support-multipart-starter</module>
-        <module>utils-support-oshi-starter</module>
-        
-        <module>utils-support-metrics-starter</module>
         <module>utils-support-serialize-starter</module>
         <module>utils-support-fory-starter</module>
         <module>utils-support-protobuf-starter</module>
@@ -30,9 +24,6 @@
         <module>utils-support-fastjson-starter</module>
         <module>utils-support-mock-starter</module>
         <module>utils-support-date-starter</module>
-        <module>utils-support-tika-starter</module>
-        <module>utils-support-video-processor-starter</module>
-        <module>utils-support-affinity-starter</module>
         <module>utils-support-groovy-starter</module>
         <module>utils-support-json-starter</module>
     </modules>

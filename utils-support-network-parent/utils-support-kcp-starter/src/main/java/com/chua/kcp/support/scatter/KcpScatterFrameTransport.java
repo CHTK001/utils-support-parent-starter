@@ -57,13 +57,14 @@ public class KcpScatterFrameTransport implements ScatterFrameTransport {
         config.setNettyBootstrapGroup(eventLoopGroup, NioDatagramChannel.class);
         CompletableFuture<byte[]> pending = new CompletableFuture<>();
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        FrameListener listener = new FrameListener(buffer, pending);
         kcp.KcpClient client = new kcp.KcpClient(config);
         Ukcp session = null;
         try {
             session = client.connect(new InetSocketAddress("0.0.0.0", 0),
                     new InetSocketAddress(host, port), config,
-                    new FrameListener(buffer, pending));
-            awaitActive(session);
+                    listener);
+            awaitHandshake(session, listener);
             session.write(Unpooled.wrappedBuffer(request));
             return pending.get(timeoutMillis, TimeUnit.MILLISECONDS);
         } finally {
@@ -84,17 +85,18 @@ public class KcpScatterFrameTransport implements ScatterFrameTransport {
     }
 
     /**
-     * 等待 KCP 会话完成握手（{@link Ukcp#isActive()}）。
+     * 等待 KCP 会话握手完成（会话 active 且收到服务端 0 长度握手应答）。
      *
-     * @param session 会话
+     * @param session  会话
+     * @param listener 监听器
      * @throws IllegalStateException 握手超时
      */
-    private static void awaitActive(Ukcp session) throws InterruptedException {
+    private static void awaitHandshake(Ukcp session, FrameListener listener) throws InterruptedException {
         long deadline = System.currentTimeMillis() + HANDSHAKE_TIMEOUT_MILLIS;
-        while (!session.isActive() && System.currentTimeMillis() < deadline) {
+        while ((!session.isActive() || !listener.isHandshaken()) && System.currentTimeMillis() < deadline) {
             Thread.sleep(10L);
         }
-        if (!session.isActive()) {
+        if (!listener.isHandshaken()) {
             throw new IllegalStateException("KCP 会话握手超时");
         }
     }
@@ -106,15 +108,20 @@ public class KcpScatterFrameTransport implements ScatterFrameTransport {
 
         private final ByteArrayOutputStream buffer;
         private final CompletableFuture<byte[]> pending;
+        private volatile boolean handshaken;
 
         FrameListener(ByteArrayOutputStream buffer, CompletableFuture<byte[]> pending) {
             this.buffer = buffer;
             this.pending = pending;
         }
 
+        boolean isHandshaken() {
+            return handshaken;
+        }
+
         @Override
         public void onConnected(Ukcp ukcp) {
-            // 无会话握手
+            // 握手应答由服务端在 onConnected 时以 0 长度帧发出
         }
 
         @Override
@@ -129,7 +136,13 @@ public class KcpScatterFrameTransport implements ScatterFrameTransport {
                 }
                 int length = ((all[0] & 0xff) << 24) | ((all[1] & 0xff) << 16)
                         | ((all[2] & 0xff) << 8) | (all[3] & 0xff);
-                if (length <= 0 || length > MAX_FRAME_BYTES) {
+                if (length == 0) {
+                    // 服务端握手应答
+                    handshaken = true;
+                    buffer.reset();
+                    return;
+                }
+                if (length < 0 || length > MAX_FRAME_BYTES) {
                     pending.completeExceptionally(new IllegalStateException("KCP 响应帧长度非法: " + length));
                     buffer.reset();
                     return;

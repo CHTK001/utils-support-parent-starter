@@ -28,6 +28,9 @@
         <module>utils-support-runtime-starter</module>
         <module>utils-support-runtime-protocol</module>
         <module>utils-support-hprof-starter</module>
+        <module>utils-support-oshi-starter</module>
+        <module>utils-support-metrics-starter</module>
+        <module>utils-support-affinity-starter</module>
     </modules>
 
     <properties>

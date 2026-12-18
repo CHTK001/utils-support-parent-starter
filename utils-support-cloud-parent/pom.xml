@@ -30,6 +30,7 @@
         <module>utils-support-openai-starter</module>
         <module>utils-support-wechat-starter</module>
         <module>utils-support-email-starter</module>
+        <module>utils-support-desktop-starter</module>
     </modules>
 </project>
 

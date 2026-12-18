@@ -12,7 +12,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 子模块聚合 | 支持 | `pom.xml` `<modules>`：`utils-support-travel-starter` / `-cdc-starter` / `-redis-starter` |
+| 子模块聚合 | 支持 | `pom.xml` `<modules>`：`utils-support-travel-starter`（Redis 存储随 `utils-support-redis-starter` 发布） |
 | 父坐标与版本单源 | 支持 | 根 POM `dependencyManagement` 已登记 `utils-support-travel-starter` |
 
 ## 3. SPI 支持矩阵
@@ -35,4 +35,4 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 当前只有一个子模块；父模块不得承载实现，契约一律留在 common 或子模块。
+- 捕获（`cdc`/`jdbc-diff`）与 file/jdbc/memory 存储内聚在唯一子模块；Redis 存储实现按「实现跟依赖走」放在 `utils-support-redis-starter`（该模块已依赖 datalake-sink，新增 travel 依赖无额外负担）。

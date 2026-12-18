@@ -18,6 +18,7 @@
         <module>utils-support-datasync-starter</module>
         <module>utils-support-datasearch-starter</module>
         <module>utils-support-ueba-starter</module>
+        <module>utils-support-flow-starter</module>
     </modules>
 </project>
 
