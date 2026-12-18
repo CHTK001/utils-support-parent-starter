@@ -69,6 +69,92 @@ public interface KvEngine extends KvOperations {
     void put(String key, String value);
 
     /**
+     * 读取键值，键不存在时写入给定值并返回该值（不设置过期时间）。
+     *
+     * <p>缓存穿透与「首次写入」场景的便捷入口。后端支持
+     * {@link #supportsCompareAndSet()} 时优先走条件创建，避免并发下重复写入；
+     * 不支持时退化为「先读后写」，并发窗口内可能出现后写覆盖，调用方需接受该语义。</p>
+     *
+     * @param key   键，不可为 null
+     * @param value 键不存在时写入的值
+     * @return 键当前的值；写入失败时返回给定值
+     */
+    default String getOrPut(String key, String value) {
+        return getOrPut(key, value, null);
+    }
+
+    /**
+     * 读取键值，键不存在时写入给定值并按 {@code ttl} 设置过期时间后返回该值。
+     *
+     * @param key   键，不可为 null
+     * @param value 键不存在时写入的值
+     * @param ttl   过期时长；null 表示不过期
+     * @return 键当前的值；并发下他人先写入时返回他人的值
+     */
+    default String getOrPut(String key, String value, Duration ttl) {
+        String current = get(key);
+        if (current != null) {
+            return current;
+        }
+        if (ttl != null && supportsCompareAndSet()) {
+            compareAndSet(key, null, value, ttl);
+            String written = get(key);
+            return written != null ? written : value;
+        }
+        if (ttl != null && supportsTtl()) {
+            put(key, value, ttl);
+            return value;
+        }
+        put(key, value);
+        return value;
+    }
+
+    /**
+     * 读取键值，键不存在时用 {@code supplier} 计算并写入（不设置过期时间）。
+     *
+     * <p>{@code supplier} 返回 null 时不写入，直接返回 null。</p>
+     *
+     * @param key      键，不可为 null
+     * @param supplier 缺失时的取值逻辑，不可为 null
+     * @return 键当前的值，或 {@code supplier} 的返回值
+     */
+    default String getOrPut(String key, java.util.function.Supplier<String> supplier) {
+        return getOrPut(key, supplier, null);
+    }
+
+    /**
+     * 读取键值，键不存在时用 {@code supplier} 计算并按 {@code ttl} 写入。
+     *
+     * @param key      键，不可为 null
+     * @param supplier 缺失时的取值逻辑，不可为 null
+     * @param ttl      过期时长；null 表示不过期
+     * @return 键当前的值，或 {@code supplier} 的返回值
+     */
+    default String getOrPut(String key, java.util.function.Supplier<String> supplier, Duration ttl) {
+        String current = get(key);
+        if (current != null) {
+            return current;
+        }
+        String computed = supplier.get();
+        if (computed == null) {
+            return null;
+        }
+        return getOrPut(key, computed, ttl);
+    }
+
+    /**
+     * 读取键值，不存在（或值为 null）时返回默认值。
+     *
+     * @param key          键，不可为 null
+     * @param defaultValue 缺失时的返回值，可为 null
+     * @return 键当前的值或默认值
+     */
+    default String getOrDefault(String key, String defaultValue) {
+        String current = get(key);
+        return current != null ? current : defaultValue;
+    }
+
+    /**
      * 判断键是否存在。
      *
      * @param key 键，不可为 null

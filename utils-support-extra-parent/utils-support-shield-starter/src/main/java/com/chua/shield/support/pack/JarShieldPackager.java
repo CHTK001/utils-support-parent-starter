@@ -118,6 +118,8 @@ public final class JarShieldPackager {
             if (Boolean.getBoolean("shield.debug")) {
                 System.out.println("[shield-debug] pack binding=" + binding
                         + " master=" + CryptoSupport.hex(CryptoSupport.sha256(masterKey)));
+                System.out.println("[shield-debug] pack demo.Hello key=" + CryptoSupport.hex(CryptoSupport.sha256(
+                        KeyDerivation.entryKey(masterKey, binding, "class:demo.Hello"))));
             }
             try (ZipFile zip = new ZipFile(source.toFile());
                  ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(temp))) {

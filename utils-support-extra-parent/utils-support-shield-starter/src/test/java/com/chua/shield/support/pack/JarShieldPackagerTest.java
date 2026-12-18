@@ -59,6 +59,11 @@ class JarShieldPackagerTest {
     @TempDir
     Path work;
 
+    @org.junit.jupiter.api.BeforeEach
+    void enableDebug() {
+        System.setProperty("shield.debug", "true");
+    }
+
     @Test
     void protectedJarRunsAndHidesPlaintext() throws Exception {
         Path app = buildApp(work.resolve("app"));

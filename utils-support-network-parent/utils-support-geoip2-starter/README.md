@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | 定位 | MaxMind GeoLite2 / GeoIP2 离线 IP 地理位置查询 SPI 实现（基于 mmdb） | 在线 IP 查询服务、HTTP 接口 |
 | 能力 | IP → 国家 / 省份 / 城市（zh-CN 名优先，缺省回退 ISO 编码 / 原名） | ISP 运营商识别、经纬度反向地理编码、代理（VPN/TOR/机房）检测 |
-| 数据 | 读取 `GeoLite2-City.mmdb`（类路径资源、本地文件或输入流） | 不内嵌 mmdb 数据文件（数据由 `utils-support-resource-geolite2` 提供） |
+| 数据 | 读取 `GeoLite2-City.mmdb`（类路径资源、本地文件或输入流） | 不内嵌 mmdb 数据文件，也不依赖 `utils-support-resource-*`；数据由部署方提供 |
 | 集成 | 通过 `ServiceProvider` SPI 装配，也可直接 `new` | 无 Spring 自动装配、无配置绑定 |
 
 模块档案（均来自源码）：
@@ -46,7 +46,7 @@
 
 | 构造 | 行为 | 失败时 |
 | --- | --- | --- |
-| `new GeoLite2IpPosition()` | 从类路径加载默认资源 `GeoLite2-City.mmdb` | 抛 `IllegalStateException`：未找到时提示「请添加 utils-support-resource-geolite2 依赖」 |
+| `new GeoLite2IpPosition()` | 从类路径加载默认资源 `GeoLite2-City.mmdb` | 抛 `IllegalStateException`：未找到时提示「把 GeoLite2-City.mmdb 放入 classpath 或用 databaseFile 指定路径」 |
 | `new GeoLite2IpPosition(String dbPath)` | 按文件路径加载 mmdb（`Path.of(dbPath).toFile()`） | 抛 `IllegalStateException`：初始化 GeoLite2 Reader 失败 |
 | `new GeoLite2IpPosition(InputStream mmdbStream)` | 从输入流加载 mmdb（适合类路径 / 网络加载） | 抛 `IllegalStateException`：初始化 GeoLite2 Reader 失败 |
 
@@ -88,12 +88,8 @@
     <artifactId>utils-support-geoip2-starter</artifactId>
     <version>4.0.0.51</version>
 </dependency>
-<!-- GeoLite2-City.mmdb 数据模块（仓库内为占位文件，需替换为真实 mmdb，见 3.3） -->
-<dependency>
-    <groupId>com.chua</groupId>
-    <artifactId>utils-support-resource-geolite2</artifactId>
-    <version>4.0.0.43</version>
-</dependency>
+<!-- mmdb 数据不随任何 starter 发布：本仓不允许依赖 utils-support-resource-* 制品，
+     由部署方把真实的 GeoLite2-City.mmdb 放进 classpath，或用 databaseFile / InputStream 指定。 -->
 ```
 
 ### 3.2 查询 IP 归属地（最短可运行示例）
@@ -125,8 +121,8 @@ public class GeoIp2Demo {
 ### 3.3 数据文件准备
 
 - 默认构造要求类路径存在 `GeoLite2-City.mmdb`，否则抛 `IllegalStateException`。
-- `utils-support-resource-geolite2` 的资源目录当前是**占位说明**：需从 MaxMind（GeoLite2 免费下载页）下载真实 `GeoLite2-City.mmdb` 并放入该模块 `src/main/resources` 后再打包/部署。
-- 不想引入数据模块时，可直接 `new GeoLite2IpPosition("本地路径/GeoLite2-City.mmdb")` 或传 `InputStream`。
+- mmdb 由**部署方**提供（本仓三个后端仓不允许依赖 `utils-support-resource-*` 制品）：把真实 `GeoLite2-City.mmdb` 放进部署 classpath（如应用 `config/` 旁的资源目录），或改用下面的显式路径/输入流。
+- 不想放 classpath 时，可直接 `new GeoLite2IpPosition("本地路径/GeoLite2-City.mmdb")` 或传 `InputStream`。
 
 ---
 
@@ -208,7 +204,7 @@ mvn -o -q compile -DskipTests
 | 代理检测（VPN / TOR / DataCenter） | 本模块 javadoc 指向 `utils-support-resource-ip2proxy-starter`，但该模块当前工作区不存在；工作区内现成实现为 `spring-support-common-starter` 的 `IP2ProxyLiteIpQualityDetector` |
 | ISP 运营商识别 | 本实现不回填 `IpLocation.isp`；GeoLite2-City 数据不含 ISP |
 | 经纬度 → 地理信息（反向地理编码） | `reverseGeocode` 恒返回 `GeoCity.EMPTY` |
-| mmdb 数据文件本身 | `utils-support-resource-geolite2`；仓库内当前为占位文件，需自行下载真实 `GeoLite2-City.mmdb` |
+| mmdb 数据文件本身 | 不随任何 starter 发布（本仓不依赖 `utils-support-resource-*`）；由部署方提供 `GeoLite2-City.mmdb`，或用 `databaseFile` / `InputStream` 指定 |
 | 中文场景离线 IP 库（ip2region） | `utils-support-ip2region-starter`（同父聚合器） |
 | Spring Boot 自动装配 / 配置绑定 / HTTP 接口 / 定时任务 | 本模块均无，纯 SPI 工具模块 |
 

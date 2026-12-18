@@ -2,6 +2,7 @@ package com.chua.netty.support.server;
 
 import com.chua.common.support.network.http.HttpHeader;
 import com.chua.common.support.network.http.HttpMethod;
+import com.chua.common.support.network.server.nio.BodyChannel;
 import com.chua.common.support.network.server.request.ServerRequest;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
@@ -41,6 +42,11 @@ final class NettyServerRequest implements ServerRequest {
     private byte[] body;
     private Map<String, String> params;
     private Map<String, Object> attributes;
+
+    /**
+     * 流式请求体通道（非 null 表示本请求按流式处理，体不落 {@code body}）。
+     */
+    private BodyChannel bodyChannel;
 
     NettyServerRequest(FullHttpRequest request, Channel channel, String charsetName) {
         this.charset = resolveCharset(charsetName);
