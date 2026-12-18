@@ -477,6 +477,12 @@ public class DefaultExpressionParser implements ExpressionParser {
             expect('(');
             List<BTreeNode> args = Wraps.list();
             skipWhitespace();
+            // COUNT(*) 这类通配参数：`*` 不是表达式，只作为函数参数存在
+            if (match('*')) {
+                args.add(BTreeNode.raw("*"));
+                expect(')');
+                return BTreeNode.function(name, args.toArray(new BTreeNode[0]));
+            }
             if (!match(')')) {
                 do {
                     skipWhitespace();

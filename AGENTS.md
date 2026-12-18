@@ -417,10 +417,14 @@
 - **验收用例**：`OtlpExportersTest`（6：端点补全、Basic 认证、报文形状、失败语义、空集合、批量处理器、协议拒绝）+ `SkywalkingTransferConnectorsTest`（4：11.0 ID 改写、10.x Zipkin 转换、未知连接器回落、导出器走配置连接器）+ `OtelTraceContextProviderTest`（2：活动 Span 读取、无线程上下文返回 null）= 12，全部走本地 `HttpServer` 桩的真实 HTTP 或官方 API，不 mock 产品逻辑、不依赖外网。跑法：`mvn -o test -f <module>/pom.xml '-Dmaven.test.skip=false' '-DskipTests=false'`（PowerShell 下 `-D` 参数**必须加引号**，否则被拆成 lifecycle phase 报 `Unknown lifecycle phase ".test.skip=false"`）。**注意 `Span.current()` 不能用 `OpenTelemetrySdk.builder().setTracerProvider(...)` 造**：本仓的 sdk(1.66)+sdk-trace(1.68) 组合下该路径产出的 Span 是 invalid，测试要用 `Context.root().with(Span.wrap(SpanContext.create(...)))` 注入。
 - **Langfuse 曾评估后删除（2026-12-10 用户决定）**：一般 APM 由 OTel + SkyWalking 已覆盖，Langfuse 的 LLM 维度（token/成本/prompt/会话/评分）本仓无落点，故不保留读侧引擎与预设。要重新接入时需新增独立 starter + `ApmProvider`，不要塞回本模块。
 
-## ZIP 解压分层（2026-12-17 定版；2026-12-18 别名收敛为同名覆盖）
+## ZIP 解压/打包内核（2026-12-18 定版：自研进 common，不引三方）
 
-- `Extractor` SPI 的 `zip` 在 `utils-support-common-starter`，**纯 JDK `java.util.zip`**（普通 ZIP，不支持密码）；加密 ZIP（ZipCrypto / WinZip AES）由独立模块 `utils-support-zip4j-starter` 的 `Zip4jExtractor` 提供，**同别名 `zip`**、`@Spi(order = 100)` 覆盖 common 的 `@Spi(order = 0)`。
-- `ServiceProvider#getExtension(name)` 在同一别名下按 order 降序取第一个（`ExtractorFactory#getExtractor` 遍历 `collect()` 同理），所以**引入 zip4j 模块即覆盖默认实现、未引入回落 JDK 实现**，调用方零改动。**不要再新增 `zip4j` 这类第二别名**：同一能力一个名字 + order 覆盖才是定版口径（旧「两个别名并存」的说法已作废）。
+- `Extractor` SPI 的 `zip` = `utils-support-common-starter` 的自研实现 `ZipExtractor` + `...extractor.zip.*`（`ZipReader`/`ZipWriter`/`ZipCrypto`/`ZipAes`/`ZipSource`），**纯 JDK，零三方压缩库**（deflate 仍用 `Deflater`/`Inflater`）。
+- 能力：读取 store/deflate、ZipCrypto、WinZip AES（AE-1/2/3）、UTF-8 名、Zip64 中央目录、**分卷**（`.z01..zNN + .zip`，含第一块的 4 字节分卷标记）；写入 **压缩等级 0–9、ZipCrypto / AES-256 密码、按 splitSize 分卷**（data descriptor 流式写，不缓存整包）。
+- **AES 密钥口径（zip4j 字节码实证）**：PBKDF2-HMAC-SHA1 派生 `keyLength + macLength + 2` 字节 = `[AES 密钥][MAC 密钥][2 字节密码校验值]`，**校验值在末尾**（`derivePasswordVerifier` 从 `keyLength+macLength` 拷贝），不是开头；CTR 是**小端计数器从 1 开始**，JCE 的 `AES/CTR` 是大端，必须自己用 `AES/ECB` 加密计数器块生成密钥流。
+- **分卷口径**：第一块以 `PK\x07\x08`(0x08074b50) 4 字节标记开头并计入偏移；CD 条目记「磁盘号 + 相对该盘的本地头偏移」，EOCD 记「CD 起始盘号 + 相对偏移」。读写两侧都兼容另一种写法（绝对偏移），靠签名探测。
+- 曾被临时做成独立模块 `utils-support-zip4j-starter`（zip4j 实现），2026-12-18 按用户要求**撤回**：不留额外模块，能力直接进 common；zip4j 现在只在**测试作用域**（`ZipSelfTest` 的 A/B 互操作夹具），运行期不依赖。
+- `tar.gz`/`tgz` 走 `TarGzExtractor`（`order = 10`，一次解到条目）；纯 `.gz` 仍归 `GZipExtractor`（只剥一层）。tar 条目名按 UTF-8 严格解码、失败回退 ISO-8859-1（2026-12-18 修）。
 - **`tar.gz` 与 `tgz` 走同一个实现（2026-12-17 修正，覆盖旧口径）**：`.tar.gz` 同时命中 `TarGzExtractor`（`.tar.gz`）和 `GZipExtractor`（`.gz`）；修复前 order 相同、`GZipExtractor` 先命中 → 只 gunzip、产物是单个 `data.tar`，调用方还得再解一层。现 `TarGzExtractor` 标 `@Spi(value = {"tar.gz","tgz"}, order = 10)`，`.tar.gz` 一次解到条目、`baseName` 剥双层（`a.tar.gz` → `a`）；纯 `.gz` 仍归 `GZipExtractor`（只剥一层）。`ExtractorTest` 三个断言同时锁住这三点。
 - **tar 条目名按 UTF-8 严格解码（2026-12-18 修）**：`TarGzExtractor#extractString` 原先逐字节 `(char) b`，UTF-8 中文名会解成乱码；现按 UTF-8 严格解码、失败回退 ISO-8859-1（逐字节 1:1，不抛异常）。断言 `tarUtf8EntryNamesExtract` 与 `tarLegacyNonUtf8NameFallsBackToLatin1`。tar 本身是手写 ustar 解析，不依赖 commons-compress。
 - **不要把 zip4j 加回 common**：common 被 200+ 模块传递依赖（2026-12-17 前它把 zip4j 当唯一 zip 实现，等于所有宿主都背压缩库）。

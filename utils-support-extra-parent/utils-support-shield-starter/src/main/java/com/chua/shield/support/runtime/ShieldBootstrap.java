@@ -62,6 +62,9 @@ public final class ShieldBootstrap {
             }
         } catch (ShieldException e) {
             System.err.println("[shield] " + e.getMessage());
+            if (Boolean.getBoolean("shield.debug")) {
+                e.printStackTrace();
+            }
             System.exit(EXIT_SHIELD_ERROR);
         } catch (InvocationTargetException e) {
             throw e.getCause() == null ? e : e.getCause();

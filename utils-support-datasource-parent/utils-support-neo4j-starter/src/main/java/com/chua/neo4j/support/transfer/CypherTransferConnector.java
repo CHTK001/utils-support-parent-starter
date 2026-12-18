@@ -69,6 +69,12 @@ public class CypherTransferConnector implements SqlTransferConnector {
      */
     private final CypherExpressionParser whereParser = new CypherExpressionParser();
 
+    /**
+     * SQL 表达式解析器（仅用于把 GROUP BY 文本还原成表达式树）。
+     */
+    private final com.chua.common.support.lang.ast.parser.SqlExpressionParser sqlParser =
+            new com.chua.common.support.lang.ast.parser.SqlExpressionParser();
+
     @Override
     public String language() {
         return LANGUAGE;
@@ -176,24 +182,32 @@ public class CypherTransferConnector implements SqlTransferConnector {
             for (int i = 0; i < statement.projections().size(); i++) {
                 SqlTransferStatement.Projection projection = statement.projections().get(i);
                 String expression = renderer.where(projection.expression());
+                if (projection.isPlainColumn()) {
+                    items.add(expression);
+                    aliasByExpression.put(expression, property(projection.expression().getOperator()));
+                    continue;
+                }
                 String alias = projection.alias();
                 if (alias == null) {
-                    if (projection.isPlainColumn()) {
-                        items.add(expression);
-                        continue;
-                    }
                     alias = deriveAlias(projection.expression(), i);
                 }
                 items.add(expression + " AS " + alias);
                 aliasByExpression.put(expression, alias);
             }
+            if (statement.hasGrouping()) {
+                for (String group : statement.groupBy()) {
+                    String rendered = renderer.where(sqlParser.parse(group));
+                    if (!aliasByExpression.containsKey(rendered)) {
+                        throw new UnsupportedOperationException(
+                                "GROUP BY 表达式必须出现在投影中（Cypher 为隐式分组）: " + group);
+                    }
+                }
+            }
             if (statement.having() != null) {
                 String having = renderer.having(statement.having(), aliasByExpression);
                 sb.append(" WITH ").append(String.join(", ", items))
                         .append(" WHERE ").append(having)
-                        .append(" RETURN ").append(String.join(", ",
-                                aliasByExpression.values().isEmpty()
-                                        ? List.of(VAR) : aliasByExpression.values()));
+                        .append(" RETURN ").append(String.join(", ", aliasByExpression.values()));
             } else {
                 sb.append(" RETURN ").append(String.join(", ", items));
             }

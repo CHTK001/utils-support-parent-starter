@@ -477,6 +477,76 @@ public class HttpProxyServer extends AbstractProxyServer {
      * @param firstBody 首个请求头已发出的请求体长度（作为中继初始状态）
      * @throws IOException 读失败或客户端按规矩被拒绝
      */
+    /**
+     * 按节点的 request-rewrite 配置改写请求行中的路径（不跑过滤器链的代理也能生效）。
+     *
+     * @param head    请求头字节
+     * @param headLen 有效长度
+     * @return 改写后的头（无需改写时返回原数组，调用方用引用比较判断）
+     */
+    private byte[] applyRewrite(byte[] head, int headLen) {
+        com.chua.common.support.network.server.filter.RequestRewriteServerFilter filter = rewriteFilter();
+        if (filter == null) {
+            return head;
+        }
+        int sp1 = -1;
+        int sp2 = -1;
+        for (int i = 0; i < headLen; i++) {
+            byte b = head[i];
+            if (b == '\r' || b == '\n') {
+                break;
+            }
+            if (b == ' ') {
+                if (sp1 < 0) {
+                    sp1 = i;
+                } else {
+                    sp2 = i;
+                    break;
+                }
+            }
+        }
+        if (sp1 < 0 || sp2 <= sp1 + 1) {
+            return head;
+        }
+        String target = new String(head, sp1 + 1, sp2 - sp1 - 1, java.nio.charset.StandardCharsets.ISO_8859_1);
+        int q = target.indexOf('?');
+        String path = q < 0 ? target : target.substring(0, q);
+        String query = q < 0 ? "" : target.substring(q);
+        String rewritten = filter.rewrite(path);
+        if (rewritten == null || rewritten.isEmpty() || rewritten.equals(path)) {
+            return head;
+        }
+        byte[] newTarget = (rewritten + query).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        byte[] out = new byte[headLen - target.length() + newTarget.length];
+        System.arraycopy(head, 0, out, 0, sp1 + 1);
+        System.arraycopy(newTarget, 0, out, sp1 + 1, newTarget.length);
+        System.arraycopy(head, sp2, out, sp1 + 1 + newTarget.length, headLen - sp2);
+        return out;
+    }
+
+    /**
+     * 懒解析节点上的 request-rewrite 过滤器（一次解析，之后热更新的参数改的是同一实例）。
+     *
+     * @return 过滤器；节点没挂时返回 null
+     */
+    private com.chua.common.support.network.server.filter.RequestRewriteServerFilter rewriteFilter() {
+        if (rewriteResolved) {
+            return rewriteFilter;
+        }
+        synchronized (this) {
+            if (!rewriteResolved) {
+                for (com.chua.common.support.network.server.filter.ServerFilter filter : getFilters()) {
+                    if (filter instanceof com.chua.common.support.network.server.filter.RequestRewriteServerFilter rw) {
+                        rewriteFilter = rw;
+                        break;
+                    }
+                }
+                rewriteResolved = true;
+            }
+        }
+        return rewriteFilter;
+    }
+
     private void forwardRequests(Socket client, InputStream clientIn, OutputStream backOut,
                                  OutputStream clientOut, long firstBody) throws IOException {
         byte[] readBuf = READ_BUF.get();
@@ -544,6 +614,12 @@ public class HttpProxyServer extends AbstractProxyServer {
                 }
                 if (!validateHead(client, head, headLen, clientOut)) {
                     throw new IOException("非法或不被支持的请求头");
+                }
+                // 路径改写：代理不跑过滤器链，这里按节点上的 request-rewrite 配置就地改请求行
+                byte[] rewrittenHead = applyRewrite(head, headLen);
+                if (rewrittenHead != head) {
+                    head = rewrittenHead;
+                    headLen = head.length;
                 }
                 if (headLen >= outBuf.length) {
                     if (outLen > 0) {

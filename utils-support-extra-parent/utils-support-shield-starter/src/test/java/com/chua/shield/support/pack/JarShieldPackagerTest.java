@@ -226,7 +226,7 @@ class JarShieldPackagerTest {
     private Run runJar(Path jar) throws Exception {
         boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
         Path java = Path.of(System.getProperty("java.home"), "bin", windows ? "java.exe" : "java");
-        ProcessBuilder builder = new ProcessBuilder(java.toString(), "-jar", jar.toString());
+        ProcessBuilder builder = new ProcessBuilder(java.toString(), "-Dshield.debug=true", "-jar", jar.toString());
         builder.redirectErrorStream(true);
         Process process = builder.start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
