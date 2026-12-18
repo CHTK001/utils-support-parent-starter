@@ -109,6 +109,9 @@ public class NettyHttpServer extends AbstractServer {
                         channel.closeFuture().addListener(future -> releaseConnection());
                         channel.pipeline().addLast(new HttpServerCodec(4096, 8192, 8192,
                                 VALIDATE_HEADERS, INITIAL_BUFFER));
+                        // 流式请求体分流：命中阈值时在聚合器之前接管 HttpContent，
+                        // 未命中则原样透传给聚合器（既有全量路径零变化）
+                        channel.pipeline().addLast(new HttpStreamSplitHandler());
                         channel.pipeline().addLast(new HttpObjectAggregator(aggregatorMax));
                         channel.pipeline().addLast(new NettyHttpHandler());
                     }
