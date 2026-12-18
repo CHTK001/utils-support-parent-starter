@@ -1,4 +1,4 @@
-﻿package com.chua.datasource.support.engine;
+package com.chua.datasource.support.engine;
 
 import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.lang.datasource.engine.cdc.CdcCapability;

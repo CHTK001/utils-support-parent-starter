@@ -345,14 +345,15 @@ public final class Bzip2InputStream extends InputStream {
     }
 
     /**
-     * 规范 Huffman 解码（bzip2 的 23 长度上限口径）。
+     * 规范 Huffman 解码（严格按 bzip2 的 base/limit/perm 口径）。
      */
     private static final class HuffmanDecoder {
 
         private final int[] limit = new int[MAX_CODE_LEN + 2];
         private final int[] base = new int[MAX_CODE_LEN + 2];
-        private final int[] perm = new int[MAX_ALPHA_SIZE];
+        private final int[] perm;
         private final int minLength;
+        private final int maxLength;
 
         HuffmanDecoder(byte[] lengths, int alphaSize) {
             int min = MAX_CODE_LEN;
@@ -367,10 +368,8 @@ public final class Bzip2InputStream extends InputStream {
                 }
             }
             this.minLength = min;
-            int[] count = new int[MAX_CODE_LEN + 2];
-            for (int i = 0; i < alphaSize; i++) {
-                count[lengths[i]]++;
-            }
+            this.maxLength = max;
+            this.perm = new int[alphaSize];
             int position = 0;
             for (int length = min; length <= max; length++) {
                 for (int symbol = 0; symbol < alphaSize; symbol++) {
@@ -379,25 +378,31 @@ public final class Bzip2InputStream extends InputStream {
                     }
                 }
             }
-            int code = 0;
-            position = 0;
+            for (int i = 0; i < alphaSize; i++) {
+                base[lengths[i] + 1]++;
+            }
+            for (int i = 1; i <= MAX_CODE_LEN + 1; i++) {
+                base[i] += base[i - 1];
+            }
+            int vec = 0;
             for (int length = min; length <= max; length++) {
-                base[length] = position - code;
-                position += count[length];
-                code += count[length];
-                limit[length] = code - 1;
-                code <<= 1;
+                vec += base[length + 1] - base[length];
+                limit[length] = vec - 1;
+                vec <<= 1;
+            }
+            for (int length = min + 1; length <= max; length++) {
+                base[length] = ((limit[length - 1] + 1) << 1) - base[length];
             }
         }
 
         int decode(BitReader bits) throws IOException {
             int length = minLength;
             int value = (int) bits.readBits(length);
-            while (length <= MAX_CODE_LEN && value > limit[length]) {
+            while (length <= maxLength && value > limit[length]) {
                 length++;
                 value = (value << 1) | bits.readBit();
             }
-            if (length > MAX_CODE_LEN) {
+            if (length > maxLength) {
                 throw new IOException("bzip2 Huffman 码非法（超过最大码长）");
             }
             int index = value - base[length];

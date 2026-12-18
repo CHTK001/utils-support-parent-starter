@@ -1,4 +1,4 @@
-﻿package com.chua.datasource.support.directory;
+package com.chua.datasource.support.directory;
 
 import com.chua.common.support.lang.datasource.engine.cdc.CdcEvent;
 import com.chua.common.support.lang.directory.EventObserver;

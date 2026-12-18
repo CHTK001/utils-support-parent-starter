@@ -29,7 +29,6 @@ public record ShieldOptions(String appId,
                             boolean encryptResources,
                             Set<String> encryptSuffixes,
                             Set<String> vmpRules,
-                            Set<String> nativeRules,
                             boolean nativeKey,
                             String keyHelper,
                             String mainClass,
@@ -69,7 +68,6 @@ public record ShieldOptions(String appId,
                 ? DEFAULT_SUFFIXES
                 : Set.copyOf(encryptSuffixes.stream().map(s -> s.toLowerCase(Locale.ROOT)).toList());
         vmpRules = vmpRules == null ? Set.of() : Set.copyOf(vmpRules);
-        nativeRules = nativeRules == null ? Set.of() : Set.copyOf(nativeRules);
         keyHelper = keyHelper == null || keyHelper.isBlank() ? DEFAULT_KEY_HELPER : keyHelper;
         mainClass = mainClass == null || mainClass.isBlank() ? null : mainClass.trim();
     }

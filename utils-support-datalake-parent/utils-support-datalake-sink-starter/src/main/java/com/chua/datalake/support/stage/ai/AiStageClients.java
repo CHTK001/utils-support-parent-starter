@@ -1,24 +1,25 @@
 package com.chua.datalake.support.stage.ai;
 
 import com.chua.common.support.ai.chat.ChatClient;
-import com.chua.common.support.spi.ServiceProvider;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * AI 处理段的对话客户端注册表。
+ * AI 处理段的对话客户端注册表（宿主交给 utils 的唯一入口）。
  *
- * <p>处理段是 utils 层的 SPI 实现，不允许依赖 Spring，因此宿主只能通过本类把
- * {@link ChatClient} 交进来：Spring 侧由 {@code DatalakeManageAutoConfiguration}
- * 按「{@code ChatClient} Bean → {@code ChatClientCatalog#getDefault()}」的顺序绑定，
- * 纯 Java 调用方直接在启动时 {@link #bind(ChatClient)} 即可。</p>
+ * <p>处理段是 utils 层的实现，不依赖 Spring，因此宿主只能通过本类把已装配好的
+ * {@link ChatClient} 交进来：Spring 侧由 {@code AiStageChatClientBinder} 按
+ * 「{@code ChatClient} Bean → {@code ChatClientCatalog#getDefault()}」绑定
+ * （Bean 注入解耦，见 {@code DatalakeManageAutoConfiguration}），纯 Java 调用方
+ * 直接 {@link #bind(ChatClient)} 即可。</p>
  *
- * <p>解析顺序：DSL 里 {@code client} 指定的命名客户端 → 绑定的默认客户端 →
- * SPI 目录（{@code ServiceProvider.of(ChatClient.class)}，失败返回 null）。
- * <b>SPI 只是兜底</b>：本仓 {@code ChatClient} 的实现（workbuddy / magpie / free-channel /
- * openai …）构造器都需要 {@code ChatClientSetting}（渠道凭据与地址），无参
- * {@code getExtension} 取不到，真正可用的实例来自宿主绑定的 Bean / 注册中心默认客户端。</p>
+ * <p><b>为什么不按 SPI 名取</b>：{@code ChatClient} 的 SPI 实现（workbuddy / magpie /
+ * free-channel / openai …）构造器都需要 {@code ChatClientSetting}（渠道凭据与地址），
+ * 无参 {@code getExtension} 取不到；SPI 提供的是「实现类」而不是「配好凭据的实例」，
+ * 因此本类只认宿主绑定的实例，不做 SPI 兜底——取不到即视为未装配。</p>
+ *
+ * <p>解析顺序：DSL 里 {@code client} 指定的命名客户端 → 绑定的默认客户端 → null。</p>
  *
  * @author CH
  * @since 4.0.0.51
@@ -69,19 +70,19 @@ public final class AiStageClients {
     }
 
     /**
-     * 是否至少有一个可用的客户端。
+     * 是否至少有一个宿主绑定的客户端。
      *
      * @return true 表示 AI 处理段可运行
      */
     public static boolean available() {
-        return defaultClient != null || !CLIENTS.isEmpty() || spiClient(null) != null;
+        return defaultClient != null || !CLIENTS.isEmpty();
     }
 
     /**
      * 解析客户端。
      *
      * @param name DSL 里 {@code client} 指定的名称，可为空
-     * @return 客户端；未装配返回 null（调用方必须 fail-closed）
+     * @return 客户端；宿主未绑定返回 null（调用方必须 fail-closed）
      */
     public static ChatClient resolve(String name) {
         if (name != null && !name.isBlank()) {
@@ -90,30 +91,6 @@ public final class AiStageClients {
                 return named;
             }
         }
-        ChatClient client = defaultClient;
-        if (client != null) {
-            return client;
-        }
-        return spiClient(name);
-    }
-
-    /**
-     * 从 SPI 目录取客户端。
-     *
-     * <p>多数 {@code ChatClient} 实现需要渠道凭据、没有无参构造器，因此这里取不到
-     * 属正常情况；异常与缺类都按「未装配」处理，不能让取用方启动失败。</p>
-     *
-     * @param name 客户端名称，可为空
-     * @return 客户端或 null
-     */
-    private static ChatClient spiClient(String name) {
-        try {
-            ServiceProvider<ChatClient> provider = ServiceProvider.of(ChatClient.class);
-            return name == null || name.isBlank()
-                    ? provider.getExtension("")
-                    : provider.getExtension(name.trim());
-        } catch (RuntimeException | LinkageError e) {
-            return null;
-        }
+        return defaultClient;
     }
 }

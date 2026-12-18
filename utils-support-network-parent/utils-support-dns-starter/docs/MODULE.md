@@ -21,6 +21,7 @@
 | 门户 `port(0)` 系统分配 | 支持 | `DnsServer#port` 接受 0，`doStart` 绑定后回写实际端口；`DnsPortalTest#portalPortZeroBindsEphemeral` |
 | zone 顶点 SOA 合成 | 支持 | `DnsServer#synthesizeSoa`（未登记 SOA 时应答 SOA 查询） |
 | 客户端按类型查询 | 支持 | `DnsClient#resolve`（`Message.newQuery` + `Resolver.send`，非 NOERROR 返回空列表） |
+| 客户端实现 common `Client` 契约 | 支持 | `DnsClient implements DnsResolverProvider, Client`：`connect()` 走默认（DNS 无会话），`close()` 释放缓存解析器并置 `usable=false`，再查询懒重建（等价重连）；`DnsPortalTest#clientImplementsCommonClientContract` |
 | scatter DNS 发现（SPI `dns`） | 支持 | `DnsDiscoveryProvider`（`supports`=`options["dns.zone"]` 非空，order 5）+ `DnsScatterDiscovery`；`ScatterDnsModeTest` 自发现 1 成员，`DnsScatterTwoNodeTest` 两节点共享同一内嵌 `DnsServer` 双向互见 |
 | DNS 类型化构建器（配置在 common，实现在本模块） | 支持 | `com.chua.common.support.scatter.builder.DnsScatterBuilder`（不 import DNS 类型，只写 `dns.*` options）；`DnsScatterBuilderTest` 1/1（dns 模块在类路径时选中 `DnsScatterDiscovery`），参数校验在 common `ScatterBuilderTypedTest` |
 | 递归解析 / 上游转发 | 不支持 | 设计排除：本模块只做权威应答；转发由调用方用 `SimpleResolver` 或独立递归器实现 |
@@ -57,7 +58,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：`DnsServer`（`AbstractServer` + `DnsServerProvider`，SPI `dns`/`dnsjava`）、`DnsClient`（`DnsResolverProvider`，SPI `dnsjava`）、`DnsDiscoveryProvider`（`ScatterDiscoveryProvider`，SPI `dns`）、`DnsScatterDiscovery`（`com.chua.dns.support.discovery`，由 common 迁入）；4 份索引在 `META-INF/extensions`。
+- 关键类/入口：`DnsServer`（`AbstractServer` + `DnsServerProvider`，SPI `dns`/`dnsjava`）、`DnsClient`（`DnsResolverProvider` + common `Client` 契约，SPI `dnsjava`）、`DnsDiscoveryProvider`（`ScatterDiscoveryProvider`，SPI `dns`）、`DnsScatterDiscovery`（`com.chua.dns.support.discovery`，由 common 迁入）；4 份索引在 `META-INF/extensions`。
 - 当前有效口径：`ProtocolType.DNS` 已加；`DnsServerProvider.DNSJAVA` / `DnsResolverProvider.DNSJAVA|JNDI` 为门户常量；**scatter 核心不 import 任何 `network.dns` 类型**，只按 `ScatterDiscoveryProvider` 名/`options` 选择，DNS 参数键为 `dns.zone`/`dns.ttl`/`dns.server-address`/`dns.resolver`/`dns.server`/`dns.publisher`/`dns.server-port`，实例注入键为 `dns.server-instance`/`dns.publisher-instance`。
 - 易踩坑：① `DnsServer#doStart` 必须自己回收半绑定的 UDP/TCP 套接字——`AbstractServer.start()` 用 `PortBindRetry` 重试 `doStart`，残留 socket 会让第二次绑定直接失败；② `DnsServerProvider.port(0)` 必须被接受并交给 `DatagramSocket.bind` 走系统分配（门户 javadoc 明确 0 = 系统分配）；绑定后再把实际端口回写 `setting.setPort`，否则 `getPort()` 与日志里的端口不对；③ TXT 单 character-string 上限 255 字节，超长按 UTF-8 字节切块（`DnsServer#chunk`），dnsjava 的 `TXTRecord(..., String)` 不自动分块；④ **`Resolver.setEDNS(int)` 的参数是 EDNS level 不是负载大小**，设负载要写 `setEDNS(0, 4096, 0, (List<EDNSOption>) null)`，传 4096 会导致查询超时（实测）；⑤ `Resolver.send()` 在 3.6.x 是接口 default 方法（`SimpleResolver` 只实现 `sendAsync`），别猜同步重载；⑥ 3.6.x 的 `Record` 取 TTL 是 **`getTTL()`**（大写），`Message.toWire()` 不抛受检 `IOException`（传 `toWire(int)` 才会在超限时抛 `WireParseException`）；⑦ 客户端空列表同时覆盖「查不到」与「上游故障」，不能据此判服务端异常；⑧ **`ScatterDiscoveryProvider` 的 `supports` 必须容忍未注册的 key**（`ScatterSetting.option` 返回 null），且选择顺序 seed(0) &lt; dns(5) &lt; udp(10) &lt; route(MAX) 必须保持，否则 DNS 会被 udp/route 抢答；⑨ 迁移类时不能留 `instanceof DnsScatterDiscovery` 这类反向引用——模式标识改走 `discoveryMode()` 覆盖。
 - 最近一次大任务结论：dnsjava 3.6.1（离线仓唯一版本）；scatter 的 DNS 发现已从 common 下沉为本模块 SPI 实现，**配置入口（`DnsScatterBuilder`）留在 common 的 `scatter.builder`**，common 中 `support/scatter` 对 `network.dns` 的 import 归零；门户测试起真实 UDP 服务端（127.0.0.1:0）验证记录回读与 NXDOMAIN，不依赖外网。
