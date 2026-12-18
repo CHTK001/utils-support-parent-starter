@@ -99,6 +99,16 @@ public class VertxHttpServer extends AbstractServer {
     private final boolean inlineDispatch;
 
     /**
+     * fast-path：绕开 {@code Router} + {@code BodyHandler}，直接从 {@code requestHandler}
+     * 聚合请求体后派发（`-Dplugin.vertx.http.fast-path=true`，默认关闭）。
+     *
+     * <p>只处理「不需要 Router 能力」的请求——WebSocket 升级、multipart 上传、带 {@code Origin}
+     * 的跨域请求、contextPath 不匹配的请求一律回退 {@code router.handle(req)}，保留原语义。
+     * 收益与回归验证见能力矩阵 / 验收报告；**默认关闭，未做性能 A/B 前不得声称提升**。</p>
+     */
+    private final boolean fastPath;
+
+    /**
      * 是否需要在请求上暴露 RoutingContext（惰性求值一次）。
      *
      * <p>现有实现里只有 {@code VertxWebSocketProxyServerFilter} 会读
@@ -121,6 +131,7 @@ public class VertxHttpServer extends AbstractServer {
         super(setting);
         this.inlineDispatch = setting.isInlineDispatch()
                 || Boolean.parseBoolean(System.getProperty("plugin.vertx.http.inline", "false"));
+        this.fastPath = Boolean.parseBoolean(System.getProperty("plugin.vertx.http.fast-path", "false"));
     }
 
     /**
@@ -304,7 +315,10 @@ public class VertxHttpServer extends AbstractServer {
                             }
                         });
                     }
-                    httpServer.requestHandler(router).listen(listenPort, setting.getHost()).onComplete(ar -> {
+                    io.vertx.core.Handler<io.vertx.core.http.HttpServerRequest> requestHandler = fastPath
+                            ? req -> handleFastRequest(req, router)
+                            : router;
+                    httpServer.requestHandler(requestHandler).listen(listenPort, setting.getHost()).onComplete(ar -> {
                         if (ar.succeeded()) {
                             servers.add(httpServer);
                         } else {
@@ -441,68 +455,112 @@ public class VertxHttpServer extends AbstractServer {
             if (needRoutingContext()) {
                 request.setAttribute(ServerAttribute.VERTX_ROUTING_CONTEXT, ctx);
             }
-            var response = new VertxServerResponse(ctx);
-
-            if (inlineDispatch) {
-                // 内联：映射与过滤器链直接在事件循环线程内完成（与 raw Vert.x 的 requestHandler 同模型）。
-                // 实测 raw 直连可达 294K，而跳线程版本只有 ~85K（见能力矩阵 §4），代价主要在
-                // 「跳出 event loop + 回到 event loop」两次调度。这里只适用于**非阻塞** handler；
-                // 阻塞 handler 会占住 event loop，故 `-Dplugin.vertx.http.inline=true` 默认不开启。
-                try {
-                    handleReactive(request, response).toCompletableFuture().join();
-                    if (!response.isCommitted()) {
-                        response.endVertx();
-                    }
-                } catch (Throwable failure) {
-                    log.warn("[vertx-http] inline handler execution failed: {}", failure.getMessage(), failure);
-                    if (!response.isCommitted()) {
-                        ((VertxServerResponse) response).setStatus(500);
-                        ((VertxServerResponse) response).endVertx();
-                    }
-                }
-            } else if (benchmarkMode) {
- // 极速路径:工人 线程池执行 过滤器 链,on完成 回调在 事件 循环 线程写响应
-                vertx.<Void>executeBlocking(() -> {
-                    handleReactive(request, response).toCompletableFuture().join();
-                    return null;
-                }, false).onComplete(v -> {
-                    if (!response.isCommitted()) {
-                        response.endVertx();
-                    }
-                });
-            } else {
- // 正常路径:完整 过滤器 链在虚拟线程执行,响应写回必须回到 事件 循环 线程
-                // (Vert.x HttpServerResponse 只允许 Event Loop 线程操作,虚拟线程跨线程调用会
-                //  触发 Vert.x 桥接排队,高并发下桥接队列积压 → 延迟吸附)
-                virtualThreadExecutor.execute(() -> {
-                    try {
-                        /**
-                         * when Complete
-                         * @param request 参数
-                         * @param response 参数
-                         * @return 返回值
-                        */
-                        handleRequestAsync(request, response).whenComplete((v, ex) -> {
-                            runOnLoop(loopContext, ctx.vertx(), () -> {
-                                if (!response.isCommitted()) {
-                                    response.endVertx();
-                                }
-                            });
-                        });
-                    } catch (Exception e) {
-                        log.warn("[vertx-http] handler execution failed: {}", e.getMessage(), e);
-                        runOnLoop(loopContext, ctx.vertx(), () -> {
-                            if (!response.isCommitted()) {
-                                VertxServerResponse vsr = (VertxServerResponse) response;
-                                vsr.setStatus(500);
-                                vsr.endVertx();
-                            }
-                        });
-                    }
-                });
-            }
+            dispatch(request, new VertxServerResponse(ctx), loopContext);
         });
         return router;
+    }
+
+    /**
+     * 统一派发：映射 + 过滤器链，按 {@code inlineDispatch} / {@code benchmarkMode} 选择执行线程。
+     *
+     * <p>Router 路径与 fast-path 共用这一段，避免两套执行逻辑分叉。</p>
+     *
+     * @param request     请求适配，不允许为 null
+     * @param response    响应适配，不允许为 null
+     * @param loopContext 当前连接的 event-loop，用于把响应写回同一 loop
+     */
+    private void dispatch(VertxServerRequest request, VertxServerResponse response,
+                          io.vertx.core.Context loopContext) {
+        if (inlineDispatch) {
+            // 内联：映射与过滤器链直接在事件循环线程内完成（与 raw Vert.x 的 requestHandler 同模型）。
+            // 实测 raw 直连可达 294K，而跳线程版本只有 ~85K（见能力矩阵 §4），代价主要在
+            // 「跳出 event loop + 回到 event loop」两次调度。这里只适用于**非阻塞** handler；
+            // 阻塞 handler 会占住 event loop，故 `-Dplugin.vertx.http.inline=true` 默认不开启。
+            try {
+                handleReactive(request, response).toCompletableFuture().join();
+                if (!response.isCommitted()) {
+                    response.endVertx();
+                }
+            } catch (Throwable failure) {
+                log.warn("[vertx-http] inline handler execution failed: {}", failure.getMessage(), failure);
+                if (!response.isCommitted()) {
+                    response.setStatus(500);
+                    response.endVertx();
+                }
+            }
+        } else if (benchmarkMode) {
+            // 极速路径:工人线程池执行过滤器链,on完成回调在事件循环线程写响应
+            vertx.<Void>executeBlocking(() -> {
+                handleReactive(request, response).toCompletableFuture().join();
+                return null;
+            }, false).onComplete(v -> {
+                if (!response.isCommitted()) {
+                    response.endVertx();
+                }
+            });
+        } else {
+            // 正常路径:完整过滤器链在虚拟线程执行,响应写回必须回到事件循环线程
+            // (Vert.x HttpServerResponse 只允许 Event Loop 线程操作,虚拟线程跨线程调用会
+            //  触发 Vert.x 桥接排队,高并发下桥接队列积压 → 延迟吸附)
+            virtualThreadExecutor.execute(() -> {
+                try {
+                    handleRequestAsync(request, response).whenComplete((v, ex) -> {
+                        runOnLoop(loopContext, vertx, () -> {
+                            if (!response.isCommitted()) {
+                                response.endVertx();
+                            }
+                        });
+                    });
+                } catch (Exception e) {
+                    log.warn("[vertx-http] handler execution failed: {}", e.getMessage(), e);
+                    runOnLoop(loopContext, vertx, () -> {
+                        if (!response.isCommitted()) {
+                            response.setStatus(500);
+                            response.endVertx();
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    /**
+     * fast-path 入口：不为「需要 Router 能力」的请求服务，直接聚合请求体后派发。
+     *
+     * <p>以下情况回退 {@code router.handle(req)}，语义与未开启时一致：</p>
+     * <ul>
+     *   <li>WebSocket 升级（需要 Router 的 {@code toWebSocket} 与主题分发）；</li>
+     *   <li>{@code multipart/*}（文件上传依赖 {@code BodyHandler} 落盘）；</li>
+     *   <li>带 {@code Origin}（跨域预检与响应头由 {@code CorsHandler} 负责）；</li>
+     *   <li>contextPath 不匹配（404 交给 Router 统一处理）。</li>
+     * </ul>
+     *
+     * @param req    底层请求，不允许为 null
+     * @param router Router 实例（回退用），不允许为 null
+     */
+    private void handleFastRequest(io.vertx.core.http.HttpServerRequest req, Router router) {
+        String upg = req.getHeader("Upgrade");
+        String ct = req.getHeader("Content-Type");
+        boolean multipart = ct != null && ct.regionMatches(true, 0, "multipart/", 0, 10);
+        boolean crossOrigin = req.getHeader("Origin") != null;
+        String contextPath = setting.getContextPath();
+        boolean pathOk = contextPath == null || contextPath.isEmpty() || "/".equals(contextPath)
+                || req.path().startsWith(contextPath);
+        if ((upg != null && "websocket".equalsIgnoreCase(upg)) || multipart || crossOrigin || !pathOk) {
+            router.handle(req);
+            return;
+        }
+        io.vertx.core.Context loopContext = io.vertx.core.Vertx.currentContext();
+        req.body().onComplete(ar -> {
+            if (ar.failed()) {
+                log.warn("[vertx-http] fast-path 读取请求体失败: {}", ar.cause().getMessage());
+                req.response().setStatusCode(500).end();
+                return;
+            }
+            var request = new VertxServerRequest(req, ar.result());
+            var response = new VertxServerResponse(req.response());
+            dispatch(request, response, loopContext);
+        });
     }
 
     /**
@@ -772,6 +830,10 @@ public class VertxHttpServer extends AbstractServer {
         */
         private final RoutingContext ctx;
         /**
+         * 底层响应（fast-path 无 RoutingContext 时用它；与 resp 同一对象）
+         */
+        private final io.vertx.core.http.HttpServerResponse resp;
+        /**
          * 状态
         */
         private int status = 200;
@@ -822,6 +884,17 @@ public class VertxHttpServer extends AbstractServer {
         */
         VertxServerResponse(RoutingContext ctx) {
             this.ctx = ctx;
+            this.resp = ctx.response();
+        }
+
+        /**
+         * fast-path 构造：没有 RoutingContext，直接用底层响应。
+         *
+         * @param resp Vert.x 响应，不允许为 null
+         */
+        VertxServerResponse(io.vertx.core.http.HttpServerResponse resp) {
+            this.ctx = null;
+            this.resp = resp;
         }
 
         /**
@@ -1071,7 +1144,7 @@ public class VertxHttpServer extends AbstractServer {
             if (committed) {
                 return;
             }
-            ctx.response().write(Buffer.buffer(bytes));
+            resp.write(Buffer.buffer(bytes));
         }
 
         /**
@@ -1086,7 +1159,7 @@ public class VertxHttpServer extends AbstractServer {
             if (!committed) {
                 committed = true;
                 ended = false;
-                io.vertx.core.http.HttpServerResponse resp = ctx.response()
+                io.vertx.core.http.HttpServerResponse out = resp
                         .setStatusCode(200)
                         .putHeader("Content-Type", "text/event-stream; charset=utf-8")
                         .putHeader("Cache-Control", "no-cache")
@@ -1095,7 +1168,7 @@ public class VertxHttpServer extends AbstractServer {
                 java.util.concurrent.ConcurrentHashMap<String, String> h = headers;
                 if (h != null) {
                     for (Map.Entry<String, String> e : h.entrySet()) {
-                        resp.putHeader(e.getKey(), e.getValue());
+                        out.putHeader(e.getKey(), e.getValue());
                     }
                 }
             }
@@ -1120,7 +1193,7 @@ public class VertxHttpServer extends AbstractServer {
                 }
             }
             sb.append("\n");
-            ctx.response().write(Buffer.buffer(sb.toString(), StandardCharsets.UTF_8.name()));
+            resp.write(Buffer.buffer(sb.toString(), StandardCharsets.UTF_8.name()));
         }
 
         /**
@@ -1131,7 +1204,7 @@ public class VertxHttpServer extends AbstractServer {
             sseEvent(null, "[DONE]");
             this.ended = true;
             this.committed = true;
-            ctx.response().end();
+            resp.end();
         }
 
         /**
@@ -1144,28 +1217,28 @@ public class VertxHttpServer extends AbstractServer {
             }
             committed = true;
             ended = true;
-            io.vertx.core.http.HttpServerResponse resp = ctx.response().setStatusCode(status);
+            io.vertx.core.http.HttpServerResponse out = resp.setStatusCode(status);
             java.util.concurrent.ConcurrentHashMap<String, String> h = headers;
             if (h != null && !h.isEmpty()) {
                 for (Map.Entry<String, String> e : h.entrySet()) {
-                    resp.putHeader(e.getKey(), e.getValue());
+                    out.putHeader(e.getKey(), e.getValue());
                 }
             }
             if (contentType != null) {
-                resp.putHeader("Content-Type", contentType);
+                out.putHeader("Content-Type", contentType);
             }
             byte[] payload = body;
             if (payload == null && outStream != null && outStream.size() > 0) {
                 payload = outStream.toByteArray();
             }
             if (payload != null) {
-                resp.end(Buffer.buffer(payload));
+                out.end(Buffer.buffer(payload));
             } else if (bodyView != null) {
                 // 零拷贝：视图包装成 Netty ByteBuf 直接写出，不物化 byte[]
-                resp.end(io.vertx.core.internal.buffer.BufferInternal.buffer(
+                out.end(io.vertx.core.internal.buffer.BufferInternal.buffer(
                         io.netty.buffer.Unpooled.wrappedBuffer(bodyView)));
             } else {
-                resp.end();
+                out.end();
             }
         }
     }
@@ -1181,6 +1254,10 @@ public class VertxHttpServer extends AbstractServer {
         */
         private final RoutingContext ctx;
         /**
+         * 底层 HTTP 请求（fast-path 没有 RoutingContext 时用它；与 req 同一对象）
+        */
+        private final io.vertx.core.http.HttpServerRequest req;
+        /**
          * 请求体bytes（惰性物化：只有调用 getBody()/getInputStream() 才拷贝）
         */
         private byte[] bodyBytes;
@@ -1195,7 +1272,7 @@ public class VertxHttpServer extends AbstractServer {
         /**
          * 请求方法缓存。
          *
-         * <p>{@code ctx.request().method()} 返回的已是 Vert.x 枚举，原实现却用
+         * <p>{@code req.method()} 返回的已是 Vert.x 枚举，原实现却用
          * {@code .name()} 转成字符串后再 {@code HttpMethod.valueOf(...)} 解析回本栈枚举，
          * 每请求一次字符串生成 + 枚举查找；而 {@code getMethod()} 每请求会被过滤器链、
          * 路由与访问日志多次调用。此处只解析一次并缓存。</p>
@@ -1205,7 +1282,7 @@ public class VertxHttpServer extends AbstractServer {
          * 查询参数缓存（null 表示未解析）。
          *
          * <p>{@code getParams()} 原实现每次调用都新建 Map 并全量拷贝
-         * {@code ctx.request().params()}；同一请求内参数不变，与 NIO 侧
+         * {@code req.params()}；同一请求内参数不变，与 NIO 侧
          * {@code paramsCache} 同口径缓存。</p>
          */
         private Map<String, String> paramsCache;
@@ -1224,14 +1301,30 @@ public class VertxHttpServer extends AbstractServer {
          * @return 返回值
         */
         VertxServerRequest(RoutingContext ctx) {
+            this(ctx, ctx.request(), ctx.body() == null ? null : ctx.body().buffer());
+        }
+
+        /**
+         * fast-path 构造：没有 RoutingContext（跳过 Router/BodyHandler），请求体由调用方聚合。
+         *
+         * @param req  底层请求，不允许为 null
+         * @param body 已聚合请求体（null 表示无体）
+         */
+        VertxServerRequest(io.vertx.core.http.HttpServerRequest req, io.vertx.core.buffer.Buffer body) {
+            this(null, req, body);
+        }
+
+        private VertxServerRequest(RoutingContext ctx, io.vertx.core.http.HttpServerRequest req,
+                                   io.vertx.core.buffer.Buffer body) {
             this.ctx = ctx;
-            // 获取/HEAD 请求无 主体,跳过拷贝
-            String method = ctx.request().method().name();
+            this.req = req;
+            // GET/HEAD 无体，跳过拷贝
+            String method = req.method().name();
             if ("GET".equals(method) || "HEAD".equals(method)) {
                 this.bodyBytes = EMPTY_BYTES;
-            } else if (ctx.body() != null && ctx.body().buffer() != null) {
+            } else if (body != null) {
                 // 延迟到真正读取时再拷贝:只读头的处理链不再为 body 付一次内存拷贝
-                this.bodyBuffer = ctx.body().buffer();
+                this.bodyBuffer = body;
             } else {
                 this.bodyBytes = EMPTY_BYTES;
             }
@@ -1282,7 +1375,7 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public String getUri() {
-            return ctx.request().uri();
+            return req.uri();
         }
 
         /**
@@ -1290,7 +1383,7 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public String getPath() {
-            return ctx.request().path();
+            return req.path();
         }
 
         /**
@@ -1300,7 +1393,7 @@ public class VertxHttpServer extends AbstractServer {
         public HttpMethod getMethod() {
             HttpMethod cached = methodCache;
             if (cached == null) {
-                cached = HttpMethod.valueOf(ctx.request().method().name());
+                cached = HttpMethod.valueOf(req.method().name());
                 methodCache = cached;
             }
             return cached;
@@ -1311,7 +1404,7 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public String getHeader(String name) {
-            return ctx.request().getHeader(name);
+            return req.getHeader(name);
         }
 
         /**
@@ -1322,7 +1415,7 @@ public class VertxHttpServer extends AbstractServer {
             // 与 NIO 侧同口径：每次返回新对象。调用方可能 add/remove（HttpHeader 可变），
             // 缓存会让一处修改泄漏到其它调用方，语义不同，故不缓存。
             HttpHeader h = HttpHeader.create();
-            ctx.request().headers().forEach(e -> h.add(e.getKey(), e.getValue()));
+            req.headers().forEach(e -> h.add(e.getKey(), e.getValue()));
             return h;
         }
 
@@ -1339,7 +1432,7 @@ public class VertxHttpServer extends AbstractServer {
                 return cached;
             }
             Map<String, String> params = Wraps.map();
-            ctx.request().params().forEach(e -> params.put(e.getKey(), e.getValue()));
+            req.params().forEach(e -> params.put(e.getKey(), e.getValue()));
             Map<String, String> resolved = Map.copyOf(params);
             paramsCache = resolved;
             return resolved;
@@ -1350,7 +1443,7 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public String getParam(String name) {
-            return ctx.request().getParam(name);
+            return req.getParam(name);
         }
 
         /**
@@ -1358,7 +1451,7 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public String getContentType() {
-            return ctx.request().getHeader("Content-Type");
+            return req.getHeader("Content-Type");
         }
 
         /**
@@ -1405,7 +1498,7 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public String getRemoteAddress() {
-            return ctx.request().remoteAddress().host();
+            return req.remoteAddress().host();
         }
 
         /**
@@ -1413,7 +1506,7 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public int getRemotePort() {
-            return ctx.request().remoteAddress().port();
+            return req.remoteAddress().port();
         }
 
         /**
@@ -1462,7 +1555,6 @@ public class VertxHttpServer extends AbstractServer {
                 return cached;
             }
             Map<String, String> form = Wraps.linkedMap();
-            var req = ctx.request();
             if (req.formAttributes() != null) {
                 req.formAttributes().forEach(e -> form.put(e.getKey(), e.getValue()));
             }
@@ -1485,12 +1577,12 @@ public class VertxHttpServer extends AbstractServer {
             if (CollectionUtils.isEmpty(uploads)) {
                 // debug 关闭时原先也会求值参数（含 ctx.body().length()），无上传场景白付开销
                 if (log.isDebugEnabled()) {
-                    log.debug("[VF] ct={} uploads=0", ctx.request().getHeader("Content-Type"));
+                    log.debug("[VF] ct={} uploads=0", req.getHeader("Content-Type"));
                 }
                 resolved = java.util.Collections.emptyList();
             } else {
                 log.debug("[VF] ct={} uploads={} bodyLen={}",
-                        ctx.request().getHeader("Content-Type"),
+                        req.getHeader("Content-Type"),
                         uploads.size(),
                         ctx.body() == null ? -1 : ctx.body().length());
                 List<FormFile> files = Wraps.list();
