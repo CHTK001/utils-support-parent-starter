@@ -70,6 +70,93 @@ final class NettyServerRequest implements ServerRequest {
         this.body = null;
         this.params = null;
         this.attributes = null;
+        this.bodyChannel = null;
+    }
+
+    /**
+     * 进入流式模式：请求体不再落 {@code body}，由 {@link BodyChannel} 承载。
+     *
+     * @param segmentCount 通道段数（段数与读缓冲共同决定常驻上限）
+     */
+    void enableBodyStream(int segmentCount) {
+        this.bodyChannel = new BodyChannel(segmentCount);
+    }
+
+    /**
+     * 当前请求是否按流式处理。
+     *
+     * @return true 表示流式
+     */
+    boolean streamsBody() {
+        return bodyChannel != null;
+    }
+
+    /**
+     * 流式体通道（非流式时为 null）。
+     *
+     * @return 通道
+     */
+    BodyChannel bodyChannel() {
+        return bodyChannel;
+    }
+
+    /**
+     * 把一段请求体字节投进通道；通道满时返回 false 且**不消费**任何字节。
+     *
+     * @param content 内容段
+     * @return true 表示已投递
+     */
+    boolean offerBytes(ByteBuf content) {
+        if (bodyChannel == null) {
+            return true;
+        }
+        int len = content.readableBytes();
+        if (len == 0) {
+            return true;
+        }
+        if (!bodyChannel.hasRoom()) {
+            return false;
+        }
+        byte[] data = new byte[len];
+        content.readBytes(data);
+        return bodyChannel.offer(data);
+    }
+
+    /**
+     * 请求体收完（对应 {@code LastHttpContent}）。
+     */
+    void finishBodyStream() {
+        if (bodyChannel != null) {
+            bodyChannel.finish();
+        }
+    }
+
+    /**
+     * 连接异常/关闭时唤醒阻塞在流读上的 worker。
+     *
+     * @param cause 失败原因
+     */
+    void failBodyStream(java.io.IOException cause) {
+        if (bodyChannel != null) {
+            bodyChannel.fail(cause);
+        }
+    }
+
+    @Override
+    public boolean isBodyStreamed() {
+        return bodyChannel != null;
+    }
+
+    @Override
+    public InputStream getBodyStream() {
+        BodyChannel channel = bodyChannel;
+        return channel == null ? ServerRequest.super.getBodyStream() : channel.newStream();
+    }
+
+    @Override
+    public boolean isBodyConsumed() {
+        BodyChannel channel = bodyChannel;
+        return channel != null && channel.isFinished() && channel.pendingSegments() == 0;
     }
 
     private static Charset resolveCharset(String name) {
