@@ -411,7 +411,7 @@
 
 ## 4. 任务：已完成
 
-- ~~补回客户端顶层契约 `com.chua.common.support.network.client.Client`（与 `network.server.Server` 成对；`connect/disconnect/isConnected/close`，除 `close` 外带默认实现，保持 `HttpClient` 及其 4 个实现零改动）并接入真实实现：`HttpClient extends Client`、`DnsClient`（dns）、`KcpClient`（kcp）~~（2026-12-18，证据：common `mvn -o install` BUILD SUCCESS；common 全套 `Tests run: 712, Failures: 0`（唯一 error 为他会话在途的 `NioHttpStreamBodyTest`，单独复跑 5/5 通过，属并发负载下的偶发）；dns 全套 `7, Failures: 0`（新增 `DnsPortalTest#clientImplementsCommonClientContract`，含 `close` 后 `isConnected()=false`、再次查询懒重建恢复可用）；kcp 全套 `3, Failures: 0`；151 个相关源文件 BOM=0 / NOT_UTF8=0 / REPLACEMENT_CHAR=0）
+- ~~补回客户端顶层契约 `com.chua.common.support.network.client.Client`（与 `network.server.Server` 成对；`connect/disconnect/isConnected/close`，除 `close` 外带默认实现，保持 `HttpClient` 及其 4 个实现零改动）并接入真实实现：`HttpClient extends Client`、`JndiDnsResolver`（close 真正关闭缓存的 JNDI 上下文）、`DnsClient`（dns）、`KcpClient`（kcp）~~（2026-12-18，证据：common `mvn -o install` BUILD SUCCESS；`DnsResolverProviderTest` 5/5（新增 `jndiResolverImplementsClientContract`）；common 全套 `Tests run: 712, Failures: 0`（唯一 error 为他会话在途的 `NioHttpStreamBodyTest`，单独复跑 5/5 通过，属并发负载下的偶发）；dns 全套 `7, Failures: 0`（新增 `DnsPortalTest#clientImplementsCommonClientContract`，含 `close` 后 `isConnected()=false`、再次查询懒重建恢复可用）；kcp 全套 `3, Failures: 0`；151 个相关源文件 BOM=0 / NOT_UTF8=0 / REPLACEMENT_CHAR=0）
 
 - ~~SQL ↔ 目标查询语言转换器契约（`SqlTransferStatement` / `SqlTransferResult` / `SqlTransferCapability` / `SqlTransferConnector` / `SqlTransferConnectors`，含单表 SQL 解析与回写、`Condition`→表达式树适配、JSON 读写工具）~~（2026-12-18，证据：common `mvn -f .../pom.xml install` 通过；各实现在 neo4j/lucene/solr/es/redis 门户测试 37/37；同时修复 `CypherExpressionParser` 两处真实缺陷——三元表达式数值提升致整数变 `Double`、IN 列表丢逗号）
 

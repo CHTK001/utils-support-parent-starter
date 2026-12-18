@@ -51,7 +51,7 @@ class WebTransportServerPortalTest {
      */
     @AfterEach
     void clearProperties() {
-        List<String> keys = List.of("sidecar", "cert", "key", "bridge-port", "start-timeout", "max-sessions", "origins");
+        List<String> keys = List.of("sidecar", "cert", "key", "bridge-port", "start-timeout", "max-sessions", "origins", "self-signed");
         for (String key : keys) {
             System.clearProperty(WebTransportSettings.PREFIX + key);
         }

@@ -724,7 +724,7 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
         for (String column : groupColumns) {
             groupNodes.add(BTreeNode.column(column));
         }
-        return SqlTransferStatement.select(index, projections, where, sorts, groupNodes, null, offset, limit);
+        return SqlTransferStatement.select(index, projections, where, sorts, groupNodes, null, limit, offset);
     }
 
     /**
@@ -743,8 +743,9 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
         if (args.size() != 1) {
             throw new IllegalArgumentException("RediSearch 聚合 " + function + " 反向需要单个列参数");
         }
+        // SUM/AVG/MIN/MAX 用 SQL 习惯的小写，与 SqlStatements.parse 还原的名字一致
         return new SqlTransferStatement.Projection(
-                BTreeNode.function(function, BTreeNode.column(args.get(0))), alias);
+                BTreeNode.function(function.toLowerCase(Locale.ROOT), BTreeNode.column(args.get(0))), alias);
     }
 
     /**

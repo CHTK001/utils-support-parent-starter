@@ -671,7 +671,7 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
             groupNodes.add(BTreeNode.column(column));
         }
         BTreeNode where = body.containsKey("query") ? dslToTree(body.get("query")) : null;
-        return SqlTransferStatement.select("_", projections, where, sorts, groupNodes, null, 0, limit);
+        return SqlTransferStatement.select("_", projections, where, sorts, groupNodes, null, limit, 0);
     }
 
     /**
@@ -693,7 +693,7 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
             case "value_count" -> new SqlTransferStatement.Projection(
                     BTreeNode.function("COUNT", BTreeNode.raw("*")), alias);
             case "sum", "avg", "min", "max" -> new SqlTransferStatement.Projection(
-                    BTreeNode.function(name.toUpperCase(Locale.ROOT), BTreeNode.column(field)), alias);
+                    BTreeNode.function(name.toLowerCase(Locale.ROOT), BTreeNode.column(field)), alias);
             default -> throw new UnsupportedOperationException("无法反向解析 ES 聚合指标: " + name);
         };
     }

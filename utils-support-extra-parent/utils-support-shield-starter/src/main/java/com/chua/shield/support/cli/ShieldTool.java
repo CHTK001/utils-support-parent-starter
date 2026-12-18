@@ -99,7 +99,9 @@ public final class ShieldTool {
         boolean strings = has(args, "--strings") || has(args, "--all");
         boolean controlFlow = has(args, "--control-flow") || has(args, "--all");
         boolean rename = has(args, "--rename") || has(args, "--all");
+        boolean renameMembers = has(args, "--rename-members") || has(args, "--all");
         boolean stripDebug = has(args, "--strip-debug") || has(args, "--all");
+        boolean obscureNumbers = has(args, "--obscure-numbers") || has(args, "--numbers") || has(args, "--all");
         boolean nativeKey = has(args, "--native-key");
         boolean antiDebug = has(args, "--anti-debug") || has(args, "--all");
         boolean resources = !has(args, "--no-resources");
@@ -115,8 +117,10 @@ public final class ShieldTool {
                 .binding(binding)
                 .validityDays(days)
                 .obscureStrings(strings)
+                .obscureNumbers(obscureNumbers)
                 .controlFlow(controlFlow)
                 .rename(rename)
+                .renameMembers(renameMembers)
                 .stripDebug(stripDebug)
                 .padding(padding)
                 .encryptResources(resources)
@@ -261,8 +265,8 @@ public final class ShieldTool {
         lines.add("  keygen      --out <key-file>");
         lines.add("  fingerprint");
         lines.add("  pack        --in <app.jar> --out <app-shield.jar> --key <key-file> --app-id <id>");
-        lines.add("              [--binding <64-hex|portable>] [--days N] [--strings] [--control-flow] [--rename]");
-        lines.add("              [--strip-debug] [--padding N] [--vmp <class#method,...>]");
+        lines.add("              [--binding <64-hex|portable>] [--days N] [--strings] [--numbers] [--control-flow]");
+        lines.add("              [--rename] [--rename-members] [--strip-debug] [--padding N] [--vmp <class#method,...>]");
         lines.add("              [--native-key] [--key-helper <file>] [--main <class>] [--anti-debug] [--no-resources] | --all");
         lines.add("  inspect     --jar <app-shield.jar>");
         lines.add("  detect      --in <file-or-dir>       auto-detect archive SPI handler by file content");

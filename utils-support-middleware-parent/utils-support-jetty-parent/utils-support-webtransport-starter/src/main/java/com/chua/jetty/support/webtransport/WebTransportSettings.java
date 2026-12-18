@@ -23,6 +23,7 @@ import java.util.stream.Collectors;
  *   <li>{@code plugin.webtransport.origins} — 允许的 Origin，逗号分隔</li>
  *   <li>{@code plugin.webtransport.start-timeout} — 等待引擎就绪的毫秒数</li>
  *   <li>{@code plugin.webtransport.max-sessions} — 并发会话上限</li>
+ *   <li>{@code plugin.webtransport.self-signed} — 让引擎使用自签证书（仅开发/验收，生产必须给 cert/key）</li>
  * </ul>
  *
  * @author CH
@@ -82,6 +83,11 @@ public class WebTransportSettings {
     private long startTimeoutMillis = 15_000L;
 
     /**
+     * 是否让引擎使用自签证书（仅开发/验收；生产必须给 cert/key）
+     */
+    private boolean selfSigned;
+
+    /**
      * 并发会话上限（只做准入判断，不强制踢旧会话）
      */
     private int maxSessions = 1024;
@@ -108,6 +114,7 @@ public class WebTransportSettings {
         settings.setBridgePort(intProperty("bridge-port", 0));
         settings.setStartTimeoutMillis(intProperty("start-timeout", 15_000));
         settings.setMaxSessions(intProperty("max-sessions", 1024));
+        settings.setSelfSigned(Boolean.parseBoolean(property("self-signed", "false")));
         String origins = property("origins", null);
         if (origins != null && !origins.isEmpty()) {
             settings.setAllowedOrigins(Arrays.stream(origins.split(","))
@@ -128,8 +135,8 @@ public class WebTransportSettings {
             throw new IllegalStateException("WebTransport 引擎未配置：请设置 -D" + PREFIX
                     + "sidecar=<可执行文件与参数>（HTTP/3 引擎以独立进程提供，Java 侧只做监管与桥接）");
         }
-        if (isBlank(certPath) || isBlank(keyPath)) {
-            throw new IllegalStateException("WebTransport 需要 TLS：请设置 -D" + PREFIX + "cert 与 -D" + PREFIX + "key（PEM 证书链与私钥）");
+        if (!selfSigned && (isBlank(certPath) || isBlank(keyPath))) {
+            throw new IllegalStateException("WebTransport 需要 TLS：请设置 -D" + PREFIX + "cert 与 -D" + PREFIX + "key（PEM 证书链与私钥），或显式 -D" + PREFIX + "self-signed=true 使用引擎自签证书（仅开发/验收）");
         }
     }
 

@@ -93,7 +93,7 @@ public final class Bzip2InputStream extends InputStream {
         long magic = bits.readBitsLong(48);
         if (magic == EOS_MAGIC) {
             int expected = (int) bits.readBits(32);
-            if (!Boolean.getBoolean("chua.bzip.skipCrc") && expected != combinedCrc) {
+            if (expected != combinedCrc) {
                 throw new IOException("bzip2 流 CRC 校验失败（期望 " + Integer.toHexString(expected)
                         + "，实际 " + Integer.toHexString(combinedCrc) + "）");
             }
@@ -197,7 +197,8 @@ public final class Bzip2InputStream extends InputStream {
                     symbol = reader.next(bits);
                 } while (symbol <= 1);
                 for (int i = 0; i < run; i++) {
-                    block[blockLength++] = 0;
+                    // MTF 索引 0 = 「与上一个字节相同」，所以零游程输出的是 MTF 队首字节，不是字面 0
+                    block[blockLength++] = mtf[0] & 0xFF;
                 }
                 continue;
             }
@@ -263,10 +264,6 @@ public final class Bzip2InputStream extends InputStream {
 
         // 最后 4 字节的 CRC 覆盖整个块，校验前先算完；combined 每块旋转左移 1 位再异或
         crc = ~crc;
-        if (Boolean.getBoolean("chua.bzip.skipCrc")) {
-            outLength = length;
-            return;
-        }
         if (crc != storedCrc) {
             throw new IOException("bzip2 块 CRC 校验失败（期望 " + Integer.toHexString(storedCrc)
                     + "，实际 " + Integer.toHexString(crc) + "）");

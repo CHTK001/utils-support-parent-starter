@@ -35,6 +35,7 @@ class FileSegmentSizeAndCipherTest {
      * @return CSV 路径
      */
     private Path seedCsv(Path dir, int rows) throws IOException {
+        Files.createDirectories(dir);
         Path csv = dir.resolve("seg.csv");
         try (BufferedWriter w = Files.newBufferedWriter(csv, StandardCharsets.UTF_8)) {
             w.write("id,name,city\n");

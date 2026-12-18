@@ -95,6 +95,7 @@ public final class WebTransportSidecar implements AutoCloseable {
         environment.put("WT_KEY", settings.getKeyPath());
         environment.put("WT_BRIDGE_PORT", String.valueOf(bridgePort));
         environment.put("WT_ORIGINS", String.join(",", settings.getAllowedOrigins()));
+        environment.put("WT_SELF_SIGNED", settings.isSelfSigned() ? "1" : "0");
 
         try {
             process = builder.start();
