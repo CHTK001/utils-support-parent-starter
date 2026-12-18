@@ -74,6 +74,10 @@ public class SolrTransferConnector implements SqlTransferConnector {
     @Override
     public SqlTransferResult translate(SqlTransferStatement statement) {
         capability().check(statement);
+        if (statement.hasExpressions() || statement.hasGrouping()) {
+            throw new UnsupportedOperationException(
+                    "Solr 转换器暂不支持表达式投影 / GROUP BY / HAVING（需 facet/stats 语义）");
+        }
         return switch (statement.type()) {
             case SELECT -> select(statement);
             case INSERT -> insert(statement);

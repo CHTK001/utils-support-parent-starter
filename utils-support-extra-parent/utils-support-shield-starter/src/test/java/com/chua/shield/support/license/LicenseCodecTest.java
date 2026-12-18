@@ -1,6 +1,8 @@
 package com.chua.shield.support.license;
 
 import com.chua.shield.support.ShieldException;
+import com.chua.shield.support.crypto.CryptoSupport;
+import com.chua.shield.support.crypto.ShieldKeyBox;
 import com.chua.shield.support.machine.MachineFingerprint;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -48,12 +50,21 @@ class LicenseCodecTest {
     }
 
     @Test
-    void foreignKeyIsRejected() {
-        LicenseCodec.Issued issued = LicenseCodec.issue(LicenseKeyFiles.generate(),
-                new LicensePayload("demo-app", System.currentTimeMillis(), 0, List.of("portable")));
-        byte[] forged = LicenseCodec.issue(LicenseKeyFiles.generate(), issued.payload()).token();
+    void foreignLicenseCannotUnlockKeyBox() {
+        LicenseKeyFiles.Pair issuer = LicenseKeyFiles.generate();
+        LicensePayload payload = new LicensePayload("demo-app", System.currentTimeMillis(), 0, List.of("portable"));
+        LicenseCodec.Issued issued = LicenseCodec.issue(issuer, payload);
+        byte[] master = CryptoSupport.random(32);
+        byte[] keyBox = ShieldKeyBox.seal(
+                master, "portable", CryptoSupport.sha256(issued.payloadBytes()), issued.signature());
 
-        assertThrows(ShieldException.class, () -> LicenseCodec.verify(forged));
+        // 许可证自带公钥，伪造者用自己的密钥重签同一载荷能通过自身签名校验；
+        // 但主密钥信封的派生密钥包含原签名，替换许可证后解不开。
+        LicenseCodec.Verified forged = LicenseCodec.verify(
+                LicenseCodec.issue(LicenseKeyFiles.generate(), issued.payload()).token());
+        assertEquals("demo-app", forged.payload().appId());
+        assertThrows(ShieldException.class, () -> ShieldKeyBox.open(
+                keyBox, "portable", CryptoSupport.sha256(forged.payloadBytes()), forged.signature()));
     }
 
     @Test

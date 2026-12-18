@@ -53,6 +53,15 @@ public class HttpProxyServer extends AbstractProxyServer {
     protected final int readTimeoutMs;
 
     /**
+     * 节点的路径改写过滤器（懒解析；字节中继代理不跑过滤器链，靠它在转发前改请求行）。
+     */
+    private volatile com.chua.common.support.network.server.filter.RequestRewriteServerFilter rewriteFilter;
+    /**
+     * 是否已经解析过改写过滤器（避免每请求遍历过滤器列表）。
+     */
+    private volatile boolean rewriteResolved;
+
+    /**
      * 单个请求声明体的上限（Content-Length 由客户端声明，必须设限）。
      */
     private static final int MAX_DECLARED_BODY = 256 << 20;

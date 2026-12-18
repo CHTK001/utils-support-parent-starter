@@ -76,6 +76,10 @@ public class LuceneTransferConnector implements SqlTransferConnector {
     @Override
     public SqlTransferResult translate(SqlTransferStatement statement) {
         capability().check(statement);
+        if (statement.hasExpressions() || statement.hasGrouping()) {
+            throw new UnsupportedOperationException(
+                    "Lucene 查询表达式不支持表达式投影 / GROUP BY / HAVING，请改用 SELECT *");
+        }
         if (!statement.selectAll() && !statement.columns().isEmpty()) {
             // 投影不进入查询表达式（Lucene 用 StoredFields 取列），不静默丢弃语义
             throw new UnsupportedOperationException("Lucene 查询表达式不支持投影列，请改用 SELECT *");

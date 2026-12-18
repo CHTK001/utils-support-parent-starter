@@ -217,29 +217,6 @@ class ZipSelfTest {
         assertTrue(Files.exists(dir.resolve("othersplit.z01")), "zip4j 应产生分卷");
         File out = dir.resolve("out-othersplit").toFile();
         try (ZipReader reader = new ZipReader(zip)) {
-            ZipEntryMeta meta = reader.entries().get(0);
-            System.out.println("[diag] total=" + reader.size() + " entries=" + reader.entries().size()
-                    + " name=" + meta.name() + " method=" + meta.method() + " flags=" + meta.flags()
-                    + " comp=" + meta.compressedSize() + " size=" + meta.size()
-                    + " localOffset=" + meta.localHeaderOffset() + " disk=" + meta.diskNumber());
-            System.out.println("[diag] parts on disk=" + Arrays.toString(dir.toFile().list()));
-            try (java.io.InputStream in = reader.open(meta, null)) {
-                byte[] chunk = new byte[8192];
-                int total = 0;
-                int readCount;
-                int round = 0;
-                while ((readCount = in.read(chunk, 0, chunk.length)) > 0) {
-                    total += readCount;
-                    round++;
-                    if (round <= 3) {
-                        System.out.println("[diag] round=" + round + " got=" + readCount + " total=" + total);
-                    }
-                    if (round > 60) {
-                        break;
-                    }
-                }
-                System.out.println("[diag] rounds=" + round + " total=" + total);
-            }
             assertArrayEquals(payload, reader.readAll(reader.entries().get(0), null),
                     "直接读 zip4j 写的分卷");
         }

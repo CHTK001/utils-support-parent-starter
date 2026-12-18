@@ -25,7 +25,7 @@
 | JDBC 驱动内置 | 不支持 | 驱动属部署决定，宿主 runtime 引入；缺驱动时首次建连报 `No suitable driver`；TAOS-RS 驱动自身还需 `httpclient/httpcore/commons-logging/fastjson` |
 | 真实 TDengine 实例链路 | 支持 | 2026-12-17 实测 TDengine 3.3.5.0（`192.168.200.200:6041`）：探针 10/10（REST、SeriesEngine、TAOS-RS JDBC `querySql`）、容器重启后数据仍在、错误口令 `code=855`；证据 `D:\ch\验收报告\07-平台能力\TDengine 数据接入\results-api.txt` |
 | 浏览器（taosExplorer）验收 | 不支持 | 3.3 镜像自带 Explorer 首次使用强制邮箱+验证码注册（需 Explorer 配置 SMTP/联网），本机与 200.200 均不满足；已截图记录注册页作为阻塞证据 |
-| 数据源中心（monitor 前端 `#/datasource`，JDBC 类型）接入 | 未实测 | 通道已具备：`JdbcDriverUtils` 已映射 `jdbc:taos-rs:` → `com.taosdata.jdbc.rs.RestfulDriver`，页面上传驱动 jar 后建连；单 jar 必须自包含（见 §7 ⑥）。2026-12-17 浏览器验收被 194 环境（monitor 2–10 分钟重启、8848 属主轮换）阻塞，探针与合并驱动 jar 已就绪 |
+| 数据源中心（monitor 前端 `#/datasource`，JDBC 类型）接入 | 支持 | 2026-12-18 真实浏览器逐控件验收：新增数据源 → 选中 JDBC → 填主机/端口/库名整串 URL/驱动类 → 上传合并驱动 jar（`已上传并选中驱动`）→ 保存（`创建成功`）→ 测试连接 **`连接测试成功（246ms/29ms）`**；驱动前缀映射见 `JdbcDriverUtils`，单 jar 自包含见 §7 ⑥；证据 `D:\ch\验收报告\07-平台能力\TDengine 数据接入\`（`UI-01`~`UI-07`） |
 
 ## 3. SPI 支持矩阵
 
@@ -42,17 +42,17 @@
 - ~~补 `SeriesEngine` 与 taosAdapter REST 客户端~~（2026-12-17，证据：`mvn -o ... clean test` Tests run: 34, Failures: 0, Errors: 0, Skipped: 0（Engine 5 + Client 14 + Series 15，与源码 `@Test` 34 个一致）；SPI 索引新增 `series.SeriesEngine`）
 - ~~真实 TDengine 实例联调与生产级验收~~（2026-12-17，证据：TDengine 3.3.5.0 容器 @`192.168.200.200:6041`（named volume `tdengine-accept-data`）；模块探针 10/10、重启持久化、鉴权负路径；报告 `D:\ch\验收报告\07-平台能力\TDengine 数据接入\TDengine 数据接入.md`）
 - ~~最新构建复核（单测 + 真机）~~（2026-12-18，证据：`mvn -o clean test` → `Tests run: 34, Failures: 0, Errors: 0, Skipped: 0`；用该次 `target/classes` + `taos-jdbcdriver-3.3.0-all.jar`（自包含）重跑真机探针 → `RESULT PASS`，10/10）
+- ~~数据源中心浏览器逐控件验收~~（2026-12-18，证据：真实点击 登录 → `#/datasource` → 新增 → 选中 JDBC → 填 主机/端口/整串 URL/驱动类 → 上传合并驱动 jar → 保存 `创建成功` → 测试连接 `连接测试成功（246ms/29ms）`；截图 `UI-01`~`UI-07` 在报告目录；收尾用同一批接口删除数据源与驱动 jar，回读 14/0/0）
 
 ## 5. 任务：进行中
 
-- 数据源中心浏览器验收（2026-12-17 起）：monitor 前端 `#/datasource` 新建 JDBC 数据源 → 上传 TDengine REST 合并驱动 jar → 保存 → 测试连接 → 删除还原。**登录闸门已于 2026-12-18 08:07 解除**（部署最新 `spring-support-common-starter` + 重启，`POST /v2/user/login` 恢复 `00000`），登录与页面挂载均已实测通过；**当前仅剩 monitor 稳定性**（194 启动需 ~1.6GB，free 不足时反复重启，登录随后 502）。探针 `temp/tdengine-accept/probe/ui-datasource-accept.cjs` 与合并 jar `temp/tdengine-accept/taos-jdbcdriver-3.3.0-all.jar` 就绪，窗口内即可跑完。
+- 暂无
 
 ## 6. 任务：未完成
 
-- 数据源中心逐控件验收：等 194 解除「人机验证」闸门（或让登录页重新渲染验证控件）后执行；在此之前派浏览器验收必然空转。
-- 浏览器（taosExplorer）逐控件验收：3.3 镜像 Explorer 首次使用强制邮箱+验证码注册且要求 Explorer 配 SMTP 与联网，本机与 200.200 均不满足；不作为本模块验收载体。
+- 浏览器（taosExplorer）逐控件验收：3.3 镜像 Explorer 首次使用强制邮箱+验证码注册且要求 Explorer 配 SMTP 与联网，本机与 200.200 均不满足；产品侧已改用数据源中心完成验收，explorer 通道不作为验收载体。
 - 批量 ILP 打包与 STABLE/子表显式建模：当前仅单点 Schemaless 写入与 JDBC 原生 SQL。
-- JDBC 驱动依赖收敛：TAOS-RS 除驱动 jar 外还需 `httpclient/httpcore/commons-logging/fastjson`，当前由部署侧提供，未写进任何 POM（驱动属部署决定）。
+- JDBC 驱动依赖收敛：TAOS-RS 除驱动 jar 外还需 `httpclient/httpcore/commons-logging/fastjson`，当前由部署侧提供，未写进任何 POM（驱动属部署决定）；数据源中心「上传 jar」通道要求自包含合并包。
 
 ## 7. 上下文说明（大任务后必更新）
 

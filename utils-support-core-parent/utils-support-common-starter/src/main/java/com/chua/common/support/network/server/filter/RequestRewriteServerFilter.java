@@ -191,6 +191,19 @@ public class RequestRewriteServerFilter implements ServerFilter {
     }
 
     /**
+     * 计算改写后的路径（供**字节中继代理**使用）。
+     *
+     * <p>{@code HttpProxyServer} 不跑过滤器链，它在解析请求头后调用本方法改请求行，
+     * 这样 `addPrefix`/`stripPrefix` 在代理节点上也能真正生效。</p>
+     *
+     * @param path 原始路径
+     * @return 改写后的路径
+     */
+    public String rewrite(String path) {
+        return rewritePath(path);
+    }
+
+    /**
      * 规整追加前缀：非「/」开头补「/」，去掉末尾「/」。
      *
      * @param raw 原始前缀

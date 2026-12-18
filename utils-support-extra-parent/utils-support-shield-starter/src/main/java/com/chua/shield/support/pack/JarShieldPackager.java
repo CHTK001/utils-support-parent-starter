@@ -133,22 +133,22 @@ public final class JarShieldPackager {
                     byte[] data = read(zip, entry);
                     if (name.endsWith(".class")) {
                         if (ShieldFormat.isPlaintextClass(name)) {
-                            put(out, name, data);
+                            put(out, written, name, data);
                             plaintextClasses++;
                         } else {
                             byte[] rewritten = ClassShieldTransformer.transform(
                                     data, stringKey, options.obscureStrings(), options.padding());
-                            put(out, ShieldFormat.classEntry(classOf(name)),
+                            put(out, written, ShieldFormat.classEntry(classOf(name)),
                                     AesGcm.seal(masterKey, rewritten,
                                             CryptoSupport.ascii("class:" + classOf(name))));
                             encryptedClasses++;
                         }
                     } else if (shouldEncryptResource(name, options)) {
-                        put(out, ShieldFormat.resourceEntry(name),
+                        put(out, written, ShieldFormat.resourceEntry(name),
                                 AesGcm.seal(masterKey, data, CryptoSupport.ascii("resource:" + name)));
                         encryptedResources++;
                     } else {
-                        put(out, name, data);
+                        put(out, written, name, data);
                         plaintextResources++;
                     }
                 }
@@ -243,6 +243,64 @@ public final class JarShieldPackager {
         out.putNextEntry(new ZipEntry(name));
         out.write(data);
         out.closeEntry();
+    }
+
+    /**
+     * 写入并登记条目名；重复条目（例如输入 jar 自带同名引导类）直接跳过，避免 ZipException。
+     */
+    private static void put(ZipOutputStream out, Set<String> written, String name, byte[] data) throws IOException {
+        if (!written.add(name)) {
+            return;
+        }
+        put(out, name, data);
+    }
+
+    /**
+     * 把本模块的引导与密码学实现以明文写进受保护 jar。
+     *
+     * <p>{@code java -jar} 先要加载 Main-Class，这部分类必须明文可读；它们不含业务代码，
+     * 只做许可证校验与按需解密，因此是「保护器不能被自己加密」的必要代价。</p>
+     *
+     * @return 新增的明文类数量
+     */
+    private static int writeRuntimeClasses(ZipOutputStream out, Set<String> written) throws IOException {
+        URL location = ShieldBootstrap.class.getProtectionDomain().getCodeSource().getLocation();
+        if (location == null) {
+            throw new ShieldException("无法定位 shield 运行时类（runtime classes location is null）");
+        }
+        Path root;
+        try {
+            root = Path.of(location.toURI());
+        } catch (Exception e) {
+            throw new ShieldException("无法定位 shield 运行时类：" + location, e);
+        }
+        int copied = 0;
+        if (Files.isDirectory(root)) {
+            try (Stream<Path> paths = Files.walk(root)) {
+                for (Path path : paths.filter(Files::isRegularFile).toList()) {
+                    String name = root.relativize(path).toString().replace('\\', '/');
+                    if (!ShieldFormat.isPlaintextClass(name) || written.contains(name)) {
+                        continue;
+                    }
+                    put(out, written, name, Files.readAllBytes(path));
+                    copied++;
+                }
+            }
+        } else {
+            try (JarFile runtime = new JarFile(root.toFile())) {
+                Enumeration<? extends ZipEntry> entries = runtime.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    String name = entry.getName();
+                    if (entry.isDirectory() || !ShieldFormat.isPlaintextClass(name) || written.contains(name)) {
+                        continue;
+                    }
+                    put(out, written, name, read(runtime, entry));
+                    copied++;
+                }
+            }
+        }
+        return copied;
     }
 
     private static void move(Path temp, Path target) throws IOException {
