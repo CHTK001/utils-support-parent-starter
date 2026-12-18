@@ -6,9 +6,8 @@
 
 | 模块 README | 主要能力与入口 |
 |---|---|
-| [flow](utils-support-flow-starter/README.md) | 流程编排实现（`FlowEngine`、流程实例与快照、`/flow` REST） |
+| [flow](utils-support-flow-starter/README.md) | 流程编排引擎（`FlowEngine`、流程实例与快照、内存存储；纯 Java，不含 Spring/REST） |
 | [retry](utils-support-retry-starter/README.md) | Guava Retryer 实现的重试 SPI |
-| [collapse](utils-support-collapse-starter/README.md) | 虚拟线程请求折叠与批量执行 |
 | [quartz](utils-support-quartz-starter/README.md) | Quartz 调度 SPI |
 | [datasync-agent](utils-support-datasync-agent-starter/README.md) | Agent Source/Sink、同步传输及接入端 |
 | [datasync](utils-support-datasync-starter/README.md) | 服务端 Mapping、执行器、调度和 Agent 管理 |
@@ -20,12 +19,12 @@
 ```xml
 <dependency>
     <groupId>com.chua</groupId>
-    <artifactId>utils-support-collapse-starter</artifactId>
+    <artifactId>utils-support-retry-starter</artifactId>
     <version>4.0.0.51</version>
 </dependency>
 ```
 
-单进程批处理参见 collapse 的分组/批量执行示例；跨节点同步按 datasync 服务端与 agent 两侧配置，并选择相同传输协议。数据湖管线、Sink 与订阅属于 [datalake](../utils-support-datalake-parent/README.md)，不由 datasync 代替。
+单进程批处理参见 common-starter `CollapseFlow`（门面与其内置默认实现均在 [common](../utils-support-core-parent/utils-support-common-starter/README.md)，`collapse` SPI 名不变）的分组/批量执行示例；跨节点同步按 datasync 服务端与 agent 两侧配置，并选择相同传输协议。数据湖管线、Sink 与订阅属于 [datalake](../utils-support-datalake-parent/README.md)，不由 datasync 代替。
 
 datasearch 的外部网站/API 各有真实可用性限制；UEBA 推理需要其 README 指定的模型，安装依赖不能代替准备这些资源。
 

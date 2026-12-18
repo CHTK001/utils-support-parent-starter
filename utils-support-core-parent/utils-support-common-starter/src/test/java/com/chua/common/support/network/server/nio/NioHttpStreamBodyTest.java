@@ -160,8 +160,53 @@ class NioHttpStreamBodyTest {
     }
 
     @Test
-    void smallBodyStaysBufferedAndReadable() throws Exception {
-        AtomicReference<String> outcome = new AtomicReference<>("none");
+    void peerResetFailsBodyStreamInsteadOfHanging() throws Exception {
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch finished = new java.util.concurrent.CountDownLatch(1);
+        AtomicReference<Throwable> streamError = new AtomicReference<>();
+
+        ServerSetting setting = newSetting(true);
+        NioHttpServer server = new NioHttpServer(setting);
+        server.registerMapping("/rst", HttpMethod.POST, (req, resp) -> {
+            started.countDown();
+            try (InputStream in = req.getBodyStream()) {
+                byte[] buf = new byte[8 * KIB];
+                while (in.read(buf) >= 0) {
+                    // 一直读到对端 RST：必须抛 IOException 而不是永久阻塞
+                }
+                resp.end("completed".getBytes(StandardCharsets.US_ASCII));
+            } catch (IOException e) {
+                streamError.set(e);
+            } finally {
+                finished.countDown();
+            }
+        });
+        server.start();
+        try {
+            Socket socket = connect(setting.getPort());
+            try {
+                sendUploadHead(socket, "/rst", 1024 * KIB, "close");
+                // 先确认 handler 真的开始读了，否则 RST 可能早于请求解析到达，
+                // 那时没有 handler 可通知（属正常时序，不是缺陷）
+                assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS),
+                        "头解析完成即应派发 handler");
+                sendBody(socket, 128 * KIB);
+                Thread.sleep(200);
+                socket.setSoLinger(true, 0); // 立刻 RST，不进入 TIME_WAIT 正常关闭
+            } finally {
+                socket.close();
+            }
+            assertTrue(finished.await(15, java.util.concurrent.TimeUnit.SECONDS),
+                    "对端 RST 后 handler 必须结束（永久 park 即阻塞泄漏）");
+            assertTrue(streamError.get() instanceof IOException,
+                    "流式读必须抛 IOException，实际=" + streamError.get());
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    void smallBodyStaysBufferedAndReadable() throws Exception {        AtomicReference<String> outcome = new AtomicReference<>("none");
         AtomicReference<Integer> length = new AtomicReference<>(-1);
         ServerSetting setting = newSetting(true);
         NioHttpServer server = new NioHttpServer(setting);

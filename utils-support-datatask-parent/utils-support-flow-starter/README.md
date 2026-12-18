@@ -390,60 +390,56 @@ boolean exists = FlowNodeRegistry.exists("myNode");   // true
 
 领域模块（如 `utils-support-crawler-starter` 的 `SpiderFlowNode`）实现契约接口（`SpiderNode` 等）即被编排，只依赖 common-starter 契约，**不反向依赖本模块**，因此不破坏核心。
 
-### 9.2 存储接口扩展
+### 8.2 存储接口扩展
 
 | 接口 | 默认实现 | 说明 |
 | --- | --- | --- |
 | `FlowDefinitionStore` | `MemoryFlowDefinitionStore` | 流程定义持久化；接口注释：由具体实现决定持久化介质（内存、文件、数据库等） |
 | `FlowSnapshotStore` | `MemoryFlowSnapshotStore` | 执行快照存储（供全链路追踪、审计回放、前端"按执行号查看整条链路"）；接口注释：业务可注入基于 MySQL/Redis 的持久化实现 |
 
-`FlowSnapshotStore` 未纳入自动装配默认 Bean（自动装配仅注册 `FlowDefinitionStore` / `FlowInstanceRegistry` / `FlowController`），需要持久化时由业务自行实现并注入。
-
-### 9.3 Spring Bean 覆盖
-
-`FlowAutoConfiguration` 三个 Bean 均 `@ConditionalOnMissingBean`：自定义 `FlowDefinitionStore` / `FlowInstanceRegistry` Bean 即可替换内存默认实现。
+两个接口都只是本模块内的普通 Java 接口：没有 Spring 容器时直接 `new MemoryFlowDefinitionStore()` 使用，需要持久化时由调用方自行实现并注入（例如构造器传入引擎驱动层）。
 
 ---
 
-## 10. 构建与依赖
+## 9. 构建与依赖
 
-### 10.1 依赖（`pom.xml`，均 compile 作用域）
+### 9.1 依赖（`pom.xml`，compile 作用域）
 
 | 依赖 | 说明 |
 | --- | --- |
-| `com.chua:utils-support-common-starter`（`${project.version}`） | 核心依赖：Flow 契约（`com.chua.common.support.task.flow`）+ `task/pipeline` 执行内核（含 `Action` 枚举） |
-| `org.springframework.boot:spring-boot-autoconfigure` | Spring Boot 自动配置（运行时反射 `@Configuration` / `@Bean`） |
-| `org.springframework:spring-web` | Spring Web 注解（运行时 MVC 反射 `@RestController` 等） |
-| `org.springframework:spring-context` | Spring Context（运行时反射 `@Configuration` / `@Bean`） |
+| `com.chua:utils-support-common-starter`（`${project.version}`） | 唯一依赖：Flow 契约（`com.chua.common.support.task.flow`）+ `task/pipeline` 执行内核（含 `Action` 枚举） |
+
+**没有任何 Spring 依赖**（`规则.md` §8.1：utils 层只允许 `utils-support-spring-starter` / `utils-support-springboot-starter` 两个桥接模块依赖 Spring）。本模块 POM 的来源注释可逐条核对，`mvn -o dependency:tree` 中不应出现 `org.springframework*` 坐标。
 
 无测试依赖、无 Lombok 依赖声明（`node.LogFlowNode` 使用 `lombok.extern.slf4j.Slf4j`，注解处理器由父 POM `maven-compiler-plugin` 的 `annotationProcessorPaths` 提供）。
 
-### 10.2 构建
+### 9.2 构建
 
-- 父 POM：`com.chua:utils-support-extra-parent:4.0.0.51`（`utils-support-extra-parent` 模块列表含本模块；流程契约仍在 `utils-support-core-parent` 的 common-starter 的 L1）。
+- 父 POM：`com.chua:utils-support-datatask-parent:4.0.0.51`（`utils-support-datatask-parent` 模块列表含本模块；流程契约仍在 `utils-support-core-parent` 的 common-starter 的 L1）。
 - JDK：`<release>25</release>`；`maven-compiler-plugin` 3.16.0 对本模块的**最终生效配置**为 `<fork>true</fork>`、`useIncrementalCompilation=false`，`compilerArgs` 沿用共享父 POM（`-J--add-exports` / `-J--add-opens` 一组、`--enable-preview`、`-parameters`、`--add-modules=jdk.incubator.vector`），Lombok 经 `annotationProcessorPaths` 注入；本模块另设 `maven.compiler.parameters=true`、`project.build.sourceEncoding=UTF-8`。
-- 构建命令（在 `utils-support-extra-parent` 目录；common-starter 取自本地仓库，需要一起构建时在仓库根加 `-am`）：
+- 构建命令（在 `utils-support-parent-starter` 根目录；common-starter 取自本地仓库，需要一起构建时加 `-am`）：
 
 ```text
-mvn -pl utils-support-flow-starter -am clean compile
+mvn -o -pl utils-support-datatask-parent/utils-support-flow-starter clean compile
 ```
 
-- 模块自带 GraalVM `native-image` 配置（`reflect-config.json` / `resource-config.json`），并在本模块 POM 保留 `native` profile（native-maven-plugin 1.1.14，`buildArg` 含 `--no-fallback`、`--enable-url-protocols=http,https`、`-H:+ReportExceptionStackTraces`、`--enable-native-access=ALL-UNNAMED` 等）；该 profile 原在 core-parent，随模块迁入 extra-parent 时收敛到本模块，不改动同父的其它模块。
+- 模块自带 GraalVM `native-image` 配置（`reflect-config.json` / `resource-config.json`），并在本模块 POM 保留 `native` profile（native-maven-plugin 1.1.14，`buildArg` 含 `--no-fallback`、`--enable-url-protocols=http,https`、`-H:+ReportExceptionStackTraces`、`--enable-native-access=ALL-UNNAMED` 等）；该 profile 原在 core-parent，随模块迁入 datatask-parent 时收敛到本模块，不改动同父的其它模块。
 
 ---
 
-## 11. 边界：这些能力不在本模块
+## 10. 边界：这些能力不在本模块
 
 | 能力 | 所在位置 | 说明 |
 | --- | --- | --- |
 | 流程契约（`Flow` / `FlowInstance` / `FlowGraph` / `FlowContext` / `FlowNode` / `FlowNodeRegistry` / `FlowJson` / `FlowProps` / `FlowDefinition` / `FlowStatus` / `FlowTrace` / `FlowNodeMetadata` / `FlowException` 等全部接口与模型） | `utils-support-common-starter` 的 `com.chua.common.support.task.flow` | 本模块仅实现与使用，不定义 |
 | 执行内核 `task/pipeline`（`Pipeline` / `DecisionNode` / `Action` 等） | `utils-support-common-starter` | 本模块复用其 `Action`（`NEXT` / `EXIT` / `WAIT`）语义，未自带 |
-| `spider` 爬虫节点（`SpiderFlowNode`，props `urls` / `threads` / `maxDepth` / `maxPages` / `interval` / `retryTimes`） | `utils-support-crawler-starter` 的 `com.chua.crawler.support.flow` | 本模块未注册该类型；需依赖 crawler-starter 并按 9.1 注册后才可在 JSON 导入中使用 |
+| `spider` 爬虫节点（`SpiderFlowNode`，props `urls` / `threads` / `maxDepth` / `maxPages` / `interval` / `retryTimes`） | `utils-support-crawler-starter` 的 `com.chua.crawler.support.flow` | 本模块未注册该类型；需依赖 crawler-starter 并按 8.1 注册后才可在 JSON 导入中使用 |
 | 持久化存储（数据库 / 文件） | 无内置实现 | 默认全部内存实现，进程重启数据丢失；生产需自行实现 `FlowDefinitionStore` / `FlowSnapshotStore`（接口在本模块） |
 | 挂起实例跨进程恢复 | 无内置实现 | `FlowInstanceRegistry` 与 `FlowInstance` 均为进程内对象，重启后实例与注册中心数据不恢复 |
 | 分布式 / 集群编排、定时触发、并行分叉、子流程 | 无内置实现 | 引擎为单实例顺序/分支队列模型（条件分支多目标串行），`Action` 无并行语义 |
-| 前端画布（ReFlow） | `vue-support-parent-starter` 的 `packages/ui/src/components/ReFlowGraph/`（基于 `@antv/x6` 的可视化流程设计器，主题化加载），编排页见 `pages/tenant/src/views/ReFlowOrchestration.vue` | 本模块只提供 `/flow` REST 与其对接，不含任何前端代码 |
-| 流程 ID 生成策略 / 鉴权 / 审计日志落库 | 无内置实现 | 实例 ID 为随机 UUID（去连字符）；REST 接口无鉴权注解 |
+| HTTP / REST 接口 | 无 | 本模块不再内置 `FlowController` / 自动装配；需要 `/flow` 端点时由宿主按需自建 Controller 调用 `FlowEngine`（原来那套 9 个端点因零消费方已移除） |
+| 前端画布（ReFlow） | `vue-support-parent-starter` 的 `packages/ui/src/components/ReFlowGraph/`（基于 `@antv/x6` 的可视化流程设计器，主题化加载） | 本模块不含任何前端代码，也不下发画布数据；后端接口由使用方按自己的路由约定提供 |
+| 流程 ID 生成策略 / 鉴权 / 审计日志落库 | 无内置实现 | 实例 ID 为随机 UUID（去连字符） |
 
 ---
 

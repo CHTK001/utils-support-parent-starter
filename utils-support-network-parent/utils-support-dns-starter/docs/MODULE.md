@@ -22,6 +22,7 @@
 | zone 顶点 SOA 合成 | 支持 | `DnsServer#synthesizeSoa`（未登记 SOA 时应答 SOA 查询） |
 | 客户端按类型查询 | 支持 | `DnsClient#resolve`（`Message.newQuery` + `Resolver.send`，非 NOERROR 返回空列表） |
 | scatter DNS 发现（SPI `dns`） | 支持 | `DnsDiscoveryProvider`（`supports`=`options["dns.zone"]` 非空，order 5）+ `DnsScatterDiscovery`；`ScatterDnsModeTest` 自发现 1 成员 |
+| DNS 类型化构建器 | 支持 | `DnsScatterBuilder.dnsTcp()/dnsUdp()`：`option()` 只接受 `dns.*`，`build()` 校验 zone 必填、端口/TTL 范围；`DnsScatterBuilderTest` 2/2 |
 | 递归解析 / 上游转发 | 不支持 | 设计排除：本模块只做权威应答；转发由调用方用 `SimpleResolver` 或独立递归器实现 |
 | AXFR/IXFR 区域传送 | 不支持 | 未实现；dnsjava `ZoneTransferIn` 可另行接入 |
 | RFC 2136 动态更新 | 不支持 | 未实现；dnsjava `Update` 可另行接入 |
@@ -39,6 +40,8 @@
 | `com.chua.common.support.network.dns.DnsProvider`（消费） | 由宿主指定 | - | 云厂商 starter | 未实测 | `DnsScatterDiscovery` 按 `options["dns.publisher"]` 创建；本仓库无真实云凭据，未跑通发布链路 |
 
 ## 4. 任务：已完成
+
+- ~~DNS 发现类型化构建器 `DnsScatterBuilder`（`dnsTcp()`/`dnsUdp()`）：链式方法只暴露 DNS 参数（zone/resolver/server/publisher/serverAddress/serverPort/ttl/实例注入），`option()` 拒绝非 `dns.*` key，`build()` 校验 zone 必填、端口 0~65535、TTL 1~86400~~（2026-12-18，证据：`DnsScatterBuilderTest` 2/2 + 模块全套 `Tests run: 6, Failures: 0, Errors: 0`）
 
 - ~~新增 `utils-support-dns-starter`：dnsjava 实现 DNS 服务端（Server + DnsServerProvider 双门户，UDP/TCP/EDNS）与解析客户端（DnsResolverProvider）；scatter 的 DNS 发现作为 `ScatterDiscoveryProvider` SPI 实现（别名 `dns`）落户本模块，scatter 核心零 DNS 类型依赖~~（2026-12-17，证据：模块 `mvn -o -q compile` EXIT=0；`DnsPortalTest` 3/3（含门户 `port(0)` 系统分配契约）+ `ScatterDnsModeTest` 1/1（SPI `dns` 命中 + 自发现）；common `ScatterPortalTest` 4/4；`mvn -o install` 后单模块 compile 通过（jar 内含 `DnsServer`/`DnsClient`/`DnsDiscoveryProvider`/`DnsScatterDiscovery` 与 4 份 SPI 索引）；`gen-module-docs.ps1 -Verify` pass=1；编码 BOM=0 / U+FFFD=0）
 

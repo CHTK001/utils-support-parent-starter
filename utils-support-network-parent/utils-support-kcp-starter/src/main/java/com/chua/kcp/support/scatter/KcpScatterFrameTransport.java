@@ -42,11 +42,6 @@ public class KcpScatterFrameTransport implements ScatterFrameTransport {
      */
     private static final int MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
-    /**
-     * KCP 会话建立等待（毫秒）
-     */
-    private static final long HANDSHAKE_TIMEOUT_MILLIS = 3000L;
-
     @Override
     public byte[] exchange(String host, int port, byte[] request, long timeoutMillis) throws Exception {
         ChannelConfig config = new ChannelConfig();

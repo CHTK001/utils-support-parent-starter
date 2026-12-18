@@ -99,7 +99,7 @@ public class CollapsibleIntercept
         CollapseExecutorFactory factory = ServiceProvider.of(CollapseExecutorFactory.class)
                 .getExtension(DEFAULT_FACTORY_NAME);
         if (factory == null) {
-            log.warn("未找到折叠执行器工厂 SPI[collapse]，请引入 utils-support-collapse-starter，本次调用不折叠直接执行。");
+            log.warn("未找到折叠执行器工厂 SPI[collapse]，请确认 classpath 含 utils-support-common-starter，本次调用不折叠直接执行。");
             return invocation.proceed();
         }
         String name = resolveName(annotation, proxyMethod);

@@ -208,7 +208,7 @@ RetryProvider provider = ServiceProvider.of(RetryProvider.class).getExtension("g
 | 退避器（`BackoffFlow` / `BackoffProvider`） | `utils-support-common-starter` |
 | 定时调度 | `task.scheduler.TimeScheduler`（common-starter）、`utils-support-quartz-starter` |
 | 流程编排 / 管道 / 分布式任务 | `utils-support-flow-starter`、`task.pipeline`、`taskdistribution`（common-starter） |
-| 请求合并、限流、熔断 | `utils-support-collapse-starter`、common-starter `concurrent` 包 |
+| 请求合并、限流、熔断 | common-starter `concurrent` 包（`CollapseFlow` 与其 `collapse` 默认实现、`RateLimiterFlow`、`CircuitBreakerFlow`） |
 | 注解式重试入口（如 `@Retryable` 式注解） | 源码未提供 |
 | Spring Boot 自动装配 / 配置文件键 | 源码未提供 |
 

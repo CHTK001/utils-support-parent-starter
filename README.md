@@ -2,7 +2,7 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **245 个 reactor 模块：本根模块、16 个分组父模块、228 个叶子模块**（2026-12-17 盘点；同日按能力归位：`minio`/`s3` 迁入 filesystem，`ip2region`/`geoip2` 迁入 network（`qqwry`/`syslog` 随迁、保持未登记），`s7`/`bacnet`/`opcua`/`dnp3`/`rfid` 迁入 datalake 并更名为 `utils-support-datalake-sink-*`；同日删除 16 个可由 OpenAI 兼容客户端替代或已无实现的模块（doubao/bilibili/amazon/huggingface/kimi/liblib/microsoft/modelscope/mosi/sinch/zhipu/zai/kitesurf/jrebel/playwright-osgi-bundle/agnes）、`duckduckgo`（前后端一并删除）、`hunyuan`（飞书推送迁入 feishu）、`webhook`（实现并入 common）与合并后的 `captcha-verify`。分组含 `utils-support-trace-parent` 链路追踪与 `utils-support-pay-parent` 支付渠道。
+当前源码目录包含 **244 个 reactor 模块：本根模块、16 个分组父模块、227 个叶子模块**（2026-12-17 盘点；2026-12-18 删除 `utils-support-collapse-starter`，其默认折叠执行器并入 `utils-support-common-starter` 的 `concurrent.collapse.provider`；同日按能力归位：`minio`/`s3` 迁入 filesystem，`ip2region`/`geoip2` 迁入 network（`qqwry`/`syslog` 随迁、保持未登记），`s7`/`bacnet`/`opcua`/`dnp3`/`rfid` 迁入 datalake 并更名为 `utils-support-datalake-sink-*`；同日删除 16 个可由 OpenAI 兼容客户端替代或已无实现的模块（doubao/bilibili/amazon/huggingface/kimi/liblib/microsoft/modelscope/mosi/sinch/zhipu/zai/kitesurf/jrebel/playwright-osgi-bundle/agnes）、`duckduckgo`（前后端一并删除）、`hunyuan`（飞书推送迁入 feishu）、`webhook`（实现并入 common）与合并后的 `captcha-verify`。分组含 `utils-support-trace-parent` 链路追踪与 `utils-support-pay-parent` 支付渠道。
 
 另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注）。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
@@ -80,16 +80,15 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-zip4j-starter](utils-support-filesystem-parent/utils-support-zip4j-starter/README.md)：带密码 ZIP 解压（`Extractor` SPI 的 `zip4j` 实现，普通 ZIP 仍由 common 的 JDK 实现处理）。
 - [utils-support-zxing-starter](utils-support-filesystem-parent/utils-support-zxing-starter/README.md)：二维码、条码识别与生成。
 
-### 数据任务与检索（9）
+### 数据任务与检索（8）
 
 父模块：[utils-support-datatask-parent](utils-support-datatask-parent/README.md)。
 
 - [utils-support-asynctask-starter](utils-support-datatask-parent/utils-support-asynctask-starter/README.md)：异步任务提交、状态与结果查询。
-- [utils-support-collapse-starter](utils-support-datatask-parent/utils-support-collapse-starter/README.md)：请求合并与虚拟线程批量执行。
 - [utils-support-datasearch-starter](utils-support-datatask-parent/utils-support-datasearch-starter/README.md)：视频/音乐搜索、用量与会话解析、技能/插件/MCP、模型目录，以及天气和地理等查询适配。
 - [utils-support-datasync-agent-starter](utils-support-datatask-parent/utils-support-datasync-agent-starter/README.md)：同步 Agent 的 Source/Sink 与传输协议。
 - [utils-support-datasync-starter](utils-support-datatask-parent/utils-support-datasync-starter/README.md)：同步映射、调度、执行器与 Agent 管理。
-- [utils-support-flow-starter](utils-support-datatask-parent/utils-support-flow-starter/README.md)：流程编排实现（`FlowEngine`、流程实例与快照、`/flow` REST）。
+- [utils-support-flow-starter](utils-support-datatask-parent/utils-support-flow-starter/README.md)：流程编排引擎（`FlowEngine`、流程实例与快照、内存存储；纯 Java，不含 Spring/REST）。
 - [utils-support-quartz-starter](utils-support-datatask-parent/utils-support-quartz-starter/README.md)：Quartz 调度实现。
 - [utils-support-retry-starter](utils-support-datatask-parent/utils-support-retry-starter/README.md)：重试 SPI 实现。
 - [utils-support-ueba-starter](utils-support-datatask-parent/utils-support-ueba-starter/README.md)：异常流量、行为序列分析与语义解释。
@@ -148,7 +147,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-ftp-starter](utils-support-network-parent/utils-support-ftp-starter/README.md)：Apache Commons Net FTP 客户端与存储实现。
 - [utils-support-git-starter](utils-support-network-parent/utils-support-git-starter/README.md)：JGit 链式操作、异步拉取与仓库监听。
 - [utils-support-httpclient-starter](utils-support-network-parent/utils-support-httpclient-starter/README.md)：Apache HttpClient5 HTTP 执行器。
-- [utils-support-kcp-starter](utils-support-network-parent/utils-support-kcp-starter/README.md)：KCP 可靠 UDP 客户端与服务器。
+- [utils-support-kcp-starter](utils-support-network-parent/utils-support-kcp-starter/README.md)：KCP 可靠 UDP 客户端与服务器；scatter 的 KCP 节点服务端/帧传输与类型化构建器。
 - [utils-support-ngrok-starter](utils-support-network-parent/utils-support-ngrok-starter/README.md)：Ngrok HTTP/TCP/TLS 隧道。
 - [utils-support-multipart-starter](utils-support-network-parent/utils-support-multipart-starter/README.md)：`multipart/form-data` 请求解析（`MultipartParser` 的 `fileupload` 实现）。
 - [utils-support-okhttp-starter](utils-support-network-parent/utils-support-okhttp-starter/README.md)：OkHttp HTTP 执行器。

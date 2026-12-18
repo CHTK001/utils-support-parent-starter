@@ -651,7 +651,7 @@ boolean allow = CircuitBreaker.evaluate("age > 18 AND status == 'active'",
 | `CircuitBreaker` | 表达式驱动的断路器（B-Tree 遍历 + 短路 + 异常保守断路） |
 | `circuitbreaker.*` | 统计型断路器 Provider（失败率/慢调用） |
 | `BulkheadFlow` | 舱壁隔离（信号量） |
-| `CollapseFlow` | 请求合并（同一 key 的并发请求合并为一次） |
+| `CollapseFlow` | 请求合并（同一 key 的并发请求合并为一次）；`collapse` SPI 默认实现（`concurrent.collapse.provider.DefaultCollapseExecutor`，CAS 单收集者 + 虚拟线程）随本模块提供 |
 | `StructuredConcurrencyFlow` | **兼容层**：旧失败策略门面，内部已委托 `ThreadScope`；新代码直接用 `ThreadFlow` 作用域 |
 | `ThreadFlow` | **线程/线程池/线程作用域统一链式门面**：默认异步 `execute()`、同步 `executeSync()`、池化 `pool()`、批量装配 `forEach/map/addTasks/addCallables`、失败重试 `retry`（见 5.2.1） |
 | `ThreadFlowTask` | 异步执行句柄：`onXxx`、`await()`、`awaitQuietly()`、`result()`、`cancel()`、`summary()` |
@@ -1276,7 +1276,7 @@ server.start();
   | `registry-client` | `RegistryClientServiceDiscovery` | 注册中心客户端：本地注册即时生效并同步 hub；启动拉全量快照，之后靠 hub 增量事件保持一致 |
 
   `registry-hub` / `registry-client` 基于 `SyncServer` / `SyncClient` 传输（协议消息 `RegistrySyncMessage`）：上行与快照请求走共享主题，下行快照/事件走客户端专属主题，避免 HTTP 传输下事件串流。
-- `scatter`：无中心化集群，帧协议最小化，TCP/UDP 两种传输。**三条 SPI 边界**：发现方式 `ScatterDiscoveryProvider`（内置 `seed` / `udp` / `route`；DNS 等扩展按 SPI 名引入）、节点服务端 `ScatterNodeServerProvider`（内置 `tcp` / `udp`）、远程客户端 `ScatterRemoteClient`（内置 `tcp` / `udp`）；核心零协议实现依赖，`nodeServerName` / `spiName` 可覆盖实现名。
+- `scatter`：无中心化集群，帧协议最小化，TCP/UDP 传输。**四条 SPI 边界**：发现方式 `ScatterDiscoveryProvider`（内置 `seed` / `udp` / `route`；DNS 等扩展按 SPI 名引入）、节点服务端 `ScatterNodeServerProvider`（内置 `tcp` / `udp`，KCP 在 `utils-support-kcp-starter`）、帧传输 `ScatterFrameTransport`（内置 `tcp` / `udp`，按发现到的节点协议选择；KCP 同上）、远程客户端 `ScatterRemoteClient`；核心零协议实现依赖。**类型化构建器**：`ScatterBuilder.tcp()/udp()`、`DnsScatterBuilder.dnsTcp()/dnsUdp()`、`KcpScatterBuilder.kcp()` 各自只接受本家参数前缀，链式配置不会串到别的提供者。
 - 负载均衡：`getService(path, balance, protocol)` 内置 `weight`（默认）/ `random` / `round` 策略，seed 引导节点不参与业务选取；成员自动注册、变更可订阅（详见下文）。
 
 #### 发现方式三选一（`ScatterSetting`）
@@ -3131,7 +3131,7 @@ mvn -pl utils-support-core-parent/utils-support-common-starter -am clean package
 | utils 仓库总览 | [../../README.md](../../README.md) |
 | 文件系统实现 | [../utils-support-filesystem-starter/README.md](../utils-support-filesystem-starter/README.md) |
 | 网络实现 | [../utils-support-network-starter/README.md](../utils-support-network-starter/README.md) |
-| 流程执行 | [../utils-support-flow-starter/README.md](../utils-support-flow-starter/README.md) |
+| 流程执行 | [../../utils-support-datatask-parent/utils-support-flow-starter/README.md](../../utils-support-datatask-parent/utils-support-flow-starter/README.md) |
 | 数据同步 | [../../utils-support-datatask-parent/utils-support-datasync-starter/README.md](../../utils-support-datatask-parent/utils-support-datasync-starter/README.md) |
 | 任务分发说明 | [src/main/java/com/chua/common/support/taskdistribution/README.md](src/main/java/com/chua/common/support/taskdistribution/README.md) |
 

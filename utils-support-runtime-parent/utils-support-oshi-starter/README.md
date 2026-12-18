@@ -122,10 +122,10 @@ long uptime = Oshi.getOperatingSystem().getSystemUptime();     // 系统运行�
 
 ```bash
 # Windows 快捷入口（模块根目录的 oshc.bat；不带参数 = status）
-utils-support-extra-parent\utils-support-oshi-starter\oshc.bat status
-utils-support-extra-parent\utils-support-oshi-starter\oshc.bat cpu
-utils-support-extra-parent\utils-support-oshi-starter\oshc.bat net --up
-utils-support-extra-parent\utils-support-oshi-starter\oshc.bat sys --services
+utils-support-runtime-parent\utils-support-oshi-starter\oshc.bat status
+utils-support-runtime-parent\utils-support-oshi-starter\oshc.bat cpu
+utils-support-runtime-parent\utils-support-oshi-starter\oshc.bat net --up
+utils-support-runtime-parent\utils-support-oshi-starter\oshc.bat sys --services
 
 # 任意平台的等价 Maven 方式（单行）
 mvn -q exec:java -f pom.xml -pl utils-support-runtime-parent/utils-support-oshi-starter -Dexec.mainClass=com.chua.oshi.support.cli.OshiCli -Dexec.args=status

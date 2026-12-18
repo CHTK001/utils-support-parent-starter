@@ -40,7 +40,7 @@
 | 定位 | Spring Boot 自动配置（AutoConfiguration）模块，基于 `utils-support-spring-starter`，引入即生效 | 不是 Web MVC 模块（无 `spring-webmvc` 等依赖，不提供 Controller 能力） |
 | 装配 | 自动注册 6 类并发治理拦截器（限流 / 熔断 / 分布式锁 / 请求折叠 / 舱壁 / 超时）的 Intercept + Advisor | 不定义这些注解与 AOP 类本身——AOP 类位于 `utils-support-spring-starter`；限流 / 熔断 / 分布式锁注解位于 `utils-support-common-starter`，请求折叠注解 `@Collapsible` 位于 `utils-support-spring-starter` |
 | 桥接 | 提供 `SpringBootObjectContext`，把 Spring 容器桥接进 ObjectContext 体系（Bean 查找：Spring → 本地注册表 → SPI） | 不包含 ObjectContext 容器实现本身（位于 `utils-support-common-starter`） |
-| 实现 | 内置装配 Guava 限流、内存熔断、内存分发器等默认 Provider | 分布式锁默认走 `chronicle` SPI（`utils-support-chronicle-starter`），折叠执行器由 `utils-support-collapse-starter` 提供 |
+| 实现 | 内置装配 Guava 限流、内存熔断、内存分发器等默认 Provider | 分布式锁默认走 `chronicle` SPI（`utils-support-chronicle-starter`），折叠执行器默认实现随 `utils-support-common-starter` 提供 |
 | 依赖 | 依赖 spring-boot-starter / spring-boot-autoconfigure | 不依赖 web、data、cloud 等 Spring 生态模块 |
 
 **判断口径**：本模块只做「装配」与「桥接」，不复制任何能力的业务实现；具体实现由 `utils-support-spring-starter`（AOP 类与 `@Collapsible` 注解）、`utils-support-common-starter`（Provider 接口、注解与默认实现）和各 `*-starter`（SPI 实现）承担。
@@ -205,7 +205,7 @@ public Map<Long, User> getUsers(Collection<Long> ids) {
 
 > 折叠语义（依据 `@Collapsible` 源码注释）：标注方法必须恰好一个入参且为 `Collection`；返回 `Map`（key = 入参元素）时按"合并拆分"执行，返回非 `Map` 时降级为"同参折叠"；空集合入参直接执行。更多属性（`name`、`key`、`fallback` 等）见注解源码。
 
-> 折叠执行器实现来自 `utils-support-collapse-starter`（SPI 自动发现），缺失时 `CollapseAutoConfiguration` 自动降级为直接执行（依据源码注释）。
+> 折叠执行器实现随 `utils-support-common-starter` 提供（SPI 自动发现），缺失时 `CollapseAutoConfiguration` 自动降级为直接执行（依据源码注释）。
 
 ---
 
@@ -297,7 +297,7 @@ object-context:
 | `com.chua.common.support.concurrent.rate.RateLimiterProvider` | `RateLimiterAutoConfiguration` | `GuavaRateLimiterProvider` |
 | `com.chua.common.support.concurrent.circuitbreaker.CircuitBreakerProvider` | `CircuitBreakerAutoConfiguration` | `InMemoryCircuitBreakerProvider("default", 5, 2, 60000)` |
 | `com.chua.common.support.concurrent.dispatcher.DispatcherProvider` | `DispatcherAutoConfiguration` | `MemoryDispatcherProvider(DispatcherConfig.builder().build())` |
-| 折叠执行器实现 | `CollapseAutoConfiguration`（`CollapsibleIntercept` 内部委托） | 由 `utils-support-collapse-starter` 经 SPI 自动发现；缺失时降级为直接执行（依据源码注释） |
+| 折叠执行器实现 | `CollapseAutoConfiguration`（`CollapsibleIntercept` 内部委托） | 由 `utils-support-common-starter` 的 `collapse` SPI 实现经自动发现提供；缺失时降级为直接执行（依据源码注释） |
 
 ---
 
@@ -331,7 +331,7 @@ mvn -pl utils-support-core-parent/utils-support-springboot-starter -am clean pac
 | 能力 | 归属 / 现状 |
 | --- | --- |
 | 注解与 AOP 拦截类（`@Collapsible`、各 `*Advisor` / `*Intercept`、`SpringBeanUtils`、`UtilsSpringConfiguration`、`ApplicationAwareApplicationContextInitializer` 等） | `@Collapsible` 与 AOP 类位于 `utils-support-spring-starter`；限流 / 熔断 / 分布式锁注解位于 `utils-support-common-starter`；本模块只装配 |
-| 折叠执行器实现 | `utils-support-collapse-starter`（SPI 自动发现，缺失降级直接执行） |
+| 折叠执行器实现 | `utils-support-common-starter` 的 `collapse` SPI 默认实现（自动发现，缺失降级直接执行） |
 | 分布式锁 `chronicle` 实现 | `utils-support-chronicle-starter`；`semaphore` / `circular` 等锁 SPI 在 `utils-support-common-starter` |
 | 日期转换 / Formatter 自动注册 | 由 `UtilsSpringConfiguration` 经 `@Import({DateConvertConfiguration.class, FormatterConfiguration.class})` 导入完成；注册类位于 `utils-support-spring-starter` |
 | 「API 统一配置（版本控制、编解码、灰度、CORS、Mock、Feature Flag）」 | pom 描述提及，本模块源码中无对应装配类 |

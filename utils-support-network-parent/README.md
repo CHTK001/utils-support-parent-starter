@@ -21,7 +21,7 @@
 | [rpc-zmq](utils-support-rpc-zmq-starter/README.md) | ZeroMQ RPC/Invoker/分发器 |
 | [socketio](utils-support-socketio-starter/README.md) | Socket.IO 服务端、Sync 与 DataSync 通道 |
 | [rsocket](utils-support-rsocket-starter/README.md) | RSocket TCP 响应式同步与分发 |
-| [kcp](utils-support-kcp-starter/README.md) | KCP 消息、请求响应和同步通道 |
+| [kcp](utils-support-kcp-starter/README.md) | KCP 消息、请求响应和同步通道；scatter 的 KCP 节点服务端/帧传输与类型化构建器 |
 | [armeria](utils-support-armeria-starter/README.md) | Armeria HTTP Server |
 | [quarkus](utils-support-quarkus-starter/README.md) | Vert.x HTTP 与 JAX-RS/CDI 桥接 |
 | [ip2region](utils-support-ip2region-starter/README.md) | xdb IP 定位 |

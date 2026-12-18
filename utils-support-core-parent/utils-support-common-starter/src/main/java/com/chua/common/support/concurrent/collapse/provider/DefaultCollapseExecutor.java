@@ -1,4 +1,4 @@
-package com.chua.collapse.support;
+package com.chua.common.support.concurrent.collapse.provider;
 
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.concurrent.collapse.CollapseBatchFunction;

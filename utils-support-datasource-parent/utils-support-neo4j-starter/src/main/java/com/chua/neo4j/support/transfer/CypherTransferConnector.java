@@ -90,6 +90,18 @@ public class CypherTransferConnector implements SqlTransferConnector {
         };
     }
 
+    /**
+     * 只渲染 WHERE 片段（供引擎复用：引擎自己拼 MATCH / RETURN / SET 外壳）。
+     *
+     * @param where WHERE 表达式树
+     * @return 片段文本（不含 WHERE 关键字）与按序参数
+     */
+    public SqlTransferResult filter(BTreeNode where) {
+        Renderer renderer = new Renderer();
+        String text = where == null ? "" : renderer.where(where);
+        return SqlTransferResult.of(LANGUAGE, text, renderer.params);
+    }
+
     @Override
     public SqlTransferStatement reverse(SqlTransferResult result) {
         String text = result.statement().trim();

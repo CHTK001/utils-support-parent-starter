@@ -17,14 +17,11 @@ import java.util.List;
 /**
  * ZIP 压缩文件提取器（zip4j 实现，支持带密码的 ZIP）
  *
- * <p>本类是 {@link Extractor} SPI 的 {@code zip4j} 实现，补齐 JDK 无法处理的加密 ZIP
- * （ZipCrypto / WinZip AES）。注册的 SPI 名是 {@code zip4j}（不是 {@code zip}），
- * 与 {@code utils-support-common-starter} 里基于 {@code java.util.zip} 的 {@code zip} 实现
- * 各占一个别名，避免同一能力两个实现抢同一个名字（R4 的 S0）。</p>
- *
- * <p>两者都认领 {@code .zip}，靠 {@code @Spi(order = 100)} 让 {@link ExtractorFactory}
- * 在引入本模块时优先命中本实现（{@code ExtractorFactory} 按 SPI order 降序遍历候选）：
- * 普通 ZIP 与加密 ZIP 都由本类解，未引入本模块的宿主则自然回落到 common 的 JDK 实现。</p>
+ * <p>本类是 {@link Extractor} SPI 的 {@code zip} 实现，与 {@code utils-support-common-starter}
+ * 里基于 {@code java.util.zip} 的 {@code ZipExtractor} <b>同名</b>（都叫 {@code zip}），
+ * 靠 {@code @Spi(order = 100)} 覆盖默认实现：{@code ServiceProvider} 在同一别名下按 order 降序取第一个，
+ * 因此只要引入本模块，{@code getExtension("zip")} 与 {@code ExtractorFactory} 都命中本类；
+ * 未引入时自然回落 common 的 JDK 实现（order 0）。同名覆盖是有意的——调用方不需要知道实现从哪来。</p>
  *
  * <p>安全口径与 JDK 实现一致：解压前做 Zip Slip 路径逃逸校验与条目数上限校验
  * （{@link #MAX_ENTRIES}），任一条目越界即整体拒绝解压。</p>
@@ -33,7 +30,7 @@ import java.util.List;
  * @since 4.0.0.51
  */
 @Slf4j
-@Spi(value = "zip4j", order = 100)
+@Spi(value = "zip", order = 100)
 public class Zip4jExtractor implements Extractor {
 
     /**

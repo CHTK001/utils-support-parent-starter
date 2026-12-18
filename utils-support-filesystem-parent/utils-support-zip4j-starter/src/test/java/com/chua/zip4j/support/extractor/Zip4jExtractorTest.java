@@ -2,6 +2,7 @@ package com.chua.zip4j.support.extractor;
 
 import com.chua.common.support.network.download.extractor.Extractor;
 import com.chua.common.support.network.download.extractor.ExtractorFactory;
+import com.chua.common.support.spi.ServiceProvider;
 import net.lingala.zip4j.model.ZipParameters;
 import net.lingala.zip4j.model.enums.AesKeyStrength;
 import net.lingala.zip4j.model.enums.CompressionMethod;
@@ -30,6 +31,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 解压产物逐字节回读；不使用 mock。</p>
  */
 class Zip4jExtractorTest {
+
+    @Test
+    void sameAliasOverridesJdkImplementation() {
+        Extractor byName = ServiceProvider.of(Extractor.class).getExtension("zip");
+        assertNotNull(byName, "别名 zip 必须能取到实例");
+        assertEquals(Zip4jExtractor.class, byName.getClass(),
+                "同一别名 zip 下由 order=100 的本实现覆盖 order=0 的 JDK 实现");
+        assertTrue(ServiceProvider.of(Extractor.class).getExtensions().contains("ZIP"),
+                "注册表必须含 ZIP");
+        assertFalse(ServiceProvider.of(Extractor.class).getExtensions().contains("ZIP4J"),
+                "不得再把加密能力单列成 ZIP4J 别名（同名覆盖即可）");
+    }
 
     @Test
     void factoryPrefersZip4jImplementationForZipFiles() {

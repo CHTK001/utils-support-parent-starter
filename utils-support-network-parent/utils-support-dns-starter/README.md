@@ -60,6 +60,25 @@ Server server = Server.builder()
         .build();
 ```
 
+作为 scatter 的 DNS 发现（类型化构建器，传输可选 tcp/udp）：
+
+```java
+Scatter scatter = DnsScatterBuilder.dnsTcp()     // 或 dnsUdp()
+        .nodeId("node-dns@127.0.0.1:19951")
+        .groupId("dns-group")
+        .host("127.0.0.1")
+        .port(19951)
+        .zone("scatter.local")                    // 必填，缺失时 build() 直接失败
+        .resolver("dnsjava")                      // 或 jndi
+        .server("dnsjava")                        // 内嵌服务端；与 publisher() 二选一
+        .serverPort(5353)                         // 0 = 系统分配
+        .ttl(60)
+        .build();
+scatter.start();
+```
+
+`option()` 只接受 `dns.*` 前缀（传 `kcp.*` 会抛 `IllegalArgumentException`），端口/TTL 在 setter 内做范围校验。
+
 ## 能力与边界
 
 - 支持：A / AAAA / CNAME / NS / PTR / MX / TXT / SRV / SOA 的记录登记与应答；ANY 查询；zone 顶点 SOA 合成

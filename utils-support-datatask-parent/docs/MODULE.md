@@ -2,7 +2,7 @@
 
 ## 1. 模块说明
 
-- 一句话定位：utils-support-datatask-parent 聚合模块（utils-support-parent-starter/utils-support-datatask-parent），聚合 9 个子模块
+- 一句话定位：utils-support-datatask-parent 聚合模块（utils-support-parent-starter/utils-support-datatask-parent），聚合 8 个子模块
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
 - 装配入口：无 Spring 装配入口（纯库；依据：无 AutoConfiguration.imports、无 @SpringBootApplication）
@@ -16,7 +16,6 @@
 | 聚合子模块 utils-support-flow-starter | 支持 | 构建清单 modules/workspaces：utils-support-flow-starter |
 | 聚合子模块 utils-support-retry-starter | 支持 | 构建清单 modules/workspaces：utils-support-retry-starter |
 | 聚合子模块 utils-support-asynctask-starter | 支持 | 构建清单 modules/workspaces：utils-support-asynctask-starter |
-| 聚合子模块 utils-support-collapse-starter | 支持 | 构建清单 modules/workspaces：utils-support-collapse-starter |
 | 聚合子模块 utils-support-quartz-starter | 支持 | 构建清单 modules/workspaces：utils-support-quartz-starter |
 | 聚合子模块 utils-support-datasync-agent-starter | 支持 | 构建清单 modules/workspaces：utils-support-datasync-agent-starter |
 | 聚合子模块 utils-support-datasync-starter | 支持 | 构建清单 modules/workspaces：utils-support-datasync-starter |
@@ -34,6 +33,8 @@
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 - ~~按用户要求删除子模块 `utils-support-datasearch-sms-jiemahao-starter`~~（2026-12-17，证据：`<modules>` 与根 POM `dependencyManagement` 条目已移除；模块目录、根目录 `META-INF` 解包副本已删；全仓 `mvn -o -q validate` EXIT=0、`utils-support-datasearch-starter` `compile` EXIT=0；残留引用仅历史审计文档）
+
+- ~~按用户要求把 `utils-support-collapse-starter` 合并回 `utils-support-common-starter` 并删除模块~~（2026-12-18，证据：两个实现类已移入 `utils-support-common-starter` 的 `com.chua.common.support.concurrent.collapse.provider`，SPI 索引改为 `META-INF/extensions/com.chua.common.support.concurrent.collapse.CollapseExecutorFactory`（`collapse=…DefaultCollapseExecutorFactory`）；本 POM `<modules>` 已移除该模块、模块目录已删；`utils-support-common-starter` `mvn -o -q clean compile` EXIT=0，SPI 探针 `FACTORY=…provider.DefaultCollapseExecutorFactory / NAMES=[COLLAPSE] / RESULT=OK`）
 
 ## 5. 任务：进行中
 

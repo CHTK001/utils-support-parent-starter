@@ -52,7 +52,7 @@
 | --- | --- | --- |
 | 定位 | Spring 环境下的集成适配层：把 utils 体系（common-starter）的能力桥接到 Spring 容器（Bean 访问、类型转换、AOP、SpEL、配置源、轻量 IoC、脚本、内置 Server 路由） | 不是 Spring Boot 自动配置模块——自动装配由 `utils-support-springboot-starter` 承接 |
 | 锁/限流/熔断 | 提供基于 `LockFlow` / `RateLimiterFlow` / `CircuitBreakerFlow` / `BulkheadFlow` / `TimeoutFlow` 门面的拦截器与 AOP Advisor 适配 | 不含具体实现（Redis/ZK 等锁 SPI、限流/熔断底层实现在 common 及其它 `*-starter`） |
-| 请求折叠 | 原生提供 `@Collapsible` 注解 + `CollapsibleAdvisor` / `CollapsibleIntercept`（v2 合并拆分语义） | 折叠执行器 SPI（名 `collapse`）实现需另引 `utils-support-collapse-starter` |
+| 请求折叠 | 原生提供 `@Collapsible` 注解 + `CollapsibleAdvisor` / `CollapsibleIntercept`（v2 合并拆分语义） | 折叠执行器 SPI（名 `collapse`）的默认实现随 `utils-support-common-starter` 提供，本模块不持有实现 |
 | 日期时间 | 10 个 Spring `Converter`（String ↔ LocalDate / LocalDateTime / LocalTime，Date ↔ LocalDate / LocalDateTime）+ 3 个 MVC `Formatter`（默认 ISO，支持自定义 pattern 构造器） | 不覆盖第三方日期库（Joda-Time 等） |
 | 依赖 | 仅依赖同仓 common / network 两个 starter；Spring 依赖全部为 `provided` | 不传递任何 Spring 依赖——引用方自行提供 Spring 版本 |
 
@@ -114,7 +114,7 @@
 </dependency>
 ```
 
-Spring 依赖（`spring-context`、`spring-webmvc`、`spring-tx` 等）在本模块为 `provided`，**请按实际场景自行引入**；使用 `@DistributedLock`、`@Collapsible` 等功能时，再按需引入对应门面底层实现的 starter（如锁 SPI、`utils-support-collapse-starter`）。
+Spring 依赖（`spring-context`、`spring-webmvc`、`spring-tx` 等）在本模块为 `provided`，**请按实际场景自行引入**；使用 `@DistributedLock`、`@Collapsible` 等功能时，再按需引入对应门面底层实现的 starter（如锁 SPI）；请求折叠的默认执行器已随 `utils-support-common-starter` 提供。
 
 ### 3.2 纯 Spring 最小示例
 
@@ -196,7 +196,7 @@ public class UserService {
     /**
      * 请求折叠：并发窗口内合并为一次核心执行，结果按元素归属拆分回填。
      * 要求：恰好一个 Collection 入参；返回 Map（key = 入参元素）。
-     * 需引入 utils-support-collapse-starter（折叠执行器 SPI 名 collapse）。
+     * 需引入 utils-support-common-starter（折叠执行器 SPI 名 collapse，默认实现随 common 提供）。
      */
     @Collapsible(name = "batch-find", waitThreshold = 4, collectingWaitTime = 10)
     public Map<Long, User> batchFind(List<Long> ids) {

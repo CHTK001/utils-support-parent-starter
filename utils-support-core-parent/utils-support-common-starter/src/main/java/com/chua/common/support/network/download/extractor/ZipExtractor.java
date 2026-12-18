@@ -24,16 +24,17 @@ import java.util.zip.ZipFile;
  * 上层不需要为「解压普通 ZIP」引入任何三方压缩库。解压前对所有条目做 Zip Slip 路径逃逸校验，
  * 任一条目越界则整体拒绝解压；条目数超过上限按 zip 炸弹拒绝。</p>
  *
- * <p><b>加密 ZIP 不在本类能力范围内</b>：{@code java.util.zip} 无法解密 ZipCrypto / WinZip AES，
- * 遇到加密条目会抛 {@link ZipException} 并返回 {@code false}。需要密码解压时引入
- * {@code utils-support-zip4j-starter}（SPI 名 {@code zip4j}，order 高于本实现），
- * {@link ExtractorFactory} 会按 order 自动优先命中它，调用方无需改代码。</p>
+ * <p><b>加密 ZIP 不在本类能力范围内</b>：{@code java.util.zip} 没有口令 API（既不能解 ZipCrypto
+ * 也不能解 WinZip AES），遇到加密条目会抛 {@link ZipException} 并返回 {@code false}。
+ * 需要密码解压时引入 {@code utils-support-zip4j-starter}（SPI 名 {@code zip4j}、
+ * {@code order = 100}）；本类显式声明 {@code order = 0}，**优先级永远低于 zip4j 实现**，
+ * {@link ExtractorFactory} 按 order 降序遍历候选，因此引入 zip4j 模块后调用方零改动即优先走它。</p>
  *
  * @author CH
  * @since 4.0.0.42
  */
 @Slf4j
-@Spi("zip")
+@Spi(value = "zip", order = 0)
 public class ZipExtractor implements Extractor {
 
     /**

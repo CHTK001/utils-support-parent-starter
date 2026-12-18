@@ -11,6 +11,8 @@
 
 **分组口径（2026-12-17 用户定版，覆盖上条的分组清单）**：分组按**能力族**划，不按协议或实现技术再拆，**不新增细颗粒父模块**（现有 15 个：core / filesystem / datatask / datasource / network / browser / deeplearning / cloud / datalake / middleware / extra / algorithm / runtime / pay / trace，webrtc 已并回 network）。判定「放错组」用能力族证据，不用文件位置：同一个 SPI（如 `ChatClient`）的实现必须落在同一组（cloud 承载 AI 上游与消息通道），CDC/`PolledDirectory` 源归 datasource，脚本引擎与序列化归 extra，JVM 堆分析归 runtime，IP 地理库归 network。搬家只改目录 + 叶子 POM 的 `<parent>` + 两组 `<modules>`，**GAV 与包名不变**，宿主 POM 零改动；搬后必须 `mvn -o -q validate` 与逐模块 `compile` 全绿，并同步两组 README、根索引行数与各模块 `docs/MODULE.md` 的路径/§4。第三方版本若原由旧分组 POM 托管，随模块一起上提到根 POM `dependencyManagement`（实例 `sinch-sdk-java`）。
 
+**2026-12-18 按同一口径归位（已执行）**：`tika` / `video-processor` → filesystem，`desktop` → cloud，`flow` → datatask，`multipart` → network，`oshi` / `metrics` / `affinity` → runtime；extra 收敛为字节码/AST、序列化与 JSON、脚本引擎、Mock 与日期（12 个）。`travel-parent` 暂留（时序能力未完成，待并回）。分组总数 16（含 travel）。搬后 `mvn -o -q validate` EXIT=0，8 个被搬模块逐个 `compile` EXIT=0；根 README 索引与各父 README/`docs/MODULE.md` 已同步。
+
 
 ## 三条铁律（摘要，全文以 `规则.md` 为准）
 

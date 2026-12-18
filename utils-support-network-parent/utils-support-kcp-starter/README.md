@@ -43,7 +43,7 @@
 
 **判断口径**：需要「可靠 UDP 上的消息总线 / 双向同步」时用本模块；需要完整 HTTP 语义时改用 common-starter 内置的 JDK HttpServer 等 HTTP 服务器实现（`ServerBuilder.type("jdk")`）。
 
-### 1.3 源码结构（6 个类）
+### 1.3 源码结构（10 个类）
 
 | 类 | 包 | 职责 |
 | --- | --- | --- |
@@ -53,6 +53,10 @@
 | `KcpHttpClient` | `client` | KCP 之上的 HTTP 风格简化客户端（请求打包为 JSON，经主题 `http` 同步往返） |
 | `KcpSyncServer` | `sync` | `SyncServer` / `SyncProtocol` 的 KCP 实现，委托给 `KcpServer` |
 | `KcpSyncClient` | `sync` | `SyncClient` 的 KCP 实现，包装 `KcpClient`，支持连接前缓存订阅 |
+| `KcpScatterNodeServer` | `scatter` | scatter 节点服务端（4 字节长度头帧、跨包缓冲、请求-响应） |
+| `KcpNodeServerProvider` | `scatter` | `ScatterNodeServerProvider` SPI（别名 `kcp`） |
+| `KcpScatterFrameTransport` | `scatter` | `ScatterFrameTransport` SPI（别名 `kcp`），短会话发帧/收帧 |
+| `KcpScatterBuilder` | `scatter` | scatter KCP 链式构建器（协议固定 kcp，拒绝别家配置项） |
 
 ---
 
@@ -147,6 +151,25 @@ boolean isConnected() / void close()
 ```
 
 请求经主题 `http` 同步发送，载荷为 JSON（`method` / `path` / `headers` / `body`）；服务端需自行订阅 `http` 主题并按同样 JSON 结构（`status` / `headers` / `body`）回包——`KcpHttpServer` 未内置该处理逻辑（源码未提供）。
+
+### 2.6 scatter 的 KCP 传输（协议 `kcp`）
+
+引入本模块后，把 scatter 协议设为 `kcp` 即用 KCP 承载节点同步（帧格式与 TCP 传输一致：4 字节长度头 + `ScatterFrame`）：
+
+```java
+Scatter scatter = KcpScatterBuilder.kcp()      // 协议固定 kcp；option() 只接受 kcp.*
+        .nodeId("node-kcp@127.0.0.1:19931")
+        .groupId("kcp-group")
+        .host("127.0.0.1")
+        .port(19931)
+        .servicePath("/kcp-svc")
+        .autoDiscovery(false)
+        .seeds("127.0.0.1:19930")              // seed 引导；组网端口即 KCP 端口
+        .build();
+scatter.start();
+```
+
+本模块在该场景提供两个 SPI 实现：`KcpNodeServerProvider`（`scatter.node.ScatterNodeServerProvider`）与 `KcpScatterFrameTransport`（`scatter.transport.ScatterFrameTransport`）。**KCP 参数固定**（MTU 1400、`nodelay(1,2,true)`），客户端与服务端必须同口径；需要别的参数时按同名 SPI 再注册一个实现。
 
 ---
 

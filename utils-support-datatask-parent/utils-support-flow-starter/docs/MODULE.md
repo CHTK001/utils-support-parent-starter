@@ -1,19 +1,26 @@
-模块：utils-support-flow-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datatask-parent/utils-support-flow-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-flow-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datatask-parent/utils-support-flow-starter｜构建：pom.xml｜最后更新：2026-12-18
 
 ## 1. 模块说明
 
-- 一句话定位：流程编排模块：Flow 引擎实现（复用 task/pipeline 执行内核）+ 节点注册表 + Spring Boot 自动装配（utils-support-flow-starter，utils-support-parent-starter/utils-support-datatask-parent/utils-support-flow-starter）
-- 依赖方向：上游（本模块依赖）／下游（依赖本模块）
-- 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：AutoConfiguration.imports 1 条（com.chua.flow.support.config.FlowAutoConfiguration）
-- 协作契约：提供 SPI：无；消费 SPI：无（ServiceProvider.of 命中 0 处）
-- 协作契约（与相邻模块）：
+- 一句话定位：流程编排实现层（L2）——在 common 的 `task/flow` 契约之上提供可执行的 Flow 引擎（`FlowEngine` / `DefaultFlow` / `DefaultFlowGraph` / `DefaultFlowInstance`）、6 类内置节点与内存存储；**纯 Java，不含 Spring 与 REST**（utils-support-parent-starter/utils-support-datatask-parent/utils-support-flow-starter）。
+- 依赖方向：上游（本模块依赖）`utils-support-common-starter`（Flow 契约 + `task/pipeline` 执行内核）；下游（依赖本模块）——目前仓库内 0 个 POM/源码消费方，属「装上才生效」的扩展模块。
+- 边界：归本模块 = 引擎实现、节点原型注册表驱动的执行、内存 `FlowDefinitionStore` / `FlowSnapshotStore` / `FlowInstanceRegistry`；不归本模块 = 契约定义（common 的 `com.chua.common.support.task.flow`）、领域节点（如 crawler 的 `SpiderFlowNode`）、持久化实现与 HTTP 入口（宿主自建）。
+- 装配入口：无 Spring 装配入口（无 `META-INF/spring/`、无 `@Configuration`、POM 零 Spring 依赖；依据：`pom.xml` 仅声明 common-starter，`规则.md` §8.1 只允许两个 utils 桥接模块依赖 Spring）。
+- 协作契约：提供 SPI：无；消费 SPI：无（`META-INF/extensions` 索引 0 条、`@Spi` 命中 0 处、`ServiceProvider.of` 命中 0 处）。
+- 协作契约（与相邻模块）：节点类型走程序式注册表 `FlowNodeRegistry`（`FlowEngine` 惰性注册 6 个内置原型），领域模块实现 common 的 `FlowNode` 契约即可参与编排，不反向依赖本模块。
 
 ## 2. 功能矩阵
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 控制器 FlowController | 支持 | utils-support-parent-starter/utils-support-datatask-parent/utils-support-flow-starter/src/main/java/com/chua/flow/support/config/FlowController.java；端点 /{flowId}、/{flowId}/export、/{flowId}/run 等 8 项 |
+| 引擎入口 FlowEngine（创建 / JSON 解析 / 校验 / 一键执行 / 节点类型清单） | 支持 | src/main/java/com/chua/flow/support/FlowEngine.java（`createFlow` / `parseJson` / `validate` / `runOnce` / `listNodeTypes`） |
+| 内置 6 类节点（start / end / condition / transform / log / httpCall） | 支持 | src/main/java/com/chua/flow/support/node/（6 个实现）；`FlowEngine.ensureBuiltInRegistered()` 注册原型 |
+| 链式图 DSL 与执行语义（顺序边 / true-false 分支 / 显式跳转 / 挂起恢复 / 死循环防护） | 支持 | DefaultFlow*.java；`FlowEngine` javadoc 示例 |
+| 流程定义 JSON 导入导出 | 支持 | `Flow` 的 `exportJson()` / `importJson(String)`，序列化由 common 的 `FlowJson` 承担 |
+| 内存存储（定义 / 快照 / 实例注册中心） | 支持 | store/MemoryFlowDefinitionStore.java、MemoryFlowSnapshotStore.java、FlowInstanceRegistry.java |
+| HTTP / REST 端点（原 `/flow` 9 个端点与 Spring 自动装配） | 不支持 | 2026-12-18 移除 `config/FlowController` 与 `config/FlowAutoConfiguration`；原因：utils 层禁止 Spring 依赖（`规则.md` §8.1），且全仓零消费方。需要端点时由宿主自建 Controller |
+| 数据库 / 文件持久化、跨进程实例恢复 | 不支持 | 无实现；`FlowDefinitionStore` / `FlowSnapshotStore` 接口留着，由业务注入（见 README §10） |
+| GraalVM native-image 元数据 | 支持 | src/main/resources/META-INF/native-image/com.chua/utils-support-flow-starter/{reflect,resource}-config.json（17 个类型） |
 
 ## 3. SPI 支持矩阵
 
@@ -24,6 +31,7 @@
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~摘除 Spring 依赖与 REST 层~~（2026-12-18，证据：删除 `config/FlowController`、`config/FlowAutoConfiguration`、`META-INF/spring/*.imports`；`pom.xml` 去掉 `spring-boot-autoconfigure`/`spring-web`/`spring-context`；`reflect-config.json` 17 条、`resource-config.json` includes 为空；`mvn -o -pl utils-support-datatask-parent/utils-support-flow-starter clean compile` BUILD SUCCESS，编译 17 个源文件；README/架构图/能力矩阵同步改口径）
 
 ## 5. 任务：进行中
 
@@ -31,11 +39,12 @@
 
 ## 6. 任务：未完成
 
-- 暂无
+- 无测试源码目录（`src/test` 不存在）；若后续补门户测试，按全局「一能力一个门户测试类」口径挂 `FlowEngine` 入口。
+- 模块迁入 datatask-parent 后，根仓 README 与 docs/capability-matrix.md 的条目已改口径，但全仓无实际消费方，是否需要被某个宿主装配尚未定。
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：FlowController
-- 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 1 个内部模块
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 关键类/入口：`FlowEngine`（唯一门面，静态方法）；实现 `DefaultFlow` / `DefaultFlowGraph` / `DefaultFlowInstance` / `DefaultFlowContext`；节点 `node/*FlowNode`；存储 `store/*`。
+- 当前有效口径：**utils 层禁止 Spring**（`规则.md` §8.1，仅 `utils-support-spring-starter` / `utils-support-springboot-starter` 例外）。本模块 2026-12-18 前自带 `FlowController` + `FlowAutoConfiguration` + `META-INF/spring/...imports`，属该条点名的存量技术债，已连同三个 Spring 依赖一起删除；不要再把 Controller/自动装配加回 utils 侧，需要 HTTP 接入就在 spring 仓新建 starter。
+- 易踩坑：① `FlowEngine` 的内置节点是「惰性注册」，直接调 `FlowNodeRegistry.exists(...)` 而不先触发引擎可能拿到 false；② 节点以实例加入流程（`addNode`），JSON 导入才走 `FlowNodeRegistry.createNode(type)` 克隆原型，未注册类型抛 `FlowException`；③ `docs/架构图.md` 的早期版本还写着 `@FlowNode`/SPI 加载节点，现行实现是程序式注册表，改动时以源码为准。
+- 最近一次大任务结论：2026-12-18 摘除 Spring 与 REST 层（零消费方），模块回到「纯 Java 引擎实现」定位；编译 17 源文件 BUILD SUCCESS。

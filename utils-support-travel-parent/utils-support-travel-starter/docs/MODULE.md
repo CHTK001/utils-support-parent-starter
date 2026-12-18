@@ -67,4 +67,5 @@
 - 读面先按 `ingest` 窗口经 `Engine#shardedQuery` 收窄分片，再在内存侧过滤其余条件；全表无时间窗的百万级扫描不在保障范围。
 - 清理门户在 common 的 `com.chua.common.support.task.clean`（`CleanFlow` / `CleanProvider` / `CleanTrigger`），本模块只提供 `TravelCleanProvider`，不在 utils 起常驻线程以外的调度（`scheduled`/`timewheel` 触发器的守护线程由门户管理）。
 - 全局规则 §10：本仓「SPI」只指 `ServiceProvider`，不是 JDK `ServiceLoader`；本模块所有扩展点均走 `@Spi` + `META-INF/extensions`。
+- 查看页：`@pages/datalake` 的 `/datalake/travel`（`TravelView.vue` + `api/travelApi.ts`），直接消费 `/v2/travel/**`（记录/差异/行版本/回滚预览/分片/清理/捕获）。
 - **有状态引擎一律 `getNewExtension(name)`**：`getExtension` 会复用同一实例（实测测试方法间数据串扰），内存/JDBC 引擎与捕获实现都按新建实例取用。

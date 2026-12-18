@@ -96,8 +96,6 @@ public class LuceneTransferConnector implements SqlTransferConnector {
                     toTree(query), List.of(), 0, 0);
         } catch (org.apache.lucene.queryparser.classic.ParseException e) {
             throw new IllegalArgumentException("Lucene 表达式无法解析: " + expression, e);
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("Lucene 分析器无法关闭", e);
         }
     }
 

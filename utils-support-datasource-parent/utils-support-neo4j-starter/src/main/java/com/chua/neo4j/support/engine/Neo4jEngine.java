@@ -11,6 +11,9 @@ import com.chua.common.support.lang.datasource.engine.wrapper.LambdaDeleteWrappe
 import com.chua.common.support.lang.datasource.engine.wrapper.LambdaQueryWrapper;
 import com.chua.common.support.lang.datasource.engine.wrapper.LambdaUpdateWrapper;
 import com.chua.common.support.lang.datasource.page.Page;
+import com.chua.common.support.lang.datasource.transfer.SqlConditions;
+import com.chua.common.support.lang.datasource.transfer.SqlTransferResult;
+import com.chua.neo4j.support.transfer.CypherTransferConnector;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.converter.Converter;
@@ -80,6 +83,11 @@ public class Neo4jEngine implements Engine {
      * 方言（从 META-INF/dialect-env/neo4j.env 加载）。
      */
     private final java.util.Properties dialectProps;
+
+    /**
+     * 条件渲染统一走 SQL ↔ Cypher 转换器（引擎不再自带一套 WHERE 拼装）。
+     */
+    private final CypherTransferConnector transferConnector = new CypherTransferConnector();
 
     /**
      * Neo4jengine。
@@ -718,129 +726,25 @@ public class Neo4jEngine implements Engine {
     }
 
     /**
-     * 将结构化 条件 列表构建为 Cypher WHERE 子句。
+     * 将结构化条件列表构建为 Cypher WHERE 子句。
+     *
+     * <p>渲染规则统一在 {@link CypherTransferConnector#filter} 里（SQL ↔ Cypher 只有一个实现），
+     * 引擎只负责把参数映射成驱动需要的 {@code $pN} 命名参数。</p>
      *
      * @param conditions 条件列表
      * @param params     参数映射（输出）
-     * @param alias      节点别名
+     * @param alias      节点别名（固定为 {@code n}，保留入参以兼容旧调用点）
      * @return Cypher WHERE 字符串
      */
     private String buildCypherWhere(
             List<Condition> conditions,
             Map<String, Object> params,
             String alias) {
-        if (CollectionUtils.isEmpty(conditions)) {
-            return "";
+        SqlTransferResult result = transferConnector.filter(SqlConditions.toTree(conditions));
+        for (int i = 0; i < result.parameters().size(); i++) {
+            params.put("p" + i, result.parameters().get(i));
         }
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < conditions.size(); i++) {
-            if (i > 0) {
-                sb.append(" AND ");
-            }
-            appendCondition(sb, conditions.get(i), params, alias);
-        }
-        return sb.toString();
-    }
-
-    /**
-     * 追加单个条件到 字符串构建器。
-     */
-    private void appendCondition(
-            StringBuilder sb,
-            Condition c,
-            Map<String, Object> params,
-            String alias) {
-        if (c.isNested()) {
-            sb.append("(");
-            List<Condition> nested = c.getNested();
-            for (int i = 0; i < nested.size(); i++) {
-                if (i > 0) {
-                    sb.append(" ").append(c.getNestedOperator()).append(" ");
-                }
-                appendCondition(sb, nested.get(i), params, alias);
-            }
-            sb.append(")");
-            return;
-        }
-        String col = c.getColumnName();
-        String op = c.getOperator();
-        Object val = c.getValue();
-
-        if (col == null) {
-            throw new IllegalArgumentException("查询条件缺少列名: op=" + op);
-        }
-        String property = safeProperty(col);
-        String paramKey = "p" + params.size();
-
-        switch (op) {
-            case "=":
-                sb.append(alias).append(".").append(property).append(" = $").append(paramKey);
-                params.put(paramKey, val);
-                break;
-            case "!=":
-                sb.append(alias).append(".").append(property).append(" <> $").append(paramKey);
-                params.put(paramKey, val);
-                break;
-            case ">":
-                sb.append(alias).append(".").append(property).append(" > $").append(paramKey);
-                params.put(paramKey, val);
-                break;
-            case ">=":
-                sb.append(alias).append(".").append(property).append(" >= $").append(paramKey);
-                params.put(paramKey, val);
-                break;
-            case "<":
-                sb.append(alias).append(".").append(property).append(" < $").append(paramKey);
-                params.put(paramKey, val);
-                break;
-            case "<=":
-                sb.append(alias).append(".").append(property).append(" <= $").append(paramKey);
-                params.put(paramKey, val);
-                break;
-            case "LIKE":
-                sb.append(alias).append(".").append(property).append(" =~ $").append(paramKey);
-                params.put(paramKey, likeToRegex(val == null ? null : val.toString()));
-                break;
-            case "NOT LIKE":
-                sb.append("NOT ").append(alias).append(".").append(property).append(" =~ $").append(paramKey);
-                params.put(paramKey, likeToRegex(val == null ? null : val.toString()));
-                break;
-            case "IS NULL":
-                sb.append(alias).append(".").append(property).append(" IS NULL");
-                break;
-            case "IS NOT NULL":
-                sb.append(alias).append(".").append(property).append(" IS NOT NULL");
-                break;
-            case "IN":
-                sb.append(alias).append(".").append(property).append(" IN $").append(paramKey);
-                params.put(paramKey, val instanceof Collection ? val : List.of(val));
-                break;
-            case "NOT IN":
-                sb.append("NOT ").append(alias).append(".").append(property).append(" IN $").append(paramKey);
-                params.put(paramKey, val instanceof Collection ? val : List.of(val));
-                break;
-            case "BETWEEN":
-                Object[] range = (Object[]) val;
-                String p1 = "p" + params.size();
-                String p2 = "p" + (params.size() + 1);
-                sb.append(alias).append(".").append(property).append(" >= $").append(p1)
-                        .append(" AND ").append(alias).append(".").append(property).append(" <= $").append(p2);
-                params.put(p1, range[0]);
-                params.put(p2, range[1]);
-                break;
-            default:
-                throw new UnsupportedOperationException("Neo4j 不支持操作符: " + op);
-        }
-    }
-
-    /**
-     * 将 SQL LIKE 模式翻译为 Cypher 正则（锚定全串，% → .*，_ → .，其余字面量转义）。
-     *
-     * @param pattern SQL LIKE 模式，可为 null
-     * @return 正则字符串；null 输入返回不可能匹配的正则，保证行为可预期
-     */
-    static String likeToRegex(String pattern) {
-        return com.chua.common.support.lang.datasource.transfer.SqlLike.toRegex(pattern);
+        return result.statement();
     }
 
     /**
