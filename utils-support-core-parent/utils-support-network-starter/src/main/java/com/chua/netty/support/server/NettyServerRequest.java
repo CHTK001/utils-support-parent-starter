@@ -292,6 +292,10 @@ final class NettyServerRequest implements ServerRequest {
 
     @Override
     public byte[] getBody() {
+        if (bodyChannel != null) {
+            // 流式模式下体没有物化：返回半个体比抛错更危险（调用方会当成完整请求体）
+            throw new IllegalStateException("请求体已按流式处理，请使用 getBodyStream()");
+        }
         byte[] cached = body;
         if (cached != null) {
             return cached;
