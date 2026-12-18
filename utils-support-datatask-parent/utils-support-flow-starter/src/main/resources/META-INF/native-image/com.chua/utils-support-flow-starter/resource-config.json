@@ -1,9 +1,5 @@
 {
   "resources": {
-    "includes": [
-      {
-        "pattern": "META-INF/spring/.*"
-      }
-    ]
+    "includes": []
   }
 }

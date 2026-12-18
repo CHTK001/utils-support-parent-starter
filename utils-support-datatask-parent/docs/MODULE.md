@@ -2,7 +2,7 @@
 
 ## 1. 模块说明
 
-- 一句话定位：utils-support-datatask-parent 聚合模块（utils-support-parent-starter/utils-support-datatask-parent），聚合 8 个子模块
+- 一句话定位：utils-support-datatask-parent 聚合模块（utils-support-parent-starter/utils-support-datatask-parent），聚合 9 个子模块
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
 - 装配入口：无 Spring 装配入口（纯库；依据：无 AutoConfiguration.imports、无 @SpringBootApplication）
@@ -13,6 +13,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
+| 聚合子模块 utils-support-flow-starter | 支持 | 构建清单 modules/workspaces：utils-support-flow-starter |
 | 聚合子模块 utils-support-retry-starter | 支持 | 构建清单 modules/workspaces：utils-support-retry-starter |
 | 聚合子模块 utils-support-asynctask-starter | 支持 | 构建清单 modules/workspaces：utils-support-asynctask-starter |
 | 聚合子模块 utils-support-collapse-starter | 支持 | 构建清单 modules/workspaces：utils-support-collapse-starter |

@@ -223,7 +223,7 @@ MessagePush direct = new DesktopMessagePush();        // 直接构造
 - 编译目标：JDK 25（根 POM `maven.compiler.source` / `maven.compiler.target` = 25，源码编码 UTF-8）。
 - 运行依赖：仅 `com.chua:utils-support-common-starter`（`MessagePush` 契约、`MessageEnvironment`、`OsFamily`、`StringUtils`、`Wraps` 均来自它），无其它第三方依赖。
 - 平台运行前提：Windows 需 PowerShell（系统自带）；macOS 需 `osascript`（系统自带）；Linux 需系统已安装 `notify-send`。
-- 构建命令（仓库根目录）：`mvn -o -q compile -DskipTests`；单独构建本模块：`mvn -o -q -pl utils-support-extra-parent/utils-support-desktop-starter -am compile -DskipTests`。
+- 构建命令（仓库根目录）：`mvn -o -q compile -DskipTests`；单独构建本模块：`mvn -o -q -pl utils-support-cloud-parent/utils-support-desktop-starter -am compile -DskipTests`。
 
 ---
 

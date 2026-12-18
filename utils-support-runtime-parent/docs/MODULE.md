@@ -13,6 +13,9 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
+| 聚合子模块 utils-support-affinity-starter | 支持 | 构建清单 modules/workspaces：utils-support-affinity-starter |
+| 聚合子模块 utils-support-metrics-starter | 支持 | 构建清单 modules/workspaces：utils-support-metrics-starter |
+| 聚合子模块 utils-support-oshi-starter | 支持 | 构建清单 modules/workspaces：utils-support-oshi-starter |
 | 聚合子模块 utils-support-runtime-core | 支持 | 构建清单 modules/workspaces：utils-support-runtime-core |
 | 聚合子模块 utils-support-runtime-plugin | 支持 | 构建清单 modules/workspaces：utils-support-runtime-plugin |
 | 聚合子模块 utils-support-runtime-spy | 支持 | 构建清单 modules/workspaces：utils-support-runtime-spy |

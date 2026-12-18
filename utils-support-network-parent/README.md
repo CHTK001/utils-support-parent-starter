@@ -6,6 +6,7 @@
 
 | 模块 README | 主要能力 |
 |---|---|
+| [multipart](utils-support-multipart-starter/README.md) | multipart 表单解析（`MultipartParser` 的 `fileupload` 实现） |
 | [ssh](utils-support-ssh-starter/README.md) | SSH/SFTP 客户端、Shell 服务端、隧道、远程服务与目录轮询 |
 | [winrm](utils-support-winrm-starter/README.md) | WinRM 执行、文件与远程服务 |
 | [ftp](utils-support-ftp-starter/README.md) | FTP/FTPS 客户端及轮询 |

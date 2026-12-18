@@ -1,8 +1,8 @@
-模块：utils-support-flow-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-extra-parent/utils-support-flow-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-flow-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datatask-parent/utils-support-flow-starter｜构建：pom.xml｜最后更新：2026-12-14
 
 ## 1. 模块说明
 
-- 一句话定位：流程编排模块：Flow 引擎实现（复用 task/pipeline 执行内核）+ 节点注册表 + Spring Boot 自动装配（utils-support-flow-starter，utils-support-parent-starter/utils-support-extra-parent/utils-support-flow-starter）
+- 一句话定位：流程编排模块：Flow 引擎实现（复用 task/pipeline 执行内核）+ 节点注册表 + Spring Boot 自动装配（utils-support-flow-starter，utils-support-parent-starter/utils-support-datatask-parent/utils-support-flow-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
 - 装配入口：AutoConfiguration.imports 1 条（com.chua.flow.support.config.FlowAutoConfiguration）
@@ -13,7 +13,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 控制器 FlowController | 支持 | utils-support-parent-starter/utils-support-extra-parent/utils-support-flow-starter/src/main/java/com/chua/flow/support/config/FlowController.java；端点 /{flowId}、/{flowId}/export、/{flowId}/run 等 8 项 |
+| 控制器 FlowController | 支持 | utils-support-parent-starter/utils-support-datatask-parent/utils-support-flow-starter/src/main/java/com/chua/flow/support/config/FlowController.java；端点 /{flowId}、/{flowId}/export、/{flowId}/run 等 8 项 |
 
 ## 3. SPI 支持矩阵
 

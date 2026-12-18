@@ -174,7 +174,7 @@ utils-support-video-processor-starter
 在 `utils-support-parent-starter` 仓库根目录执行：
 
 ```bash
-mvn -o -q compile -DskipTests -pl utils-support-extra-parent/utils-support-video-processor-starter
+mvn -o -q compile -DskipTests -pl utils-support-filesystem-parent/utils-support-video-processor-starter
 ```
 
 ### 6.3 原生库构建（不在本模块内）

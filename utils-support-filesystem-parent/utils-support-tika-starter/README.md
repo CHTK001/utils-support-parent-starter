@@ -160,7 +160,7 @@ tika=com.chua.tika.support.file.extractor.TikaTextExtractor
 - 源码 UTF-8、无 BOM；Lombok 作为注解处理器参与编译（`@Slf4j`）。
 
 ```bash
-mvn -pl utils-support-extra-parent/utils-support-tika-starter -am clean package
+mvn -pl utils-support-filesystem-parent/utils-support-tika-starter -am clean package
 ```
 
 ### 6.2 依赖清单（pom.xml 事实）

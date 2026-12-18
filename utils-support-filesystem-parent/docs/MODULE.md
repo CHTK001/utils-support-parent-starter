@@ -13,6 +13,8 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
+| 聚合子模块 utils-support-tika-starter | 支持 | 构建清单 modules/workspaces：utils-support-tika-starter |
+| 聚合子模块 utils-support-video-processor-starter | 支持 | 构建清单 modules/workspaces：utils-support-video-processor-starter |
 | 聚合子模块 utils-support-minio-starter | 支持 | 构建清单 modules/workspaces：utils-support-minio-starter（2026-12-17 由 middleware 迁入） |
 | 聚合子模块 utils-support-s3-starter | 支持 | 构建清单 modules/workspaces：utils-support-s3-starter（2026-12-17 由 middleware 迁入） |
 | 聚合子模块 utils-support-email-starter | 支持 | 构建清单 modules/workspaces：utils-support-email-starter |

@@ -13,29 +13,18 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
-| 聚合子模块 utils-support-affinity-starter | 支持 | 构建清单 modules/workspaces：utils-support-affinity-starter（2026-12-15 自 core-parent 迁入） |
 | 聚合子模块 utils-support-asm-starter | 支持 | 构建清单 modules/workspaces：utils-support-asm-starter |
 | 聚合子模块 utils-support-ast-starter | 支持 | 构建清单 modules/workspaces：utils-support-ast-starter |
-| 聚合子模块 utils-support-captcha-starter | 支持 | 构建清单 modules/workspaces：utils-support-captcha-starter |
-| 聚合子模块 utils-support-crypto-starter | 支持 | 构建清单 modules/workspaces：utils-support-crypto-starter |
-| 聚合子模块 utils-support-desktop-starter | 支持 | 构建清单 modules/workspaces：utils-support-desktop-starter |
-| 聚合子模块 utils-support-enhance-starter | 支持 | 构建清单 modules/workspaces：utils-support-enhance-starter |
-| 聚合子模块 utils-support-flow-starter | 支持 | 构建清单 modules/workspaces：utils-support-flow-starter |
-| 聚合子模块 utils-support-jdk15on-starter | 支持 | 构建清单 modules/workspaces：utils-support-jdk15on-starter |
-| 聚合子模块 utils-support-multipart-starter | 支持 | 构建清单 modules/workspaces：utils-support-multipart-starter |
-| 聚合子模块 utils-support-oshi-starter | 支持 | 构建清单 modules/workspaces：utils-support-oshi-starter |
-| 聚合子模块 utils-support-metrics-starter | 支持 | 构建清单 modules/workspaces：utils-support-metrics-starter |
-| 聚合子模块 utils-support-serialize-starter | 支持 | 构建清单 modules/workspaces：utils-support-serialize-starter |
-| 聚合子模块 utils-support-fory-starter | 支持 | 构建清单 modules/workspaces：utils-support-fory-starter |
-| 聚合子模块 utils-support-protobuf-starter | 支持 | 构建清单 modules/workspaces：utils-support-protobuf-starter |
-| 聚合子模块 utils-support-gson-starter | 支持 | 构建清单 modules/workspaces：utils-support-gson-starter |
-| 聚合子模块 utils-support-fastjson-starter | 支持 | 构建清单 modules/workspaces：utils-support-fastjson-starter |
-| 聚合子模块 utils-support-mock-starter | 支持 | 构建清单 modules/workspaces：utils-support-mock-starter |
-| 聚合子模块 utils-support-otp-starter | 支持 | 构建清单 modules/workspaces：utils-support-otp-starter |
 | 聚合子模块 utils-support-date-starter | 支持 | 构建清单 modules/workspaces：utils-support-date-starter |
-| 聚合子模块 utils-support-tika-starter | 支持 | 构建清单 modules/workspaces：utils-support-tika-starter |
-| 聚合子模块 utils-support-video-processor-starter | 支持 | 构建清单 modules/workspaces：utils-support-video-processor-starter |
-| 聚合子模块 utils-support-tinypinyin-starter | 支持 | 构建清单 modules/workspaces：utils-support-tinypinyin-starter |
+| 聚合子模块 utils-support-enhance-starter | 支持 | 构建清单 modules/workspaces：utils-support-enhance-starter |
+| 聚合子模块 utils-support-fastjson-starter | 支持 | 构建清单 modules/workspaces：utils-support-fastjson-starter |
+| 聚合子模块 utils-support-fory-starter | 支持 | 构建清单 modules/workspaces：utils-support-fory-starter |
+| 聚合子模块 utils-support-gson-starter | 支持 | 构建清单 modules/workspaces：utils-support-gson-starter |
+| 聚合子模块 utils-support-groovy-starter | 支持 | 构建清单 modules/workspaces：utils-support-groovy-starter |
+| 聚合子模块 utils-support-json-starter | 支持 | 构建清单 modules/workspaces：utils-support-json-starter |
+| 聚合子模块 utils-support-mock-starter | 支持 | 构建清单 modules/workspaces：utils-support-mock-starter |
+| 聚合子模块 utils-support-protobuf-starter | 支持 | 构建清单 modules/workspaces：utils-support-protobuf-starter |
+| 聚合子模块 utils-support-serialize-starter | 支持 | 构建清单 modules/workspaces：utils-support-serialize-starter |
 
 ## 3. SPI 支持矩阵
 

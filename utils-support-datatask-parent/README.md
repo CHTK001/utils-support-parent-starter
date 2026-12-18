@@ -6,6 +6,7 @@
 
 | 模块 README | 主要能力与入口 |
 |---|---|
+| [flow](utils-support-flow-starter/README.md) | 流程编排实现（`FlowEngine`、流程实例与快照、`/flow` REST） |
 | [retry](utils-support-retry-starter/README.md) | Guava Retryer 实现的重试 SPI |
 | [collapse](utils-support-collapse-starter/README.md) | 虚拟线程请求折叠与批量执行 |
 | [quartz](utils-support-quartz-starter/README.md) | Quartz 调度 SPI |

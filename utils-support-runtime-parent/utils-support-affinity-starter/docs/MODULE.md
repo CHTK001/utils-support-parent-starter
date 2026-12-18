@@ -1,8 +1,8 @@
-模块：utils-support-affinity-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-extra-parent/utils-support-affinity-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：utils-support-affinity-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-runtime-parent/utils-support-affinity-starter｜构建：pom.xml｜最后更新：2026-12-15
 
 ## 1. 模块说明
 
-- 一句话定位：CPU 亲和绑定实现：`ThreadAffinityProvider` SPI 的三方 OpenHFT affinity（JNA 跨平台）实现，供 `ThreadFlow` 在任务帧内绑核（本模块，utils-support-parent-starter/utils-support-extra-parent/utils-support-affinity-starter；2026-12-15 自 core-parent 迁入）
+- 一句话定位：CPU 亲和绑定实现：`ThreadAffinityProvider` SPI 的三方 OpenHFT affinity（JNA 跨平台）实现，供 `ThreadFlow` 在任务帧内绑核（本模块，utils-support-parent-starter/utils-support-runtime-parent/utils-support-affinity-starter；2026-12-15 自 core-parent 迁入）
 - 依赖方向：上游（本模块依赖）`utils-support-common-starter`（契约 `ThreadAffinityProvider` / `CpuAffinityProvider`、`ServiceProvider`）、`net.openhft:affinity`（2026.2，JNA/JNA-platform 由其传递）、`slf4j-api`；下游（依赖本模块）无（宿主按需引入，未引入时 `ThreadFlow` 降级不绑核）
 - 边界：归属本模块——契约适配（编号归一化、bind 前保存掩码、unbind 恢复）、三方可用性探测；不归属——跨平台系统调用本身（下沉 `net.openhft:affinity`，本模块不自写 FFM/JNI）、「绑哪些核」的配置解析（归 common 的 `CpuAffinityProvider` SPI）、线程池创建与任务编排（归 common `ThreadFlow`）
 - 装配入口：SPI 索引 `META-INF/extensions/com.chua.common.support.concurrent.threadflow.ThreadAffinityProvider`（别名 `openhft`）；无 Spring 装配（纯 utils 模块）

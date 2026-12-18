@@ -1,6 +1,6 @@
 # utils-support-flow-starter
 
-> utils 体系的**流程编排实现层（L2）**：在 `utils-support-common-starter` 的 `task/flow` 契约之上，提供可执行的 Flow 引擎实现（`FlowEngine` / `DefaultFlow` / `DefaultFlowGraph` / `DefaultFlowInstance`）、内存存储（`FlowDefinitionStore` / `FlowSnapshotStore`）、Spring Boot 自动装配与 REST 接口（`FlowController`）。
+> utils 体系的**流程编排实现层（L2）**：在 `utils-support-common-starter` 的 `task/flow` 契约之上，提供可执行的 Flow 引擎实现（`FlowEngine` / `DefaultFlow` / `DefaultFlowGraph` / `DefaultFlowInstance`）与内存存储（`FlowDefinitionStore` / `FlowSnapshotStore`）。**纯 Java，不依赖 Spring**：本模块只提供引擎与存储契约实现，HTTP/REST 接入由宿主或上层 starter 自行装配。
 >
 > 版本：`4.0.0.51`｜JDK：`25`（父 POM `maven-compiler-plugin` 配置 `<release>25</release>`）｜包名：`com.chua.flow.support`
 
@@ -21,7 +21,6 @@
   - [3.1 最短可运行示例](#31-最短可运行示例)
   - [3.2 条件分支示例](#32-条件分支示例)
   - [3.3 JSON 导入导出](#33-json-导入导出)
-  - [3.4 REST 方式运行](#34-rest-方式运行)
 - [4. 执行语义与实例状态](#4-执行语义与实例状态)
   - [4.1 状态机](#41-状态机)
   - [4.2 调度模型](#42-调度模型)
@@ -29,14 +28,12 @@
   - [4.4 死循环防护](#44-死循环防护)
 - [5. 统一图格式（FlowDefinition）](#5-统一图格式flowdefinition)
 - [6. 内置节点类型与属性](#6-内置节点类型与属性)
-- [7. REST 接口（Spring Boot 自动装配）](#7-rest-接口spring-boot-自动装配)
-- [8. 配置项](#8-配置项)
-- [9. 扩展点](#9-扩展点)
-  - [9.1 自定义节点](#91-自定义节点)
-  - [9.2 存储接口扩展](#92-存储接口扩展)
-  - [9.3 Spring Bean 覆盖](#93-spring-bean-覆盖)
-- [10. 构建与依赖](#10-构建与依赖)
-- [11. 边界：这些能力不在本模块](#11-边界这些能力不在本模块)
+- [7. 配置项](#7-配置项)
+- [8. 扩展点](#8-扩展点)
+  - [8.1 自定义节点](#81-自定义节点)
+  - [8.2 存储接口扩展](#82-存储接口扩展)
+- [9. 构建与依赖](#9-构建与依赖)
+- [10. 边界：这些能力不在本模块](#10-边界这些能力不在本模块)
 
 ---
 
@@ -56,20 +53,20 @@
 
 | 维度 | 是 | 不是 |
 | --- | --- | --- |
-| 层级 | L2 实现层：引擎实现 + 节点注册 + 持久化（内存默认）+ Spring Boot 自动装配 + REST | 不是流程契约定义方（契约在 `utils-support-common-starter` 的 `com.chua.common.support.task.flow`） |
+| 层级 | L2 实现层：引擎实现 + 节点注册 + 持久化（内存默认），纯 Java | 不是流程契约定义方（契约在 `utils-support-common-starter` 的 `com.chua.common.support.task.flow`） |
 | 引擎 | 待执行队列模型，顺序边 / 条件分支（true/false 标签边）逐节点调度；复用 `task/pipeline` 的 `Action`（`NEXT` / `EXIT` / `WAIT`） | 不是工作流 BPMN 引擎，不支持并行分叉、定时触发、分布式调度 |
-| 节点 | 内置 6 类节点（`start` / `end` / `condition` / `transform` / `log` / `httpCall`），节点以**实例**形式 `addNode` 加入流程，无需 SPI 注册 | 不自带 `spider` 节点（爬虫节点 `SpiderFlowNode` 在 `utils-support-crawler-starter`，实现契约接口 `SpiderNode`；但 crawler-starter 不注册该类型，需依赖并按 9.1 手动注册，见第 11 节） |
+| 节点 | 内置 6 类节点（`start` / `end` / `condition` / `transform` / `log` / `httpCall`），节点以**实例**形式 `addNode` 加入流程，无需 SPI 注册 | 不自带 `spider` 节点（爬虫节点 `SpiderFlowNode` 在 `utils-support-crawler-starter`，实现契约接口 `SpiderNode`；但 crawler-starter 不注册该类型，需依赖并按 8.1 手动注册，见第 10 节） |
 | 存储 | 内存实现 `MemoryFlowDefinitionStore` / `MemoryFlowSnapshotStore` | 不含 MySQL / Redis / 文件持久化实现（接口在，实现由业务注入） |
-| 依赖 | 仅依赖 common-starter 与 Spring（autoconfigure / web / context） | 不依赖任何数据库驱动、消息中间件、爬虫框架 |
+| 依赖 | 仅依赖 common-starter（`规则.md` §8.1：utils 层不得引入 Spring） | 不依赖任何 Spring、数据库驱动、消息中间件、爬虫框架 |
 
-**判断口径**：契约（接口/模型/节点注册表）在 `utils-support-core-parent` 的 common-starter L1；本模块 L2 只管「把图跑起来 + 开箱即用的 REST」；领域节点（如爬虫）在各自 L3 模块实现，只依赖 L1 契约，**不反向依赖本模块**。
+**判断口径**：契约（接口/模型/节点注册表）在 `utils-support-core-parent` 的 common-starter L1；本模块 L2 只管「把图跑起来」；领域节点（如爬虫）在各自 L3 模块实现，只依赖 L1 契约，**不反向依赖本模块**。
 
 ### 1.3 模块构成
 
-- Java 源文件 **19** 个（`src/main/java`），全部位于 `com.chua.flow.support` 及其子包 `store` / `node` / `config`，`@since 4.0.0.42`。
+- Java 源文件 **17** 个（`src/main/java`），全部位于 `com.chua.flow.support` 及其子包 `store` / `node`，`@since 4.0.0.42`。
 - 无 `src/test` 测试源码目录。
-- 自动装配声明：`src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` → `com.chua.flow.support.config.FlowAutoConfiguration`。
-- 内置 GraalVM `native-image` 配置：`reflect-config.json`（19 个类型全量反射）与 `resource-config.json`（包含 `META-INF/spring/.*`）。
+- 无 `META-INF/spring/` 自动装配声明（本模块不引入 Spring；REST 接入由宿主或上层 starter 装配）。
+- 内置 GraalVM `native-image` 配置：`reflect-config.json`（17 个类型全量反射）与 `resource-config.json`（`includes` 为空）。
 - 无 `META-INF/extensions/` SPI 声明文件（本模块不注册 SPI 扩展；节点类型走程序式注册表 `FlowNodeRegistry`）。
 
 ### 1.4 常用能力速查
@@ -82,9 +79,8 @@
 | JSON 导入导出 | `FlowEngine.parseJson(json)` / `flow.exportJson()` / `flow.importJson(json)` | 前后端 ReFlow 画布统一图格式 |
 | 校验定义 | `FlowEngine.validate(json)` | 校验节点类型全部已注册，否则抛 `FlowException` |
 | 一键执行 | `FlowEngine.runOnce(json)` | 脚本/测试场景：解析 → 创建 → 执行一次 |
-| 节点类型清单 | `FlowEngine.listNodeTypes()` / `GET /flow/node/types` | 供前端属性面板渲染 |
-| 保存 / 运行 REST | `POST /flow`、`POST /flow/{flowId}/run` | Spring Boot 自动装配的 `FlowController` |
-| 挂起恢复 | `instance.resume()` 或 `POST /flow/instance/{instanceId}/resume` | 仅 `WAITED` 状态可恢复 |
+| 节点类型清单 | `FlowEngine.listNodeTypes()` | 供前端属性面板渲染 |
+| 挂起恢复 | `instance.resume()` | 仅 `WAITED` 状态可恢复 |
 
 ---
 
@@ -128,8 +124,6 @@
 | `store.MemoryFlowSnapshotStore` | 内存快照实现，线程安全，单机轻量；进程重启后数据丢失 |
 | `store.FlowSnapshot` | 一次流程执行的完整快照 record：`executionNo` / `flowId` / `traces` / `status` / `startAt` / `endAt`，附带 `duration()`（毫秒）与 `durationText()`（可读耗时） |
 | `store.FlowInstanceRegistry` | 运行中实例注册中心：`register` / `get` / `remove`，按实例 ID 查询，用于外部触发挂起实例的恢复 |
-| `config.FlowAutoConfiguration` | 自动配置：`@ConditionalOnClass(RestController.class)`，注册 `FlowDefinitionStore`、`FlowInstanceRegistry`、`FlowController` 三个 Bean（均 `@ConditionalOnMissingBean`） |
-| `config.FlowController` | 流程编排 REST 控制器，`@RequestMapping("/flow")`，详见第 7 节 |
 
 内置节点（`com.chua.flow.support.node`）实现契约层二级接口：
 
@@ -254,20 +248,6 @@ boolean ok = FlowEngine.validate(json);
 FlowInstance done = FlowEngine.runOnce(json);
 ```
 
-### 3.4 REST 方式运行
-
-Spring Boot 工程引入本模块后（类路径存在 Spring Web 即自动装配）：
-
-```bash
-# 保存流程定义（body 为 FlowDefinition JSON）
-curl -X POST http://localhost:8080/flow -H "Content-Type: application/json" -d @flow.json
-
-# 运行流程（body 为运行参数 Map）
-curl -X POST http://localhost:8080/flow/flow1/run -H "Content-Type: application/json" -d '{"bizId":"1"}'
-
-# 响应摘要（buildResult）：{"instanceId": "...", "flowId": "flow1", "status": "COMPLETED"}
-```
-
 ---
 
 ## 4. 执行语义与实例状态
@@ -349,41 +329,21 @@ curl -X POST http://localhost:8080/flow/flow1/run -H "Content-Type: application/
 
 ---
 
-## 7. REST 接口（Spring Boot 自动装配）
-
-`FlowAutoConfiguration` 在类路径存在 `org.springframework.web.bind.annotation.RestController` 时生效（`@ConditionalOnClass`），自动注册三个 Bean（均可被用户 Bean 覆盖，`@ConditionalOnMissingBean`）：`FlowDefinitionStore`（默认 `MemoryFlowDefinitionStore`）、`FlowInstanceRegistry`、`FlowController`。`FlowController` 映射前缀 `/flow`：
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| POST | `/flow` | 保存流程定义（`@RequestBody FlowDefinition`，以 id 为键覆盖更新） |
-| GET | `/flow/list` | 查询全部流程定义 |
-| GET | `/flow/{flowId}` | 查询流程定义，不存在返回 404 |
-| DELETE | `/flow/{flowId}` | 删除流程定义，返回 `{"deleted": boolean}` |
-| POST | `/flow/import` | 导入流程定义 JSON（`@RequestBody String`），解析后保存 |
-| GET | `/flow/{flowId}/export` | 导出流程定义 JSON 字符串，不存在返回 404 |
-| POST | `/flow/{flowId}/run` | 运行流程：按 ID 加载定义 → `FlowEngine.createFlow(definition)` → `createGraph().createInstance(params)` → 注册实例 → `run()`；body 为运行参数 Map（可缺省）；返回 `{instanceId, flowId, status}` 摘要 |
-| POST | `/flow/instance/{instanceId}/resume` | 恢复挂起实例，不存在返回 404，返回结果摘要 |
-| GET | `/flow/node/types` | 节点类型清单（`FlowEngine.listNodeTypes()`），供前端渲染属性面板 |
-
-挂起实例的恢复依赖 `FlowInstanceRegistry`（内存）中的实例引用；服务重启后内存实例与注册中心数据均丢失（见第 8、11 节边界）。
-
----
-
-## 8. 配置项
+## 7. 配置项
 
 **无。**
 
 依据（源码事实）：
 
-- 全模块无 `@ConfigurationProperties` 绑定类、无 `application.properties` / `application.yml`、无任何 `*.properties` 配置文件（`src/main/resources` 下仅 `META-INF/spring/...imports` 与 `META-INF/native-image/...`）。
-- 自动装配的唯一开关是类路径条件 `@ConditionalOnClass(RestController.class)`；全部 Bean 标注 `@ConditionalOnMissingBean`，即「存在 Spring Web 自动生效，用户 Bean 可覆盖」，不存在前缀配置键。
+- 全模块无 `@ConfigurationProperties` 绑定类、无 `application.properties` / `application.yml`、无任何 `*.properties` 配置文件（`src/main/resources` 下仅 `META-INF/native-image/...`）。
+- 无 Spring 依赖、无自动装配入口（`META-INF/spring/` 不存在），因此不存在任何配置前缀键，也不存在「Bean 覆盖」语义。
 - 运行期可调参数均以代码方式传入：实例单节点上限 `instance.maxLoopCount(int)`（默认 100）、节点行为（如 httpCall 的 url/method/headers/body、log 的 level）由节点 `props` 配置。
 
 ---
 
-## 9. 扩展点
+## 8. 扩展点
 
-### 9.1 自定义节点
+### 8.1 自定义节点
 
 与旧版「注解 + SPI 注册」不同（契约层 `FlowNode` 注释原文），新架构中节点是普通接口，直接以实例形式通过 `Flow#addNode` 加入流程，**无需任何 SPI 注册**：
 

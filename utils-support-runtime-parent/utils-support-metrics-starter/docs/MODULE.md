@@ -1,8 +1,8 @@
-模块：utils-support-metrics-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-extra-parent/utils-support-metrics-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-metrics-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-runtime-parent/utils-support-metrics-starter｜构建：pom.xml｜最后更新：2026-12-14
 
 ## 1. 模块说明
 
-- 一句话定位：系统指标采集 Starter（基于 Rust native）（utils-support-metrics-starter，utils-support-parent-starter/utils-support-extra-parent/utils-support-metrics-starter）
+- 一句话定位：系统指标采集 Starter（基于 Rust native）（utils-support-metrics-starter，utils-support-parent-starter/utils-support-runtime-parent/utils-support-metrics-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
 - 装配入口：AutoConfiguration.imports 1 条（com.chua.metrics.support.MetricsAutoConfiguration）；SPI 索引 META-INF/extensions 提供 1 个接口、1 条实现登记

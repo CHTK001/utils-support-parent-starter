@@ -6,6 +6,7 @@
 
 | 模块 README | 实际能力 |
 |---|---|
+| [desktop](utils-support-desktop-starter/README.md) | Windows/macOS/Linux 桌面通知（`MessagePush` 的 `desktop` 实现） |
 | [alibaba](utils-support-alibaba-starter/README.md) | 通义对话/生图、OSS、语音与 CAS 证书 |
 | [baidu](utils-support-baidu-starter/README.md) | 文心对话/生图与 BOS |
 | [claude](utils-support-claude-starter/README.md) | Claude Messages 对话、上下文与思考 |

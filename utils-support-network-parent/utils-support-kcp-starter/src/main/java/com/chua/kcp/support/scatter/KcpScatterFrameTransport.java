@@ -57,15 +57,13 @@ public class KcpScatterFrameTransport implements ScatterFrameTransport {
         config.setNettyBootstrapGroup(eventLoopGroup, NioDatagramChannel.class);
         CompletableFuture<byte[]> pending = new CompletableFuture<>();
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        FrameListener listener = new FrameListener(buffer, pending);
+        FrameListener listener = new FrameListener(buffer, pending, request);
         kcp.KcpClient client = new kcp.KcpClient(config);
         Ukcp session = null;
         try {
             session = client.connect(new InetSocketAddress("0.0.0.0", 0),
                     new InetSocketAddress(host, port), config,
                     listener);
-            awaitHandshake(session, listener);
-            session.write(Unpooled.wrappedBuffer(request));
             return pending.get(timeoutMillis, TimeUnit.MILLISECONDS);
         } finally {
             if (session != null) {
@@ -85,43 +83,40 @@ public class KcpScatterFrameTransport implements ScatterFrameTransport {
     }
 
     /**
-     * 等待 KCP 会话握手完成（会话 active 且收到服务端 0 长度握手应答）。
-     *
-     * @param session  会话
-     * @param listener 监听器
-     * @throws IllegalStateException 握手超时
-     */
-    private static void awaitHandshake(Ukcp session, FrameListener listener) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + HANDSHAKE_TIMEOUT_MILLIS;
-        while ((!session.isActive() || !listener.isHandshaken()) && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10L);
-        }
-        if (!listener.isHandshaken()) {
-            throw new IllegalStateException("KCP 会话握手超时");
-        }
-    }
-
-    /**
-     * 客户端监听器：把收到的字节按长度前缀切帧，首帧完成 pending。
+     * 客户端监听器：连接建立即发送请求帧，收到的字节按长度前缀切帧。
      */
     private static final class FrameListener implements KcpListener {
 
         private final ByteArrayOutputStream buffer;
         private final CompletableFuture<byte[]> pending;
-        private volatile boolean handshaken;
+        private final byte[] request;
 
-        FrameListener(ByteArrayOutputStream buffer, CompletableFuture<byte[]> pending) {
+        FrameListener(ByteArrayOutputStream buffer, CompletableFuture<byte[]> pending, byte[] request) {
             this.buffer = buffer;
             this.pending = pending;
-        }
-
-        boolean isHandshaken() {
-            return handshaken;
+            this.request = request;
         }
 
         @Override
         public void onConnected(Ukcp ukcp) {
-            // 握手应答由服务端在 onConnected 时以 0 长度帧发出
+            // KCP 握手完成后第一帧由客户端发出（与 KcpClient 的 register 同口径）
+            ukcp.write(Unpooled.wrappedBuffer(framed(request)));
+        }
+
+        /**
+         * 加 4 字节长度头（与服务端 KcpScatterNodeServer 的帧协议一致）。
+         *
+         * @param body 已签名帧
+         * @return 线格式字节
+         */
+        private static byte[] framed(byte[] body) {
+            byte[] out = new byte[body.length + 4];
+            out[0] = (byte) (body.length >>> 24);
+            out[1] = (byte) (body.length >>> 16);
+            out[2] = (byte) (body.length >>> 8);
+            out[3] = (byte) body.length;
+            System.arraycopy(body, 0, out, 4, body.length);
+            return out;
         }
 
         @Override
@@ -137,8 +132,7 @@ public class KcpScatterFrameTransport implements ScatterFrameTransport {
                 int length = ((all[0] & 0xff) << 24) | ((all[1] & 0xff) << 16)
                         | ((all[2] & 0xff) << 8) | (all[3] & 0xff);
                 if (length == 0) {
-                    // 服务端握手应答
-                    handshaken = true;
+                    // 兼容服务端 0 长度握手帧：忽略
                     buffer.reset();
                     return;
                 }

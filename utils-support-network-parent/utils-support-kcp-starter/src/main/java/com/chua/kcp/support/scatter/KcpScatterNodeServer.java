@@ -172,12 +172,7 @@ public class KcpScatterNodeServer extends AbstractServer implements ScatterNodeS
 
         @Override
         public void onConnected(Ukcp ukcp) {
-            // 发送 0 长度帧作为握手应答：客户端据此确认会话已建立再发请求
-            try {
-                ukcp.write(Unpooled.wrappedBuffer(new byte[]{0, 0, 0, 0}));
-            } catch (Exception e) {
-                log.debug("[scatter-kcp] 握手应答写回失败: {}", e.getMessage());
-            }
+            // 无应用层握手：请求帧由客户端在连接建立后立即发出
         }
 
         @Override

@@ -1,8 +1,8 @@
-模块：utils-support-oshi-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-extra-parent/utils-support-oshi-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-oshi-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-runtime-parent/utils-support-oshi-starter｜构建：pom.xml｜最后更新：2026-12-14
 
 ## 1. 模块说明
 
-- 一句话定位：OSHI 系统硬件信息工具模块：CPU、内存、磁盘、网络等本机指标采集（utils-support-oshi-starter，utils-support-parent-starter/utils-support-extra-parent/utils-support-oshi-starter）
+- 一句话定位：OSHI 系统硬件信息工具模块：CPU、内存、磁盘、网络等本机指标采集（utils-support-oshi-starter，utils-support-parent-starter/utils-support-runtime-parent/utils-support-oshi-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
 - 装配入口：无 Spring 装配入口（纯库；依据：无 AutoConfiguration.imports、无 @SpringBootApplication）

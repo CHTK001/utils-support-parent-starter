@@ -13,6 +13,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
+| 聚合子模块 utils-support-desktop-starter | 支持 | 构建清单 modules/workspaces：utils-support-desktop-starter |
 | 聚合子模块 utils-support-baidu-starter | 支持 | 构建清单 modules/workspaces：utils-support-baidu-starter |
 | 聚合子模块 utils-support-claude-starter | 支持 | 构建清单 modules/workspaces：utils-support-claude-starter |
 | 聚合子模块 utils-support-cloudflare-starter | 支持 | 构建清单 modules/workspaces：utils-support-cloudflare-starter |

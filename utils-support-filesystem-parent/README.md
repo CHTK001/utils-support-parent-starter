@@ -6,6 +6,8 @@
 
 | 模块 README | 主要能力 |
 |---|---|
+| [tika](utils-support-tika-starter/README.md) | 文档文本提取（`TextExtractor` 的 `tika` 实现） |
+| [video-processor](utils-support-video-processor-starter/README.md) | Rust JNI 视频转 HLS |
 | [pdf](utils-support-pdf-starter/README.md) | PDF 读写、合并/拆分与页面处理 |
 | [word](utils-support-word-starter/README.md) | Word 文档读写与模板 |
 | [excel](utils-support-excel-starter/README.md) | POI Excel 文件读写 |

@@ -74,6 +74,8 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-pdf-starter](utils-support-filesystem-parent/utils-support-pdf-starter/README.md)：PDF 文件操作与转换。
 - [utils-support-qqwry-starter](utils-support-network-parent/utils-support-qqwry-starter/README.md)：纯真 IP 数据库查询；**未登记**。
 - [utils-support-syslog-starter](utils-support-network-parent/utils-support-syslog-starter/README.md)：跨平台系统日志查询与监听；**未登记**。
+- [utils-support-tika-starter](utils-support-filesystem-parent/utils-support-tika-starter/README.md)：Tika 文档文本提取（`TextExtractor` 的 `tika` 实现）。
+- [utils-support-video-processor-starter](utils-support-filesystem-parent/utils-support-video-processor-starter/README.md)：Rust JNI 视频转 HLS。
 - [utils-support-word-starter](utils-support-filesystem-parent/utils-support-word-starter/README.md)：Word 文件操作与导出。
 - [utils-support-zip4j-starter](utils-support-filesystem-parent/utils-support-zip4j-starter/README.md)：带密码 ZIP 解压（`Extractor` SPI 的 `zip4j` 实现，普通 ZIP 仍由 common 的 JDK 实现处理）。
 - [utils-support-zxing-starter](utils-support-filesystem-parent/utils-support-zxing-starter/README.md)：二维码、条码识别与生成。
@@ -87,6 +89,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-datasearch-starter](utils-support-datatask-parent/utils-support-datasearch-starter/README.md)：视频/音乐搜索、用量与会话解析、技能/插件/MCP、模型目录，以及天气和地理等查询适配。
 - [utils-support-datasync-agent-starter](utils-support-datatask-parent/utils-support-datasync-agent-starter/README.md)：同步 Agent 的 Source/Sink 与传输协议。
 - [utils-support-datasync-starter](utils-support-datatask-parent/utils-support-datasync-starter/README.md)：同步映射、调度、执行器与 Agent 管理。
+- [utils-support-flow-starter](utils-support-datatask-parent/utils-support-flow-starter/README.md)：流程编排实现（`FlowEngine`、流程实例与快照、`/flow` REST）。
 - [utils-support-quartz-starter](utils-support-datatask-parent/utils-support-quartz-starter/README.md)：Quartz 调度实现。
 - [utils-support-retry-starter](utils-support-datatask-parent/utils-support-retry-starter/README.md)：重试 SPI 实现。
 - [utils-support-ueba-starter](utils-support-datatask-parent/utils-support-ueba-starter/README.md)：异常流量、行为序列分析与语义解释。
@@ -133,7 +136,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-weaviate-starter](utils-support-datasource-parent/utils-support-weaviate-starter/README.md)：Weaviate 向量库检索适配。
 - [utils-support-zvec-starter](utils-support-datasource-parent/utils-support-zvec-starter/README.md)：Zvec JNI 嵌入式向量数据库。
 
-### 网络与协议（26）
+### 网络与协议（28）
 
 父模块：[utils-support-network-parent](utils-support-network-parent/README.md)。
 
@@ -147,6 +150,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-httpclient-starter](utils-support-network-parent/utils-support-httpclient-starter/README.md)：Apache HttpClient5 HTTP 执行器。
 - [utils-support-kcp-starter](utils-support-network-parent/utils-support-kcp-starter/README.md)：KCP 可靠 UDP 客户端与服务器。
 - [utils-support-ngrok-starter](utils-support-network-parent/utils-support-ngrok-starter/README.md)：Ngrok HTTP/TCP/TLS 隧道。
+- [utils-support-multipart-starter](utils-support-network-parent/utils-support-multipart-starter/README.md)：`multipart/form-data` 请求解析（`MultipartParser` 的 `fileupload` 实现）。
 - [utils-support-okhttp-starter](utils-support-network-parent/utils-support-okhttp-starter/README.md)：OkHttp HTTP 执行器。
 - [utils-support-quarkus-starter](utils-support-network-parent/utils-support-quarkus-starter/README.md)：基于 Vert.x 的 Quarkus HTTP 服务适配（**未登记**）。
 - [utils-support-retrofit-starter](utils-support-network-parent/utils-support-retrofit-starter/README.md)：Retrofit HTTP 调用器。
@@ -204,6 +208,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-baidu-starter](utils-support-cloud-parent/utils-support-baidu-starter/README.md)：百度 BOS 与文心 AI 接口。
 - [utils-support-claude-starter](utils-support-cloud-parent/utils-support-claude-starter/README.md)：Anthropic Claude 对话。
 - [utils-support-cloudflare-starter](utils-support-cloud-parent/utils-support-cloudflare-starter/README.md)：Cloudflare API v4 全量客户端（Zone/DNS/D1/KV/R2/Workers/Pages/Tunnel/User/Cache）、D1 引擎与 DNS 管理。
+- [utils-support-desktop-starter](utils-support-cloud-parent/utils-support-desktop-starter/README.md)：跨平台桌面通知（`MessagePush` 的 `desktop` 实现）。
 - [utils-support-dingding-starter](utils-support-cloud-parent/utils-support-dingding-starter/README.md)：钉钉 Bot、AI 助理与消息推送。
 - [utils-support-email-starter](utils-support-cloud-parent/utils-support-email-starter/README.md)：SMTP 邮件发送与邮件解析。
 - [utils-support-feishu-starter](utils-support-cloud-parent/utils-support-feishu-starter/README.md)：飞书 Bot、事件接收与消息推送。
@@ -277,30 +282,22 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-trace-skywalking-starter](utils-support-trace-parent/utils-support-trace-skywalking-starter/README.md)：SkyWalking 链路上下文来源。
 - [utils-support-trace-opentelemetry-starter](utils-support-trace-parent/utils-support-trace-opentelemetry-starter/README.md)：OpenTelemetry 链路上下文来源。
 
-### 扩展工具（21）
+### 扩展工具（12）
 
 父模块：[utils-support-extra-parent](utils-support-extra-parent/README.md)。
 
-- [utils-support-affinity-starter](utils-support-extra-parent/utils-support-affinity-starter/README.md)：CPU 亲和绑定（三方 OpenHFT/JNA 跨平台，ThreadAffinityProvider 实现）。
 - [utils-support-asm-starter](utils-support-extra-parent/utils-support-asm-starter/README.md)：ASM/Javassist 字节码代理与生成。
 - [utils-support-ast-starter](utils-support-extra-parent/utils-support-ast-starter/README.md)：javac AST 编译期注解处理。
 - [utils-support-date-starter](utils-support-extra-parent/utils-support-date-starter/README.md)：自然语言日期时间解析。
-- [utils-support-desktop-starter](utils-support-extra-parent/utils-support-desktop-starter/README.md)：跨平台桌面通知。
 - [utils-support-enhance-starter](utils-support-extra-parent/utils-support-enhance-starter/README.md)：Emoji 与增强工具实现。
 - [utils-support-fastjson-starter](utils-support-extra-parent/utils-support-fastjson-starter/README.md)：Fastjson JSON SPI 实现。
-- [utils-support-flow-starter](utils-support-extra-parent/utils-support-flow-starter/README.md)：流程编排、节点注册与 Spring Boot 装配。
 - [utils-support-fory-starter](utils-support-extra-parent/utils-support-fory-starter/README.md)：Apache Fory 序列化。
 - [utils-support-gson-starter](utils-support-extra-parent/utils-support-gson-starter/README.md)：Gson JSON SPI 实现。
 - [utils-support-groovy-starter](utils-support-extra-parent/utils-support-groovy-starter/README.md)：Groovy 脚本、变量绑定与模板。
 - [utils-support-json-starter](utils-support-extra-parent/utils-support-json-starter/README.md)：JSONPath 查询与数据提取。
-- [utils-support-metrics-starter](utils-support-extra-parent/utils-support-metrics-starter/README.md)：Rust 原生系统指标采集。
 - [utils-support-mock-starter](utils-support-extra-parent/utils-support-mock-starter/README.md)：姓名、电话、地址等字符串生成 SPI。
-- [utils-support-multipart-starter](utils-support-extra-parent/utils-support-multipart-starter/README.md)：Multipart 请求解析。
-- [utils-support-oshi-starter](utils-support-extra-parent/utils-support-oshi-starter/README.md)：OSHI 硬件与系统指标采集。
 - [utils-support-protobuf-starter](utils-support-extra-parent/utils-support-protobuf-starter/README.md)：Protostuff Protobuf 序列化。
 - [utils-support-serialize-starter](utils-support-extra-parent/utils-support-serialize-starter/README.md)：Kryo、JSON、Java 序列化适配。
-- [utils-support-tika-starter](utils-support-extra-parent/utils-support-tika-starter/README.md)：Tika 文档文本提取。
-- [utils-support-video-processor-starter](utils-support-extra-parent/utils-support-video-processor-starter/README.md)：Rust JNI 视频转 HLS。
 - [utils-support-zstd-starter](utils-support-extra-parent/utils-support-zstd-starter/README.md)：Zstd 流压缩 SPI；**未登记**。
 
 ### 算法能力（5）
@@ -313,7 +310,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-captcha-starter](utils-support-algorithm-parent/utils-support-captcha-starter/README.md)：图片验证码生成。
 - [utils-support-tinypinyin-starter](utils-support-algorithm-parent/utils-support-tinypinyin-starter/README.md)：TinyPinyin 汉字转拼音 SPI 实现。
 
-### 运行时与插桩（9）
+### 运行时与插桩（12）
 
 父模块：[utils-support-runtime-parent](utils-support-runtime-parent/README.md)。
 
@@ -325,7 +322,10 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-runtime-shell](utils-support-runtime-parent/utils-support-runtime-shell/README.md)：Telnet Shell、命令与字符界面。
 - [utils-support-runtime-spy](utils-support-runtime-parent/utils-support-runtime-spy/README.md)：ASM 字节码插桩引擎。
 - [utils-support-runtime-starter](utils-support-runtime-parent/utils-support-runtime-starter/README.md)：运行时管理入口、软件管理与 Agent 注入。
+- [utils-support-affinity-starter](utils-support-runtime-parent/utils-support-affinity-starter/README.md)：CPU 亲和绑定（三方 OpenHFT/JNA 跨平台，`ThreadAffinityProvider` 实现）。
 - [utils-support-hprof-starter](utils-support-runtime-parent/utils-support-hprof-starter/README.md)：HPROF 分析、JSON/Markdown 导出与 MCP 工具。
+- [utils-support-metrics-starter](utils-support-runtime-parent/utils-support-metrics-starter/README.md)：Rust 原生系统指标采集与 `MetricsDataSyncAgent`。
+- [utils-support-oshi-starter](utils-support-runtime-parent/utils-support-oshi-starter/README.md)：OSHI 硬件与系统指标采集模型。
 
 ### 支付渠道（8）
 

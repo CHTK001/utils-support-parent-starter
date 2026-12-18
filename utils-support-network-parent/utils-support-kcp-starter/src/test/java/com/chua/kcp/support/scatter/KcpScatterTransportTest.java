@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * KCP scatter 传输门户测试：只经公共入口（{@link KcpScatterNodeServer} +
@@ -62,6 +63,56 @@ class KcpScatterTransportTest {
                 .port(0)
                 .buildNodeServer(frame -> new byte[0]);
         assertNotNull(server, "protocol=kcp 应命中 KcpNodeServerProvider");
+    }
+
+    @Test
+    void twoNodesConvergeOverKcp() throws Exception {
+        int portA = freeUdpPort();
+        int portB = freeUdpPort();
+        com.chua.common.support.scatter.Scatter a = node(portA, null);
+        com.chua.common.support.scatter.Scatter b = node(portB, "127.0.0.1:" + portA);
+        try {
+            a.start();
+            b.start();
+            boolean converged = await(() -> members(a) >= 2 && members(b) >= 2, 25_000L);
+            assertTrue(converged, "KCP seed 组网应双向收敛；A=" + members(a) + " B=" + members(b));
+        } finally {
+            a.stop();
+            b.stop();
+        }
+    }
+
+    private static com.chua.common.support.scatter.Scatter node(int port, String seed) {
+        KcpScatterBuilder builder = KcpScatterBuilder.kcp()
+                .nodeId("kcp-node@" + port)
+                .groupId("kcp-group")
+                .host("127.0.0.1")
+                .port(port)
+                .servicePath("/kcp-svc")
+                .autoDiscovery(false)
+                .persistenceEnabled(false)
+                .timeoutMillis(3000L);
+        if (seed != null) {
+            builder.seeds(seed);
+        }
+        return builder.build();
+    }
+
+    private static int members(com.chua.common.support.scatter.Scatter scatter) {
+        var all = scatter.discovery().getServiceAll("/kcp-svc");
+        return all == null ? 0 : all.size();
+    }
+
+    private static boolean await(java.util.function.BooleanSupplier condition, long timeoutMillis)
+            throws InterruptedException {
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+        while (System.currentTimeMillis() < deadline) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            Thread.sleep(200L);
+        }
+        return condition.getAsBoolean();
     }
 
     private static int freeUdpPort() throws Exception {

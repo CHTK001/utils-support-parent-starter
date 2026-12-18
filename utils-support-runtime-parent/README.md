@@ -6,6 +6,9 @@ JVM 运行时工具、插桩 Agent、APM 与交互命令的 Maven 聚合模块�
 
 | 模块 README | 职责 |
 |---|---|
+| [affinity](utils-support-affinity-starter/README.md) | CPU 亲和绑定（三方 OpenHFT/JNA 跨平台，`ThreadAffinityProvider` 实现） |
+| [metrics](utils-support-metrics-starter/README.md) | Rust native 系统指标采集与 `MetricsDataSyncAgent` |
+| [oshi](utils-support-oshi-starter/README.md) | CPU/内存/磁盘/网络及进程信息模型 |
 | [runtime-core](utils-support-runtime-core/README.md) | 运行时接口、管理器、软件/服务模型 |
 | [runtime-plugin](utils-support-runtime-plugin/README.md) | 插件 SPI、扫描/加载及插桩点 |
 | [runtime-spy](utils-support-runtime-spy/README.md) | ASM 插桩与 Instrumentation 引擎 |

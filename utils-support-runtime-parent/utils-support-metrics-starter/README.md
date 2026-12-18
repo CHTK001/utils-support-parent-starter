@@ -281,7 +281,7 @@ native 采样能力由 common-starter 的契约接口 `com.chua.common.support.n
 ## 8. 构建与依赖
 
 ```bash
-mvn -pl utils-support-extra-parent/utils-support-metrics-starter -am clean package
+mvn -pl utils-support-runtime-parent/utils-support-metrics-starter -am clean package
 ```
 
 编译要求与全仓一致：JDK 25（`<release>25</release>`，`--enable-preview`）、源码 UTF-8 无 BOM、Lombok 注解处理。

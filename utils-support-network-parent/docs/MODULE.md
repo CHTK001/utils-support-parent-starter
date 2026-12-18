@@ -13,6 +13,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
+| 聚合子模块 utils-support-multipart-starter | 支持 | 构建清单 modules/workspaces：utils-support-multipart-starter |
 | 聚合子模块 utils-support-ip2region-starter | 支持 | 构建清单 modules/workspaces：utils-support-ip2region-starter（2026-12-17 由 filesystem 迁入） |
 | 聚合子模块 utils-support-geoip2-starter | 支持 | 构建清单 modules/workspaces：utils-support-geoip2-starter（2026-12-17 由 filesystem 迁入） |
 | 聚合子模块 utils-support-ssh-starter | 支持 | 构建清单 modules/workspaces：utils-support-ssh-starter |

@@ -45,24 +45,6 @@
     "allPublicFields": true
   },
   {
-    "name": "com.chua.flow.support.config.FlowAutoConfiguration",
-    "allDeclaredConstructors": true,
-    "allPublicConstructors": true,
-    "allDeclaredMethods": true,
-    "allPublicMethods": true,
-    "allDeclaredFields": true,
-    "allPublicFields": true
-  },
-  {
-    "name": "com.chua.flow.support.config.FlowController",
-    "allDeclaredConstructors": true,
-    "allPublicConstructors": true,
-    "allDeclaredMethods": true,
-    "allPublicMethods": true,
-    "allDeclaredFields": true,
-    "allPublicFields": true
-  },
-  {
     "name": "com.chua.flow.support.node.ConditionFlowNode",
     "allDeclaredConstructors": true,
     "allPublicConstructors": true,

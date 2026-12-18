@@ -128,7 +128,7 @@ utils-support-extra-parent\utils-support-oshi-starter\oshc.bat net --up
 utils-support-extra-parent\utils-support-oshi-starter\oshc.bat sys --services
 
 # 任意平台的等价 Maven 方式（单行）
-mvn -q exec:java -f pom.xml -pl utils-support-extra-parent/utils-support-oshi-starter -Dexec.mainClass=com.chua.oshi.support.cli.OshiCli -Dexec.args=status
+mvn -q exec:java -f pom.xml -pl utils-support-runtime-parent/utils-support-oshi-starter -Dexec.mainClass=com.chua.oshi.support.cli.OshiCli -Dexec.args=status
 ```
 
 `oshc.bat` 内部即上面的 `mvn exec:java`（`-f` 指向仓库根 pom，`-pl` 指向本模块）；`OshiCli.main` 无参时也默认执行 `status`。
@@ -228,8 +228,8 @@ mvn -q exec:java -f pom.xml -pl utils-support-extra-parent/utils-support-oshi-st
 mvn -o -q compile -DskipTests
 
 # 运行 oshc（exec-maven-plugin 3.6.4，mainClass 已固定为 com.chua.oshi.support.cli.OshiCli）
-mvn exec:java -pl utils-support-extra-parent/utils-support-oshi-starter                 # 默认 status
-mvn exec:java -pl utils-support-extra-parent/utils-support-oshi-starter -Dexec.args=cpu # 指定命令
+mvn exec:java -pl utils-support-runtime-parent/utils-support-oshi-starter                 # 默认 status
+mvn exec:java -pl utils-support-runtime-parent/utils-support-oshi-starter -Dexec.args=cpu # 指定命令
 ```
 
 JDK：`25`（根 pom `maven.compiler.release=25`，编译参数含 `--enable-preview`）。

@@ -45,7 +45,7 @@
 
 ## 5. 任务：进行中
 
-- 数据源中心浏览器验收（2026-12-17 起）：monitor 前端 `#/datasource` 新建 JDBC 数据源 → 上传 TDengine REST 合并驱动 jar → 保存 → 测试连接 → 删除还原。**当前硬阻塞（非本模块）**：194 自 2026-12-17 21:30 起 `POST /v2/user/login` 统一回 `S0503C0000 请先完成人机验证`（`ThirdPartyCaptchaGate`，登录页不渲染任何验证控件），人工与自动化都登不进去；另叠加 monitor 内存重启循环（启动需 ~1.6GB）与 8848 属主轮换。探针 `temp/tdengine-accept/probe/ui-datasource-accept.cjs`（已把登录失败的响应抓出来记账）与合并 jar `temp/tdengine-accept/taos-jdbcdriver-3.3.0-all.jar` 就绪，闸门放开后即可执行。
+- 数据源中心浏览器验收（2026-12-17 起）：monitor 前端 `#/datasource` 新建 JDBC 数据源 → 上传 TDengine REST 合并驱动 jar → 保存 → 测试连接 → 删除还原。**登录闸门已于 2026-12-18 08:07 解除**（部署最新 `spring-support-common-starter` + 重启，`POST /v2/user/login` 恢复 `00000`），登录与页面挂载均已实测通过；**当前仅剩 monitor 稳定性**（194 启动需 ~1.6GB，free 不足时反复重启，登录随后 502）。探针 `temp/tdengine-accept/probe/ui-datasource-accept.cjs` 与合并 jar `temp/tdengine-accept/taos-jdbcdriver-3.3.0-all.jar` 就绪，窗口内即可跑完。
 
 ## 6. 任务：未完成
 

@@ -1127,10 +1127,9 @@ public class NioHttpServer extends AbstractServer {
                 response.setConnectionClose(!keepAlive);
                 // 流式请求体：handler 可能只读一部分就返回，写出时要按「体是否读完」复判
                 // Connection 头（此处只绑定请求，真正判定发生在头序列化时）。
-                // 非流式请求不绑定：让关闭判定保持「只看 connectionClose」，热路径零额外开销。
-                if (st.request.isBodyStreamed()) {
-                    response.setBodyOwner(st.request);
-                }
+                // 非流式请求显式解绑：连接上的响应对象跨请求复用，不能让上一条流式请求
+                // 的绑定残留到下一条（那是靠「请求被 reset」维持的隐式不变量，不可依赖）。
+                response.setBodyOwner(st.request.isBodyStreamed() ? st.request : null);
                 try {
                     handleRequest(st.request, response);
                 } catch (Exception e) {
@@ -1411,10 +1410,9 @@ public class NioHttpServer extends AbstractServer {
                 response.setConnectionClose(!keepAlive);
                 // 流式请求体：handler 可能只读一部分就返回，写出时要按「体是否读完」复判
                 // Connection 头（此处只绑定请求，真正判定发生在头序列化时）。
-                // 非流式请求不绑定：让关闭判定保持「只看 connectionClose」，热路径零额外开销。
-                if (st.request.isBodyStreamed()) {
-                    response.setBodyOwner(st.request);
-                }
+                // 非流式请求显式解绑：连接上的响应对象跨请求复用，不能让上一条流式请求
+                // 的绑定残留到下一条（那是靠「请求被 reset」维持的隐式不变量，不可依赖）。
+                response.setBodyOwner(st.request.isBodyStreamed() ? st.request : null);
                 try {
                     handleRequest(st.request, response);
                 } catch (Exception e) {
