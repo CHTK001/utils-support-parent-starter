@@ -15,7 +15,5 @@
     <description>时间回溯父模块：原始行记录存储（TimeRawEngine）、变更捕获（ChangeCapture）与通用清理提供方</description>
     <modules>
         <module>utils-support-travel-starter</module>
-        <module>utils-support-travel-cdc-starter</module>
-        <module>utils-support-travel-redis-starter</module>
     </modules>
 </project>

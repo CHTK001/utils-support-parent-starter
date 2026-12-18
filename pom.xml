@@ -423,22 +423,10 @@
                 <artifactId>utils-support-datalake-subscribe-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- 时间回溯：原始行记录存储门户与内存/JDBC 实现 -->
+            <!-- 时间回溯：原始行记录存储门户与内存/JDBC/File 实现，及 CDC/轮询捕获 -->
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-travel-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- 时间回溯：CdcEngine 变更捕获实现（ChangeCapture 的 cdc 别名） -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-travel-cdc-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- 时间回溯：Redis 存储实现（自建分片 + 行级过期） -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-travel-redis-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- 数据同步核心 -->

@@ -421,6 +421,8 @@
 
 ## 引擎 SQL 能力矩阵与两处环境坑（2026-12-12）
 
+- **`ADD COLUMN IF NOT EXISTS` 的方言口径（2026-12-18 定版）**：MariaDB / H2 / PostgreSQL 原生支持，**MySQL 8 不接受（1064）**。`DefaultScriptConverter#convert` 的 MySQL 早退分支现先调 `stripAddColumnIfNotExists` 剥掉该子句（重复执行报 1060「Duplicate column」，由 `DataSourceFlyway` 的语句级 `continueOnError` 吞掉，与仓库既有补列口径一致）；H2/PG 走原逻辑保留/丢弃。**手写 `SET @x := (SELECT ... information_schema ...) + PREPARE` 守卫块不要再新增**（MySQL 专属，H2/PG 逐语句被丢弃），存量块保留即可，不必批量改写。校验：`ScriptConverterTest#addColumnIfNotExistsIsStrippedForMysqlOnly`（含「列 COMMENT 里出现同样文字不能误剥」与多列一次补列）。
+
 - **真正跑得通 SQL 的只有 5 个**：`file`、`memory`、`duckdb`、`h2`、`sqlite`（同一套 12 项电池全过）。`Engine.supportsSql()` 的默认实现是 `getExecutor() != null`，所以数据库类引擎（mysql / oracle / pg / sqlserver / clickhouse / questdb / greptimedb / tdengine / influxdb / hbase / neo4j）**没装数据源时返回 false 是语义正确**，不是缺陷；`lucene` / `nitrite` / `rocksdb` / `tablesaw` 本来就没有 SQL 通道（走 `query(Class)` 与各自检索 API）。矩阵与复跑方式见 `D:\ch\验收报告\引擎SQL能力矩阵.md`，探针 `temp/sql-env-probe/SqlEnvProbe.java`。
 - **JDBC 引擎的列标签大小写随数据库**：H2 默认返回大写，`select count(*) as c` 的返回键是 `C`、`select id` 是 `ID`；而 `file`/`memory`/`duckdb`/`sqlite` 返回小写。跨引擎按键名取值会拿到 null——探针已按「原样 → 大写 → 小写」重试区分「标签大小写」与「真没数据」；若要统一成小写需改 JDBC 侧口径，未做。
 - **`target/classes` 里出现 `Unresolved compilation problems` 是 IDE（ecj）残骸，不是代码问题**：`sqlite-starter` 首次检测时反射实例化抛 `java.lang.Error: Unresolved compilation problems: The import com.chua.common cannot be resolved`，`mvn -o -q -pl <module> clean compile` 后立刻通过。遇到同类报错先重编译，别去翻源码。

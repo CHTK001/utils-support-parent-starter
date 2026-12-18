@@ -1,4 +1,4 @@
-package com.chua.travel.engine.redis;
+package com.chua.redis.support.engine;
 
 import com.chua.common.support.lang.datasource.engine.ShardKey;
 import com.chua.common.support.lang.datasource.engine.ShardRule;

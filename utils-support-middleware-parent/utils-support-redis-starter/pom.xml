@@ -20,6 +20,11 @@
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
+        <!-- 时间回溯存储门户与记录模型（RedisTimeRawEngine 实现同一门户） -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-travel-starter</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-datalake-sink-starter</artifactId>

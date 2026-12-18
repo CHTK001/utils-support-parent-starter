@@ -395,6 +395,14 @@ public class DefaultScriptConverter implements ScriptConverter {
     private static final Pattern ADD_COLUMN_IF_NOT_EXISTS_PATTERN = Pattern.compile(
             "(?i)(ADD\\s+COLUMN\\s+)IF\\s+NOT\\s+EXISTS\\s+");
 
+    /** {@code CREATE [UNIQUE] INDEX IF NOT EXISTS}（MySQL 8 不收该子句） */
+    private static final Pattern CREATE_INDEX_IF_NOT_EXISTS_PATTERN = Pattern.compile(
+            "(?i)(CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+)IF\\s+NOT\\s+EXISTS\\s+");
+
+    /** {@code DROP INDEX IF EXISTS}（MySQL 8 不收该子句） */
+    private static final Pattern DROP_INDEX_IF_EXISTS_PATTERN = Pattern.compile(
+            "(?i)(DROP\\s+INDEX\\s+)IF\\s+EXISTS\\s+");
+
     /** CREATE TABLE 语句的表名（捕获组 1=含定界符的表名） */
     private static final Pattern CREATE_TABLE_NAME_PATTERN = Pattern.compile(
             "(?i)^\\s*CREATE\\s+(?:UNIQUE\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?"
@@ -621,6 +629,32 @@ public class DefaultScriptConverter implements ScriptConverter {
             return statement;
         }
         return ADD_COLUMN_IF_NOT_EXISTS_PATTERN.matcher(statement).replaceAll("$1");
+    }
+
+    /**
+     * 剥掉 MySQL 8 不支持的索引幂等子句：{@code CREATE [UNIQUE] INDEX IF NOT EXISTS}
+     * 与 {@code DROP INDEX IF EXISTS}（MariaDB / H2 / PostgreSQL 都支持）。
+     *
+     * <p>与 {@link #stripAddColumnIfNotExists(String)} 同口径：MySQL 侧去掉幂等子句后执行，
+     * 重复建索引报 1061「Duplicate key name」、删不存在索引报 1091，均由语句级
+     * {@code continueOnError} 吞掉。</p>
+     *
+     * @param statement 单条语句
+     * @return 剥离后的语句；不是 CREATE/DROP INDEX 时原样返回
+     */
+    private String stripIndexIfNotExists(String statement) {
+        if (statement == null || statement.isBlank()) {
+            return statement;
+        }
+        String trimmed = statement.trim();
+        String upper = trimmed.toUpperCase(Locale.ROOT);
+        if (upper.startsWith("CREATE INDEX") || upper.startsWith("CREATE UNIQUE INDEX")) {
+            return CREATE_INDEX_IF_NOT_EXISTS_PATTERN.matcher(statement).replaceAll("$1");
+        }
+        if (upper.startsWith("DROP INDEX")) {
+            return DROP_INDEX_IF_EXISTS_PATTERN.matcher(statement).replaceAll("$1");
+        }
+        return statement;
     }
 
     /**
@@ -1125,7 +1159,7 @@ public class DefaultScriptConverter implements ScriptConverter {
         // 重复执行报 1060 由语句级 continueOnError 吞掉 —— 与仓库里既有的
         // 「建表已含该列 + 末尾补一条 ADD COLUMN」口径完全一致。
         if (MYSQL_PROTOCOLS.contains(p)) {
-            return stripAddColumnIfNotExists(statement);
+            return stripIndexIfNotExists(stripAddColumnIfNotExists(statement));
         }
 
         String trimmed = statement.trim();

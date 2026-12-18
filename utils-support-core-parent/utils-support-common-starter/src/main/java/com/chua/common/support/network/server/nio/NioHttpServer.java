@@ -815,19 +815,31 @@ public class NioHttpServer extends AbstractServer {
             st.readCleared = true;
             key.interestOps(key.interestOps() & ~SelectionKey.OP_READ);
         }
+        attachBodyPump(key, st);
+    }
+
+    /**
+     * 给当前请求的体通道挂「消费出空位 → 事件循环补喂」回调（每请求一次，幂等）。
+     *
+     * <p>只能在事件循环线程调用（要往本分片的 {@code rearmReadQueues} 投递）。</p>
+     *
+     * @param key 选择键
+     * @param st  连接状态
+     */
+    private void attachBodyPump(SelectionKey key, ConnectionState st) {
         BodyChannel channel = st.request.getBodyChannel();
-        if (channel != null) {
-            // 消费端（worker）不能直接操作解析器：只把「该重喂残留」这件事投递给本分片
-            // 事件循环，由它调用 pumpStreamBody()。
-            channel.setOnSpaceAvailable(() -> {
-                if (st.bodyPumpQueued) {
-                    return;
-                }
-                st.bodyPumpQueued = true;
-                rearmReadQueues[st.shard].add(key);
-                selectors[st.shard].wakeup();
-            });
+        if (channel == null || st.bodyPumpAttached) {
+            return;
         }
+        st.bodyPumpAttached = true;
+        channel.setOnSpaceAvailable(() -> {
+            if (st.bodyPumpQueued) {
+                return;
+            }
+            st.bodyPumpQueued = true;
+            rearmReadQueues[st.shard].add(key);
+            selectors[st.shard].wakeup();
+        });
     }
 
     /**
@@ -888,6 +900,14 @@ public class NioHttpServer extends AbstractServer {
     }
 
     private void handleRead(SelectionKey key) throws IOException {
+        if (DEBUG_STREAM) {
+            ConnectionState dst = (ConnectionState) key.attachment();
+            if (dst != null && dst.request.isBodyStreamed()) {
+                System.err.println("[nio] handleRead streamed consumed=" + dst.request.isBodyConsumed()
+                        + " remain=" + dst.request.remainingFixedBody() + " inWorker=" + dst.inWorker
+                        + " paused=" + dst.readCleared + " ops=" + key.interestOps());
+            }
+        }
         ConnectionState st = (ConnectionState) key.attachment();
         // 每个请求开始前把流式能力下发到请求对象（幂等赋值；AIO 不调用本方法）
         st.request.enableBodyStream(setting.isStreamBody(), setting.getStreamBodyThreshold());
@@ -1006,7 +1026,15 @@ public class NioHttpServer extends AbstractServer {
             // 体由后续读事件继续喂进 BodyChannel；队列满则暂停读（背压）。
             st.inWorker = true;
             st.readCleared = false;
+            // 本请求后续每一轮补喂都要靠这个回调：若只在「暂停时」才注册，
+            // r==2 之后一次 read 可能已把大部分体读进缓冲但没人喂（实测 128 KiB 全落在缓冲里，
+            // handler 饿死、连通对端 RST 都收不到）。
+            attachBodyPump(key, st);
             executor.submit(() -> processRequestDirectWrite(st, key));
+            // 先把本次 read 已落进缓冲的体就地喂进通道，避免残留搁浅
+            if (st.readBuf != null && st.readBuf.position() > 0) {
+                pumpBodyOnLoop(key, st);
+            }
             if (st.request.isBodyBackpressured()) {
                 pauseReadForBody(key, st);
             }
@@ -1585,6 +1613,10 @@ public class NioHttpServer extends AbstractServer {
      * @param st 方法入参 st
      */
     private void closeConn(SelectionKey key, ConnectionState st) {
+        if (DEBUG_STREAM) {
+            System.err.println("[nio] closeConn streamed=" + st.request.isBodyStreamed()
+                    + " consumed=" + st.request.isBodyConsumed() + " closed=" + st.closed.get());
+        }
         // 流式请求体：唤醒可能阻塞在 read() 上的 worker，避免连接关闭后 worker 永久 park
         st.request.failBodyStream(new java.io.IOException("连接已关闭"));
         if (!st.closed.compareAndSet(false, true)) {
@@ -1653,6 +1685,10 @@ public class NioHttpServer extends AbstractServer {
          * 是否已把「重喂请求体残留」的任务投递给事件循环（避免重复入队）。
          */
         volatile boolean bodyPumpQueued = false;
+        /**
+         * 是否已给本请求的体通道挂过补喂回调（每请求一次）。
+         */
+        boolean bodyPumpAttached = false;
         /**
          * 连接关闭标志(幂等关闭):closeConn 可能被事件循环、worker 与背压路径并发调用,
          * 若不判重会重复递减 activeConnections,导致连接数上限被提前耗尽。
