@@ -1,8 +1,18 @@
-# 自定义注解说明
+# utils-support-ssh-starter · 注解说明与使用流程
 
-> 本文件由 `ops/gen-annotation-docs.ps1` 生成，列出本模块 `src/main/java` 下声明的自定义注解。
-> 语义、默认值与约束以源码 javadoc 为准；修改注解后请重新生成。
+> 从源码自动统计（2026-12-18）：只列本模块实际出现的注解。
 
-| 注解 | 包 | Target | Retention | 说明 | 源码 |
-| --- | --- | --- | --- | --- | --- |
-| @ShellMethod | com.chua.ssh.support.annotations | @Target({ElementType.METHOD, ElementType.TYPE}) | @Retention(RetentionPolicy.RUNTIME) | Shell 方法注解，用于声明式 SSH Shell 命令。 | src/main/java/com/chua/ssh/support/annotations/ShellMethod.java |
+| 注解 | 次数 | 示例位置 |
+| --- | --- | --- |
+| `@Spi` | 9 | `utils-support-network-parent/utils-support-ssh-starter/src/main/java/com/chua/ssh/support/backup/SftpBackupUploader.java:24`<br>`utils-support-network-parent/utils-support-ssh-starter/src/main/java/com/chua/ssh/support/client/NoneAuthProvider.java:19`<br>`utils-support-network-parent/utils-support-ssh-starter/src/main/java/com/chua/ssh/support/client/PasswordAuthProvider.java:12` |
+
+## 使用流程（按注解）
+
+### `@Spi` 扩展点
+
+1. 实现接口并在类上加 `@Spi("别名")`。
+2. 在 `src/main/resources/META-INF/extensions/<接口全限定名>` 登记：`别名=实现类FQN`（或裸 FQN）。
+3. 消费方用 `ServiceProvider.of(接口).getExtension("别名")` 取用；有构造参数时用 `getNewExtension("别名", args...)`。
+4. 未登记索引的实现不会被发现（同包实现可被同包扫描发现）。
+
+> 若本模块使用 `@AutoConfiguration`，其类必须同时登记在 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（文件名本身就是契约，写错整份文件不被读取）。

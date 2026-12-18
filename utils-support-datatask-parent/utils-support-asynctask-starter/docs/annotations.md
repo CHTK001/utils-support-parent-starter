@@ -1,8 +1,11 @@
-# 自定义注解说明
+# utils-support-asynctask-starter · 注解说明与使用流程
 
-> 本文件由 `ops/gen-annotation-docs.ps1` 生成，列出本模块 `src/main/java` 下声明的自定义注解。
-> 语义、默认值与约束以源码 javadoc 为准；修改注解后请重新生成。
+> 从源码自动统计（2026-12-18）：只列本模块实际出现的注解。
 
-| 注解 | 包 | Target | Retention | 说明 | 源码 |
-| --- | --- | --- | --- | --- | --- |
-| @AsyncTaskHandler | com.chua.asynctask.annotation | @Target(ElementType.TYPE) | @Retention(RetentionPolicy.RUNTIME) | 声明一个 Spring Bean 是任务处理器。 | src/main/java/com/chua/asynctask/annotation/AsyncTaskHandler.java |
+| 注解 | 次数 | 示例位置 |
+| --- | --- | --- |
+| （本模块未使用注解） | 0 | - |
+
+## 使用流程（按注解）
+
+> 若本模块使用 `@AutoConfiguration`，其类必须同时登记在 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（文件名本身就是契约，写错整份文件不被读取）。

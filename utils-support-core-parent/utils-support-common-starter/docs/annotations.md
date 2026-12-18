@@ -1,71 +1,40 @@
-# 自定义注解说明
+# utils-support-common-starter · 注解说明与使用流程
 
-> 本文件由 `ops/gen-annotation-docs.ps1` 生成，列出本模块 `src/main/java` 下声明的自定义注解。
-> 语义、默认值与约束以源码 javadoc 为准；修改注解后请重新生成。
+> 从源码自动统计（2026-12-18）：只列本模块实际出现的注解。
 
-| 注解 | 包 | Target | Retention | 说明 | 源码 |
-| --- | --- | --- | --- | --- | --- |
-| @Around | com.chua.common.support.proxy.annotation | @Target(ElementType.TYPE) | @Retention(RetentionPolicy.RUNTIME) | - | src/main/java/com/chua/common/support/proxy/annotation/Around.java |
-| @Attribute | com.chua.common.support.objects.annotation | @Target(ElementType.FIELD) | @Retention(RetentionPolicy.RUNTIME) | 属性注解。 | src/main/java/com/chua/common/support/objects/annotation/Attribute.java |
-| @AutoInject | com.chua.common.support.objects.annotation | @Target(ElementType.FIELD) | @Retention(RetentionPolicy.RUNTIME) | 自动注入注解。 | src/main/java/com/chua/common/support/objects/annotation/AutoInject.java |
-| @AutoPostConstruct | com.chua.common.support.objects.lifecycle | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | postconstruct 注解，标记初始化方法。 | src/main/java/com/chua/common/support/objects/lifecycle/AutoPostConstruct.java |
-| @AutoPreDestroy | com.chua.common.support.objects.lifecycle | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | pre销毁 注解，标记销毁方法。 | src/main/java/com/chua/common/support/objects/lifecycle/AutoPreDestroy.java |
-| @AutoService | com.chua.common.support.objects.annotation | @Target(ElementType.TYPE) | @Retention(RetentionPolicy.RUNTIME) | 自动服务注解。 | src/main/java/com/chua/common/support/objects/annotation/AutoService.java |
-| @Bulkhead | com.chua.common.support.concurrent.bulkhead.annotation | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 并发隔离注解，用于方法级并发数控制。 | src/main/java/com/chua/common/support/concurrent/bulkhead/annotation/Bulkhead.java |
-| @Cacheable | com.chua.common.support.proxy.annotation | - | - | - | src/main/java/com/chua/common/support/proxy/annotation/MethodAnnotationIntercept.java |
-| @CircuitBreaker | com.chua.common.support.concurrent.circuitbreaker.annotation | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 熔断降级注解，用于方法级熔断控制。 | src/main/java/com/chua/common/support/concurrent/circuitbreaker/annotation/CircuitBreaker.java |
-| @ColumnDefinition | com.chua.common.support.annotation | @Target({ElementType.FIELD}) | @Retention(RetentionPolicy.RUNTIME) | 数据库列元数据定义注解，用于在自动建表/同步时为字段补充列级元信息。 | src/main/java/com/chua/common/support/annotation/ColumnDefinition.java |
-| @ColumnIgnore | com.chua.common.support.annotation | @Target({ElementType.FIELD}) | @Retention(RetentionPolicy.RUNTIME) | 标记注解，用于指示数据库列在自动建表/同步时被忽略。 | src/main/java/com/chua/common/support/annotation/ColumnIgnore.java |
-| @ConditionalOnClass | com.chua.common.support.spi.annotations | @Target({ElementType.TYPE}) | @Retention(RetentionPolicy.RUNTIME) | 条件注解：当类路径下存在指定的类时，相关的SPI配置或组件才会生效。 | src/main/java/com/chua/common/support/spi/annotations/ConditionalOnClass.java |
-| @ConditionalOnMissingClass | com.chua.common.support.spi.annotations | @Target({ElementType.TYPE}) | @Retention(RetentionPolicy.RUNTIME) | 条件注解：当指定的类在类路径中缺失时条件成立 | src/main/java/com/chua/common/support/spi/annotations/ConditionalOnMissingClass.java |
-| @ConditionalOnProperty | com.chua.common.support.spi.annotations | @Target({ElementType.TYPE}) | @Retention(RetentionPolicy.RUNTIME) | 条件注解：基于配置属性决定是否加载当前类 | src/main/java/com/chua/common/support/spi/annotations/ConditionalOnProperty.java |
-| @ConfigValue | com.chua.common.support.objects.annotation | @Target({ElementType.FIELD, ElementType.METHOD}) | @Retention(RetentionPolicy.RUNTIME) | 配置值注入注解。 | src/main/java/com/chua/common/support/objects/annotation/ConfigValue.java |
-| @DistributedLock | com.chua.common.support.concurrent.lock.annotation | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 分布式锁注解。 | src/main/java/com/chua/common/support/concurrent/lock/annotation/DistributedLock.java |
-| @EnableConfigurable | com.chua.common.support.objects.annotation | @Target(ElementType.TYPE) | @Retention(RetentionPolicy.RUNTIME) | 启用可配置注解。 | src/main/java/com/chua/common/support/objects/annotation/EnableConfigurable.java |
-| @ExportColumn | com.chua.common.support.export.annotation | @Target({ElementType.FIELD, ElementType.METHOD}) | @Retention(RetentionPolicy.RUNTIME) | 列注解 —— 通用文档导出的列定义。 | src/main/java/com/chua/common/support/export/annotation/ExportColumn.java |
-| @ExportSheet | com.chua.common.support.export.annotation | @Target(ElementType.TYPE) | @Retention(RetentionPolicy.RUNTIME) | 文档/工作表注解 —— 描述整体结构。 | src/main/java/com/chua/common/support/export/annotation/ExportSheet.java |
-| @Extension | com.chua.common.support.spi.annotations | @Target({ElementType.TYPE}) | @Retention(RetentionPolicy.RUNTIME) | 扩展点注解，用于为 SPI 实现指定扩展名。 | src/main/java/com/chua/common/support/spi/annotations/Extension.java |
-| @FieldProperty | com.chua.common.support.annotation | @Target({ElementType.FIELD}) | @Retention(RetentionPolicy.RUNTIME) | 字段属性映射注解 — 定义 POJO 字段到数据列的映射规则。 | src/main/java/com/chua/common/support/annotation/FieldProperty.java |
-| @GlobalSettingGroup | com.chua.common.support.setting | @Target(ElementType.TYPE) | @Retention(RetentionPolicy.RUNTIME) | 全局配置分组注解。 | src/main/java/com/chua/common/support/setting/GlobalSettingGroup.java |
-| @Ignore | com.chua.common.support.annotation | @Target({ElementType.TYPE, ElementType.METHOD}) | @Retention(RetentionPolicy.RUNTIME) | 标记注解，用于指示被标注的类型或方法在统一返回体处理中被忽略。 | src/main/java/com/chua/common/support/annotation/Ignore.java |
-| @IgnoreReturnType | com.chua.common.support.annotation | @Target({ElementType.TYPE, ElementType.METHOD}) | @Retention(RetentionPolicy.RUNTIME) | 标记注解，用于指示被标注的类型或方法的返回值类型在统一返回体处理中保持原样。 | src/main/java/com/chua/common/support/annotation/IgnoreReturnType.java |
-| @InvokerService | com.chua.common.support.network.invoker.annotations | @Target(ElementType.TYPE) | @Retention(RetentionPolicy.RUNTIME) | 服务调用标记注解，标注在接口上表示该接口可通过 {@code Invoker} 创建代理。 | src/main/java/com/chua/common/support/network/invoker/annotations/InvokerService.java |
-| @IpcMethod | com.chua.common.support.network.ipc.annotations | @Target({ElementType.TYPE, ElementType.METHOD}) | @Retention(RetentionPolicy.RUNTIME) | IPC 方法注解，用于标记可被浏览器端调用的 Java 方法。 | src/main/java/com/chua/common/support/network/ipc/annotations/IpcMethod.java |
-| @IpcMethod | com.chua.common.support.network.annotations | @Target({ElementType.METHOD, ElementType.TYPE}) | @Retention(RetentionPolicy.RUNTIME) | IPC 方法注解，用于声明式 IPC 服务接口方法。 | src/main/java/com/chua/common/support/network/annotations/IpcMethod.java |
-| @JsonFormat | com.chua.common.support.lang.json.annotation | @Target({ElementType.FIELD, ElementType.METHOD}) | @Retention(RetentionPolicy.RUNTIME) | 统一 JSON 日期格式注解（门户注解）。 | src/main/java/com/chua/common/support/lang/json/annotation/JsonFormat.java |
-| @JsonIgnore | com.chua.common.support.lang.json.annotation | @Target({ElementType.FIELD, ElementType.METHOD}) | @Retention(RetentionPolicy.RUNTIME) | 统一 JSON 忽略字段注解（门户注解）。 | src/main/java/com/chua/common/support/lang/json/annotation/JsonIgnore.java |
-| @JsonName | com.chua.common.support.lang.json.annotation | @Target({ElementType.FIELD, ElementType.METHOD, ElementType.PARAMETER}) | @Retention(RetentionPolicy.RUNTIME) | 统一 JSON 字段名注解（门户注解）。 | src/main/java/com/chua/common/support/lang/json/annotation/JsonName.java |
-| @OnClose | com.chua.common.support.objects.annotation | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 关闭回调注解。 | src/main/java/com/chua/common/support/objects/annotation/OnClose.java |
-| @OnError | com.chua.common.support.objects.annotation | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 错误回调注解。 | src/main/java/com/chua/common/support/objects/annotation/OnError.java |
-| @OnEvent | com.chua.common.support.objects.annotation | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 事件监听注解。 | src/main/java/com/chua/common/support/objects/annotation/OnEvent.java |
-| @OnEventClose | com.chua.common.support.network.annotations | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 网络连接关闭事件注解。 | src/main/java/com/chua/common/support/network/annotations/OnEventClose.java |
-| @OnEventError | com.chua.common.support.network.annotations | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 网络错误事件注解。 | src/main/java/com/chua/common/support/network/annotations/OnEventError.java |
-| @OnEventMessage | com.chua.common.support.network.annotations | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 网络消息事件注解。 | src/main/java/com/chua/common/support/network/annotations/OnEventMessage.java |
-| @OnEventOpen | com.chua.common.support.network.annotations | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 网络连接打开事件注解。 | src/main/java/com/chua/common/support/network/annotations/OnEventOpen.java |
-| @OnMessage | com.chua.common.support.objects.annotation | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 消息监听注解。 | src/main/java/com/chua/common/support/objects/annotation/OnMessage.java |
-| @OnOpen | com.chua.common.support.objects.annotation | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 打开回调注解。 | src/main/java/com/chua/common/support/objects/annotation/OnOpen.java |
-| @OnRpcEvent | com.chua.common.support.network.rpc | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | RPC 事件注解，标记 RPC 服务端中可响应的事件处理方法。 | src/main/java/com/chua/common/support/network/rpc/OnRpcEvent.java |
-| @RateLimiter | com.chua.common.support.concurrent.rate.annotation | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 限流注解，用于方法级限流控制。 | src/main/java/com/chua/common/support/concurrent/rate/annotation/RateLimiter.java |
-| @RateLimiter | com.chua.common.support.concurrent.lock.annotation | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 限流注解。 | src/main/java/com/chua/common/support/concurrent/lock/annotation/RateLimiter.java |
-| @RemoteHeader | com.chua.common.support.network.invoker.annotations | @Target({ElementType.METHOD, ElementType.PARAMETER}) | @Retention(RetentionPolicy.RUNTIME) | 远程调用请求头注解，指定方法或参数级别的 HTTP 请求头。 | src/main/java/com/chua/common/support/network/invoker/annotations/RemoteHeader.java |
-| @RemoteHeaders | com.chua.common.support.network.invoker.annotations | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | {@link RemoteHeader} 的容器注解，支持在单个方法上重复使用 {@code @RemoteHeader}。 | src/main/java/com/chua/common/support/network/invoker/annotations/RemoteHeaders.java |
-| @RemoteInject | com.chua.common.support.network.invoker.annotations | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 远程调用结果注入注解，将方法返回值或上下文中的数据按 BeanPath 格式注入到共享上下文中。 | src/main/java/com/chua/common/support/network/invoker/annotations/RemoteInject.java |
-| @RemoteInjects | com.chua.common.support.network.invoker.annotations | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | {@link RemoteInject} 的容器注解，支持在单个方法上重复使用 {@code @RemoteInject}。 | src/main/java/com/chua/common/support/network/invoker/annotations/RemoteInjects.java |
-| @RemoteMethod | com.chua.common.support.network.invoker.annotations | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 远程调用方法注解，标注在方法上指定远程路径和 HTTP 方法。 | src/main/java/com/chua/common/support/network/invoker/annotations/RemoteMethod.java |
-| @RemoteParameter | com.chua.common.support.network.invoker.annotations | @Target(ElementType.PARAMETER) | @Retention(RetentionPolicy.RUNTIME) | 远程调用参数注解，标注在方法参数上指定参数名称和映射规则。 | src/main/java/com/chua/common/support/network/invoker/annotations/RemoteParameter.java |
-| @RemoteService | com.chua.common.support.network.invoker.annotations | @Target(ElementType.TYPE) | @Retention(RetentionPolicy.RUNTIME) | - | src/main/java/com/chua/common/support/network/invoker/annotations/RemoteService.java |
-| @RequestMethod | com.chua.common.support.network.server.annotations | @Target({ElementType.METHOD, ElementType.TYPE}) | @Retention(RetentionPolicy.RUNTIME) | 通用请求方法注解，用于将请求映射到处理方法上。 | src/main/java/com/chua/common/support/network/server/annotations/RequestMethod.java |
-| @RequestMethod | com.chua.common.support.network.annotations | @Target({ElementType.METHOD, ElementType.TYPE}) | @Retention(RetentionPolicy.RUNTIME) | 请求方法注解，用于声明式 HTTP 客户端和服务端接口方法。 | src/main/java/com/chua/common/support/network/annotations/RequestMethod.java |
-| @RpcResource | com.chua.common.support.network.rpc | @Target({ElementType.FIELD, ElementType.METHOD, ElementType.ANNOTATION_TYPE}) | @Retention(RetentionPolicy.RUNTIME) | RPC 资源引用注解，在消费者端标记需要注入远程 RPC 服务代理的字段或方法。 | src/main/java/com/chua/common/support/network/rpc/RpcResource.java |
-| @RpcService | com.chua.common.support.network.rpc | @Target({ElementType.TYPE, ElementType.METHOD}) | @Retention(RetentionPolicy.RUNTIME) | RPC 服务提供者注解，标记当前类或方法为远程可调用的 RPC 服务。 | src/main/java/com/chua/common/support/network/rpc/RpcService.java |
-| @Scheduler | com.chua.common.support.task.scheduler | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 任务调度注解 | src/main/java/com/chua/common/support/task/scheduler/Scheduler.java |
-| @Spi | com.chua.common.support.spi.annotations | @Target({ElementType.TYPE, ElementType.FIELD}) | @Retention(RetentionPolicy.RUNTIME) | - | src/main/java/com/chua/common/support/spi/annotations/Spi.java |
-| @SpiCondition | com.chua.common.support.spi.annotations | @Target({ElementType.TYPE, ElementType.FIELD}) | @Retention(RetentionPolicy.RUNTIME) | - | src/main/java/com/chua/common/support/spi/annotations/SpiCondition.java |
-| @SpiDefault | com.chua.common.support.spi.annotations | @Target({ElementType.TYPE, ElementType.FIELD}) | @Retention(RetentionPolicy.RUNTIME) | - | src/main/java/com/chua/common/support/spi/annotations/SpiDefault.java |
-| @SpiDescribe | com.chua.common.support.spi.annotations | @Target({ElementType.TYPE}) | @Retention(RetentionPolicy.RUNTIME) | SPI 描述注解，用于描述 SPI 实现的功能、类型和详细说明。 | src/main/java/com/chua/common/support/spi/annotations/SpiDescribe.java |
-| @SpiIgnore | com.chua.common.support.spi.annotations | @Target({ElementType.TYPE}) | @Retention(RetentionPolicy.RUNTIME) | SPI 忽略注解 | src/main/java/com/chua/common/support/spi/annotations/SpiIgnore.java |
-| @SpiOrder | com.chua.common.support.spi.annotations | @Target({ElementType.TYPE, ElementType.ANNOTATION_TYPE}) | @Retention(RetentionPolicy.RUNTIME) | - | src/main/java/com/chua/common/support/spi/annotations/SpiOrder.java |
-| @SpiParam | com.chua.common.support.spi.annotations | @Target({}) | @Retention(RetentionPolicy.RUNTIME) | SPI 参数注解，用于描述 SPI 实现的可选参数配置项。 | src/main/java/com/chua/common/support/spi/annotations/SpiParam.java |
-| @SpiSupport | com.chua.common.support.spi.annotations | @Target({ElementType.TYPE}) | @Retention(RetentionPolicy.RUNTIME) | SPI 支持类型注解，用于标记 SPI 实现所支持的类型或条件。 | src/main/java/com/chua/common/support/spi/annotations/SpiSupport.java |
-| @Subscribe | com.chua.common.support.concurrent.dispatcher | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 订阅注解，用于标记消息的订阅方法。 | src/main/java/com/chua/common/support/concurrent/dispatcher/Subscribe.java |
-| @Timeout | com.chua.common.support.concurrent.timeout.annotation | @Target(ElementType.METHOD) | @Retention(RetentionPolicy.RUNTIME) | 超时控制注解，用于方法级超时控制。 | src/main/java/com/chua/common/support/concurrent/timeout/annotation/Timeout.java |
+| 注解 | 次数 | 示例位置 |
+| --- | --- | --- |
+| `@Spi` | 410 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/ai/chat/aggregate/AggregateChatClient.java:64`<br>`utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/ai/chat/aggregate/strategy/CostRouterStrategy.java:25`<br>`utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/ai/chat/aggregate/strategy/FailoverRouterStrategy.java:18` |
+| `@ConfigurationProperties` | 1 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/apm/OtnlBackend.java:7` |
+| `@RestController` | 3 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinition.java:22`<br>`utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinitionUtils.java:26` |
+| `@Component` | 4 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinition.java:23`<br>`utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinitionUtils.java:26` |
+| `@Job` | 3 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/task/script/java/JavaScriptProvider.java:41` |
+| `@ConditionalOnProperty` | 1 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/spi/annotations/ConditionalOnProperty.java:28` |
+| `@ConditionalOnClass` | 2 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/bean/JsonPathBeanPath.java:19`<br>`utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/bean/XmlPathBeanPath.java:18` |
+
+## 使用流程（按注解）
+
+### `@Spi` 扩展点
+
+1. 实现接口并在类上加 `@Spi("别名")`。
+2. 在 `src/main/resources/META-INF/extensions/<接口全限定名>` 登记：`别名=实现类FQN`（或裸 FQN）。
+3. 消费方用 `ServiceProvider.of(接口).getExtension("别名")` 取用；有构造参数时用 `getNewExtension("别名", args...)`。
+4. 未登记索引的实现不会被发现（同包实现可被同包扫描发现）。
+
+### `@ConfigurationProperties` 配置绑定
+
+1. 前缀见 `docs/configuration.md`。
+2. 在 `application.yml` 写同前缀键；字段名按 kebab-case 绑定。
+3. 宿主需 `@EnableConfigurationProperties` 或 `@ConfigurationPropertiesScan` 注册该属性类（本模块已用 `@AutoConfiguration` 登记时由自动配置完成）。
+
+### `@RestController` / `@RequestMapping`
+
+1. 控制器自动扫描需宿主组件扫描到本模块包，或经本模块 `@AutoConfiguration` 的 `@ComponentScan` 注册。
+2. 路由基础路径见 `docs/architecture.md` 的控制器表；鉴权用 `@Permission` / `@TokenForIgnore` 二选一，不留裸端点。
+
+### `@Job` 调度任务
+
+1. 类实现 `JobHandler`（或对应契约）并加 `@Job(name = "...")`。
+2. 由 `spring-support-job-starter` 扫描注册，经 asynctask 底座执行；`plugin.job.*` 控制选主与并发。
+
+> 若本模块使用 `@AutoConfiguration`，其类必须同时登记在 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`（文件名本身就是契约，写错整份文件不被读取）。
