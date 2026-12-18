@@ -288,7 +288,8 @@ public final class JarShieldPackager {
 
     private static void writeManifest(ZipOutputStream out, Manifest source,
                                       String realMain, ShieldOptions options,
-                                      String keyProvider, String handlerName) throws IOException {
+                                      String keyProvider, String handlerName,
+                                      String classPath) throws IOException {
         Manifest manifest = new Manifest();
         if (source != null) {
             manifest.getMainAttributes().putAll(source.getMainAttributes());
@@ -312,15 +313,82 @@ public final class JarShieldPackager {
         // 旧签名声明会指向已被删除的摘要文件，必须去掉
         main.remove(new Attributes.Name("Signature-Version"));
         main.remove(new Attributes.Name("Magic"));
-        // 展平型框架的原 Class-Path 指向已不存在的嵌套 jar，必须去掉；普通 jar 保留相对依赖路径
-        if (!"jar".equals(handlerName) && !"directory".equals(handlerName) && !"osgi".equals(handlerName)) {
-            main.remove(Attributes.Name.CLASS_PATH);
+        main.remove(Attributes.Name.CLASS_PATH);
+        if (classPath != null && !classPath.isBlank()) {
+            main.put(Attributes.Name.CLASS_PATH, classPath);
         }
 
         ZipEntry entry = new ZipEntry("META-INF/MANIFEST.MF");
         out.putNextEntry(entry);
         manifest.write(out);
         out.closeEntry();
+    }
+
+    /**
+     * 解析并重写清单 Class-Path：相对输出 jar 所在目录，使 Spring Boot thin 布局（lib 资源分离）
+     * 与普通 jar 的外部依赖在输出到其它目录时仍能找到。
+     *
+     * <p>Spring Boot thin jar 没有清单 Class-Path 时，自动扫描输入同目录的 {@code lib/*.jar}。</p>
+     */
+    private static String buildClassPath(Path source, Path target, Manifest sourceManifest, String handlerName) {
+        if (!List.of("jar", "directory", "osgi", "spring-boot").contains(handlerName)) {
+            return null;
+        }
+        Path inputBase = Files.isDirectory(source) ? source : source.getParent();
+        if (inputBase == null) {
+            return null;
+        }
+        List<String> entries = new ArrayList<>();
+        if (sourceManifest != null) {
+            String classPath = sourceManifest.getMainAttributes().getValue(Attributes.Name.CLASS_PATH);
+            if (classPath != null && !classPath.isBlank()) {
+                for (String part : classPath.trim().split("\\s+")) {
+                    if (!part.isBlank()) {
+                        entries.add(part.trim());
+                    }
+                }
+            }
+        }
+        if ("spring-boot".equals(handlerName) && entries.isEmpty()) {
+            Path libDir = inputBase.resolve("lib");
+            if (Files.isDirectory(libDir)) {
+                try (Stream<Path> files = Files.list(libDir)) {
+                    files.filter(Files::isRegularFile)
+                            .filter(path -> path.getFileName().toString().endsWith(".jar"))
+                            .sorted()
+                            .forEach(path -> entries.add("lib/" + path.getFileName()));
+                } catch (IOException ignored) {
+                    // 扫描失败则保持无 Class-Path
+                }
+            }
+        }
+        if (entries.isEmpty()) {
+            return null;
+        }
+        Path outputDir = target.getParent() == null ? Path.of("").toAbsolutePath() : target.getParent();
+        List<String> rewritten = new ArrayList<>();
+        for (String entry : entries) {
+            try {
+                URI uri = URI.create(entry);
+                if (uri.isAbsolute()) {
+                    rewritten.add(entry);
+                    continue;
+                }
+            } catch (Exception ignored) {
+                // 非 URI，按相对路径处理
+            }
+            Path resolved = inputBase.resolve(entry).normalize();
+            if (!Files.exists(resolved)) {
+                continue;
+            }
+            try {
+                Path relative = outputDir.relativize(resolved);
+                rewritten.add(relative.toString().replace('\\', '/').replace(" ", "%20"));
+            } catch (Exception e) {
+                rewritten.add(resolved.toUri().toString());
+            }
+        }
+        return rewritten.isEmpty() ? null : String.join(" ", rewritten);
     }
 
     private static boolean skip(String name) {

@@ -1,5 +1,6 @@
 package com.chua.dns.support;
 
+import com.chua.common.support.network.client.Client;
 import com.chua.common.support.network.dns.DnsConfig;
 import com.chua.common.support.network.dns.DnsRecord;
 import com.chua.common.support.network.dns.DnsResolverProvider;
