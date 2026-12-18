@@ -1,0 +1,9 @@
+[package]
+name = "wt-sidecar"
+version = "0.1.0"
+edition = "2021"
+description = "WebTransport over HTTP/3 engine sidecar for utils-support-webtransport-starter"
+
+[dependencies]
+wtransport = "0.7"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "net"] }
