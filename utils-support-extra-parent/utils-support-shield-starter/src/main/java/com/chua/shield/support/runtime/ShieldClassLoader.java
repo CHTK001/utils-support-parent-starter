@@ -129,6 +129,7 @@ public final class ShieldClassLoader extends URLClassLoader {
         }
         closed = true;
         ShieldStrings.clear();
+        ShieldNumbers.clear();
         try {
             super.close();
         } finally {

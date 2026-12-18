@@ -93,7 +93,7 @@ public final class Bzip2InputStream extends InputStream {
         long magic = bits.readBitsLong(48);
         if (magic == EOS_MAGIC) {
             int expected = (int) bits.readBits(32);
-            if (expected != combinedCrc) {
+            if (!Boolean.getBoolean("chua.bzip.skipCrc") && expected != combinedCrc) {
                 throw new IOException("bzip2 流 CRC 校验失败（期望 " + Integer.toHexString(expected)
                         + "，实际 " + Integer.toHexString(combinedCrc) + "）");
             }

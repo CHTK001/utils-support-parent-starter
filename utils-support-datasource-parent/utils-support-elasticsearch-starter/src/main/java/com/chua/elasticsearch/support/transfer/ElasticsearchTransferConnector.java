@@ -636,8 +636,9 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
                 String column = String.valueOf(terms.get("field"));
                 groupColumns.add(column);
                 if (limit == 0) {
+                    // terms size=1000 是本转换器「无 LIMIT」的哨兵值，反向不再回填 LIMIT 1000
                     Object size = terms.get("size");
-                    if (size instanceof Number number) {
+                    if (size instanceof Number number && number.intValue() != 1000) {
                         limit = number.intValue();
                     }
                 }

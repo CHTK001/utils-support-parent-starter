@@ -99,6 +99,7 @@ public final class ShieldBootstrap {
 
         try {
             ShieldStrings.install(guard.provider());
+            installNumbers(jar, guard);
             try (ShieldClassLoader loader = new ShieldClassLoader(
                     jar, classPath.toArray(URL[]::new), ClassLoader.getSystemClassLoader(), guard)) {
                 Thread.currentThread().setContextClassLoader(loader);
@@ -211,6 +212,24 @@ public final class ShieldBootstrap {
                 return false;
             } finally {
                 CryptoSupport.zeroize(plain);
+            }
+        }
+    }
+
+    /**
+     * 安装数字常量密钥（包内 {@code META-INF/shield/num.bin}，加密存放）。
+     */
+    private static void installNumbers(Path jar, ShieldGuard guard) throws IOException {
+        try (JarFile jarFile = new JarFile(jar.toFile())) {
+            byte[] sealed = ShieldFormat.readEntry(jarFile, ShieldFormat.NUMBER_ENTRY);
+            if (sealed == null) {
+                return;
+            }
+            byte[] key = guard.decrypt(ShieldFormat.NUMBER_LABEL, sealed);
+            try {
+                ShieldNumbers.install(key);
+            } finally {
+                CryptoSupport.zeroize(key);
             }
         }
     }

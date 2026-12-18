@@ -201,6 +201,83 @@ class FileSegmentSizeAndCipherTest {
     }
 
     /**
+     * 加密模式的数据完整性：密文行前缀被改坏、或密文正文被篡改，都必须 fail-fast，
+     * 不能按「损坏行」静默跳过（那会把篡改/损坏伪装成「少一行」）。
+     */
+    @Test
+    void encryptedCorruptionFailsFastInsteadOfSkipping(@TempDir Path dir) throws Exception {
+        // ① 前缀损坏：enc1~ 被改掉后按旧明文兼容直读，JSON 解析失败必须抛错
+        Path csv = seedCsv(dir.resolve("prefix"), 40);
+        FileEngine engine = new FileEngine().segmentStore(true).rowsPerSegment(20)
+                .segmentKey("integrity-key").flushInterval(0);
+        engine.load("seg", csv.toString());
+        assertEquals(40, engine.count(engine.query(Row.class)));
+        engine.close();
+
+        Path segDir = Path.of(csv.toString() + ".d");
+        Path part = null;
+        try (Stream<Path> files = Files.list(segDir)) {
+            part = files.filter(p -> p.getFileName().toString().endsWith(".seg")).findFirst().orElse(null);
+        }
+        assertTrue(part != null, "加密模式应写出 .seg 段");
+        String content = Files.readString(part, StandardCharsets.UTF_8);
+        assertTrue(content.startsWith("enc1~"), "加密段行应以 enc1~ 开头");
+        Files.writeString(part, "xxxx~" + content.substring(5), StandardCharsets.UTF_8);
+
+        FileEngine reopened = new FileEngine().segmentStore(true).segmentKey("integrity-key");
+        try {
+            RuntimeException ex = assertThrows(RuntimeException.class, () -> {
+                reopened.load("seg", csv.toString());
+                reopened.querySql("select id from seg");
+            }, "前缀损坏的密文行不得被静默跳过");
+            String msg = String.valueOf(ex.getMessage()) + " " + String.valueOf(ex.getCause());
+            assertTrue(msg.contains("损坏") || msg.contains("解密"),
+                    "错误信息应指向完整性损坏，实际=" + msg);
+        } finally {
+            try {
+                reopened.close();
+            } catch (RuntimeException ignore) {
+                // 已抛错时 close 可能重复报错，测试关注上面的 fail-fast 语义
+            }
+        }
+
+        // ② 密文正文篡改：GCM tag 不匹配，同样必须抛错
+        Path dir2 = Files.createDirectories(dir.resolve("body"));
+        Path csv2 = seedCsv(dir2, 40);
+        FileEngine engine2 = new FileEngine().segmentStore(true).rowsPerSegment(20)
+                .segmentKey("integrity-key").flushInterval(0);
+        engine2.load("seg", csv2.toString());
+        engine2.close();
+
+        Path segDir2 = Path.of(csv2.toString() + ".d");
+        Path part2 = null;
+        try (Stream<Path> files = Files.list(segDir2)) {
+            part2 = files.filter(p -> p.getFileName().toString().endsWith(".seg")).findFirst().orElse(null);
+        }
+        assertTrue(part2 != null, "加密模式应写出 .seg 段");
+        String[] lines = Files.readString(part2, StandardCharsets.UTF_8).split("\n");
+        assertTrue(lines.length > 0 && lines[0].startsWith("enc1~"), "第一行应为密文行");
+        String first = lines[0];
+        char flipped = first.charAt(20) == 'A' ? 'B' : 'A';
+        lines[0] = first.substring(0, 20) + flipped + first.substring(21);
+        Files.writeString(part2, String.join("\n", lines), StandardCharsets.UTF_8);
+
+        FileEngine reopened2 = new FileEngine().segmentStore(true).segmentKey("integrity-key");
+        try {
+            assertThrows(RuntimeException.class, () -> {
+                reopened2.load("seg", csv2.toString());
+                reopened2.querySql("select id from seg");
+            }, "密文正文篡改不得被读取结果掩盖");
+        } finally {
+            try {
+                reopened2.close();
+            } catch (RuntimeException ignore) {
+                // 同上
+            }
+        }
+    }
+
+    /**
      * 测试实体（列顺序与种子 CSV 一致）。
      */
     public static class Row {

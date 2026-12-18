@@ -91,4 +91,36 @@ class RediSearchTransferConnectorTest {
                 "select * from idx:user where name = 'tom' and age < 60");
         assertEquals("(@name:{tom} @age:[-inf (60])", connector.filter(statement.where()));
     }
+
+    @Test
+    void countGroupByRendersAggregateAndRoundTrips() {
+        String sql = "select id, count(*) as c from t group by id order by c desc limit 5";
+        SqlTransferResult result = CONNECTOR.translateSql(sql);
+        assertEquals("FT.AGGREGATE t \"*\" GROUPBY 1 @id REDUCE COUNT 0 AS c SORTBY 1 @c DESC LIMIT 0 5",
+                result.statement());
+        assertEquals(SqlStatements.write(SqlStatements.parse(sql)), CONNECTOR.toSql(result));
+    }
+
+    @Test
+    void aggregateMetricsRenderReduceAndRoundTrips() {
+        String sql = "select count(*) as c, sum(amount) as s, avg(amount) as a from t";
+        SqlTransferResult result = CONNECTOR.translateSql(sql);
+        assertEquals("FT.AGGREGATE t \"*\" REDUCE COUNT 0 AS c"
+                + " REDUCE SUM 1 @amount AS s REDUCE AVG 1 @amount AS a", result.statement());
+        assertEquals(SqlStatements.write(SqlStatements.parse(sql)), CONNECTOR.toSql(result));
+    }
+
+    @Test
+    void aggregateHavingIsRejected() {
+        assertThrows(UnsupportedOperationException.class, () -> CONNECTOR.translateSql(
+                "select id, count(*) as c from t group by id having count(*) > 1"));
+    }
+
+    @Test
+    void scalarFunctionProjectionAndWhereFunctionAreRejected() {
+        assertThrows(UnsupportedOperationException.class, () -> CONNECTOR.translateSql(
+                "select lower(name) as n from t"));
+        assertThrows(UnsupportedOperationException.class, () -> CONNECTOR.translateSql(
+                "select * from t where lower(name) = 'tom'"));
+    }
 }

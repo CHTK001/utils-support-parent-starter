@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -94,5 +95,55 @@ class ElasticsearchTransferConnectorTest {
         SqlTransferStatement delete = CONNECTOR.reverse("{\"query\":{\"term\":{\"id\":1}}}");
         assertEquals(SqlTransferStatement.Type.DELETE, delete.type());
         assertEquals("DELETE FROM _ WHERE id = 1", SqlStatements.write(delete));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void countGroupByRendersAggsAndRoundTrips() {
+        String sql = "select id, count(*) as c from t group by id order by c desc limit 5";
+        SqlTransferResult result = CONNECTOR.translateSql(sql);
+        Map<String, Object> body = JsonText.parseObject(result.statement());
+        assertEquals(0L, body.get("size"));
+        Map<String, Object> idBucket = (Map<String, Object>)
+                ((Map<String, Object>) body.get("aggs")).get("id");
+        Map<String, Object> terms = (Map<String, Object>) idBucket.get("terms");
+        assertEquals("id", terms.get("field"));
+        assertEquals(5L, terms.get("size"));
+        assertEquals(Map.of("c", "desc"), terms.get("order"));
+        Map<String, Object> count = (Map<String, Object>)
+                ((Map<String, Object>) idBucket.get("aggs")).get("c");
+        assertTrue(count.containsKey("value_count"));
+        assertEquals("SELECT id, COUNT(*) AS c FROM _ GROUP BY id ORDER BY c DESC LIMIT 5",
+                CONNECTOR.toSql(result));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void multiColumnGroupByNestsTermsAndRoundTrips() {
+        String sql = "select a, b, count(*) as c from t group by a, b order by a asc";
+        SqlTransferResult result = CONNECTOR.translateSql(sql);
+        Map<String, Object> aggs = (Map<String, Object>)
+                JsonText.parseObject(result.statement()).get("aggs");
+        Map<String, Object> aBucket = (Map<String, Object>) aggs.get("a");
+        Map<String, Object> aTerms = (Map<String, Object>) aBucket.get("terms");
+        assertEquals(Map.of("_key", "asc"), aTerms.get("order"));
+        Map<String, Object> sub = (Map<String, Object>) aBucket.get("aggs");
+        assertTrue(sub.containsKey("b"));
+        assertEquals("SELECT a, b, COUNT(*) AS c FROM _ GROUP BY a, b ORDER BY a ASC",
+                CONNECTOR.toSql(result));
+    }
+
+    @Test
+    void aggregateHavingIsRejected() {
+        assertThrows(UnsupportedOperationException.class, () -> CONNECTOR.translateSql(
+                "select id, count(*) as c from t group by id having count(*) > 1"));
+    }
+
+    @Test
+    void scalarFunctionProjectionAndWhereFunctionAreRejected() {
+        assertThrows(UnsupportedOperationException.class, () -> CONNECTOR.translateSql(
+                "select lower(name) as n from t"));
+        assertThrows(UnsupportedOperationException.class, () -> CONNECTOR.translateSql(
+                "select * from t where lower(name) = 'tom'"));
     }
 }

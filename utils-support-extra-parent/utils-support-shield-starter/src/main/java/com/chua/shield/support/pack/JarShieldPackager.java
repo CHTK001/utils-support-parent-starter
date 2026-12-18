@@ -20,9 +20,12 @@ import com.chua.shield.support.spi.ShieldProcessors;
 import com.chua.shield.support.spi.ShieldSources;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.commons.ClassRemapper;
-import org.objectweb.asm.commons.SimpleRemapper;
 import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.MethodNode;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -209,9 +212,9 @@ public final class JarShieldPackager {
                     } else if (shouldEncryptResource(name, entry.content(), options)) {
                         String label = "resource:" + name;
                         ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name, entry.content());
-                        TransformSpec spec = new TransformSpec(stringKey, options.obscureStrings(),
-                                options.controlFlow(), options.padding(), options.stripDebug(),
-                                Set.of(), vmBlobs);
+                        TransformSpec spec = new TransformSpec(stringKey, numberKey, options.obscureStrings(),
+                                options.obscureNumbers(), options.controlFlow(), options.padding(),
+                                options.stripDebug(), Set.of(), vmBlobs);
                         byte[] processed = processor.process(name, entry.content(), new FileProcessContext(spec));
                         put(out, written, ShieldFormat.resourceEntry(name),
                                 sealEntry(masterKey, binding, label, processed));
@@ -241,6 +244,7 @@ public final class JarShieldPackager {
                 putNativeHelper(out, written, target, options);
             } finally {
                 CryptoSupport.zeroize(stringKey);
+                CryptoSupport.zeroize(numberKey);
                 CryptoSupport.zeroize(masterKey);
             }
             move(temp, target);
@@ -298,6 +302,88 @@ public final class JarShieldPackager {
 
     private static String base36(int value) {
         return Integer.toString(value, 36);
+    }
+
+    /** 成员名重命名映射：methods 键为 {@code owner#name+desc}，fields 键为 {@code owner#name}。 */
+    private record MemberNames(Map<String, String> methods, Map<String, String> fields) {
+    }
+
+    /**
+     * 收集 private 实例/静态方法（排除构造器与类初始化器）和 private 字段（排除 serialVersionUID）。
+     * 只动 private 成员，不触碰公开 API、覆写方法或接口实现。
+     */
+    private static MemberNames buildMemberRenameMap(ArchivePlan plan) {
+        Map<String, String> methods = new LinkedHashMap<>();
+        Map<String, String> fields = new LinkedHashMap<>();
+        int methodCounter = 0;
+        int fieldCounter = 0;
+        for (ShieldEntry entry : plan.entries()) {
+            String name = entry.name();
+            if (!name.endsWith(".class") || ShieldFormat.isPlaintextClass(name) || skip(name)) {
+                continue;
+            }
+            ClassNode node = new ClassNode();
+            try {
+                new ClassReader(entry.content()).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            } catch (RuntimeException ignored) {
+                continue;
+            }
+            for (FieldNode field : node.fields) {
+                if ((field.access & Opcodes.ACC_PRIVATE) != 0
+                        && !"serialVersionUID".equals(field.name)) {
+                    fields.putIfAbsent(node.name + "#" + field.name, "f" + (fieldCounter++));
+                }
+            }
+            for (MethodNode method : node.methods) {
+                if ((method.access & Opcodes.ACC_PRIVATE) != 0 && !method.name.startsWith("<")) {
+                    methods.putIfAbsent(node.name + "#" + method.name + method.desc,
+                            "m" + (methodCounter++));
+                }
+            }
+        }
+        return new MemberNames(methods, fields);
+    }
+
+    /**
+     * 类名映射 + private 成员名映射的合并 Remapper。
+     */
+    private static final class ShieldRemapper extends Remapper {
+        private final Map<String, String> classes;
+        private final Map<String, String> methods;
+        private final Map<String, String> fields;
+        private final Map<String, String> reverseClasses = new HashMap<>();
+
+        private ShieldRemapper(Map<String, String> classes,
+                               Map<String, String> methods,
+                               Map<String, String> fields) {
+            this.classes = classes;
+            this.methods = methods;
+            this.fields = fields;
+            classes.forEach((from, to) -> reverseClasses.put(to, from));
+        }
+
+        @Override
+        public String map(String internalName) {
+            return classes.getOrDefault(internalName, internalName);
+        }
+
+        @Override
+        public String mapMethodName(String owner, String name, String descriptor) {
+            String mapped = methods.get(owner + "#" + name + descriptor);
+            if (mapped == null && reverseClasses.containsKey(owner)) {
+                mapped = methods.get(reverseClasses.get(owner) + "#" + name + descriptor);
+            }
+            return mapped == null ? name : mapped;
+        }
+
+        @Override
+        public String mapFieldName(String owner, String name, String descriptor) {
+            String mapped = fields.get(owner + "#" + name);
+            if (mapped == null && reverseClasses.containsKey(owner)) {
+                mapped = fields.get(reverseClasses.get(owner) + "#" + name);
+            }
+            return mapped == null ? name : mapped;
+        }
     }
 
     private static byte[] remap(byte[] classBytes, Remapper remapper) {
@@ -481,7 +567,8 @@ public final class JarShieldPackager {
             helper = target.getParent().resolve(helper);
         }
         if (!Files.isRegularFile(helper)) {
-            return;
+            throw new ShieldException("启用原生密钥进程（--native-key）但找不到 helper：" + helper
+                    + "，请用 --key-helper 指定 shield-keyholder 可执行文件路径");
         }
         put(out, written, "META-INF/shield/helper/" + helper.getFileName(),
                 Files.readAllBytes(helper));

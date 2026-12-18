@@ -673,21 +673,21 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
             for (int k = 0; k < columns; k++) {
                 groupColumns.add(stripAt(tokens.get(i++)));
             }
-            while (i < tokens.size() && "REDUCE".equalsIgnoreCase(tokens.get(i))) {
-                i++;
-                String function = tokens.get(i++).toUpperCase(Locale.ROOT);
-                int argCount = Integer.parseInt(tokens.get(i++));
-                List<String> args = new ArrayList<>();
-                for (int k = 0; k < argCount; k++) {
-                    args.add(stripAt(tokens.get(i++)));
-                }
-                String alias = null;
-                if (i < tokens.size() && "AS".equalsIgnoreCase(tokens.get(i))) {
-                    i++;
-                    alias = tokens.get(i++);
-                }
-                aggregateProjections.add(aggregateProjection(function, args, alias));
+        }
+        while (i < tokens.size() && "REDUCE".equalsIgnoreCase(tokens.get(i))) {
+            i++;
+            String function = tokens.get(i++).toUpperCase(Locale.ROOT);
+            int argCount = Integer.parseInt(tokens.get(i++));
+            List<String> args = new ArrayList<>();
+            for (int k = 0; k < argCount; k++) {
+                args.add(stripAt(tokens.get(i++)));
             }
+            String alias = null;
+            if (i < tokens.size() && "AS".equalsIgnoreCase(tokens.get(i))) {
+                i++;
+                alias = tokens.get(i++);
+            }
+            aggregateProjections.add(aggregateProjection(function, args, alias));
         }
         if (i < tokens.size() && "SORTBY".equalsIgnoreCase(tokens.get(i))) {
             i++;
