@@ -101,11 +101,16 @@ public final class ShieldTool {
         boolean rename = has(args, "--rename") || has(args, "--all");
         boolean stripDebug = has(args, "--strip-debug") || has(args, "--all");
         boolean nativeKey = has(args, "--native-key") || has(args, "--all");
+        boolean antiDebug = has(args, "--anti-debug") || has(args, "--all");
         boolean resources = !has(args, "--no-resources");
         String vmp = opt(args, "--vmp", null);
         Set<String> vmpRules = vmp == null || vmp.isBlank()
                 ? Set.of()
                 : Set.of(vmp.split(","));
+        String nativeMethods = opt(args, "--native-method", opt(args, "--dll", null));
+        Set<String> nativeRules = nativeMethods == null || nativeMethods.isBlank()
+                ? Set.of()
+                : Set.of(nativeMethods.split(","));
         Set<String> suffixes = ShieldOptions.DEFAULT_SUFFIXES;
 
         ShieldOptions options = ShieldOptions.builder()
@@ -121,9 +126,11 @@ public final class ShieldTool {
                 .encryptResources(resources)
                 .encryptSuffixes(suffixes)
                 .vmpRules(vmpRules)
+                .nativeRules(nativeRules)
                 .nativeKey(nativeKey)
                 .keyHelper(opt(args, "--key-helper", ShieldOptions.DEFAULT_KEY_HELPER))
                 .mainClass(opt(args, "--main", null))
+                .antiDebug(antiDebug)
                 .build();
         ShieldOptions.Result result = JarShieldPackager.pack(Path.of(in), Path.of(out), options);
         for (String line : result.summary()) {
@@ -150,7 +157,22 @@ public final class ShieldTool {
             var attributes = manifest.getMainAttributes();
             System.out.println("format=" + attributes.getValue(ShieldFormat.ATTR_FORMAT));
             System.out.println("appId=" + attributes.getValue(ShieldFormat.ATTR_APP_ID));
-            System.out.println("realMain=" + attributes.getValue(ShieldFormat.ATTR_MAIN));
+            String realMain = attributes.getValue(ShieldFormat.ATTR_MAIN);
+            byte[] sealedMain = ShieldFormat.readEntry(file, ShieldFormat.MAIN_ENTRY);
+            if (sealedMain != null) {
+                try (com.chua.shield.support.runtime.ShieldGuard guard =
+                             com.chua.shield.support.runtime.ShieldGuard.open(jar)) {
+                    byte[] plainMain = guard.decrypt(ShieldFormat.MAIN_LABEL, sealedMain);
+                    try {
+                        realMain = new String(plainMain, java.nio.charset.StandardCharsets.UTF_8).trim();
+                    } finally {
+                        com.chua.shield.support.crypto.CryptoSupport.zeroize(plainMain);
+                    }
+                } catch (RuntimeException e) {
+                    realMain = "(encrypted)";
+                }
+            }
+            System.out.println("realMain=" + realMain);
             System.out.println("keyProvider=" + attributes.getValue(ShieldFormat.ATTR_KEY_PROVIDER));
             String helper = attributes.getValue(ShieldFormat.ATTR_KEY_HELPER);
             if (helper != null) {
@@ -245,8 +267,8 @@ public final class ShieldTool {
         lines.add("  fingerprint");
         lines.add("  pack        --in <app.jar> --out <app-shield.jar> --key <key-file> --app-id <id>");
         lines.add("              [--binding <64-hex|portable>] [--days N] [--strings] [--control-flow] [--rename]");
-        lines.add("              [--strip-debug] [--padding N] [--vmp <class#method,...>] [--native-key]");
-        lines.add("              [--key-helper <file>] [--no-resources] | --all");
+        lines.add("              [--strip-debug] [--padding N] [--vmp <class#method,...>] [--native-method <class#method,...>]");
+        lines.add("              [--native-key] [--key-helper <file>] [--main <class>] [--anti-debug] [--no-resources] | --all");
         lines.add("  inspect     --jar <app-shield.jar>");
         lines.add("  detect      --in <file-or-dir>       auto-detect archive SPI handler by file content");
         lines.add("  spi");

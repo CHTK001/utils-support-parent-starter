@@ -1,6 +1,7 @@
 package com.chua.common.support.network.download.extractor;
 
 import com.chua.common.support.spi.ServiceProvider;
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,6 +14,7 @@ import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -45,7 +47,7 @@ class ExtractorTest {
     @Test
     void allExtractorsAreRegisteredAndFactoryResolves() {
         Set<String> names = ServiceProvider.of(Extractor.class).getExtensions();
-        for (String expected : new String[]{"ZIP", "TAR", "TAR.GZ", "TGZ", "GZ"}) {
+        for (String expected : new String[]{"ZIP", "TAR", "TAR.GZ", "TGZ", "GZ", "BZ2", "TAR.BZ2", "TBZ2", "TBZ"}) {
             assertTrue(names.contains(expected), "注册表必须含 " + expected + "，实际 " + names);
         }
         Extractor zip = ExtractorFactory.getExtractor("sample.ZIP");
@@ -384,5 +386,74 @@ class ExtractorTest {
 
     private static void put(byte[] buffer, int offset, String value) {
         putBytes(buffer, offset, value.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    @Test
+    void bzip2ExtractsSingleFileByContent(@TempDir Path dir) throws Exception {
+        Path bz2 = dir.resolve("data.txt.bz2");
+        writeBzip2(bz2, "bzip2-text".getBytes(StandardCharsets.UTF_8));
+        File out = dir.resolve("out-bz2").toFile();
+        assertTrue(ExtractorFactory.getExtractor("data.txt.bz2").extract(bz2.toFile(), out),
+                ".bz2 必须解出「去掉 .bz2」的单文件");
+        assertEquals("bzip2-text", Files.readString(out.toPath().resolve("data.txt")));
+    }
+
+    @Test
+    void bzip2MultiBlockAndLongRunsExtract(@TempDir Path dir) throws Exception {
+        // 250KB（blockSize=1 → 100KB/块，至少 3 块） + 连续长游程，覆盖多块与 RLE1
+        byte[] payload = new byte[250_000];
+        for (int i = 0; i < payload.length; i++) {
+            payload[i] = i < 1000 ? (byte) 'x' : (byte) ('A' + (i % 26));
+        }
+        Path bz2 = dir.resolve("multi.bin.bz2");
+        writeBzip2(bz2, payload, 1);
+        File out = dir.resolve("out-multi").toFile();
+        assertTrue(ExtractorFactory.getExtractor("multi.bin.bz2").extract(bz2.toFile(), out),
+                "多块 bzip2 必须能解（含 combined CRC）");
+        assertArrayEquals(payload, Files.readAllBytes(out.toPath().resolve("multi.bin")));
+    }
+
+    @Test
+    void tarBz2ExtractsEntryByContent(@TempDir Path dir) throws Exception {
+        Path tar = dir.resolve("payload.tar");
+        writeTar(tar, "payload.txt".getBytes(StandardCharsets.US_ASCII),
+                "tar-bz2".getBytes(StandardCharsets.UTF_8));
+        Path tbz = dir.resolve("payload.tar.bz2");
+        writeBzip2(tbz, Files.readAllBytes(tar));
+
+        File out = dir.resolve("out-tbz").toFile();
+        assertTrue(ExtractorFactory.getExtractor("payload.tar.bz2").extract(tbz.toFile(), out),
+                "tar.bz2 必须一次解到条目");
+        assertEquals("tar-bz2", Files.readString(out.toPath().resolve("payload.txt")));
+
+        Path tbz2 = dir.resolve("payload.tbz2");
+        Files.copy(tbz, tbz2);
+        File out2 = dir.resolve("out-tbz2").toFile();
+        assertTrue(ExtractorFactory.getExtractor("payload.tbz2").extract(tbz2.toFile(), out2),
+                ".tbz2 别名走同一实现");
+        assertEquals("tar-bz2", Files.readString(out2.toPath().resolve("payload.txt")));
+    }
+
+    @Test
+    void corruptBzip2ReturnsFalseWithoutThrow(@TempDir Path dir) throws Exception {
+        Path bad = dir.resolve("bad.bz2");
+        Files.writeString(bad, "BZh9-not-a-real-stream");
+        File out = dir.resolve("out-bad-bz2").toFile();
+        assertFalse(ExtractorFactory.getExtractor("bad.bz2").extract(bad.toFile(), out),
+                "损坏/伪造的 bzip2 必须返回 false");
+    }
+
+    private static void writeBzip2(Path target, byte[] data) throws Exception {
+        try (BZip2CompressorOutputStream out =
+                     new BZip2CompressorOutputStream(Files.newOutputStream(target))) {
+            out.write(data);
+        }
+    }
+
+    private static void writeBzip2(Path target, byte[] data, int blockSize) throws Exception {
+        try (BZip2CompressorOutputStream out =
+                     new BZip2CompressorOutputStream(Files.newOutputStream(target), blockSize)) {
+            out.write(data);
+        }
     }
 }

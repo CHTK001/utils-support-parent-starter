@@ -3,6 +3,7 @@ package com.chua.shield.support.pack;
 import com.chua.shield.support.crypto.AesGcm;
 import com.chua.shield.support.crypto.CryptoSupport;
 import com.chua.shield.support.format.ShieldFormat;
+import com.chua.shield.support.nativeimage.NativeMethodCompiler;
 import com.chua.shield.support.vm.VmMethodCompiler;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -36,13 +37,16 @@ public final class ClassShieldTransformer {
     private static final byte[] STRING_AAD = CryptoSupport.ascii(ShieldFormat.STRING_LABEL);
     private static final String VM_CLASS = "com/chua/shield/support/runtime/ShieldVm";
     private static final String VM_DESC = "(Ljava/lang/String;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;";
+    private static final String NATIVE_CLASS = "com/chua/shield/support/runtime/ShieldNative";
+    private static final String NATIVE_DESC = "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;";
 
     private ClassShieldTransformer() {
     }
 
     public static byte[] transform(byte[] classBytes, TransformSpec spec) {
         if (!spec.obscureStrings() && spec.padding() <= 0 && !spec.controlFlow()
-                && !spec.stripDebug() && (spec.vmpMethods() == null || spec.vmpMethods().isEmpty())) {
+                && !spec.stripDebug() && (spec.vmpMethods() == null || spec.vmpMethods().isEmpty())
+                && (spec.nativeMethods() == null || spec.nativeMethods().isEmpty())) {
             return classBytes;
         }
         ClassReader reader = new ClassReader(classBytes);
@@ -65,6 +69,14 @@ public final class ClassShieldTransformer {
             if (!hasCode) {
                 continue;
             }
+            if (spec.nativeMethods() != null && matchesVmp(spec.nativeMethods(), method.name)) {
+                String id = vmId(node.name, method.name, method.desc);
+                NativeMethodCompiler.CompiledNative compiled =
+                        NativeMethodCompiler.compile(id, node.name, method);
+                spec.nativeSources().put(id, compiled.cSource());
+                replaceWithNativeStub(method, id);
+                continue;
+            }
             if (spec.vmpMethods() != null && matchesVmp(spec.vmpMethods(), method.name)
                     && VmMethodCompiler.eligible(method)) {
                 byte[] program = VmMethodCompiler.compile(node.name, method);
@@ -72,6 +84,7 @@ public final class ClassShieldTransformer {
                     String id = vmId(node.name, method.name, method.desc);
                     spec.vmBlobs().put(id, program);
                     replaceWithVmStub(method, id);
+                    continue;
                 }
             }
             boolean constructor = "<init>".equals(method.name) || "<clinit>".equals(method.name);
@@ -101,7 +114,7 @@ public final class ClassShieldTransformer {
      */
     public static byte[] transform(byte[] classBytes, byte[] stringKey, boolean obscureStrings, int padding) {
         return transform(classBytes, new TransformSpec(stringKey, obscureStrings, false, padding,
-                false, Set.of(), new java.util.LinkedHashMap<>()));
+                false, Set.of(), new java.util.LinkedHashMap<>(), Set.of(), new java.util.LinkedHashMap<>()));
     }
 
     private static boolean matchesVmp(Set<String> rules, String methodName) {
@@ -205,6 +218,51 @@ public final class ClassShieldTransformer {
                 code.add(new TypeInsnNode(Opcodes.CHECKCAST, cast));
                 code.add(new InsnNode(Opcodes.ARETURN));
             }
+        }
+        method.instructions = code;
+        method.tryCatchBlocks = new ArrayList<>();
+        method.localVariables = null;
+        method.maxStack = 0;
+        method.maxLocals = 0;
+    }
+
+    /**
+     * 把静态方法体替换为 {@code ShieldNative.invoke(id, desc, args)} 原生调用桩。
+     */
+    private static void replaceWithNativeStub(MethodNode method, String id) {
+        InsnList code = new InsnList();
+        code.add(new LdcInsnNode(id));
+        code.add(new LdcInsnNode(method.desc));
+        Type[] args = Type.getArgumentTypes(method.desc);
+        pushInt(code, args.length);
+        code.add(new TypeInsnNode(Opcodes.ANEWARRAY, "java/lang/Object"));
+        int slot = 0;
+        for (int i = 0; i < args.length; i++) {
+            code.add(new InsnNode(Opcodes.DUP));
+            pushInt(code, i);
+            loadAndBox(code, args[i], slot);
+            code.add(new InsnNode(Opcodes.AASTORE));
+            slot += args[i].getSize();
+        }
+        code.add(new MethodInsnNode(Opcodes.INVOKESTATIC, NATIVE_CLASS, "invoke", NATIVE_DESC, false));
+        Type ret = Type.getReturnType(method.desc);
+        switch (ret.getSort()) {
+            case Type.VOID -> {
+                code.add(new InsnNode(Opcodes.POP));
+                code.add(new InsnNode(Opcodes.RETURN));
+            }
+            case Type.BOOLEAN, Type.BYTE, Type.CHAR, Type.SHORT, Type.INT -> {
+                code.add(new TypeInsnNode(Opcodes.CHECKCAST, "java/lang/Number"));
+                code.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/Number", "intValue", "()I", false));
+                code.add(new InsnNode(Opcodes.IRETURN));
+            }
+            case Type.LONG -> {
+                code.add(new TypeInsnNode(Opcodes.CHECKCAST, "java/lang/Number"));
+                code.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/Number", "longValue", "()J", false));
+                code.add(new InsnNode(Opcodes.LRETURN));
+            }
+            default -> throw new com.chua.shield.support.ShieldException(
+                    "原生方法暂不支持返回类型：" + ret.getClassName());
         }
         method.instructions = code;
         method.tryCatchBlocks = new ArrayList<>();

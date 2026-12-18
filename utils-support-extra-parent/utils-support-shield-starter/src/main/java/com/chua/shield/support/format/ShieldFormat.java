@@ -14,7 +14,7 @@ import java.util.jar.JarFile;
  * 保护包的磁盘布局与清单约定，是打包器与引导器之间唯一的契约。
  *
  * <pre>
- * META-INF/MANIFEST.MF            Main-Class = 引导类；Shield-Real-Main = 真实主类
+ * META-INF/MANIFEST.MF            Main-Class = 引导类（真实主类不在清单中明文出现，见 main.bin）
  * META-INF/shield/license.bin     Ed25519 许可证（内嵌公钥 + 签名 + 载荷）
  * META-INF/shield/key.bin         被许可证与机器指纹共同派生密钥包裹的主密钥
  * META-INF/shield/c/&lt;sha256(name)&gt;.bin   加密后的 class
@@ -41,6 +41,9 @@ public final class ShieldFormat {
     /** 原生密钥进程文件名（相对 jar 同目录，或绝对路径）。 */
     public static final String ATTR_KEY_HELPER = "Shield-Key-Helper";
 
+    /** 反调试/反 Attach 开关：true 时启动期禁止 Java Agent 注入并自动带上 -XX:+DisableAttachMechanism。 */
+    public static final String ATTR_ANTI_DEBUG = "Shield-Anti-Debug";
+
     /** 原生密钥进程默认文件名。 */
     public static final String DEFAULT_KEY_HELPER = "shield-keyholder.exe";
 
@@ -59,9 +62,17 @@ public final class ShieldFormat {
     public static final String LICENSE_ENTRY = "META-INF/shield/license.bin";
     public static final String KEY_ENTRY = "META-INF/shield/key.bin";
     public static final String RESOURCE_INDEX_ENTRY = "META-INF/shield/res.idx";
+    public static final String MAIN_ENTRY = "META-INF/shield/main.bin";
+    public static final String FLAGS_ENTRY = "META-INF/shield/flags.bin";
 
     /** 加密资源索引的派生标签。 */
     public static final String RESOURCE_INDEX_LABEL = "resource-index";
+
+    /** 真实主类条目的派生标签。 */
+    public static final String MAIN_LABEL = "meta:main";
+
+    /** 保护包安全标志条目的派生标签。 */
+    public static final String FLAGS_LABEL = "meta:flags";
 
     private static final String CLASS_PREFIX = "META-INF/shield/c/";
     private static final String RESOURCE_PREFIX = "META-INF/shield/r/";

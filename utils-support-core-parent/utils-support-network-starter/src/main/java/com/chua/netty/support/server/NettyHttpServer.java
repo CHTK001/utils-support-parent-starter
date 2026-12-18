@@ -171,6 +171,23 @@ public class NettyHttpServer extends AbstractServer {
     }
 
     /**
+     * 请求内容可能被响应零拷贝视图引用，必须等写出完成后再释放。
+     *
+     * <p>普通全量路径与流式分流路径共用（两个内部类都引用），所以放在外层。</p>
+     *
+     * @param retained       保留的请求
+     * @param serverResponse 当前响应
+     */
+    private void release(FullHttpRequest retained, NettyServerResponse serverResponse) {
+        ChannelFuture write = serverResponse.lastWrite();
+        if (write == null) {
+            ReferenceCountUtil.release(retained);
+        } else {
+            write.addListener(future -> ReferenceCountUtil.release(retained));
+        }
+    }
+
+    /**
      * 探测 Netty epoll 是否可用（类与原生库都在时返回 true）。
      *
      * <p>用反射而非编译期依赖，避免给模块强绑 epoll 版本；缺失时自动回落 JDK NIO。</p>
@@ -256,14 +273,21 @@ public class NettyHttpServer extends AbstractServer {
         /** 当前正在流式接收的请求（事件循环内访问）。 */
         private NettyServerRequest streaming;
 
-        /** 通道满时暂存的整段内容（已 retain，投递成功后释放）。 */
-        private io.netty.buffer.ByteBuf pending;
+        /** 通道满时暂存的内容段（已 retain；FIFO，投递成功后释放，乱序投递会破坏体序）。 */
+        private final java.util.ArrayDeque<io.netty.buffer.ByteBuf> pending =
+                new java.util.ArrayDeque<>(8);
+
+        /** 背压期间累计暂存的字节数（防一条慢连接占用无限内存）。 */
+        private int pendingBytes;
+
+        /** 背压暂停读的最大积压上限。 */
+        private static final int MAX_PENDING_BYTES = 64 * 1024 * 1024;
 
         /** 体已收完但还有 pending 未投递。 */
         private boolean finishDeferred;
 
         /** 流式 handler 仍在跑（期间不接受新请求，避免同一连接上并发处理两条）。 */
-        private boolean streamActive;
+        private volatile boolean streamActive;
 
         @Override
         public void channelRead(io.netty.channel.ChannelHandlerContext ctx, Object msg) {
@@ -307,9 +331,12 @@ public class NettyHttpServer extends AbstractServer {
                     new NettyServerRequest(shell, ctx.channel(), setting.getCharset());
             serverRequest.enableBodyStream(8);
             streaming = serverRequest;
+            streamActive = true;
             serverRequest.bodyChannel().setOnSpaceAvailable(
                     () -> ctx.executor().execute(() -> drain(ctx)));
             NettyServerResponse serverResponse = new NettyServerResponse(ctx, shell);
+            // 响应头写定时按「体是否已消费完」复判 keep-alive（体未读完必须 Connection: close）
+            serverResponse.bindBodyOwner(serverRequest);
             executor.execute(() -> {
                 try {
                     handleRequest(serverRequest, serverResponse);
@@ -328,28 +355,45 @@ public class NettyHttpServer extends AbstractServer {
                     if (!consumed) {
                         ctx.close();
                     }
+                    streamActive = false;
                 }
             });
         }
 
-        /** 收一段体：通道满即停读并整段暂存（不丢字节），否则直接投递。 */
+        /** 收一段体：通道能直接收就投递，否则整段保留（不丢字节）等消费方腾空后补投。 */
         private void onContent(io.netty.channel.ChannelHandlerContext ctx,
                                io.netty.handler.codec.http.HttpContent content) {
             boolean last = content instanceof io.netty.handler.codec.http.LastHttpContent;
+            boolean keep = false;
             if (content.content().isReadable()) {
-                if (pending != null || !streaming.offerBytes(content.content())) {
-                    pending = content.retain();
-                    io.netty.util.ReferenceCountUtil.release(content);
-                    ctx.channel().config().setAutoRead(false);
-                    if (last) {
-                        finishDeferred = true;
-                    }
-                    return;
+                if (pending.isEmpty() && streaming.offerBytes(content.content())) {
+                    // 直接投递成功
+                } else {
+                    keep = true;
                 }
             }
+            if (!keep) {
+                io.netty.util.ReferenceCountUtil.release(content);
+                if (last) {
+                    completeBody();
+                }
+                return;
+            }
+            io.netty.buffer.ByteBuf chunk = content.content().retain();
             io.netty.util.ReferenceCountUtil.release(content);
+            pending.add(chunk);
+            pendingBytes += chunk.readableBytes();
+            if (pendingBytes > MAX_PENDING_BYTES) {
+                // 积压超限：慢消费者，拒绝继续（避免占爆内存）
+                streaming.failBodyStream(new java.io.IOException("流式请求体积压超限"));
+                streaming = null;
+                releaseAllPending();
+                ctx.close();
+                return;
+            }
+            ctx.channel().config().setAutoRead(false);
             if (last) {
-                completeBody();
+                finishDeferred = true;
             }
         }
 
@@ -363,19 +407,36 @@ public class NettyHttpServer extends AbstractServer {
             finishDeferred = false;
         }
 
-        /** 消费方腾空后：补投 pending、必要时补 finish，并恢复读。 */
+        /** 消费方腾空后：按序补投 pending、必要时补 finish，并恢复读。 */
         private void drain(io.netty.channel.ChannelHandlerContext ctx) {
-            if (finishDeferred && pending != null) {
-                if (!streaming.offerBytes(pending.content())) {
+            while (!pending.isEmpty()) {
+                io.netty.buffer.ByteBuf chunk = pending.peek();
+                int len = chunk.readableBytes();
+                if (!streaming.offerBytes(chunk)) {
+                    return; // 仍满，等消费方再腾一块
+                }
+                io.netty.util.ReferenceCountUtil.release(pending.poll());
+                pendingBytes -= len;
+                if (streaming == null) {
+                    // completeBody 在投递最后一段时执行，pending 应已清空
                     return;
                 }
-                io.netty.util.ReferenceCountUtil.release(pending);
-                pending = null;
+            }
+            if (finishDeferred) {
                 completeBody();
             }
             if (ctx.channel().isActive()) {
                 ctx.channel().config().setAutoRead(true);
             }
+        }
+
+        private void releaseAllPending() {
+            io.netty.buffer.ByteBuf chunk;
+            while ((chunk = pending.poll()) != null) {
+                io.netty.util.ReferenceCountUtil.release(chunk);
+            }
+            pendingBytes = 0;
+            finishDeferred = false;
         }
 
         @Override
@@ -384,10 +445,8 @@ public class NettyHttpServer extends AbstractServer {
                 streaming.failBodyStream(new java.io.IOException("连接已关闭"));
                 streaming = null;
             }
-            if (pending != null) {
-                io.netty.util.ReferenceCountUtil.release(pending);
-                pending = null;
-            }
+            releaseAllPending();
+            streamActive = false;
             super.channelInactive(ctx);
         }
 
@@ -397,6 +456,8 @@ public class NettyHttpServer extends AbstractServer {
                 streaming.failBodyStream(new java.io.IOException("连接异常: " + cause.getMessage()));
                 streaming = null;
             }
+            releaseAllPending();
+            streamActive = false;
             ctx.close();
         }
     }
@@ -463,21 +524,6 @@ public class NettyHttpServer extends AbstractServer {
                     serverResponse.end();
                 }
                 release(retained, serverResponse);
-            }
-        }
-
-        /**
-         * 请求内容可能被响应零拷贝视图引用，必须等写出完成后再释放。
-         *
-         * @param retained       保留的请求
-         * @param serverResponse 当前响应
-         */
-        private void release(FullHttpRequest retained, NettyServerResponse serverResponse) {
-            ChannelFuture write = serverResponse.lastWrite();
-            if (write == null) {
-                ReferenceCountUtil.release(retained);
-            } else {
-                write.addListener(future -> ReferenceCountUtil.release(retained));
             }
         }
 

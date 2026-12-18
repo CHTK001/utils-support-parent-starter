@@ -30,7 +30,8 @@ class ClassShieldTransformerTest {
             original = in.readAllBytes();
         }
         TransformSpec spec = new TransformSpec(
-                CryptoSupport.random(32), true, true, 2, true, Set.of(), new LinkedHashMap<>());
+                CryptoSupport.random(32), true, true, 2, true, Set.of(), new LinkedHashMap<>(),
+                Set.of(), new LinkedHashMap<>());
 
         byte[] transformed = ClassShieldTransformer.transform(original, spec);
 

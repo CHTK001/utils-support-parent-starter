@@ -83,11 +83,14 @@ class JarShieldPackagerTest {
             assertNotNull(zip.getEntry("com/chua/shield/support/runtime/ShieldBootstrap.class"));
             assertNotNull(zip.getEntry(ShieldFormat.LICENSE_ENTRY));
             assertNotNull(zip.getEntry(ShieldFormat.KEY_ENTRY));
+            assertNotNull(zip.getEntry(ShieldFormat.MAIN_ENTRY));
             Manifest manifest = zip.getManifest();
             assertEquals(ShieldFormat.BOOTSTRAP_CLASS,
                     manifest.getMainAttributes().getValue(Attributes.Name.MAIN_CLASS));
-            assertEquals("demo.Hello", manifest.getMainAttributes().getValue(ShieldFormat.ATTR_MAIN));
+            assertNull(manifest.getMainAttributes().getValue(ShieldFormat.ATTR_MAIN),
+                    "真实主类不能明文出现在清单里");
             assertEquals("demo-app", manifest.getMainAttributes().getValue(ShieldFormat.ATTR_APP_ID));
+            assertFalse(contains(jarBytes, "demo.Hello"), "真实主类名不能在 jar 里明文出现");
         }
 
         Run run = runJar(output);
@@ -182,8 +185,11 @@ class JarShieldPackagerTest {
             assertNull(zip.getEntry("BOOT-INF/classes/demo/Hello.class"), "fat jar 布局必须已展平");
             assertNull(zip.getEntry("BOOT-INF/lib/helper.jar"), "嵌套 jar 必须已解包");
             assertNull(zip.getEntry("demo/Hello.class"), "类不能以明文路径保留");
-            assertNotNull(zip.getEntry("META-INF/shield/license.bin"));
-            assertEquals("demo.Hello", zip.getManifest().getMainAttributes().getValue(ShieldFormat.ATTR_MAIN));
+            assertNotNull(zip.getEntry(ShieldFormat.MAIN_ENTRY));
+            assertNull(zip.getManifest().getMainAttributes().getValue(ShieldFormat.ATTR_MAIN));
+            assertNull(zip.getManifest().getMainAttributes().getValue("Start-Class"),
+                    "源清单的 Start-Class 会泄露真实主类，必须剥离");
+            assertFalse(contains(jarBytes, "demo.Hello"), "真实主类名不能在 jar 里明文出现");
         }
 
         Run run = runJar(output);

@@ -139,6 +139,19 @@ public final class ShieldProtector {
         return this;
     }
 
+    /**
+     * 本地化编译规则（转 DLL/SO/DYLIB）：{@code com.demo.Calc#compute}，仅支持 static 标量方法。
+     */
+    public ShieldProtector withNativeRule(String value) {
+        options.nativeRule(value);
+        return this;
+    }
+
+    public ShieldProtector withNativeRules(Set<String> value) {
+        options.nativeRules(value);
+        return this;
+    }
+
     public ShieldProtector withNativeKey(boolean value) {
         options.nativeKey(value);
         return this;
@@ -151,6 +164,19 @@ public final class ShieldProtector {
 
     public ShieldProtector withKeyHelper(String value) {
         options.keyHelper(value);
+        return this;
+    }
+
+    /**
+     * 反调试/反 Attach：启动时拒绝 Java Agent/JDWP 参数，并自动以 {@code -XX:+DisableAttachMechanism} 重新拉起自身。
+     */
+    public ShieldProtector withAntiDebug(boolean value) {
+        options.antiDebug(value);
+        return this;
+    }
+
+    public ShieldProtector withAntiDebug() {
+        options.antiDebug(true);
         return this;
     }
 
@@ -174,9 +200,9 @@ public final class ShieldProtector {
                 .withPadding(2);
     }
 
-    /** 一键打开全部能力：默认加固 + 原生密钥进程。 */
+    /** 一键打开全部能力：默认加固 + 原生密钥进程 + 反调试/反 Attach。 */
     public ShieldProtector withFullProtection() {
-        return withDefaultHardening().withNativeKey();
+        return withDefaultHardening().withNativeKey().withAntiDebug();
     }
 
     public ShieldOptions options() {

@@ -153,7 +153,6 @@ final class NettyServerRequest implements ServerRequest {
         return channel == null ? ServerRequest.super.getBodyStream() : channel.newStream();
     }
 
-    @Override
     public boolean isBodyConsumed() {
         BodyChannel channel = bodyChannel;
         return channel != null && channel.isFinished() && channel.pendingSegments() == 0;

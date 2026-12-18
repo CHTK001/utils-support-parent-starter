@@ -502,34 +502,6 @@ public class DefaultExpressionParser implements ExpressionParser {
         }
 
         /**
-         * 解析函数调用：funcName(arg1, arg2, ...)。
-         *
-         * @return 函数节点
-         */
-        BTreeNode parseFunction() {
-            String name = readIdentifier();
-            expect('(');
-            List<BTreeNode> args = Wraps.list();
-            skipWhitespace();
-            // COUNT(*) 这类通配参数：`*` 不是表达式，只作为函数参数存在
-            if (match('*')) {
-                args.add(BTreeNode.raw("*"));
-                expect(')');
-                return BTreeNode.function(name, args.toArray(new BTreeNode[0]));
-            }
-            if (!match(')')) {
-                do {
-                    skipWhitespace();
-                    args.add(parseOr());
-                    skipWhitespace();
-                } while (match(','));
-                expect(')');
-            }
-            BTreeNode[] array = args.toArray(new BTreeNode[0]);
-            return BTreeNode.function(name, array);
-        }
-
-        /**
          * 解析列名或值。
          *
          * @return 列节点或值节点

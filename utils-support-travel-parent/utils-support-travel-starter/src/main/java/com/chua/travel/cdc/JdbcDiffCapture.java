@@ -7,9 +7,11 @@ import com.chua.travel.diff.RowDiffer;
 import com.chua.travel.model.TimeRawRecord;
 import com.chua.travel.spi.CaptureConfig;
 import com.chua.travel.spi.ChangeCapture;
+import com.chua.travel.spi.DataSourceAwareCapture;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
@@ -43,12 +45,17 @@ import java.util.function.Consumer;
  * @since 4.0.0.53
  */
 @Spi(value = "jdbc-diff", order = 20)
-public class JdbcDiffCapture implements ChangeCapture {
+public class JdbcDiffCapture implements ChangeCapture, DataSourceAwareCapture {
 
     /**
      * 日志。
      */
     private static final Logger log = LoggerFactory.getLogger(JdbcDiffCapture.class);
+
+    /**
+     * 宿主数据源（优先复用，避免重复填连接串和口令）。
+     */
+    private volatile DataSource dataSource;
 
     /**
      * 已推到位点（每轮完成时刻毫秒）。
@@ -69,16 +76,21 @@ public class JdbcDiffCapture implements ChangeCapture {
     }
 
     @Override
+    public void withDataSource(DataSource dataSource) {
+        this.dataSource = dataSource;
+    }
+
+    @Override
     public boolean available() {
         return true;
     }
 
     @Override
     public void start(CaptureConfig cfg, Consumer<TimeRawRecord> recordSink) {
-        if (cfg == null || cfg.jdbcUrl() == null || cfg.jdbcUrl().isBlank()) {
-            throw new IllegalArgumentException("jdbc-diff 需要连接串（jdbcUrl 不能为空）");
+        if ((cfg == null || cfg.jdbcUrl() == null || cfg.jdbcUrl().isBlank()) && dataSource == null) {
+            throw new IllegalArgumentException("jdbc-diff 需要连接串或宿主数据源（推荐宿主注入 DataSource，无需明文口令）");
         }
-        if (cfg.tables() == null || cfg.tables().isEmpty()) {
+        if (cfg == null || cfg.tables() == null || cfg.tables().isEmpty()) {
             throw new IllegalArgumentException("jdbc-diff 需要显式表清单（整库轮询请用 CDC 实现）");
         }
         if (recordSink == null) {
@@ -126,7 +138,17 @@ public class JdbcDiffCapture implements ChangeCapture {
         Map<String, Map<String, Map<String, Object>>> baseline = new LinkedHashMap<>();
         boolean firstRound = true;
         while (running) {
-            try (Connection connection = JdbcUtils.getConnection(config.jdbcUrl(), config.username(), config.password())) {
+            Connection connection;
+            try {
+                connection = openConnection();
+            } catch (Exception e) {
+                log.warn("[travel-jdbc-diff] 建立连接失败（下一轮重试）: {}", e.getMessage());
+                if (!sleep(interval)) {
+                    return;
+                }
+                continue;
+            }
+            try {
                 for (String table : config.tables()) {
                     if (!running) {
                         break;
@@ -140,10 +162,42 @@ public class JdbcDiffCapture implements ChangeCapture {
                 position.set(String.valueOf(System.currentTimeMillis()));
             } catch (Exception e) {
                 log.warn("[travel-jdbc-diff] 轮询失败（下一轮重试）: {}", e.getMessage());
+            } finally {
+                closeQuietly(connection);
             }
             if (!sleep(interval)) {
                 return;
             }
+        }
+    }
+
+    /**
+     * 取连接：宿主数据源优先，其次按连接串自建。
+     *
+     * @return 连接
+     * @throws Exception 建连失败
+     */
+    private Connection openConnection() throws Exception {
+        DataSource source = dataSource;
+        if (source != null) {
+            return source.getConnection();
+        }
+        return JdbcUtils.getConnection(config.jdbcUrl(), config.username(), config.password());
+    }
+
+    /**
+     * 关闭连接（宿主数据源连接归还池，自建连接真正关闭，统一走 close）。
+     *
+     * @param connection 连接
+     */
+    private static void closeQuietly(Connection connection) {
+        if (connection == null) {
+            return;
+        }
+        try {
+            connection.close();
+        } catch (Exception ignored) {
+            // 关闭失败不影响下一轮
         }
     }
 

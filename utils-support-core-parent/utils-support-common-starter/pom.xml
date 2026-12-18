@@ -125,12 +125,18 @@
             <scope>test</scope>
         </dependency>
         <!--
-            单元测试互操作夹具：zip4j 只用于「它写的包我们能读、我们写的包它能读」的 A/B 校验，
-            scope=test，运行期不依赖它（自研 zip 实现本身零三方依赖）。
+            单元测试互操作夹具：zip4j 只用于「它写的包我们能读、我们写的包它能读」的 A/B 校验；
+            commons-compress 只用于生成 bzip2 夹具（自研实现不含压缩方向）。两者都是 test 作用域，
+            运行期不依赖（自研 zip/bzip2 内核零三方依赖）。
         -->
         <dependency>
             <groupId>net.lingala.zip4j</groupId>
             <artifactId>zip4j</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-compress</artifactId>
             <scope>test</scope>
         </dependency>
         <!--

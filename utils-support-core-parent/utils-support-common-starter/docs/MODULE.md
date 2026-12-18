@@ -16,6 +16,8 @@
 | 控制器 前置条件 | 支持 | utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinition.java；端点 （无字面量路径，见类注解） |
 | 控制器 AnnotationDefinitionUtils | 支持 | utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinitionUtils.java；端点 （无字面量路径，见类注解） |
 
+| 客户端顶层契约 `Client`（与 `Server` 成对） | 支持 | `com.chua.common.support.network.client.Client`：`connect()` / `disconnect()` / `isConnected()` / `close()`，除 `close()` 外都带默认实现，无连接语义的客户端零改动；`HttpClient extends Client`（本模块 4 个 HTTP 实现不改一行）、`DnsClient`（utils-support-dns-starter）、`KcpClient`（utils-support-kcp-starter）已实现；`DnsPortalTest#clientImplementsCommonClientContract` 锁定「close 后不可用、懒重建后恢复」 |
+
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |

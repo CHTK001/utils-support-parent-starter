@@ -2256,6 +2256,12 @@
                 <artifactId>asm-tree</artifactId>
                 <version>${asm.version}</version>
             </dependency>
+            <!-- 2026-12-18 补 asm-analysis：native 方法编译用 BasicInterpreter 计算分支栈帧高度 -->
+            <dependency>
+                <groupId>org.ow2.asm</groupId>
+                <artifactId>asm-analysis</artifactId>
+                <version>${asm.version}</version>
+            </dependency>
             <dependency>
                 <groupId>javax.servlet</groupId>
                 <artifactId>javax.servlet-api</artifactId>

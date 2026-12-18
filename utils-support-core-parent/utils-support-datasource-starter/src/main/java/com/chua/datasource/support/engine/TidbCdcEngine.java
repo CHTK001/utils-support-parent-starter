@@ -1,4 +1,4 @@
-package com.chua.datasource.support.engine;
+﻿package com.chua.datasource.support.engine;
 
 import com.chua.common.support.database.JdbcUtils;
 import com.chua.common.support.lang.datasource.engine.cdc.CdcCapability;
@@ -47,7 +47,7 @@ import java.util.function.Consumer;
  * 「按主键定位并重写」一致；需要旧行全量值的场景请在消费侧自行留底。</p>
  *
  * <p>入参里的 {@code jdbcUrl} 是 TiDB 的 JDBC 串（{@code jdbc:mysql://host:3306/db?...} 或
- * {@code jdbc:tidb://host:3306/db?...}，两者都能解析）；附加参数写在查询串里：
+ * {@code jdbc:tidb://host:4000/db?...}，两者都能解析）；附加参数写在查询串里：
  * {@code cdc.interval}（毫秒）、{@code cdc.pageSize}（每页行数）、{@code cdc.maxRows}（单表行数硬顶）、
  * {@code cdc.snapshot=no_data}（首次不投全量，只建基线）。</p>
  *
@@ -217,7 +217,7 @@ public class TidbCdcEngine implements CdcEngine {
      */
     private static String version(Connection conn) {
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery("SELECT VERSION()")) {
-            return rs.next() ? StringUtils.defaultString(rs.getString(1)) : "";
+            return rs.next() ? StringUtils.defaultString(rs.getString(1), "") : "";
         } catch (SQLException e) {
             return "";
         }
@@ -407,7 +407,7 @@ public class TidbCdcEngine implements CdcEngine {
         while (running) {
             long started = System.currentTimeMillis();
             try (Connection conn = JdbcUtils.getConnection(jdbcUrl, user, password == null ? "" : password)) {
-                cycle(conn, database, wanted, stateKey, jdbcUrl, handler);
+                cycle(conn, database, wanted, stateKey, handler);
             } catch (Exception e) {
                 if (!running) {
                     return;
@@ -429,12 +429,11 @@ public class TidbCdcEngine implements CdcEngine {
      * @param database 库名
      * @param wanted   订阅表（空表示整库）
      * @param stateKey 基线缓存键
-     * @param jdbcUrl  连接串（仅用于缓存键判重）
      * @param handler  事件回调
      * @throws Exception 读取失败
      */
     private void cycle(Connection conn, String database, List<String> wanted, String stateKey,
-                       String jdbcUrl, CdcHandler handler) throws Exception {
+                       CdcHandler handler) throws Exception {
         List<String> tables = wanted.isEmpty() ? listTables(conn, database) : wanted;
         Map<String, TableState> previous = BASELINES.get(stateKey);
         Map<String, TableState> next = new LinkedHashMap<>();
@@ -678,10 +677,10 @@ public class TidbCdcEngine implements CdcEngine {
     /**
      * 收集一页结果。
      *
-     * @param ps         语句
+     * @param ps          语句
      * @param primaryKeys 主键列
-     * @param rows       结果容器
-     * @param qualified  库.表
+     * @param rows        结果容器
+     * @param qualified   库.表
      * @return 读到行数
      * @throws SQLException 读取失败
      */

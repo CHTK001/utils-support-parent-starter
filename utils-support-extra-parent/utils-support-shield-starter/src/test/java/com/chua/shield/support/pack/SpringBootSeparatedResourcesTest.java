@@ -1,5 +1,6 @@
 package com.chua.shield.support.pack;
 
+import com.chua.shield.support.format.ShieldFormat;
 import com.chua.shield.support.license.LicenseKeyFiles;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -175,10 +176,15 @@ class SpringBootSeparatedResourcesTest {
             assertTrue(classPath.contains("lib/helper.jar"), "Class-Path 应相对输出目录重写: " + classPath);
             assertTrue(classPath.startsWith("../"), "输出在其它目录时应使用相对路径: " + classPath);
             assertNull(jar.getEntry("helper/Util.class"), "lib 依赖必须保持分离，不并入受保护 jar");
-            assertEquals("demo.ThinMain", jar.getManifest().getMainAttributes().getValue("Shield-Real-Main"));
+            assertNotNull(jar.getEntry(ShieldFormat.MAIN_ENTRY), "真实主类必须加密存放");
+            assertNull(jar.getManifest().getMainAttributes().getValue("Start-Class"),
+                    "源清单 Start-Class 不能明文保留");
+            assertFalse(jar.getManifest().getMainAttributes().getValue(Attributes.Name.MAIN_CLASS)
+                    .contains("ThinMain"), "清单不能泄露真实主类");
         }
         byte[] jarBytes = Files.readAllBytes(output);
         assertFalse(contains(jarBytes, "LIB-OK-9"), "lib 依赖不应被复制进 jar");
+        assertFalse(contains(jarBytes, "demo.ThinMain"), "真实主类名不能明文落盘");
 
         Run run = runJar(output);
         assertEquals(0, run.exitCode(), run.output());

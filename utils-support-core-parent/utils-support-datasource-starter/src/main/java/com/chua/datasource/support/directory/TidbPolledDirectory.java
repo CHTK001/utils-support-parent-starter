@@ -1,5 +1,6 @@
-package com.chua.datasource.support.directory;
+﻿package com.chua.datasource.support.directory;
 
+import com.chua.common.support.lang.datasource.engine.cdc.CdcEvent;
 import com.chua.common.support.lang.directory.EventObserver;
 import com.chua.common.support.lang.directory.PolledDirectory;
 import com.chua.common.support.lang.directory.PolledDirectorySupport;
@@ -11,6 +12,7 @@ import com.chua.common.support.utils.StringUtils;
 import com.chua.datasource.support.engine.TidbCdcEngine;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -18,8 +20,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * TiDB 的 {@link PolledDirectory} 实现（SPI 别名 {@code tidb}）：把 {@link TidbCdcEngine} 的
- * 行变更事件转成「目录条目」语义事件，供 datapool 等以目录监听方式消费。
+ * TiDB 的 {@link PolledDirectory} 实现（SPI 别名 {@code tidb}）：把 {@link TidbCdcEngine} 的行变更事件
+ * 转成「目录条目」语义事件，供 datapool 等以目录监听方式消费。
  *
  * <p>事件映射：INSERT → {@link PolledListener#onCreate}、UPDATE → {@code onModify}、
  * DELETE → {@code onDelete}；观察者的 {@code triggerFile} 是表名、{@code currentPath} 是监听路径，
@@ -71,7 +73,7 @@ public class TidbPolledDirectory implements PolledDirectory {
      *
      * @param listenPath    监听路径
      * @param environment   环境配置
-     * @param startPosition 位点（本轮轮询式实现只作记录，不重放停机期间的变更）
+     * @param startPosition 位点（轮询式实现只作记录，不重放停机期间的变更）
      */
     public TidbPolledDirectory(String listenPath, DirectoryPollerEnvironment environment, String startPosition) {
         this.listenPath = StringUtils.isEmpty(listenPath) ? "tidb" : listenPath;
@@ -210,7 +212,7 @@ public class TidbPolledDirectory implements PolledDirectory {
             throw new IllegalStateException("缺少 TiDB 连接信息：请给 url（或 db.url），或 db.host + db.port + db.name");
         }
         return "jdbc:tidb://" + host + ":" + (StringUtils.isEmpty(port) ? "4000" : port) + "/"
-                + StringUtils.defaultString(database);
+                + StringUtils.defaultString(database, "");
     }
 
     /**
@@ -267,16 +269,11 @@ public class TidbPolledDirectory implements PolledDirectory {
     /**
      * 分发一条事件。
      *
-     * @param op      操作（INSERT/UPDATE/DELETE）
-     * @param table   表名
-     * @param source  事件 JSON
+     * @param op     操作（INSERT/UPDATE/DELETE）
+     * @param table  表名
+     * @param source 事件 JSON
      */
     private void dispatch(String op, String table, String source) {
-        EventObserver observer = EventObserver.builder()
-                .currentPath(listenPath)
-                .triggerFile(StringUtils.isEmpty(table) ? listenPath : table)
-                .source(source)
-                .build();
         WatcherEvent event = switch (op == null ? "" : op) {
             case "INSERT" -> WatcherEvent.CREATE;
             case "UPDATE" -> WatcherEvent.MODIFY;
@@ -287,7 +284,13 @@ public class TidbPolledDirectory implements PolledDirectory {
             log.warn("[tidb-cdc] 未知操作类型: {}", op);
             return;
         }
-        support.fire(listenPath, event, observer.getTriggerFile(), source);
+        EventObserver observer = EventObserver.builder()
+                .currentPath(listenPath)
+                .triggerFile(StringUtils.isEmpty(table) ? listenPath : table)
+                .source(source)
+                .eventType(event)
+                .build();
+        support.fire(observer);
         delivered.incrementAndGet();
         lastDeliverNanos = System.nanoTime();
     }
@@ -357,7 +360,7 @@ public class TidbPolledDirectory implements PolledDirectory {
      * @param event 事件
      * @return JSON 文本
      */
-    static String toJson(com.chua.common.support.lang.datasource.engine.cdc.CdcEvent event) {
+    static String toJson(CdcEvent event) {
         StringBuilder sb = new StringBuilder(256);
         sb.append("{\"op\":\"").append(opCode(event.op())).append('"');
         sb.append(",\"before\":");
@@ -422,7 +425,7 @@ public class TidbPolledDirectory implements PolledDirectory {
         } else if (value instanceof Number || value instanceof Boolean) {
             sb.append(value);
         } else if (value instanceof byte[] bytes) {
-            appendString(sb, java.util.Base64.getEncoder().encodeToString(bytes));
+            appendString(sb, Base64.getEncoder().encodeToString(bytes));
         } else {
             appendString(sb, String.valueOf(value));
         }

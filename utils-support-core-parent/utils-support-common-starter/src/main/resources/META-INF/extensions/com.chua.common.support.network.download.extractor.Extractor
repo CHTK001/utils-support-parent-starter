@@ -3,3 +3,7 @@ tar=com.chua.common.support.network.download.extractor.TarExtractor
 tar.gz=com.chua.common.support.network.download.extractor.TarGzExtractor
 tgz=com.chua.common.support.network.download.extractor.TarGzExtractor
 gz=com.chua.common.support.network.download.extractor.GZipExtractor
+bz2=com.chua.common.support.network.download.extractor.Bzip2Extractor
+tar.bz2=com.chua.common.support.network.download.extractor.TarBz2Extractor
+tbz2=com.chua.common.support.network.download.extractor.TarBz2Extractor
+tbz=com.chua.common.support.network.download.extractor.TarBz2Extractor

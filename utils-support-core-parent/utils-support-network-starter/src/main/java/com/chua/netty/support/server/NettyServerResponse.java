@@ -38,8 +38,23 @@ final class NettyServerResponse extends AbstractServerResponse {
     private boolean sseMode;
     private ChannelFuture lastWrite;
 
+    /**
+     * 当前请求的 ServerRequest 适配（流式分流路径绑定；用于响应头写定时
+     * 复判「体未消费完 → Connection: close」，与 NIO 的 {@code setBodyOwner} 同口径）。
+     */
+    private com.chua.netty.support.server.NettyServerRequest bodyOwner;
+
     NettyServerResponse(ChannelHandlerContext ctx, FullHttpRequest request) {
         reset(ctx, request);
+    }
+
+    /**
+     * 绑定当前请求的适配对象，使响应写定时能按「体是否已消费完」复判 keep-alive。
+     *
+     * @param request 请求适配（非流式路径传 null 即不参与复判）
+     */
+    void bindBodyOwner(com.chua.netty.support.server.NettyServerRequest request) {
+        this.bodyOwner = request;
     }
 
     /**
@@ -100,7 +115,11 @@ final class NettyServerResponse extends AbstractServerResponse {
             response.headers().set(entry.getKey(), entry.getValue());
         }
         response.headers().setInt(HttpHeaderNames.CONTENT_LENGTH, content.readableBytes());
-        boolean keepAlive = request != null && HttpUtil.isKeepAlive(request);
+        // 头与连接生命周期必须同源：请求没提 keep-alive、或流式体未消费完（残体还在路上，
+        // 复用会被当成下一条请求）都要写 Connection: close。NIO 的 setBodyOwner 同口径。
+        boolean keepAlive = request != null && HttpUtil.isKeepAlive(request)
+                && !(bodyOwner != null && bodyOwner.isBodyStreamed()
+                && !bodyOwner.isBodyConsumed());
         response.headers().set(HttpHeaderNames.CONNECTION,
                 keepAlive ? HttpHeaderValues.KEEP_ALIVE : HttpHeaderValues.CLOSE);
         ended = true;

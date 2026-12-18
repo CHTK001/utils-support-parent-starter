@@ -9,6 +9,7 @@ import com.chua.shield.support.format.ShieldFormat;
 import com.chua.shield.support.license.LicenseCodec;
 import com.chua.shield.support.license.LicenseKeyFiles;
 import com.chua.shield.support.license.LicensePayload;
+import com.chua.shield.support.nativeimage.NativeCompiler;
 import com.chua.shield.support.runtime.ShieldBootstrap;
 import com.chua.shield.support.spi.ArchivePlan;
 import com.chua.shield.support.spi.ArchiveSource;
@@ -135,6 +136,7 @@ public final class JarShieldPackager {
         int renamedClasses = 0;
         String keyProvider = options.nativeKey() ? "native" : "java";
         Map<String, byte[]> vmBlobs = new LinkedHashMap<>();
+        Map<String, String> nativeSources = new LinkedHashMap<>();
         List<String> resourceNames = new ArrayList<>();
         String manifestClassPath = buildClassPath(source, target, sourceManifest, handler.name());
         try {
@@ -148,6 +150,15 @@ public final class JarShieldPackager {
                 written.add("META-INF/MANIFEST.MF");
                 put(out, written, ShieldFormat.LICENSE_ENTRY, issued.token());
                 put(out, written, ShieldFormat.KEY_ENTRY, keyBox);
+                if (!realMain.isBlank()) {
+                    put(out, written, ShieldFormat.MAIN_ENTRY,
+                            sealEntry(masterKey, binding, ShieldFormat.MAIN_LABEL,
+                                    realMain.getBytes(StandardCharsets.UTF_8)));
+                }
+                String flags = "antiDebug=" + options.antiDebug() + "\n";
+                put(out, written, ShieldFormat.FLAGS_ENTRY,
+                        sealEntry(masterKey, binding, ShieldFormat.FLAGS_LABEL,
+                                flags.getBytes(StandardCharsets.UTF_8)));
 
                 Map<String, String> renameMap = options.rename()
                         ? buildRenameMap(plan, realMain)
@@ -179,9 +190,10 @@ public final class JarShieldPackager {
                         String className = newInternal.replace('/', '.');
                         String label = "class:" + className;
                         Set<String> vmpMethods = vmpMethodsFor(options.vmpRules(), originalDotted);
+                        Set<String> nativeMethods = vmpMethodsFor(options.nativeRules(), originalDotted);
                         TransformSpec spec = new TransformSpec(stringKey, options.obscureStrings(),
                                 options.controlFlow(), options.padding(), options.stripDebug(),
-                                vmpMethods, vmBlobs);
+                                vmpMethods, vmBlobs, nativeMethods, nativeSources);
                         ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name, classBytes);
                         byte[] processed = processor.process(name, classBytes, new FileProcessContext(spec));
                         put(out, written, ShieldFormat.classEntry(className),
@@ -192,7 +204,7 @@ public final class JarShieldPackager {
                         ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name, entry.content());
                         TransformSpec spec = new TransformSpec(stringKey, options.obscureStrings(),
                                 options.controlFlow(), options.padding(), options.stripDebug(),
-                                Set.of(), vmBlobs);
+                                Set.of(), vmBlobs, Set.of(), nativeSources);
                         byte[] processed = processor.process(name, entry.content(), new FileProcessContext(spec));
                         put(out, written, ShieldFormat.resourceEntry(name),
                                 sealEntry(masterKey, binding, label, processed));
@@ -208,6 +220,14 @@ public final class JarShieldPackager {
                     String resourceName = "META-INF/shield/vm/" + vm.getKey() + ".bin";
                     put(out, written, ShieldFormat.resourceEntry(resourceName),
                             sealEntry(masterKey, binding, "resource:" + resourceName, vm.getValue()));
+                    encryptedResources++;
+                }
+                // 原生方法：C 源码编译成当前平台 DLL/SO/DYLIB，加密存放为资源
+                for (Map.Entry<String, String> nativeEntry : nativeSources.entrySet()) {
+                    byte[] library = NativeCompiler.compile(nativeEntry.getKey(), nativeEntry.getValue());
+                    String resourceName = "META-INF/shield/native/" + nativeEntry.getKey() + ".bin";
+                    put(out, written, ShieldFormat.resourceEntry(resourceName),
+                            sealEntry(masterKey, binding, "resource:" + resourceName, library));
                     encryptedResources++;
                 }
                 // 加密资源索引（逻辑名列表，加密存放），供 ShieldClassLoader 提供 getResource/getResources URL
@@ -234,7 +254,8 @@ public final class JarShieldPackager {
         }
 
         return new ShieldOptions.Result(target, handler.name(), encryptedClasses, plaintextClasses,
-                encryptedResources, plaintextResources, vmBlobs.size(), renamedClasses, binding, keyProvider);
+                encryptedResources, plaintextResources, vmBlobs.size(), nativeSources.size(),
+                renamedClasses, binding, keyProvider);
     }
 
     private static Set<String> vmpMethodsFor(Set<String> rules, String dottedClassName) {
@@ -291,30 +312,17 @@ public final class JarShieldPackager {
                                       String realMain, ShieldOptions options,
                                       String keyProvider, String handlerName,
                                       String classPath) throws IOException {
+        // 只写白名单属性：不复制源清单（Start-Class/Main-Class 等会泄露真实主类名与框架元数据）
         Manifest manifest = new Manifest();
-        if (source != null) {
-            manifest.getMainAttributes().putAll(source.getMainAttributes());
-        }
         Attributes main = manifest.getMainAttributes();
-        if (main.getValue(Attributes.Name.MANIFEST_VERSION) == null) {
-            main.put(Attributes.Name.MANIFEST_VERSION, "1.0");
-        }
+        main.put(Attributes.Name.MANIFEST_VERSION, "1.0");
         main.put(Attributes.Name.MAIN_CLASS, ShieldFormat.BOOTSTRAP_CLASS);
-        if (realMain != null && !realMain.isBlank()) {
-            main.put(new Attributes.Name(ShieldFormat.ATTR_MAIN), realMain);
-        } else {
-            main.remove(new Attributes.Name(ShieldFormat.ATTR_MAIN));
-        }
         main.put(new Attributes.Name(ShieldFormat.ATTR_APP_ID), options.appId());
         main.put(new Attributes.Name(ShieldFormat.ATTR_FORMAT), ShieldFormat.VERSION);
         main.put(new Attributes.Name(ShieldFormat.ATTR_KEY_PROVIDER), keyProvider);
         if (options.nativeKey()) {
             main.put(new Attributes.Name(ShieldFormat.ATTR_KEY_HELPER), options.keyHelper());
         }
-        // 旧签名声明会指向已被删除的摘要文件，必须去掉
-        main.remove(new Attributes.Name("Signature-Version"));
-        main.remove(new Attributes.Name("Magic"));
-        main.remove(Attributes.Name.CLASS_PATH);
         if (classPath != null && !classPath.isBlank()) {
             main.put(Attributes.Name.CLASS_PATH, classPath);
         }
