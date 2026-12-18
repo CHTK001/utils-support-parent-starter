@@ -190,7 +190,7 @@
 
 ## 网络 QPS 压测口径（2026-12-01 定版）
 
-- **「探针全绿」不等于「改动被测到」：影子 classpath 必须置最前（2026-12-17 实证）**：`temp/dl-prod-run.ps1` 的 classpath 是 `probe-out;a\network;a\common;...`——`a\common` 是**基线类目录**，本轮改了 `NioHttpServer`/`NioServerRequest` 却只改在工作区、编译到 `opt34-out` 时，17 组 136 项全绿其实一次都没跑新代码。定版：改动能编译成独立类目录后，必须另写一份驱动（如 `dl-prod-run-opt34.ps1`）把该类目录**排在 `probe-out` 与 `a\common` 之前**再跑一遍，才是「改动侧回归」。**服务端流式能力同理**：`perf.StreamUploadProbe`（字节数/摘要/内存）过不代表契约过，`perf.StreamContractProbe` 只 1/3（c4 keep-alive 过；c5 未读完体响应头仍写 keep-alive、c3 中途 RST 收不到 `IOException`），故 `ServerSetting#streamBody` 保持默认 false。
+- **「探针全绿」不等于「改动被测到」：影子 classpath 必须置最前（2026-12-17 实证）**：`temp/dl-prod-run.ps1` 的 classpath 是 `probe-out;a\network;a\common;...`——`a\common` 是**基线类目录**，本轮改了 `NioHttpServer`/`NioServerRequest`/`NioServerResponse` 却只改在工作区、编译到 `opt34-out` 时，17 组 136 项全绿其实一次都没跑新代码。定版：改动能编译成独立类目录后，必须另写一份驱动（如 `dl-prod-run-opt34.ps1`）把该类目录**排在 `probe-out` 与 `a\common` 之前**再跑一遍，才是「改动侧回归」。**流式请求体口径**：`perf.StreamUploadProbe`（字节数/摘要/内存：8 并发 × 64 MiB + `-Xmx96m`，流式 8/8、全量 1/8 且 JVM OOM）与 `perf.StreamContractProbe`（keep-alive / 未读完必须 close / 中途 RST 抛 `IOException`，3/3）都过，`ServerSetting#streamBody` 仍保持默认 false（「默认行为不变」）。**响应头与实际生命周期必须同源**：`Connection` 头在 handler 内 `resp.end()` 就序列化，任何「handler 之后才知道」的关闭原因（如流式体未读完）都必须在头序列化时复判，否则会「头说 keep-alive、实际关连接」并把残体留给下一条请求。
 - **QPS 必须两进程测**：服务端与客户端各一个 JVM。同 JVM 时客户端与服务端争抢 CPU，且逐字节读响应头会严重低估——实测 NIO 64 连接从两进程 102,570 QPS 掉到同 JVM 13,854~25,022（5~7 倍），只能用于功能冒烟，不能出容量结论。
 - 现成测量台在 `temp/impl-bench/`：`probe/perf/{FastEchoClient,EchoServerMain}.java` + `run-two-process.ps1`；默认 8096、严格校验 HTTP 200/定界/逐字节回显、2 秒预热 + 5 秒计量、首错即停、每实现单独 JVM，结束后优雅停止并核对端口释放。
 - **`inlineDispatch` 不得为跑分开启**：NIO 16 连接交替三轮中位 88,002.80 → 66,957.00（−23.9%），写操作串行到事件循环线程的损失大于省下的线程提交；默认 false 是正确口径。
@@ -415,7 +415,7 @@
 
 - `Extractor` SPI 的 `zip` 在 `utils-support-common-starter`，**纯 JDK `java.util.zip`**（普通 ZIP，不支持密码）；加密 ZIP（ZipCrypto / WinZip AES）由独立模块 `utils-support-zip4j-starter` 的 `Zip4jExtractor` 提供，SPI 名 `zip4j`、`@Spi(order = 100)`。
 - 两者都认领 `.zip`，靠 order 决定优先级：`ExtractorFactory#getExtractor` 遍历 `ServiceProvider#collect()`（order 降序）取首个 `supports()`，**引入 zip4j 模块即优先命中它，未引入回落 JDK 实现**，调用方零改动；别名必须保持 `zip` / `zip4j` 两个（同名就回到 R4 的 S0）。
-- **`tar.gz` 与 `tgz` 不是同一个实现（2026-12-17 实测锁定）**：`.tgz` 只被 `TarGzExtractor` 认领，一次解到条目；`.tar.gz` 同时被 `TarGzExtractor`（`.tar.gz`）和 `GZipExtractor`（`.gz`）认领，order 相同、实际 `GZipExtractor` 先命中 → 产物是单个 `data.tar`，要再按 `.tar` 解一层。`ExtractorTest#tarAndTarGzExtractByContent` 锁住这条现状；想让 `.tar.gz` 一次解包就给 `TarGzExtractor` 提 order（属行为变更，需评估调用方）。
+- **`tar.gz` 与 `tgz` 走同一个实现（2026-12-17 修正，覆盖旧口径）**：`.tar.gz` 同时命中 `TarGzExtractor`（`.tar.gz`）和 `GZipExtractor`（`.gz`）；修复前 order 相同、`GZipExtractor` 先命中 → 只 gunzip、产物是单个 `data.tar`，调用方还得再解一层。现 `TarGzExtractor` 标 `@Spi(value = {"tar.gz","tgz"}, order = 10)`，`.tar.gz` 一次解到条目、`baseName` 剥双层（`a.tar.gz` → `a`）；纯 `.gz` 仍归 `GZipExtractor`（只剥一层）。`ExtractorTest` 三个断言同时锁住这三点。
 - **不要把 zip4j 加回 common**：common 被 200+ 模块传递依赖（2026-12-17 前它把 zip4j 当唯一 zip 实现，等于所有宿主都背压缩库）。
 - ZIP 打包/加密写入仍归 `utils-support-filesystem-starter` 的 `Zip4jFileSystem`（`FileSystem` SPI 名 `zip4j`），与 `Extractor` 侧互不相干。
 

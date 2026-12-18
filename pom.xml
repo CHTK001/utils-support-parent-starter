@@ -2542,6 +2542,12 @@
                 <version>0.36.0</version>
             </dependency>
             <dependency>
+                <groupId>ai.z.openapi</groupId>
+                <artifactId>zai-sdk</artifactId>
+                <!-- 历史制品兼容：zai 模块已删除，保留版本供本地仓旧版 ai-starter POM 解析 -->
+                <version>0.3.0</version>
+            </dependency>
+            <dependency>
                 <groupId>com.aliyun</groupId>
                 <artifactId>dingtalk</artifactId>
                 <!-- 版本单源：原 utils-support-dingding-starter 内联声明 -->

@@ -112,6 +112,9 @@ public class NioHttpServer extends AbstractServer {
     /**
      * 执行器
      */
+    /** 流式诊断开关（`-Dstream.debug=true`，仅排查用，默认零开销） */
+    private static final boolean DEBUG_STREAM = Boolean.getBoolean("stream.debug");
+
     private ExecutorService executor;    /**
      * Acceptor池
      */
@@ -805,6 +808,10 @@ public class NioHttpServer extends AbstractServer {
             if (!key.isValid()) {
                 return;
             }
+            if (DEBUG_STREAM) {
+                System.err.println("[nio] pause-read remain=" + st.request.remainingFixedBody()
+                        + " consumed=" + st.request.isBodyConsumed());
+            }
             st.readCleared = true;
             key.interestOps(key.interestOps() & ~SelectionKey.OP_READ);
         }
@@ -833,6 +840,9 @@ public class NioHttpServer extends AbstractServer {
         boolean changed = false;
         synchronized (key) {
             if (key.isValid() && st.readCleared) {
+                if (DEBUG_STREAM) {
+                    System.err.println("[nio] resume-read remain=" + st.request.remainingFixedBody());
+                }
                 st.readCleared = false;
                 key.interestOps(key.interestOps() | SelectionKey.OP_READ);
                 changed = true;
@@ -919,7 +929,13 @@ public class NioHttpServer extends AbstractServer {
                 st.readBuf = buf;
             }
         }
-        int n = st.channel.read(buf);        if (n < 0) {
+        int n = st.channel.read(buf);
+        if (DEBUG_STREAM) {
+            System.err.println("[nio] read n=" + n + " streamed=" + st.request.isBodyStreamed()
+                    + " consumed=" + st.request.isBodyConsumed() + " inWorker=" + st.inWorker
+                    + " paused=" + st.readCleared);
+        }
+        if (n < 0) {
             closeConn(key, st);
             return;
         }
@@ -1083,7 +1099,10 @@ public class NioHttpServer extends AbstractServer {
                 response.setConnectionClose(!keepAlive);
                 // 流式请求体：handler 可能只读一部分就返回，写出时要按「体是否读完」复判
                 // Connection 头（此处只绑定请求，真正判定发生在头序列化时）。
-                response.setBodyOwner(st.request);
+                // 非流式请求不绑定：让关闭判定保持「只看 connectionClose」，热路径零额外开销。
+                if (st.request.isBodyStreamed()) {
+                    response.setBodyOwner(st.request);
+                }
                 try {
                     handleRequest(st.request, response);
                 } catch (Exception e) {
@@ -1364,7 +1383,10 @@ public class NioHttpServer extends AbstractServer {
                 response.setConnectionClose(!keepAlive);
                 // 流式请求体：handler 可能只读一部分就返回，写出时要按「体是否读完」复判
                 // Connection 头（此处只绑定请求，真正判定发生在头序列化时）。
-                response.setBodyOwner(st.request);
+                // 非流式请求不绑定：让关闭判定保持「只看 connectionClose」，热路径零额外开销。
+                if (st.request.isBodyStreamed()) {
+                    response.setBodyOwner(st.request);
+                }
                 try {
                     handleRequest(st.request, response);
                 } catch (Exception e) {

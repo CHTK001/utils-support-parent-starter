@@ -1,0 +1,2 @@
+tcp=com.chua.common.support.scatter.transport.TcpScatterFrameTransport
+udp=com.chua.common.support.scatter.transport.UdpScatterFrameTransport

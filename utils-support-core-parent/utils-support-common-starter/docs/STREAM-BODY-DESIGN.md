@@ -67,7 +67,7 @@ default boolean isBodyStreamed() { return false; }
 | 期 | 内容 | 验收 |
 |---|---|---|
 | S1 | `ServerRequest` 加 `getBodyStream()/isBodyStreamed()` 默认方法（等价现状） | 编译 + 探针批无变化 |
-| S2 | NIO 流式读（上面 4 的 1~6） | `StreamUploadProbe` 内存目标 **PASS**；`StreamContractProbe` 契约 **1/3**（c4 过，c3/c5 未修，见 §7.1）。`streamBody` 默认 false |
+| S2 | NIO 流式读（上面 4 的 1~6） | `StreamUploadProbe` 内存目标 **PASS**；`StreamContractProbe` 契约 **3/3**（见 §7.1）。`streamBody` 默认 false |
 | S3 | AIO / JDK / Netty / Vert.x 适配（Vert.x 有 `request.body()` 增量 API，Netty 有 `HttpContent`） | 各实现同一探针 |
 | S4 | multipart 流式落盘（`getFiles()` 不再整块缓冲） | 大文件上传内存峰值断言 |
 

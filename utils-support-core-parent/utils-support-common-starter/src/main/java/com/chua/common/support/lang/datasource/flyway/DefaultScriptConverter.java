@@ -388,6 +388,13 @@ public class DefaultScriptConverter implements ScriptConverter {
     private static final Pattern ADD_COLUMN_KEYWORD_PATTERN = Pattern.compile(
             "(?i)\\bADD\\s+COLUMN\\b");
 
+    /**
+     * {@code ADD COLUMN IF NOT EXISTS} 子句（只匹配关键字紧跟列名之前的这一处，
+     * 列定义里的 {@code COMMENT '... IF NOT EXISTS ...'} 不会被命中）。
+     */
+    private static final Pattern ADD_COLUMN_IF_NOT_EXISTS_PATTERN = Pattern.compile(
+            "(?i)(ADD\\s+COLUMN\\s+)IF\\s+NOT\\s+EXISTS\\s+");
+
     /** CREATE TABLE 语句的表名（捕获组 1=含定界符的表名） */
     private static final Pattern CREATE_TABLE_NAME_PATTERN = Pattern.compile(
             "(?i)^\\s*CREATE\\s+(?:UNIQUE\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?"
@@ -590,6 +597,32 @@ public class DefaultScriptConverter implements ScriptConverter {
         }
         return sb.toString();
     }
+    /**
+     * 剥掉 MySQL 不支持、而 MariaDB / H2 / PostgreSQL 支持的 {@code ADD COLUMN IF NOT EXISTS}。
+     *
+     * <p>MySQL 8 的 {@code ALTER TABLE ... ADD COLUMN} 不接受 {@code IF NOT EXISTS}
+     * （实测报 1064 语法错误），而 MariaDB / H2 / PostgreSQL 都接受。为了让同一份
+     * 可移植脚本既能跑 MySQL 8 又能跑其它方言，MySQL 侧一律剥掉该子句：重复执行时
+     * 报 1060「Duplicate column」由语句级 {@code continueOnError} 吞掉，与仓库既有
+     * 「建表已含该列 + 末尾补一条 ADD COLUMN」的历史口径一致。</p>
+     *
+     * <p>只改 {@code ADD COLUMN} 关键字之后、列名之前的那一处；列定义里的
+     * {@code COMMENT '... IF NOT EXISTS ...'} 保持原样。</p>
+     *
+     * @param statement 单条语句（可能的 {@code ALTER TABLE ...}）
+     * @return 剥离后的语句；不是 ALTER TABLE 或没有该子句时原样返回
+     */
+    private String stripAddColumnIfNotExists(String statement) {
+        if (statement == null || statement.isBlank()) {
+            return statement;
+        }
+        String trimmed = statement.trim();
+        if (!trimmed.toUpperCase(Locale.ROOT).startsWith("ALTER TABLE")) {
+            return statement;
+        }
+        return ADD_COLUMN_IF_NOT_EXISTS_PATTERN.matcher(statement).replaceAll("$1");
+    }
+
     /**
      * 处理「给已存在的表补列」的 ALTER。
      *
@@ -1086,9 +1119,13 @@ public class DefaultScriptConverter implements ScriptConverter {
         if (selfRef != null) {
             statement = selfRef;
         }
-        // MySQL 系数据库：脚本本身按 MySQL 风格编写，原样执行
+        // MySQL 系数据库：脚本本身按 MySQL 风格编写，原样执行。
+        // 唯一例外是「可移植补列」写法 ADD COLUMN IF NOT EXISTS（MariaDB/H2/PG 原生支持，
+        // MySQL 8 不支持，会直接 1064）：剥掉 IF NOT EXISTS 后交给 MySQL 执行，
+        // 重复执行报 1060 由语句级 continueOnError 吞掉 —— 与仓库里既有的
+        // 「建表已含该列 + 末尾补一条 ADD COLUMN」口径完全一致。
         if (MYSQL_PROTOCOLS.contains(p)) {
-            return statement;
+            return stripAddColumnIfNotExists(statement);
         }
 
         String trimmed = statement.trim();

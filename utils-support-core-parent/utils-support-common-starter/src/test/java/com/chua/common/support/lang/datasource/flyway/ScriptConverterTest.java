@@ -197,6 +197,34 @@ class ScriptConverterTest {
     }
 
     /**
+     * 可移植补列：{@code ADD COLUMN IF NOT EXISTS} 在 MySQL 侧必须剥掉
+     * （MySQL 8 直接 1064；MariaDB / H2 / PostgreSQL 原生支持，保留）。
+     */
+    @Test
+    void addColumnIfNotExistsIsStrippedForMysqlOnly() {
+        String alter = "ALTER TABLE `t_user` ADD COLUMN IF NOT EXISTS `age` INT DEFAULT 0 COMMENT '年龄'";
+        ScriptConverter mysql = ScriptConverter.getExtension("mysql");
+        assertNotNull(mysql);
+        assertEquals("ALTER TABLE `t_user` ADD COLUMN `age` INT DEFAULT 0 COMMENT '年龄'",
+                mysql.convert(alter, "mysql"), "MySQL 8 不接受 IF NOT EXISTS，必须剥掉");
+
+        ScriptConverter h2 = ScriptConverter.getExtension("h2");
+        assertNotNull(h2);
+        String h2Out = h2.convert(alter, "h2");
+        assertTrue(h2Out.contains("ADD COLUMN IF NOT EXISTS"), "H2 原生支持，应保留：" + h2Out);
+
+        // 列定义里出现同样的文字不能被误剥
+        String tricky = "ALTER TABLE `t` ADD COLUMN IF NOT EXISTS `c` INT COMMENT 'flag IF NOT EXISTS in comment'";
+        assertEquals("ALTER TABLE `t` ADD COLUMN `c` INT COMMENT 'flag IF NOT EXISTS in comment'",
+                mysql.convert(tricky, "mysql"));
+
+        // 多列一次补：每一列都要剥
+        String multi = "ALTER TABLE `t` ADD COLUMN IF NOT EXISTS `a` INT, ADD COLUMN IF NOT EXISTS `b` INT";
+        assertEquals("ALTER TABLE `t` ADD COLUMN `a` INT, ADD COLUMN `b` INT",
+                mysql.convert(multi, "mysql"));
+    }
+
+    /**
      * 批量转换：null / 空白语句与「被丢弃的语句」都不进结果，且顺序保持。
      */
     @Test

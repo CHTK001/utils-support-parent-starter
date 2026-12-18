@@ -41,6 +41,7 @@
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖；gen-module-docs -Verify）
 - ~~补 `SeriesEngine` 与 taosAdapter REST 客户端~~（2026-12-17，证据：`mvn -o ... clean test` Tests run: 34, Failures: 0, Errors: 0, Skipped: 0（Engine 5 + Client 14 + Series 15，与源码 `@Test` 34 个一致）；SPI 索引新增 `series.SeriesEngine`）
 - ~~真实 TDengine 实例联调与生产级验收~~（2026-12-17，证据：TDengine 3.3.5.0 容器 @`192.168.200.200:6041`（named volume `tdengine-accept-data`）；模块探针 10/10、重启持久化、鉴权负路径；报告 `D:\ch\验收报告\07-平台能力\TDengine 数据接入\TDengine 数据接入.md`）
+- ~~最新构建复核（单测 + 真机）~~（2026-12-18，证据：`mvn -o clean test` → `Tests run: 34, Failures: 0, Errors: 0, Skipped: 0`；用该次 `target/classes` + `taos-jdbcdriver-3.3.0-all.jar`（自包含）重跑真机探针 → `RESULT PASS`，10/10）
 
 ## 5. 任务：进行中
 

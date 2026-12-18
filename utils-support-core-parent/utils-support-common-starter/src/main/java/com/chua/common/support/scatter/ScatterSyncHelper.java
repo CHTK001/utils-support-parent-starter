@@ -1,11 +1,13 @@
 package com.chua.common.support.scatter;
 
 import com.chua.common.support.network.discovery.Discovery;
-import com.chua.common.support.network.tcp.JdkTcpClient;
 import com.chua.common.support.network.tcp.TcpClient;
 import com.chua.common.support.scatter.protocol.ScatterFrame;
 import com.chua.common.support.scatter.protocol.ScatterFrameAuth;
 import com.chua.common.support.scatter.protocol.ScatterProtocol;
+import com.chua.common.support.scatter.transport.ScatterFrameTransport;
+import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.utils.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import java.nio.charset.StandardCharsets;
@@ -148,12 +150,7 @@ public final class ScatterSyncHelper {
             ScatterFrame req = new ScatterFrame(ScatterProtocol.TYPE_REQ, nextRequestId(node),
                     context.getPath(), announcePayload == null ? new byte[0] : announcePayload);
             byte[] signed = sign(req.encode());
-            byte[] response;
-            if (node.getProtocol() != null && "udp".equalsIgnoreCase(node.getProtocol())) {
-                response = sendUdp(node.getHost(), node.getPort(), signed, timeoutMillis);
-            } else {
-                response = sendTcp(node.getHost(), node.getPort(), signed, timeoutMillis);
-            }
+            byte[] response = exchange(node, signed, timeoutMillis);
             if (response == null || response.length == 0) {
                 return remaining > 1 ? fetchWithRetry(context, node, timeoutMillis, remaining - 1, announcePayload)
                         : ScatterResult.timeout(node.getNodeId(), "空响应: " + node.getEndpoint());
@@ -208,12 +205,7 @@ public final class ScatterSyncHelper {
     public static boolean push(ScatterNode node, ScatterFrame frame, long timeoutMillis) {
         try {
             byte[] signed = sign(frame.encode());
-            byte[] response;
-            if (node.getProtocol() != null && "udp".equalsIgnoreCase(node.getProtocol())) {
-                response = sendUdp(node.getHost(), node.getPort(), signed, timeoutMillis);
-            } else {
-                response = sendTcp(node.getHost(), node.getPort(), signed, timeoutMillis);
-            }
+            byte[] response = exchange(node, signed, timeoutMillis);
             if (ArrayUtils.isNotEmpty(response)) {
                 byte[] verified = verify(response);
                 if (verified == null) {
@@ -244,11 +236,7 @@ public final class ScatterSyncHelper {
         byte[] signed = sign(frame.encode());
         for (ScatterNode node : nodes) {
             try {
-                if (node.getProtocol() != null && "udp".equalsIgnoreCase(node.getProtocol())) {
-                    sendUdp(node.getHost(), node.getPort(), signed, timeoutMillis);
-                } else {
-                    sendTcp(node.getHost(), node.getPort(), signed, timeoutMillis);
-                }
+                exchange(node, signed, timeoutMillis);
             } catch (Exception e) {
                 log.debug("scatter 广播失败: {} - {}", node.getNodeId(), e.getMessage());
             }
@@ -256,47 +244,33 @@ public final class ScatterSyncHelper {
     }
 
     /**
-     * 发送Tcp。
+     * 按节点协议选择帧传输发送请求并取响应。
      *
-     * @param host 主机，不允许为 null
-     * @param port 端口，不允许为 null
-     * @param payload 方法入参 payload
-     * @param timeoutMillis 超时时间毫秒数，不允许为 null
-     * @return 结果值
-     * @throws Exception 当执行过程不满足前置条件时
-     */
-    private static byte[] sendTcp(String host, int port, byte[] payload, long timeoutMillis) throws Exception {
-        TcpClient client = customClient;
-        if (client != null) {
-            return client.call(host, port, payload);
-        }
-        try (JdkTcpClient jdkClient = new JdkTcpClient(1,
-                (int) Math.min(timeoutMillis / 3, 5000),
-                (int) Math.min(timeoutMillis - timeoutMillis / 3, 8000))) {
-            return jdkClient.call(host, port, payload);
-        }
-    }
-
-    /**
-     * 发送Udp。
+     * <p>传输实现走 {@link ScatterFrameTransport} SPI（tcp/udp 在 common，kcp 等由对应
+     * 模块注册）；注入的 {@code TcpClient} 只对非 udp/kcp 协议生效（历史行为）。</p>
      *
-     * @param host 主机，不允许为 null
-     * @param port 端口，不允许为 null
-     * @param payload 方法入参 payload
-     * @param timeoutMillis 超时时间毫秒数，不允许为 null
-     * @return 结果值
-     * @throws Exception 当执行过程不满足前置条件时
+     * @param node          目标节点
+     * @param signed        已签名请求帧
+     * @param timeoutMillis 超时毫秒
+     * @return 已签名响应帧
+     * @throws Exception 发送/接收失败
      */
-    private static byte[] sendUdp(String host, int port, byte[] payload, long timeoutMillis) throws Exception {
-        try (java.net.DatagramSocket socket = new java.net.DatagramSocket()) {
-            socket.setSoTimeout((int) Math.min(timeoutMillis, Integer.MAX_VALUE));
-            socket.send(new java.net.DatagramPacket(payload, payload.length,
-                    new java.net.InetSocketAddress(host, port)));
-            var buffer = new byte[65536];
-            java.net.DatagramPacket respPacket = new java.net.DatagramPacket(buffer, buffer.length);
-            socket.receive(respPacket);
-            return java.util.Arrays.copyOf(respPacket.getData(), respPacket.getLength());
+    private static byte[] exchange(ScatterNode node, byte[] signed, long timeoutMillis) throws Exception {
+        String protocol = StringUtils.isBlank(node.getProtocol()) ? "tcp" : node.getProtocol();
+        if (customClient != null && !"udp".equalsIgnoreCase(protocol) && !"kcp".equalsIgnoreCase(protocol)) {
+            TcpClient client = customClient;
+            return client.call(node.getHost(), node.getPort(), signed);
         }
+        ScatterFrameTransport transport = ServiceProvider.of(ScatterFrameTransport.class)
+                .getExtension(protocol);
+        if (transport == null) {
+            transport = ServiceProvider.of(ScatterFrameTransport.class).getExtension("tcp");
+        }
+        if (transport == null) {
+            throw new IllegalStateException("未找到 scatter 帧传输实现: " + protocol
+                    + "（已注册: " + ServiceProvider.of(ScatterFrameTransport.class).getExtensions() + "）");
+        }
+        return transport.exchange(node.getHost(), node.getPort(), signed, timeoutMillis);
     }
 
     /**
