@@ -327,6 +327,22 @@ public class MongoCdcEngine implements CdcEngine {
     }
 
     /**
+     * BsonDocument 转 Map（driver 的「变更前影像」给的是 BsonDocument，不是 Document）。
+     *
+     * <p>按 extended JSON 往返一次，保证下游拿到普通 Java 值（字符串 / 数字 / Document 等），
+     * 而不是 {@code BsonValue} 包装。</p>
+     *
+     * @param document 文档
+     * @return 键值对，空文档返回空 Map
+     */
+    private static Map<String, Object> toMap(BsonDocument document) {
+        if (document == null || document.isEmpty()) {
+            return Map.of();
+        }
+        return new LinkedHashMap<>(Document.parse(document.toJson()));
+    }
+
+    /**
      * 文档转 JSON 文本（原始事件留档）。
      *
      * @param data 文档
