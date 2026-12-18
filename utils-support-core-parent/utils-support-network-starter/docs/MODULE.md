@@ -33,7 +33,7 @@
 
 ## 4. 任务：已完成
 
-- ~~`VertxHttpServer` 新增 `plugin.vertx.http.fast-path`（默认关闭）~~（2026-12-18，证据：绕开 `Router`+`BodyHandler`，从 `requestHandler` 用 `req.body()` 聚合后派发；WS 升级 / `multipart/*` / 带 `Origin` / contextPath 不匹配一律回退 `router.handle(req)`；三档执行抽成 `dispatch(...)` 供两条路径共用，`VertxServerRequest/Response` 支持「无 RoutingContext」构造。正确性：`RegressionSmoke` 四项开/关完全一致（CORS 204 / 上传 / WS / SSE 全 PASS，`FAILURES=0`），depth=4/32 连接逐包校验管线顺序 `errors=0`（baseline 10,384 成功、fast-path 14,932 成功）。**收益未实测**，按约定等干净窗口做配对 ABBA；提交 `f47b499be`，`mvn -o -q compile` EXIT=0）
+- ~~`VertxHttpServer` 新增 `plugin.vertx.http.fast-path`（默认关闭）~~（2026-12-18，证据：绕开 `Router`+`BodyHandler`，从 `requestHandler` 用 `req.body()` 聚合后派发；WS 升级 / `multipart/*` / 带 `Origin` / contextPath 不匹配一律回退 `router.handle(req)`；三档执行抽成 `dispatch(...)` 供两条路径共用，`VertxServerRequest/Response` 支持「无 RoutingContext」构造。正确性：`RegressionSmoke` 四项开/关完全一致（CORS 204 / 上传 / WS / SSE 全 PASS，`FAILURES=0`），`RegressionSmoke` 四项开/关完全一致（CORS 204 / 上传 / WS / SSE 全 PASS，`FAILURES=0`），`ProxyOrderProbe` 三项也一致（不等长管线 200/4 + 200/36、200 KB 大体逐字节 204800/204800、之后同连接复用均 PASS），depth=4/32 连接逐包校验管线顺序 `errors=0`（baseline 10,384 成功、fast-path 14,932 成功）。**收益未实测**，按约定等干净窗口做配对 ABBA；提交 `f47b499be`，`mvn -o -q compile` EXIT=0）
 
 - ~~`VertxHttpServer` 无 WS 代理时不强制请求属性表~~（2026-12-17，证据：`needRoutingContext()` 按过滤器集合缓存一次、`doStart()` 失效重算；全仓只有 `VertxWebSocketProxyServerFilter` 读 `ServerAttribute#VERTX_ROUTING_CONTEXT`，无该过滤器时不再设置，请求属性表保持惰性；inline 下 `VhttpFormDataProbe`/`VhttpUploadProbe` 4/4；窗口内收益在噪声内，按结构性减负记录，不宣称提升）
 
