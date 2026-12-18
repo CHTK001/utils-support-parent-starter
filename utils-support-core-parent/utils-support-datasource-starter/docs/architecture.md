@@ -1,6 +1,6 @@
 # utils-support-datasource-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 157 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 160 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
@@ -24,7 +24,7 @@ graph TD
 ```mermaid
 graph LR
   P_com_chua_datasource_support_dialect["com.chua.datasource.support.dialect · 35"]
-  P_com_chua_datasource_support_engine["com.chua.datasource.support.engine · 33"]
+  P_com_chua_datasource_support_engine["com.chua.datasource.support.engine · 34"]
   P_com_chua_datasource_support_middleware["com.chua.datasource.support.middleware · 23"]
   P_com_chua_datasource_support_meta["com.chua.datasource.support.meta · 11"]
   P_com_chua_datasource_support_csv["com.chua.datasource.support.csv · 9"]
@@ -45,7 +45,7 @@ graph LR
 | 类型 | 接口 | 条目数 | 文件 |
 | --- | --- | --- | --- |
 | extensions | `com.chua.common.support.lang.datasource.dialect.Dialect` | 33 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.datasource.dialect.Dialect |
-| extensions | `com.chua.common.support.lang.datasource.engine.cdc.CdcEngine` | 1 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.datasource.engine.cdc.CdcEngine |
+| extensions | `com.chua.common.support.lang.datasource.engine.cdc.CdcEngine` | 2 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.datasource.engine.cdc.CdcEngine |
 | extensions | `com.chua.common.support.lang.datasource.engine.cipher.SegmentCipher` | 1 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.datasource.engine.cipher.SegmentCipher |
 | extensions | `com.chua.common.support.lang.datasource.engine.ddl.DdlProvider` | 1 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.datasource.engine.ddl.DdlProvider |
 | extensions | `com.chua.common.support.lang.datasource.engine.ddl.DslManager` | 1 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.datasource.engine.ddl.DslManager |
@@ -54,6 +54,7 @@ graph LR
 | extensions | `com.chua.common.support.lang.datasource.flyway.ScriptConverter` | 2 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.datasource.flyway.ScriptConverter |
 | extensions | `com.chua.common.support.lang.datasource.kv.KvEngine` | 2 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.datasource.kv.KvEngine |
 | extensions | `com.chua.common.support.lang.datasource.schema.SchemaDriver` | 1 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.datasource.schema.SchemaDriver |
+| extensions | `com.chua.common.support.lang.directory.PolledDirectory` | 1 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.directory.PolledDirectory |
 | extensions | `com.chua.common.support.lang.document.DocumentParser` | 3 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.document.DocumentParser |
 | extensions | `com.chua.common.support.lang.document.DocumentTemplate` | 5 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.document.DocumentTemplate |
 | extensions | `com.chua.common.support.network.server.transfer.TransferConnector` | 1 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.server.transfer.TransferConnector |

@@ -31,7 +31,8 @@ class ClassShieldTransformerTest {
     void hardeningStripsDebugObfuscatesStringsAndControlFlow() throws Exception {
         byte[] original = readClass(AdvancedProtectionTest.class);
         TransformSpec spec = new TransformSpec(
-                CryptoSupport.random(32), null, true, false, true, 2, true, Set.of(), new LinkedHashMap<>());
+                CryptoSupport.random(32), null, true, false, true, 2, true, Set.of(), false,
+                new LinkedHashMap<>());
 
         byte[] transformed = ClassShieldTransformer.transform(original, spec);
 
@@ -67,7 +68,7 @@ class ClassShieldTransformerTest {
         byte[] original = readClass(AdvancedProtectionTest.class);
         byte[] stringKey = CryptoSupport.random(32);
         TransformSpec spec = new TransformSpec(
-                stringKey, null, true, false, false, 0, false, Set.of(), new LinkedHashMap<>());
+                stringKey, null, true, false, false, 0, false, Set.of(), false, new LinkedHashMap<>());
 
         byte[] transformed = ClassShieldTransformer.transform(original, spec);
 
@@ -101,7 +102,7 @@ class ClassShieldTransformerTest {
         java.util.Map<String, byte[]> vmBlobs = new LinkedHashMap<>();
         // 测试类含 invokedynamic（字符串拼接），VMP 必须 fail-closed
         TransformSpec bad = new TransformSpec(CryptoSupport.random(32), null, false, false, false, 0,
-                false, Set.of("*"), vmBlobs);
+                false, Set.of("*"), false, vmBlobs);
         ShieldException error = assertThrows(ShieldException.class,
                 () -> ClassShieldTransformer.transform(original, bad));
         assertTrue(error.getMessage().contains("invokedynamic"), error.getMessage());

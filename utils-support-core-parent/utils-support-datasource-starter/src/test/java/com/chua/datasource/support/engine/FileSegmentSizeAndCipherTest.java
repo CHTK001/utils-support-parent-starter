@@ -279,6 +279,26 @@ class FileSegmentSizeAndCipherTest {
     }
 
     /**
+     * 旧明文段兼容：给分段目录加上密钥后重开，已有明文段（无 enc1~ 前缀的合法 JSON 行）
+     * 仍必须可读——完整性加固只针对「解不出明文」的行，不能把历史明文数据当损坏。
+     */
+    @Test
+    void legacyPlaintextReadableWhenKeyConfigured(@TempDir Path dir) throws Exception {
+        Path csv = seedCsv(dir, 120);
+        FileEngine plain = new FileEngine().segmentStore(true).rowsPerSegment(50).flushInterval(0);
+        plain.load("seg", csv.toString());
+        assertEquals(120, plain.count(plain.query(Row.class)));
+        plain.close();
+
+        FileEngine encrypted = new FileEngine().segmentStore(true).rowsPerSegment(50)
+                .segmentKey("new-key").flushInterval(0);
+        encrypted.load("seg", csv.toString());
+        assertEquals(120, encrypted.count(encrypted.query(Row.class)),
+                "已有明文段在配了密钥后仍必须可读（兼容路径）");
+        encrypted.close();
+    }
+
+    /**
      * 测试实体（列顺序与种子 CSV 一致）。
      */
     public static class Row {

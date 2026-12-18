@@ -24,6 +24,12 @@ graph LR
 ## 3. 入口与使用流程
 
 
+**SPI 索引**（`META-INF/extensions` / `services`）：
+
+| 类型 | 接口 | 条目数 | 文件 |
+| --- | --- | --- | --- |
+| extensions | `com.chua.common.support.lang.directory.PolledDirectory` | 1 | utils-support-network-parent/utils-support-dht-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.directory.PolledDirectory |
+
 ## 4. 使用方式
 
 1. 在消费方 `pom.xml` 引入本模块（部署壳或业务模块，按 R7 归属判断）。

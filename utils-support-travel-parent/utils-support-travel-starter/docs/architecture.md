@@ -1,6 +1,6 @@
 # utils-support-travel-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 22 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 23 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
@@ -19,7 +19,7 @@ graph TD
 ```mermaid
 graph LR
   P_com_chua_travel_model["com.chua.travel.model · 7"]
-  P_com_chua_travel_spi["com.chua.travel.spi · 4"]
+  P_com_chua_travel_spi["com.chua.travel.spi · 5"]
   P_com_chua_travel_engine["com.chua.travel.engine · 3"]
   P_com_chua_travel_cdc["com.chua.travel.cdc · 2"]
   P_com_chua_travel_diff["com.chua.travel.diff · 2"]

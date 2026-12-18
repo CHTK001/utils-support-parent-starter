@@ -102,6 +102,7 @@ public final class ShieldTool {
         boolean renameMembers = has(args, "--rename-members") || has(args, "--all");
         boolean stripDebug = has(args, "--strip-debug") || has(args, "--all");
         boolean obscureNumbers = has(args, "--obscure-numbers") || has(args, "--numbers") || has(args, "--all");
+        boolean vmpAll = has(args, "--vmp-all") || has(args, "--all");
         boolean nativeKey = has(args, "--native-key");
         boolean antiDebug = has(args, "--anti-debug") || has(args, "--all");
         boolean resources = !has(args, "--no-resources");
@@ -126,6 +127,7 @@ public final class ShieldTool {
                 .encryptResources(resources)
                 .encryptSuffixes(suffixes)
                 .vmpRules(vmpRules)
+                .vmpAll(vmpAll)
                 .nativeKey(nativeKey)
                 .keyHelper(opt(args, "--key-helper", ShieldOptions.DEFAULT_KEY_HELPER))
                 .mainClass(opt(args, "--main", null))
@@ -266,7 +268,7 @@ public final class ShieldTool {
         lines.add("  fingerprint");
         lines.add("  pack        --in <app.jar> --out <app-shield.jar> --key <key-file> --app-id <id>");
         lines.add("              [--binding <64-hex|portable>] [--days N] [--strings] [--numbers] [--control-flow]");
-        lines.add("              [--rename] [--rename-members] [--strip-debug] [--padding N] [--vmp <class#method,...>]");
+        lines.add("              [--rename] [--rename-members] [--strip-debug] [--padding N] [--vmp <class#method,...>] [--vmp-all]");
         lines.add("              [--native-key] [--key-helper <file>] [--main <class>] [--anti-debug] [--no-resources] | --all");
         lines.add("  inspect     --jar <app-shield.jar>");
         lines.add("  detect      --in <file-or-dir>       auto-detect archive SPI handler by file content");

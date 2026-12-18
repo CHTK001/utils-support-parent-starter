@@ -48,7 +48,8 @@ public final class ClassShieldTransformer {
 
     public static byte[] transform(byte[] classBytes, TransformSpec spec) {
         if (!spec.obscureStrings() && !spec.obscureNumbers() && spec.padding() <= 0 && !spec.controlFlow()
-                && !spec.stripDebug() && (spec.vmpMethods() == null || spec.vmpMethods().isEmpty())) {
+                && !spec.stripDebug() && !spec.vmpAll()
+                && (spec.vmpMethods() == null || spec.vmpMethods().isEmpty())) {
             return classBytes;
         }
         ClassReader reader = new ClassReader(classBytes);
@@ -73,9 +74,19 @@ public final class ClassShieldTransformer {
             if (!hasCode) {
                 continue;
             }
-            if (spec.vmpMethods() != null && matchesVmp(spec.vmpMethods(), method.name)
-                    && VmMethodCompiler.eligible(method)) {
-                byte[] program = VmMethodCompiler.compile(node.name, method);
+            if (VmMethodCompiler.eligible(method)) {
+                boolean explicitVmp = spec.vmpMethods() != null && matchesVmp(spec.vmpMethods(), method.name);
+                byte[] program = null;
+                if (explicitVmp) {
+                    program = VmMethodCompiler.compile(node.name, method);
+                } else if (spec.vmpAll()) {
+                    try {
+                        program = VmMethodCompiler.compile(node.name, method);
+                    } catch (RuntimeException ignored) {
+                        // --vmp-all 模式下跳过不支持的指令（invokedynamic 等），保留在 class 中由类加密保护
+                        program = null;
+                    }
+                }
                 if (program != null) {
                     String id = vmId(node.name, method.name, method.desc);
                     spec.vmBlobs().put(id, program);
@@ -113,7 +124,7 @@ public final class ClassShieldTransformer {
      */
     public static byte[] transform(byte[] classBytes, byte[] stringKey, boolean obscureStrings, int padding) {
         return transform(classBytes, new TransformSpec(stringKey, null, obscureStrings, false,
-                false, padding, false, Set.of(), new java.util.LinkedHashMap<>()));
+                false, padding, false, Set.of(), false, new java.util.LinkedHashMap<>()));
     }
 
     /**
@@ -145,6 +156,7 @@ public final class ClassShieldTransformer {
         }
         if (clinit == null) {
             clinit = new MethodNode(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
+            clinit.instructions.add(new InsnNode(Opcodes.RETURN));
             node.methods.add(0, clinit);
         }
         InsnList init = new InsnList();

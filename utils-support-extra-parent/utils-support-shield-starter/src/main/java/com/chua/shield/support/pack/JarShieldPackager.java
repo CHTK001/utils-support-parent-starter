@@ -203,7 +203,7 @@ public final class JarShieldPackager {
                         Set<String> vmpMethods = vmpMethodsFor(options.vmpRules(), originalDotted);
                         TransformSpec spec = new TransformSpec(stringKey, numberKey, options.obscureStrings(),
                                 options.obscureNumbers(), options.controlFlow(), options.padding(),
-                                options.stripDebug(), vmpMethods, vmBlobs);
+                                options.stripDebug(), vmpMethods, options.vmpAll(), vmBlobs);
                         ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name, classBytes);
                         byte[] processed = processor.process(name, classBytes, new FileProcessContext(spec));
                         put(out, written, ShieldFormat.classEntry(className),
@@ -214,7 +214,7 @@ public final class JarShieldPackager {
                         ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name, entry.content());
                         TransformSpec spec = new TransformSpec(stringKey, numberKey, options.obscureStrings(),
                                 options.obscureNumbers(), options.controlFlow(), options.padding(),
-                                options.stripDebug(), Set.of(), vmBlobs);
+                                options.stripDebug(), Set.of(), false, vmBlobs);
                         byte[] processed = processor.process(name, entry.content(), new FileProcessContext(spec));
                         put(out, written, ShieldFormat.resourceEntry(name),
                                 sealEntry(masterKey, binding, label, processed));

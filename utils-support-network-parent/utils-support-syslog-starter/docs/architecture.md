@@ -30,6 +30,7 @@ graph LR
 
 | 类型 | 接口 | 条目数 | 文件 |
 | --- | --- | --- | --- |
+| extensions | `com.chua.common.support.lang.directory.PolledDirectory` | 1 | utils-support-network-parent/utils-support-syslog-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.directory.PolledDirectory |
 | services | `com.chua.common.support.file.resource.ResourceFinder` | 2 | utils-support-network-parent/utils-support-syslog-starter/src/main/resources/META-INF/services/com.chua.common.support.file.resource.ResourceFinder |
 
 ## 4. 使用方式

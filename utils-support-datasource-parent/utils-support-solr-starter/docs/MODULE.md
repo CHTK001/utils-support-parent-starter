@@ -24,7 +24,7 @@
 | --- | --- | --- | --- | --- | --- |
 | com.chua.common.support.lang.datasource.engine.ddl.DslManager | solr | com.chua.solr.support.ddl.SolrDdlManager | utils-support-solr-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.engine.ddl.DslManager 索引登记；本模块源码含实现类 |
 | com.chua.common.support.lang.datasource.engine.Engine | solr | com.chua.solr.support.engine.SolrEngine | utils-support-solr-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine 索引登记；本模块源码含实现类 |
-| com.chua.common.support.lang.datasource.transfer.SqlTransferConnector | solr | com.chua.solr.support.transfer.SolrTransferConnector | utils-support-solr-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.transfer.SqlTransferConnector 索引登记；`SolrTransferConnectorTest` 6/6（检索参数串与更新 JSON 双向；`SolrEngine.buildSolrQuery` 已委托本转换器） |
+| com.chua.common.support.lang.datasource.transfer.SqlTransferConnector | solr | com.chua.solr.support.transfer.SolrTransferConnector | utils-support-solr-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.transfer.SqlTransferConnector 索引登记；`SolrTransferConnectorTest` 6/6（检索参数串与更新 JSON 双向；`SolrEngine.buildSolrQuery` 已委托本转换器；表达式/聚合投影与 WHERE 函数显式拒绝——需 facet/stats/function 语义，未纳入） |
 | com.chua.common.support.lang.datasource.meta.SearchEngine | solr | com.chua.solr.support.meta.SolrSearchEngine | utils-support-solr-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.meta.SearchEngine 索引登记；本模块源码含实现类 |
 | com.chua.datalake.support.spi.sink.DataSink | solr | com.chua.solr.support.sink.SolrSink | utils-support-solr-starter | 支持 | META-INF/extensions/com.chua.datalake.support.spi.sink.DataSink 索引登记；本模块源码含实现类 |
 

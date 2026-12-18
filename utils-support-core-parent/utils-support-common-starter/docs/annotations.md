@@ -4,7 +4,7 @@
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@Spi` | 410 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/ai/chat/aggregate/AggregateChatClient.java:64`<br>`utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/ai/chat/aggregate/strategy/CostRouterStrategy.java:25`<br>`utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/ai/chat/aggregate/strategy/FailoverRouterStrategy.java:18` |
+| `@Spi` | 412 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/ai/chat/aggregate/AggregateChatClient.java:64`<br>`utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/ai/chat/aggregate/strategy/CostRouterStrategy.java:25`<br>`utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/ai/chat/aggregate/strategy/FailoverRouterStrategy.java:18` |
 | `@ConfigurationProperties` | 1 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/apm/OtnlBackend.java:7` |
 | `@RestController` | 3 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinition.java:22`<br>`utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinitionUtils.java:26` |
 | `@Component` | 4 | `utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinition.java:23`<br>`utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinitionUtils.java:26` |

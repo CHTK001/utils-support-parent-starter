@@ -322,17 +322,16 @@ class AdvancedProtectionTest {
         Path key = writeKey(work.resolve("key.txt"));
         Path output = work.resolve("native-missing.jar");
 
-        ShieldProtector.of(app)
-                .withKeyFile(key)
-                .withAppId("demo-app")
-                .withPortable()
-                .withNativeKey()
-                .withKeyHelper("C:/definitely/not/exists/shield-keyholder.exe")
-                .pack(output);
-
-        Run run = runJar(output);
-        assertTrue(run.exitCode() != 0, run.output());
-        assertTrue(run.output().contains("shield-keyholder.exe"), run.output());
+        ShieldException error = assertThrows(ShieldException.class, () ->
+                ShieldProtector.of(app)
+                        .withKeyFile(key)
+                        .withAppId("demo-app")
+                        .withPortable()
+                        .withNativeKey()
+                        .withKeyHelper("C:/definitely/not/exists/shield-keyholder.exe")
+                        .pack(output));
+        assertTrue(error.getMessage().contains("shield-keyholder"), error.getMessage());
+        assertTrue(!java.nio.file.Files.exists(output), "打包失败不应留下半成品");
     }
 
     @Test

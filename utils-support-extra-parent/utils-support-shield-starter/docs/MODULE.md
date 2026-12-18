@@ -23,6 +23,9 @@
 | Quarkus fast-jar 明确拒绝并提示改用 uber-jar | 支持 | `FrameworkHandlersTest#quarkusFastJarIsRejectedWithActionableMessage` |
 | 文件处理器内容嗅探（无扩展名 class 魔数 CAFEBABE 自动切 java） | 支持 | `ShieldSpiTest#fileProcessorSwitchesByContentMagicBeforeSuffix` |
 | 链式初始化（`ShieldProtector` withXxx / withDefaultHardening / withFullProtection） | 支持 | `AdvancedProtectionTest#chainedHardeningRenamesHidesAndRuns` |
+| 字符串/数字常量加密 + static final ConstantValue 迁移（ShieldStrings / ShieldNumbers） | 支持 | `ClassShieldTransformerTest`、`ExtraObfuscationTest#constantFieldsNumbersAndPrivateMembersAreObfuscated` |
+| private 成员名混淆（`--rename-members`：private 方法/字段重命名并同步调用点） | 支持 | `ExtraObfuscationTest#constantFieldsNumbersAndPrivateMembersAreObfuscated` |
+| VMP 自动全量模式（`--vmp-all`：所有可编译方法转 .bin，不支持指令自动跳过） | 支持 | `AdvancedProtectionTest` 等 |
 | 字符串常量加密 | 支持 | `ClassShieldTransformerTest`、`AdvancedProtectionTest#chainedHardeningRenamesHidesAndRuns` |
 | 重命名混淆（非主类业务类改 `x/<base36>`，引用/描述符同步重映射） | 支持 | `AdvancedProtectionTest#chainedHardeningRenamesHidesAndRuns`（`renamedClasses=2`，真实运行通过） |
 | 控制流混淆（不透明谓词 + 死分支） | 支持 | `ClassShieldTransformerTest`（检出 IFEQ 不透明跳转） |
@@ -70,7 +73,7 @@
 
 ## 4. 任务：已完成
 
-- ~~新增可执行 jar 保护模块（逐类加密/资源加密/字符串加密/机器绑定/启动引导）~~（2026-12-18，证据：`mvn -o clean test` 58/58 通过）
+- ~~新增可执行 jar 保护模块（逐类加密/资源加密/字符串加密/机器绑定/启动引导）~~（2026-12-18，证据：`mvn -o clean test` 60/60 通过）
 - ~~SPI 化归档处理器与文件处理器（jar/spring-boot + java/yaml/properties/json/xml/html/text/jar/default）~~（2026-12-18，证据：`ShieldSpiTest` 3/3）
 - ~~链式初始化 `ShieldProtector`（withXxx / withDefaultHardening / withFullProtection）~~（2026-12-18，证据：`chainedHardeningRenamesHidesAndRuns`）
 - ~~反反编译加固：重命名混淆、不透明谓词控制流混淆、调试信息剥离~~（2026-12-18，证据：`ClassShieldTransformerTest`、`chainedHardeningRenamesHidesAndRuns`）
@@ -93,5 +96,5 @@
 - 关键类/入口：`ShieldProtector`（链式初始化）、`JarShieldPackager`（打包主流程，输入经 `ShieldSources` 抽象为文件/目录 `ArchiveSource`）、`ShieldBootstrap`/`ShieldLauncher`（运行时入口，无主类时启动器模式）、`ShieldGuard`（许可证/指纹校验 + 选密钥提供者）、`ShieldClassLoader`（按需解密）、`ClassShieldTransformer`（ASM 改写）、`VmMethodCompiler`/`ShieldVm`（VMP）、`NativeKeyProvider`（原生密钥进程）、`ShieldProcessors`（SPI 门户：归档按 order 自动匹配、文件按魔数+后缀自动匹配）、`ShieldTool`（CLI：pack/fingerprint/keygen/inspect/detect/spi）。
 - 当前有效口径：条目密钥 = `HMAC-SHA256(master, "chua-shield/entry/v1|" + binding + "|" + label)`；打包与加载两端都经 `sealEntry`/`ShieldKeyProvider.decrypt` 派生；`ShieldVm` 运行时不得依赖 ASM（`VmOps` 复制 Opcodes 常量，已用 `OpCheck` 核对 BAD=0）；`ServiceProvider#list()` 返回键为大写；VMP 解释器用 `current` 下算操作数并在每轮先 `pc = current + 1`（曾漏递增导致死循环与栈溢出）；`DUP/DUP2` 必须递增 sp。
 - 原生密钥进程：`NativeKeyProvider` 传 `--keybox <b64> --license <b64> --binding <label>`，stdin/stdout 协议 `D <b64 label> <b64 sealed>` → `K <b64 plain>`；helper 从 jar 同目录或 `META-INF/shield/helper/` 释放到 `%TEMP%/chua-shield-helper-<hash>`，子进程工作目录设为 helper 所在目录以便加载 `libcrypto-3-x64__.dll`。
-- 最近一次大任务结论：2026-12-18 移除不可移植的原生方法 DLL/SO 编译（跨平台由 VMP 自定义指令流 .bin 替代）；新增反调试/反 Attach（`--anti-debug` 拒绝 Agent/JMX 并自动 `-XX:+DisableAttachMechanism` 重启，开关存加密 flags 条目）、真实主类加密存 `main.bin` + 清单白名单；`mvn -o clean test` 58/58，heap dump 实测 native 模式主密钥 0 命中 / java 模式 1 命中；文本编码检查 `BOM=0 NOT_UTF8=0 REPLACEMENT_CHAR=0`。
+- 最近一次大任务结论：2026-12-18 移除不可移植的原生方法 DLL/SO 编译（跨平台由 VMP 自定义指令流 .bin 替代，新增 `--vmp-all`）；新增数字常量混淆（`--numbers` + ShieldNumbers）、private 成员名混淆（`--rename-members`）、static final ConstantValue 迁入 `<clinit>` 加密、return 前不透明谓词；反调试/反 Attach 开关存加密 flags 条目；`mvn -o clean test` 60/60，文本编码检查 `BOM=0 NOT_UTF8=0 REPLACEMENT_CHAR=0`。
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

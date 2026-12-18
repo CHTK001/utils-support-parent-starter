@@ -24,17 +24,27 @@ import java.util.Map;
  * 本转换器按语句类型输出对应形态：</p>
  * <ul>
  *   <li>SELECT — {@code {"query":…,"sort":[…],"from":0,"size":10,"_source":[…]}；</li>
+ *   <li>SELECT 聚合 — {@code {"size":0,"aggs":{…terms + value_count/sum/avg/min/max…}}；</li>
  *   <li>INSERT — bulk NDJSON（每行 {@code {"index":{"_index":"表"}}} + 一行文档）；</li>
  *   <li>UPDATE — {@code {"query":…,"script":{"source":"ctx._source.a = params.a","params":{…}}}}；</li>
  *   <li>DELETE — {@code {"query":…}}。</li>
  * </ul>
+ *
+ * <p>聚合投影的 GROUP BY 列 → {@code terms} 分桶（多列嵌套），COUNT(*) → {@code value_count}，
+ * SUM/AVG/MIN/MAX(列) → 同名指标；分组列排序 → {@code order:{"_key":…}}、聚合别名排序 →
+ * 挂在包含它的最内层分桶。ES 没有可移植的 HAVING（需 bucket_selector 脚本），带 HAVING
+ * 的查询显式拒绝；标量函数（如 {@code LOWER}）的投影与条件同样显式拒绝。</p>
+ *
+ * <p>无 LIMIT 的聚合查询以 {@code terms.size=1000} 作为「不限制」的近似（ES 的 terms 必须给
+ * 分桶上限，默认只有 10），反向解析把它当作哨兵、不再回填 {@code LIMIT 1000}。</p>
  *
  * <p>条件映射：{@code =} → {@code term}，{@code IN} → {@code terms}，
  * {@code LIKE} → {@code wildcard}（{@code %} → {@code *}），{@code BETWEEN} → {@code range}，
  * {@code IS NULL} → {@code bool.must_not.exists}，逻辑组合 → {@code bool.must/should/must_not}。</p>
  *
  * <p>反向解析按请求体 key 判定语句类型：含 {@code script} 为 UPDATE、含
- * {@code size/from/sort/_source} 为 SELECT、只有 {@code query} 为 DELETE；bulk NDJSON 为 INSERT。</p>
+ * {@code aggs} 为 SELECT 聚合、含 {@code size/from/sort/_source} 为 SELECT、只有
+ * {@code query} 为 DELETE；bulk NDJSON 为 INSERT。</p>
  *
  * @author CH
  * @since 4.0.0.51

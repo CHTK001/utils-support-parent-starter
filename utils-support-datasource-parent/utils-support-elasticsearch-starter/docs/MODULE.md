@@ -25,14 +25,15 @@
 | --- | --- | --- | --- | --- | --- |
 | com.chua.common.support.lang.datasource.dialect.Dialect | elasticsearch | com.chua.elasticsearch.support.dialect.ElasticsearchDialect | utils-support-elasticsearch-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.dialect.Dialect 索引登记；本模块源码含实现类 |
 | com.chua.common.support.lang.datasource.engine.Engine | elasticsearch | com.chua.elasticsearch.support.engine.ElasticsearchEngine | utils-support-elasticsearch-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine 索引登记；本模块源码含实现类 |
-| com.chua.common.support.lang.datasource.transfer.SqlTransferConnector | es | com.chua.elasticsearch.support.transfer.ElasticsearchTransferConnector | utils-support-elasticsearch-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.transfer.SqlTransferConnector 索引登记；`ElasticsearchTransferConnectorTest` 7/7（DSL/bulk/update-by-query/delete-by-query 双向） |
+| com.chua.common.support.lang.datasource.transfer.SqlTransferConnector | es | com.chua.elasticsearch.support.transfer.ElasticsearchTransferConnector | utils-support-elasticsearch-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.transfer.SqlTransferConnector 索引登记；`ElasticsearchTransferConnectorTest` 11/11（DSL/bulk/update-by-query/delete-by-query 双向 + COUNT/SUM/AVG/MIN/MAX 聚合 aggs 与 GROUP BY terms 分桶双向；HAVING 与标量函数显式拒绝） |
 | com.chua.common.support.lang.datasource.meta.SearchEngine | elasticsearch | com.chua.elasticsearch.support.meta.EsSearchEngineImpl | utils-support-elasticsearch-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.meta.SearchEngine 索引登记；本模块源码含实现类 |
 | com.chua.datalake.support.spi.sink.DataSink | elasticsearch | com.chua.elasticsearch.support.sink.ElasticsearchSink | utils-support-elasticsearch-starter | 支持 | META-INF/extensions/com.chua.datalake.support.spi.sink.DataSink 索引登记；本模块源码含实现类 |
 | com.chua.datasource.support.middleware.MiddlewareClientProvider | elasticsearch | com.chua.elasticsearch.support.spi.ElasticsearchClientProvider | utils-support-elasticsearch-starter | 支持 | META-INF/extensions/com.chua.datasource.support.middleware.MiddlewareClientProvider 索引登记；本模块源码含实现类 |
 
 ## 4. 任务：已完成
 
-- ~~SQL ↔ Elasticsearch Query DSL 转换器（搜索体 / bulk NDJSON / update-by-query / delete-by-query，双向）~~（2026-12-18，证据：`ElasticsearchTransferConnectorTest` 7/7；引擎仍用强类型构造器，未改为 JSON 往返，原因见 §7）
+- ~~SQL ↔ Elasticsearch Query DSL 转换器（搜索体 / bulk NDJSON / update-by-query / delete-by-query，双向）~~（2026-12-18，证据：`ElasticsearchTransferConnectorTest` 11/11；引擎仍用强类型构造器，未改为 JSON 往返，原因见 §7）
+- ~~聚合投影：COUNT/SUM/AVG/MIN/MAX → value_count/sum/avg/min/max aggs，GROUP BY 多列 → 嵌套 terms，分桶排序挂到对应分组列/最内层，无 LIMIT 用 terms.size=1000 作哨兵~~（2026-12-18，证据：`countGroupByRendersAggsAndRoundTrips`/`multiColumnGroupByNestsTermsAndRoundTrips`/`aggregateHavingIsRejected`）
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~依赖瘦身：datalake Sink 契约 optional→provided~~（2026-12-14，证据：全仓 optional-audit 只剩 account→email 正式 optional；`mvn -o -llr clean compile` EXIT=0）

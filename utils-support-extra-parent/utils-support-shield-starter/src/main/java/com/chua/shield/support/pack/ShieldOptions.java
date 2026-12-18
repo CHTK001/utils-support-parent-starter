@@ -29,6 +29,7 @@ public record ShieldOptions(String appId,
                             boolean encryptResources,
                             Set<String> encryptSuffixes,
                             Set<String> vmpRules,
+                            boolean vmpAll,
                             boolean nativeKey,
                             String keyHelper,
                             String mainClass,
@@ -102,6 +103,7 @@ public record ShieldOptions(String appId,
                 .encryptResources(encryptResources)
                 .encryptSuffixes(encryptSuffixes)
                 .vmpRules(vmpRules)
+                .vmpAll(vmpAll)
                 .nativeKey(nativeKey)
                 .keyHelper(keyHelper)
                 .mainClass(mainClass)
@@ -126,6 +128,7 @@ public record ShieldOptions(String appId,
         private boolean encryptResources = true;
         private Set<String> encryptSuffixes = DEFAULT_SUFFIXES;
         private Set<String> vmpRules = Set.of();
+        private boolean vmpAll;
         private boolean nativeKey;
         private String keyHelper = DEFAULT_KEY_HELPER;
         private String mainClass;
@@ -206,6 +209,14 @@ public record ShieldOptions(String appId,
         }
 
         /**
+         * 自动 VMP：把所有可编译的方法体转成自定义指令流（不支持的指令如 invokedynamic 自动跳过）。
+         */
+        public Builder vmpAll(boolean value) {
+            this.vmpAll = value;
+            return this;
+        }
+
+        /**
          * 使用原生密钥进程（{@code shield-keyholder}）持有主密钥，JVM 堆内不驻留主密钥。
          */
         public Builder nativeKey(boolean value) {
@@ -262,7 +273,7 @@ public record ShieldOptions(String appId,
             }
             return new ShieldOptions(appId, keyFile, binding, validityDays,
                     obscureStrings, controlFlow, rename, stripDebug, padding,
-                    encryptResources, encryptSuffixes, vmpRules, nativeKey, keyHelper,
+                    encryptResources, encryptSuffixes, vmpRules, vmpAll, nativeKey, keyHelper,
                     mainClass, antiDebug, obscureNumbers, renameMembers);
         }
     }

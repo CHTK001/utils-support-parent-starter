@@ -8,11 +8,12 @@
 |---|---|---|
 | 逐类加密 | `META-INF/shield/c/<sha256>.bin` | 每个类独立 AES-256-GCM 密文；条目名只存类名摘要，原始类路径不保留 |
 | 资源加密 | `META-INF/shield/r/<sha256>.bin` | yaml/properties/json/xml/html/text/jar 等敏感资源整份加密；`META-INF/**` 保持明文供框架读取 |
-| 字符串常量加密 | `ClassShieldTransformer` + `ShieldStrings.reveal` | `LDC "原文"` 改写为 `LDC "密文"; INVOKESTATIC reveal`，栈帧不变 |
-| 重命名混淆 | `ClassRemapper` + `SimpleRemapper` | 除主类与引导类外的业务类统一改成 `x/<base36>`，引用、描述符、注解同步重映射 |
-| 控制流混淆 | `ClassShieldTransformer` | 方法入口插入不透明谓词 `ICONST_0; IFEQ cont; <junk>; cont:`，反编译器看到永假分支与死代码 |
+| 字符串常量加密 | `ClassShieldTransformer` + `ShieldStrings.reveal` | `LDC "原文"` 改写为 `LDC "密文"; INVOKESTATIC reveal`；`static final String` 的 ConstantValue 也迁移到 `<clinit>` 加密赋值 |
+| 数字常量混淆 | `ClassShieldTransformer` + `ShieldNumbers.revealInt/revealLong` | `BIPUSH/SIPUSH/LDC(int/long)/LCONST` 改写为加密 Base64 令牌 + 运行期异或解码（密钥存加密条目 `META-INF/shield/num.bin`） |
+| 重命名混淆 | `ClassRemapper` + 自定义 `ShieldRemapper` | 除主类与引导类外的业务类统一改成 `x/<base36>`；`--rename-members` 额外重命名 `private` 方法与 `private` 字段（含调用点/字段访问/方法引用同步重映射） |
+| 控制流混淆 | `ClassShieldTransformer` | 方法入口与每个 return 前插入不透明谓词 `ICONST_0; IFEQ cont; <junk>; cont:`，反编译器看到永假分支与死代码 |
 | 调试信息剥离 | `ClassReader.SKIP_DEBUG` | 去掉 SourceFile、行号表、局部变量表、方法参数名 |
-| VMP 虚拟化 | `VmMethodCompiler` + `ShieldVm` | 按 `class#method` 规则把方法体编译为自定义指令流，原方法只留 `ShieldVm.invoke` 调用桩；指令流作为加密资源存放；解释器运行时零 ASM 依赖 |
+| VMP 虚拟化（纯 Java 二进制 .bin） | `VmMethodCompiler` + `ShieldVm` | 按 `class#method` 规则或 `--vmp-all` 自动把方法体编译为自定义指令流（加密资源 `META-INF/shield/vm/<id>.bin`），原方法只留 `ShieldVm.invoke` 调用桩；解释器运行时零 ASM 依赖、跨平台，不需要任何本机编译器 |
 | 反调试 / 反 Attach | `ShieldBootstrap.enforceAntiDebug` | `--anti-debug` / `withAntiDebug()`（开关存加密条目 `META-INF/shield/flags.bin`，改明文清单无法绕过）：拒绝 `-javaagent`/`-agentlib`/`-agentpath`/JDWP/JMX 参数与 `JAVA_TOOL_OPTIONS` 注入，并自动以 `-XX:+DisableAttachMechanism --enable-native-access=ALL-UNNAMED` 重启自身 |
 | 离线机器绑定 | `MachineFingerprint` + `ShieldKeyBox` | 许可证只存 64 位 SHA-256 机器标签；主密钥被「标签 + 载荷摘要 + 签名 + 盐」派生密钥包裹，换机/篡改不可解 |
 | 原生进程持有密钥 | `NativeKeyProvider` + `shield-keyholder.exe`（C/OpenSSL） | 主密钥只在原生进程内存中解开；JVM 每次只发送「标签 + 密文」取回明文，堆内不驻留主密钥；helper 与依赖 DLL 随包携带、运行时释放到临时目录 |
@@ -143,7 +144,7 @@ java -jar utils-support-shield-starter-4.0.0.51-cli.jar spi
 `java -cp utils-support-shield-starter-4.0.0.51.jar:<deps> com.chua.shield.support.cli.ShieldTool fingerprint`。
 重新生成 CLI jar：`mvn -o -DskipTests package -f utils-support-shield-starter/pom.xml`。
 
-`pack` 选项：`--strings`、`--control-flow`、`--rename`、`--strip-debug`、`--padding N`、`--vmp class#method,class2#*`、`--main <主类>`、`--anti-debug`、`--native-key`、`--key-helper <file>`、`--no-resources`；`--all` 等价于打开 strings/control-flow/rename/strip-debug/anti-debug。原生密钥进程需单独 `--native-key`（并把 `shield-keyholder.exe` 放到受保护 jar 同目录，或用 `--key-helper` 指定）。
+`pack` 选项：`--strings`、`--numbers`（别名 `--obscure-numbers`）、`--control-flow`、`--rename`、`--rename-members`、`--strip-debug`、`--padding N`、`--vmp class#method,class2#*`、`--vmp-all`（所有可编译方法转 VMP .bin，不支持的指令跳过）、`--main <主类>`、`--anti-debug`、`--native-key`、`--key-helper <file>`、`--no-resources`；`--all` 等价于打开 strings/numbers/control-flow/rename/rename-members/strip-debug/vmp-all/anti-debug。原生密钥进程是可选增强，需单独 `--native-key`（并把对应平台的 `shield-keyholder` 放到受保护 jar 同目录，或用 `--key-helper` 指定）。
 
 打包产物用法不变：`java -jar app-shield.jar`。启动时依次校验清单/许可证/机器指纹 → 按 `Shield-Key-Provider` 选择密钥提供者 → 由 `ShieldClassLoader` 按需解密类与资源 → 反射调用真实主类。失败时退出码 3（许可证/解密类错误）并输出可读提示。
 
@@ -198,7 +199,7 @@ mvn -o test -f utils-support-shield-starter/pom.xml \
 mvn -o test -f utils-support-shield-starter/pom.xml -Dmaven.test.skip=false -DskipTests=false
 ```
 
-58 个用例，覆盖：AES-GCM/AAD/密钥派生/主密钥信封、许可证签发校验与篡改、机器指纹稳定性与当前机器指纹绑定、独立 CLI jar 的 SPI 索引回落发现、静态反编译验证（无业务 class/无原类名/无明文串/密文 ClassReader 全失败/运行时类名重命名）、字节码层加固单测（字符串加密往返/不透明谓词/调试剥离/VMP fail-closed）、反调试/反 Attach（自动 -XX:+DisableAttachMechanism 重启 + 拒绝 JMX/Agent 参数）、普通可执行 jar/普通库 jar（启动器模式）/Spring Boot fat jar/Spring Boot thin（lib 分离 + Class-Path 重写）/加密资源 URL 解析/WAR/解包目录 端到端打包 + 真实 `java -jar`、Micronaut/Vert.x/Quarkus uber/OSGi 按内容自动切换处理器、Quarkus fast-jar 拒绝、换机拒绝、许可证篡改拒绝、SPI 发现与后缀+魔数路由、链式加固（重命名/控制流/调试剥离/字符串加密）端到端、VMP 方法解释执行、VMP 拒绝 invokedynamic、原生密钥进程（从 jar 释放 helper + DLL 执行）、helper 缺失 fail-closed、Spring Boot 嵌套 jar `META-INF/services` 合并、9 个 JUnit 使用示例。
+60 个用例，覆盖：AES-GCM/AAD/密钥派生/主密钥信封、许可证签发校验与篡改、机器指纹稳定性与当前机器指纹绑定、独立 CLI jar 的 SPI 索引回落发现、静态反编译验证（无业务 class/无原类名/无明文串/密文 ClassReader 全失败/运行时类名重命名）、字节码层加固单测（字符串加密往返/不透明谓词/调试剥离/VMP fail-closed）、二次混淆（static final ConstantValue 迁移加密、数字常量混淆、private 成员名重命名）、反调试/反 Attach（自动 -XX:+DisableAttachMechanism 重启 + 拒绝 JMX/Agent 参数）、普通可执行 jar/普通库 jar（启动器模式）/Spring Boot fat jar/Spring Boot thin（lib 分离 + Class-Path 重写）/加密资源 URL 解析/WAR/解包目录 端到端打包 + 真实 `java -jar`、Micronaut/Vert.x/Quarkus uber/OSGi 按内容自动切换处理器、Quarkus fast-jar 拒绝、换机拒绝、许可证篡改拒绝、SPI 发现与后缀+魔数路由、链式加固（重命名/控制流/调试剥离/字符串加密）端到端、VMP 方法解释执行、VMP 拒绝 invokedynamic、原生密钥进程（从 jar 释放 helper + DLL 执行）、helper 缺失 fail-closed、Spring Boot 嵌套 jar `META-INF/services` 合并、9 个 JUnit 使用示例。
 
 ## 未实现 / 边界
 

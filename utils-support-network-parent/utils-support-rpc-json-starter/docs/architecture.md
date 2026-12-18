@@ -1,6 +1,6 @@
 # utils-support-rpc-json-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 2 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 3 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
@@ -18,7 +18,7 @@ graph TD
 
 ```mermaid
 graph LR
-  P_com_chua_rpc_support_json["com.chua.rpc.support.json · 2"]
+  P_com_chua_rpc_support_json["com.chua.rpc.support.json · 3"]
 ```
 
 ## 3. 入口与使用流程

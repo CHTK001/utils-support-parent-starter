@@ -20,7 +20,7 @@
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
 | com.chua.common.support.lang.datasource.engine.Engine | lucene | com.chua.lucene.support.engine.LuceneEngine | utils-support-lucene-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine 索引登记；本模块源码含实现类 |
-| com.chua.common.support.lang.datasource.transfer.SqlTransferConnector | lucene | com.chua.lucene.support.transfer.LuceneTransferConnector | utils-support-lucene-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.transfer.SqlTransferConnector 索引登记；`LuceneTransferConnectorTest` 5/5（查询表达式双向，写语句显式不支持） |
+| com.chua.common.support.lang.datasource.transfer.SqlTransferConnector | lucene | com.chua.lucene.support.transfer.LuceneTransferConnector | utils-support-lucene-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.transfer.SqlTransferConnector 索引登记；`LuceneTransferConnectorTest` 5/5（查询表达式双向，写语句与表达式/聚合投影显式不支持——Lucene 无文本写语言与投影/聚合概念） |
 
 ## 4. 任务：已完成
 

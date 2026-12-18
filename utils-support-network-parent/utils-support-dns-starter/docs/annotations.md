@@ -4,7 +4,7 @@
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@Spi` | 3 | `utils-support-network-parent/utils-support-dns-starter/src/main/java/com/chua/dns/support/discovery/DnsDiscoveryProvider.java:18`<br>`utils-support-network-parent/utils-support-dns-starter/src/main/java/com/chua/dns/support/DnsClient.java:56`<br>`utils-support-network-parent/utils-support-dns-starter/src/main/java/com/chua/dns/support/DnsServer.java:80` |
+| `@Spi` | 3 | `utils-support-network-parent/utils-support-dns-starter/src/main/java/com/chua/dns/support/discovery/DnsDiscoveryProvider.java:18`<br>`utils-support-network-parent/utils-support-dns-starter/src/main/java/com/chua/dns/support/DnsClient.java:61`<br>`utils-support-network-parent/utils-support-dns-starter/src/main/java/com/chua/dns/support/DnsServer.java:80` |
 
 ## 使用流程（按注解）
 

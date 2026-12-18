@@ -20,8 +20,9 @@
 | 引擎监管（环境变量 / READY / 超时 / 强杀） | 支持 | `WebTransportSidecar` |
 | 会话上限准入（REJECT） | 支持 | `WebTransportSettings#maxSessions` + `WebTransportBridge#handleOpen` |
 | 配置 fail-fast（缺引擎/缺证书） | 支持 | `WebTransportSettings#validate`，`doStart` 首行调用 |
-| HTTP/3 / WebTransport 帧层 | 不支持 | 侧车引擎职责；Java 侧不实现帧层（原因见 §6） |
-| 运行时链路 | 未实测 | 未启动引擎与宿主（未获授权起进程） |
+| HTTP/3 / WebTransport 帧层 | 支持 | 随仓库 Rust 侧车 `sidecar/`（`wtransport` 0.7）：QUIC + HTTP/3 + WT 会话双向流 |
+| 真实 QUIC 链路 | 支持（本机回环实测） | `WebTransportEngineLiveTest`：真实引擎 + 自签 TLS + 真实 WT 客户端 `ping`/`pong` |
+| 浏览器 `new WebTransport()` | 未实测 | 需要可信证书或浏览器忽略证书参数；见 §6 |
 | 独立 `ProtocolType.WEB_TRANSPORT` 枚举 | 不支持 | 归 `ProtocolType.HTTP` + `getProtocol()="webtransport"`；原因见 §6 |
 
 ## 3. SPI 支持矩阵
@@ -38,10 +39,11 @@
 - ~~桥行协议与引擎环境变量契约（`WT_*` + `READY <port>`）~~（2026-12-18，证据：`WebTransportBridge` / `WebTransportSidecar` javadoc 与 README §3）
 - ~~SPI 索引与父模块接入~~（2026-12-18，证据：extensions 文件；`utils-support-jetty-parent/pom.xml` 增加子模块）
 - ~~门户测试：SPI 发现 / 配置 fail-fast / 桥行协议 / 引擎进程监管~~（2026-12-18，证据：`mvn -o -pl ... test -Dmaven.test.skip=false -DskipTests=false` → `Tests run: 3, Failures: 0, Errors: 0, Skipped: 0`，`WebTransportServerPortalTest` + `FakeWebTransportEngine`）
+- ~~Rust 侧车引擎与真实链路验收（`wtransport` 0.7 + 自签 TLS + 真实 WT 客户端往返）~~（2026-12-18，证据：`sidecar/` 源码 + `cargo build --release` 成功；`WebTransportEngineLiveTest` 1/1，`Tests run: 4, Failures: 0, Errors: 0, Skipped: 0`）
 
 ## 5. 任务：进行中
 
-- 侧车引擎落地（阻塞：需选定实现并允许构建/运行；选项 Rust `wtransport` / Python `aioquic` / Node `@fails-components/webtransport`）
+- 无
 
 ## 6. 任务：未完成
 

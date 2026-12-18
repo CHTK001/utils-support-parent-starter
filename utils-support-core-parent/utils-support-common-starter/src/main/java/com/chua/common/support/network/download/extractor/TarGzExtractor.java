@@ -39,9 +39,9 @@ public class TarGzExtractor implements Extractor {
             log.debug("开始解压 TAR.GZ 文件：{} -> {}", sourceFile.getName(), targetDir.getAbsolutePath());
         }
         try (FileInputStream fis = new FileInputStream(sourceFile);
-             GZIPInputStream gzis = new GZIPInputStream(fis);
-             BufferedInputStream bis = new BufferedInputStream(gzis)) {
-            extractTar(bis, targetDir);
+             BufferedInputStream raw = new BufferedInputStream(fis);
+             GZIPInputStream gzis = new GZIPInputStream(raw)) {
+            extractTar(gzis, targetDir);
             if (log.isDebugEnabled()) {
                 log.debug("TAR.GZ 文件解压成功：{}", sourceFile.getName());
             }

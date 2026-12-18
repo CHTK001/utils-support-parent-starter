@@ -352,116 +352,12 @@ public class TidbPolledDirectory implements PolledDirectory {
     }
 
     /**
-     * 把事件序列化成 Debezium 兼容 JSON（消费方沿用既有 {@code toEvent} 解析）。
-     *
-     * <p>{@code before} / {@code after} 用调用方给的 Map 原样输出；值按 JSON 标量规则处理，
-     * 字符串做转义，无法表示的复杂值转成字符串，不静默丢字段。</p>
+     * 把事件序列化成 Debezium 兼容 JSON（委托 {@link CdcEventJson}，与 Mongo 通道同一份实现）。
      *
      * @param event 事件
      * @return JSON 文本
      */
     static String toJson(CdcEvent event) {
-        StringBuilder sb = new StringBuilder(256);
-        sb.append("{\"op\":\"").append(opCode(event.op())).append('"');
-        sb.append(",\"before\":");
-        appendMap(sb, event.before());
-        sb.append(",\"after\":");
-        appendMap(sb, event.after());
-        sb.append(",\"source\":{\"db\":");
-        appendString(sb, event.database());
-        sb.append(",\"table\":");
-        appendString(sb, event.table());
-        sb.append("},\"ts_ms\":").append(event.timestamp()).append('}');
-        return sb.toString();
-    }
-
-    /**
-     * 操作归一成 Debezium 的 op 码。
-     *
-     * @param op 操作
-     * @return c / u / d
-     */
-    private static String opCode(String op) {
-        return switch (op == null ? "" : op) {
-            case "INSERT" -> "c";
-            case "UPDATE" -> "u";
-            case "DELETE" -> "d";
-            default -> "r";
-        };
-    }
-
-    /**
-     * 输出对象。
-     *
-     * @param sb   输出
-     * @param data 行
-     */
-    private static void appendMap(StringBuilder sb, Map<String, Object> data) {
-        sb.append('{');
-        if (data != null && !data.isEmpty()) {
-            boolean first = true;
-            for (Map.Entry<String, Object> entry : new LinkedHashMap<>(data).entrySet()) {
-                if (!first) {
-                    sb.append(',');
-                }
-                first = false;
-                appendString(sb, entry.getKey());
-                sb.append(':');
-                appendValue(sb, entry.getValue());
-            }
-        }
-        sb.append('}');
-    }
-
-    /**
-     * 输出值（标量直出，复杂值转字符串）。
-     *
-     * @param sb    输出
-     * @param value 值
-     */
-    private static void appendValue(StringBuilder sb, Object value) {
-        if (value == null) {
-            sb.append("null");
-        } else if (value instanceof Number || value instanceof Boolean) {
-            sb.append(value);
-        } else if (value instanceof byte[] bytes) {
-            appendString(sb, Base64.getEncoder().encodeToString(bytes));
-        } else {
-            appendString(sb, String.valueOf(value));
-        }
-    }
-
-    /**
-     * 输出带转义的字符串。
-     *
-     * @param sb    输出
-     * @param value 值
-     */
-    private static void appendString(StringBuilder sb, String value) {
-        if (value == null) {
-            sb.append("null");
-            return;
-        }
-        sb.append('"');
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                case '\b' -> sb.append("\\b");
-                case '\f' -> sb.append("\\f");
-                default -> {
-                    if (c < 0x20) {
-                        sb.append(String.format("\\u%04x", (int) c));
-                    } else {
-                        sb.append(c);
-                    }
-                }
-            }
-        }
-        sb.append('"');
+        return CdcEventJson.toDebeziumJson(event);
     }
 }

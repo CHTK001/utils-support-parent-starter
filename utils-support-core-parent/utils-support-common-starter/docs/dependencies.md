@@ -168,39 +168,40 @@ graph LR
   CUR --> DOWN160["utils-support-sentinel"]
   CUR --> DOWN161["utils-support-serialize"]
   CUR --> DOWN162["utils-support-shardingv5"]
-  CUR --> DOWN163["utils-support-skywalking"]
-  CUR --> DOWN164["utils-support-smb"]
-  CUR --> DOWN165["utils-support-sms"]
-  CUR --> DOWN166["utils-support-socketio"]
-  CUR --> DOWN167["utils-support-solr"]
-  CUR --> DOWN168["utils-support-sonnetdb"]
-  CUR --> DOWN169["utils-support-spring"]
-  CUR --> DOWN170["utils-support-sqlite"]
-  CUR --> DOWN171["utils-support-ssh"]
-  CUR --> DOWN172["utils-support-support"]
-  CUR --> DOWN173["utils-support-syslog"]
-  CUR --> DOWN174["utils-support-tablesaw"]
-  CUR --> DOWN175["utils-support-tailscale"]
-  CUR --> DOWN176["utils-support-tdengine"]
-  CUR --> DOWN177["utils-support-tika"]
-  CUR --> DOWN178["utils-support-tinypinyin"]
-  CUR --> DOWN179["utils-support-tomcat"]
-  CUR --> DOWN180["utils-support-trace"]
-  CUR --> DOWN181["utils-support-travel"]
-  CUR --> DOWN182["utils-support-tshark"]
-  CUR --> DOWN183["utils-support-ueba"]
-  CUR --> DOWN184["utils-support-undertow"]
-  CUR --> DOWN185["utils-support-vector"]
-  CUR --> DOWN186["utils-support-weaviate"]
-  CUR --> DOWN187["utils-support-webdav"]
-  CUR --> DOWN188["utils-support-webtransport"]
-  CUR --> DOWN189["utils-support-webview"]
-  CUR --> DOWN190["utils-support-wechat"]
-  CUR --> DOWN191["utils-support-word"]
-  CUR --> DOWN192["utils-support-xunfei"]
-  CUR --> DOWN193["utils-support-zstd"]
-  CUR --> DOWN194["utils-support-zvec"]
-  CUR --> DOWN195["utils-support-zxing"]
+  CUR --> DOWN163["utils-support-shield"]
+  CUR --> DOWN164["utils-support-skywalking"]
+  CUR --> DOWN165["utils-support-smb"]
+  CUR --> DOWN166["utils-support-sms"]
+  CUR --> DOWN167["utils-support-socketio"]
+  CUR --> DOWN168["utils-support-solr"]
+  CUR --> DOWN169["utils-support-sonnetdb"]
+  CUR --> DOWN170["utils-support-spring"]
+  CUR --> DOWN171["utils-support-sqlite"]
+  CUR --> DOWN172["utils-support-ssh"]
+  CUR --> DOWN173["utils-support-support"]
+  CUR --> DOWN174["utils-support-syslog"]
+  CUR --> DOWN175["utils-support-tablesaw"]
+  CUR --> DOWN176["utils-support-tailscale"]
+  CUR --> DOWN177["utils-support-tdengine"]
+  CUR --> DOWN178["utils-support-tika"]
+  CUR --> DOWN179["utils-support-tinypinyin"]
+  CUR --> DOWN180["utils-support-tomcat"]
+  CUR --> DOWN181["utils-support-trace"]
+  CUR --> DOWN182["utils-support-travel"]
+  CUR --> DOWN183["utils-support-tshark"]
+  CUR --> DOWN184["utils-support-ueba"]
+  CUR --> DOWN185["utils-support-undertow"]
+  CUR --> DOWN186["utils-support-vector"]
+  CUR --> DOWN187["utils-support-weaviate"]
+  CUR --> DOWN188["utils-support-webdav"]
+  CUR --> DOWN189["utils-support-webtransport"]
+  CUR --> DOWN190["utils-support-webview"]
+  CUR --> DOWN191["utils-support-wechat"]
+  CUR --> DOWN192["utils-support-word"]
+  CUR --> DOWN193["utils-support-xunfei"]
+  CUR --> DOWN194["utils-support-zstd"]
+  CUR --> DOWN195["utils-support-zvec"]
+  CUR --> DOWN196["utils-support-zxing"]
 ```
 
 ## 上游（本模块直接依赖）
@@ -214,6 +215,8 @@ graph LR
 | `com.fasterxml.jackson.datatype:jackson-datatype-jsr310` | compile |  |
 | `io.projectreactor:reactor-core` | compile |  |
 | `org.junit.jupiter:junit-jupiter` | test |  |
+| `net.lingala.zip4j:zip4j` | test |  |
+| `org.apache.commons:commons-compress` | test |  |
 | `com.h2database:h2` | test |  |
 | `org.xerial:sqlite-jdbc` | test |  |
 
@@ -382,6 +385,7 @@ graph LR
 - `utils-support-sentinel-starter`
 - `utils-support-serialize-starter`
 - `utils-support-shardingv5-starter`
+- `utils-support-shield-starter`
 - `utils-support-skywalking-starter`
 - `utils-support-smb-starter`
 - `utils-support-sms-starter`
@@ -420,6 +424,6 @@ graph LR
 
 - 同仓内部：无
 - 外部基础 starter：无
-- 第三方：`org.slf4j:slf4j-api`、`com.google.guava:guava`、`org.eclipse.collections:eclipse-collections`、`com.fasterxml.jackson.core:jackson-databind`、`com.fasterxml.jackson.datatype:jackson-datatype-jsr310`、`io.projectreactor:reactor-core`、`org.junit.jupiter:junit-jupiter`、`com.h2database:h2`、`org.xerial:sqlite-jdbc`
+- 第三方：`org.slf4j:slf4j-api`、`com.google.guava:guava`、`org.eclipse.collections:eclipse-collections`、`com.fasterxml.jackson.core:jackson-databind`、`com.fasterxml.jackson.datatype:jackson-datatype-jsr310`、`io.projectreactor:reactor-core`、`org.junit.jupiter:junit-jupiter`、`net.lingala.zip4j:zip4j`、`org.apache.commons:commons-compress`、`com.h2database:h2`、`org.xerial:sqlite-jdbc`
 
 > 依赖方向铁律：只能向下依赖（`spring-api-support-*` → `spring-support-*` → `utils-support-*`）；跨仓不得反向。改动依赖后请重跑生成器。

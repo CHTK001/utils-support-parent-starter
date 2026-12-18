@@ -4,7 +4,7 @@
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@Spi` | 1 | `utils-support-middleware-parent/utils-support-mongodb-starter/src/main/java/com/chua/mongodb/support/manage/MongoManageProviderImpl.java:51` |
+| `@Spi` | 2 | `utils-support-middleware-parent/utils-support-mongodb-starter/src/main/java/com/chua/mongodb/support/cdc/MongoCdcEngine.java:64`<br>`utils-support-middleware-parent/utils-support-mongodb-starter/src/main/java/com/chua/mongodb/support/manage/MongoManageProviderImpl.java:51` |
 
 ## 使用流程（按注解）
 

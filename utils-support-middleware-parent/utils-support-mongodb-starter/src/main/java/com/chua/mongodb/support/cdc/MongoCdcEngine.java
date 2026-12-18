@@ -314,16 +314,26 @@ public class MongoCdcEngine implements CdcEngine {
     }
 
     /**
-     * Document 转 Map（保留驱动给的原生类型，不在这里做字符串化）。
+     * 文档转 Map（保留驱动给的原生类型，不在这里做字符串化）。
      *
-     * @param document 文档
+     * @param document 文档（{@link Document} 或 {@link BsonDocument}，可为 null）
      * @return 键值对，空文档返回空 Map
      */
-    private static Map<String, Object> toMap(Document document) {
-        if (document == null || document.isEmpty()) {
+    private static Map<String, Object> toMap(Object document) {
+        if (document == null) {
             return Map.of();
         }
-        return new LinkedHashMap<>(document);
+        if (document instanceof Document doc) {
+            return doc.isEmpty() ? Map.of() : new LinkedHashMap<>(doc);
+        }
+        if (document instanceof BsonDocument bson) {
+            if (bson.isEmpty()) {
+                return Map.of();
+            }
+            // documentKey / fullDocumentBeforeChange 是 BsonDocument，转成 Document 后与 fullDocument 同口径
+            return new LinkedHashMap<>(Document.parse(bson.toJson()));
+        }
+        return Map.of();
     }
 
     /**

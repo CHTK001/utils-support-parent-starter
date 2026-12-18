@@ -4,7 +4,7 @@
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@Spi` | 6 | `utils-support-travel-parent/utils-support-travel-starter/src/main/java/com/chua/travel/cdc/CdcChangeCapture.java:40`<br>`utils-support-travel-parent/utils-support-travel-starter/src/main/java/com/chua/travel/cdc/JdbcDiffCapture.java:45`<br>`utils-support-travel-parent/utils-support-travel-starter/src/main/java/com/chua/travel/engine/FileTimeRawEngine.java:46` |
+| `@Spi` | 6 | `utils-support-travel-parent/utils-support-travel-starter/src/main/java/com/chua/travel/cdc/CdcChangeCapture.java:40`<br>`utils-support-travel-parent/utils-support-travel-starter/src/main/java/com/chua/travel/cdc/JdbcDiffCapture.java:47`<br>`utils-support-travel-parent/utils-support-travel-starter/src/main/java/com/chua/travel/engine/FileTimeRawEngine.java:46` |
 
 ## 使用流程（按注解）
 

@@ -13,7 +13,8 @@ import java.util.Set;
  * @param controlFlow    是否插入不透明谓词控制流混淆
  * @param padding        方法入口空指令填充条数
  * @param stripDebug     是否丢弃 SourceFile/行号/局部变量表/方法参数名
- * @param vmpMethods     命中 VMP 规则的方法名集合（{@code *} 表示全部）
+ * @param vmpMethods     命中 VMP 规则的方法名集合（{@code *} 表示全部，不支持的指令 fail-closed）
+ * @param vmpAll         自动把所有可编译的方法体转为 VMP 指令流（不支持的方法跳过、保留在 class 中）
  * @param vmBlobs        VMP 产物出口：VM 程序 id → 指令流字节
  */
 public record TransformSpec(byte[] stringKey,
@@ -24,5 +25,6 @@ public record TransformSpec(byte[] stringKey,
                             int padding,
                             boolean stripDebug,
                             Set<String> vmpMethods,
+                            boolean vmpAll,
                             Map<String, byte[]> vmBlobs) {
 }

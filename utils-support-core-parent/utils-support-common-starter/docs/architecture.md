@@ -1,12 +1,12 @@
 # utils-support-common-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 2297 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 2305 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
 ```mermaid
 graph TD
-  L_Service["Service · 12"]
+  L_Service["Service · 13"]
   L_Mapper["Mapper · 2"]
   L_Entity["Entity · 1"]
   L_Configuration["Configuration · 1"]
@@ -14,7 +14,7 @@ graph TD
   L_Interceptor["Interceptor · 7"]
   L_Endpoint["Endpoint · 2"]
   L_Provider["Provider · 126"]
-  L_Client["Client · 64"]
+  L_Client["Client · 65"]
   L_Application["Application · 1"]
   L_Service -.-> L_Mapper
   L_Mapper -.-> L_Entity
@@ -29,7 +29,7 @@ graph TD
 
 | 层 | 文件数 |
 | --- | --- |
-| Service | 12 |
+| Service | 13 |
 | Mapper | 2 |
 | Entity | 1 |
 | Configuration | 1 |
@@ -37,16 +37,16 @@ graph TD
 | Interceptor | 7 |
 | Endpoint | 2 |
 | Provider | 126 |
-| Client | 64 |
+| Client | 65 |
 | Application | 1 |
 
 ## 2. 包结构（Top 12）
 
 ```mermaid
 graph LR
-  P_com_chua_common_support_network["com.chua.common.support.network · 429"]
+  P_com_chua_common_support_network["com.chua.common.support.network · 435"]
   P_com_chua_common_support_lang["com.chua.common.support.lang · 421"]
-  P_com_chua_common_support_ai["com.chua.common.support.ai · 343"]
+  P_com_chua_common_support_ai["com.chua.common.support.ai · 345"]
   P_com_chua_common_support_task["com.chua.common.support.task · 203"]
   P_com_chua_common_support_concurrent["com.chua.common.support.concurrent · 137"]
   P_com_chua_common_support_objects["com.chua.common.support.objects · 80"]
@@ -133,7 +133,7 @@ graph LR
 | extensions | `com.chua.common.support.network.dns.DnsResolverProvider` | 1 | utils-support-core-parent/utils-support-common-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.dns.DnsResolverProvider |
 | extensions | `com.chua.common.support.network.dns.DnsServerProvider` | 1 | utils-support-core-parent/utils-support-common-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.dns.DnsServerProvider |
 | extensions | `com.chua.common.support.network.download.DownloadService` | 2 | utils-support-core-parent/utils-support-common-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.download.DownloadService |
-| extensions | `com.chua.common.support.network.download.extractor.Extractor` | 5 | utils-support-core-parent/utils-support-common-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.download.extractor.Extractor |
+| extensions | `com.chua.common.support.network.download.extractor.Extractor` | 9 | utils-support-core-parent/utils-support-common-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.download.extractor.Extractor |
 | extensions | `com.chua.common.support.network.ip.IpPosition` | 1 | utils-support-core-parent/utils-support-common-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.ip.IpPosition |
 | extensions | `com.chua.common.support.network.ip.pool.IpCollector` | 1 | utils-support-core-parent/utils-support-common-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.ip.pool.IpCollector |
 | extensions | `com.chua.common.support.network.rpc.RpcClient` | 1 | utils-support-core-parent/utils-support-common-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.rpc.RpcClient |

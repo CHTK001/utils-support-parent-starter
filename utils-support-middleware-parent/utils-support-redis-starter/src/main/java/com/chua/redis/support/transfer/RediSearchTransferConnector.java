@@ -38,11 +38,19 @@ import java.util.regex.Pattern;
  *
  *   DELETE FROM user WHERE id = 1
  *   → DEL user:1
+ *
+ *   SELECT id, COUNT(*) AS c FROM user GROUP BY id
+ *   → FT.AGGREGATE user "*" GROUPBY 1 @id REDUCE COUNT 0 AS c
  * </pre>
  *
  * <p>能力边界：UPDATE/DELETE 必须以主键等值条件定位文档键（{@code id = 值}），
  * 条件更新/条件删除在 RediSearch 里需要额外索引维护，本转换器显式拒绝而不是猜。
  * 排序通过 {@code FT.SEARCH … SORTBY} 表达，分页为 {@code LIMIT offset num}。</p>
+ *
+ * <p>聚合走 {@code FT.AGGREGATE}：GROUP BY 列 → {@code GROUPBY n @a …}，
+ * COUNT/SUM/AVG/MIN/MAX → {@code REDUCE … AS 别名}，聚合别名排序 → {@code SORTBY @别名}；
+ * RediSearch 没有 HAVING（后置聚合过滤），带 HAVING 的查询显式拒绝。
+ * 标量函数（如 {@code LOWER}）的投影与条件在 RediSearch 里没有对应语法，同样显式拒绝。</p>
  *
  * @author CH
  * @since 4.0.0.51
@@ -137,7 +145,7 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
             return reverseDel(del.group(1));
         }
         throw new IllegalArgumentException("无法识别的 RediSearch 命令: " + abbreviate(command)
-                + "（支持 FT.SEARCH / HSET / DEL）");
+                + "（支持 FT.SEARCH / FT.AGGREGATE / HSET / DEL）");
     }
 
     // ==================== 正向 ====================

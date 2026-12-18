@@ -161,6 +161,20 @@ public final class ShieldProtector {
         return this;
     }
 
+    /**
+     * 自动 VMP：把所有可编译的方法体转为自定义指令流（不支持的指令自动跳过），
+     * 与原生 DLL/SO 相比跨平台且无需本机编译器。
+     */
+    public ShieldProtector withVmpAll(boolean value) {
+        options.vmpAll(value);
+        return this;
+    }
+
+    public ShieldProtector withVmpAll() {
+        options.vmpAll(true);
+        return this;
+    }
+
     public ShieldProtector withNativeKey(boolean value) {
         options.nativeKey(value);
         return this;
@@ -215,7 +229,7 @@ public final class ShieldProtector {
      * 原生密钥进程（Windows/Linux 需各自的 shield-keyholder 可执行文件）需显式 {@link #withNativeKey()}。
      */
     public ShieldProtector withFullProtection() {
-        return withDefaultHardening().withRenameMembers().withAntiDebug();
+        return withDefaultHardening().withRenameMembers().withVmpAll().withAntiDebug();
     }
 
     public ShieldOptions options() {
