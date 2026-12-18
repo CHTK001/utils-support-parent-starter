@@ -64,6 +64,7 @@ public final class ShieldFormat {
     public static final String RESOURCE_INDEX_ENTRY = "META-INF/shield/res.idx";
     public static final String MAIN_ENTRY = "META-INF/shield/main.bin";
     public static final String FLAGS_ENTRY = "META-INF/shield/flags.bin";
+    public static final String NUMBER_ENTRY = "META-INF/shield/num.bin";
 
     /** 加密资源索引的派生标签。 */
     public static final String RESOURCE_INDEX_LABEL = "resource-index";
@@ -73,6 +74,9 @@ public final class ShieldFormat {
 
     /** 保护包安全标志条目的派生标签。 */
     public static final String FLAGS_LABEL = "meta:flags";
+
+    /** 数字常量混淆密钥条目的派生标签。 */
+    public static final String NUMBER_LABEL = "numbers";
 
     private static final String CLASS_PREFIX = "META-INF/shield/c/";
     private static final String RESOURCE_PREFIX = "META-INF/shield/r/";

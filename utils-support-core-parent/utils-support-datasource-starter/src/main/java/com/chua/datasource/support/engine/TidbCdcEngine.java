@@ -267,16 +267,17 @@ public class TidbCdcEngine implements CdcEngine {
             }
             database = databaseOf(wanted.get(0));
         }
-        String stateKey = stateKey(jdbcUrl, database, wanted);
+        final String dbName = database;
+        String stateKey = stateKey(jdbcUrl, dbName, wanted);
         running = true;
         failure = null;
-        Thread thread = new Thread(() -> loop(jdbcUrl, username, password, database, wanted, stateKey, handler),
-                "tidb-cdc-" + database);
+        Thread thread = new Thread(() -> loop(jdbcUrl, username, password, dbName, wanted, stateKey, handler),
+                "tidb-cdc-" + dbName);
         thread.setDaemon(true);
         worker = thread;
         thread.start();
         log.info("[tidb-cdc] 已启动: database={}, tables={}, interval={}ms, pageSize={}, snapshot={}",
-                database, wanted.isEmpty() ? "ALL" : wanted, intervalMillis, pageSize, snapshot);
+                dbName, wanted.isEmpty() ? "ALL" : wanted, intervalMillis, pageSize, snapshot);
     }
 
     /**

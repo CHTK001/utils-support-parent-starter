@@ -32,7 +32,9 @@ public record ShieldOptions(String appId,
                             boolean nativeKey,
                             String keyHelper,
                             String mainClass,
-                            boolean antiDebug) {
+                            boolean antiDebug,
+                            boolean obscureNumbers,
+                            boolean renameMembers) {
 
     /** 默认加密的资源后缀。 */
     public static final Set<String> DEFAULT_SUFFIXES = Set.of(
@@ -103,7 +105,9 @@ public record ShieldOptions(String appId,
                 .nativeKey(nativeKey)
                 .keyHelper(keyHelper)
                 .mainClass(mainClass)
-                .antiDebug(antiDebug);
+                .antiDebug(antiDebug)
+                .obscureNumbers(obscureNumbers)
+                .renameMembers(renameMembers);
     }
 
     /**
@@ -126,6 +130,8 @@ public record ShieldOptions(String appId,
         private String keyHelper = DEFAULT_KEY_HELPER;
         private String mainClass;
         private boolean antiDebug;
+        private boolean obscureNumbers;
+        private boolean renameMembers;
 
         public Builder appId(String value) {
             this.appId = value;
@@ -231,6 +237,22 @@ public record ShieldOptions(String appId,
             return this;
         }
 
+        /**
+         * 数字常量混淆：int/long 常量与随机密钥异或后写回字节码，运行时由 {@code ShieldNumbers} 还原。
+         */
+        public Builder obscureNumbers(boolean value) {
+            this.obscureNumbers = value;
+            return this;
+        }
+
+        /**
+         * 成员名混淆：重命名被混淆类的 private 方法与 private 字段（仅影响私有成员，公开 API 不动）。
+         */
+        public Builder renameMembers(boolean value) {
+            this.renameMembers = value;
+            return this;
+        }
+
         public ShieldOptions build() {
             if (appId == null || appId.isBlank()) {
                 throw new ShieldException("appId 不能为空");
@@ -241,7 +263,7 @@ public record ShieldOptions(String appId,
             return new ShieldOptions(appId, keyFile, binding, validityDays,
                     obscureStrings, controlFlow, rename, stripDebug, padding,
                     encryptResources, encryptSuffixes, vmpRules, nativeKey, keyHelper,
-                    mainClass, antiDebug);
+                    mainClass, antiDebug, obscureNumbers, renameMembers);
         }
     }
 

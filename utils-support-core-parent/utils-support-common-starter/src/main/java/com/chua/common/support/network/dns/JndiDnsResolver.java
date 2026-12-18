@@ -1,5 +1,6 @@
 package com.chua.common.support.network.dns;
 
+import com.chua.common.support.network.client.Client;
 import com.chua.common.support.spi.annotations.Spi;
 import lombok.extern.slf4j.Slf4j;
 

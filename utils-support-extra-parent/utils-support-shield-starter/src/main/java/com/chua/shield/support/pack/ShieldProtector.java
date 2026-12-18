@@ -99,6 +99,28 @@ public final class ShieldProtector {
         return this;
     }
 
+    /** 数字常量混淆：int/long 常量异或随机密钥后写回字节码，运行时由 ShieldNumbers 还原。 */
+    public ShieldProtector withObscureNumbers(boolean value) {
+        options.obscureNumbers(value);
+        return this;
+    }
+
+    public ShieldProtector withObscureNumbers() {
+        options.obscureNumbers(true);
+        return this;
+    }
+
+    /** 成员名混淆：重命名被混淆类中的 private 方法与 private 字段。 */
+    public ShieldProtector withRenameMembers(boolean value) {
+        options.renameMembers(value);
+        return this;
+    }
+
+    public ShieldProtector withRenameMembers() {
+        options.renameMembers(true);
+        return this;
+    }
+
     public ShieldProtector withControlFlow(boolean value) {
         options.controlFlow(value);
         return this;

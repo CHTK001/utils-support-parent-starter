@@ -611,6 +611,95 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
     }
 
     /**
+     * 反向解析聚合请求体（terms 链 + 指标 aggs）。
+     *
+     * @param body 请求体
+     * @return 可移植语句
+     */
+    @SuppressWarnings("unchecked")
+    private SqlTransferStatement reverseAggregate(Map<String, Object> body) {
+        Object aggsValue = body.get("aggs");
+        if (!(aggsValue instanceof Map<?, ?>)) {
+            throw new IllegalArgumentException("ES 聚合请求缺少 aggs");
+        }
+        List<String> groupColumns = new ArrayList<>();
+        List<SqlTransferStatement.Projection> aggregateProjections = new ArrayList<>();
+        List<SqlTransferStatement.Sort> sorts = new ArrayList<>();
+        int limit = 0;
+        Map<String, Object> level = (Map<String, Object>) aggsValue;
+        while (true) {
+            boolean foundBucket = false;
+            for (Map.Entry<String, Object> entry : level.entrySet()) {
+                if (!(entry.getValue() instanceof Map<?, ?> bucket) || !bucket.containsKey("terms")) {
+                    continue;
+                }
+                foundBucket = true;
+                Map<String, Object> terms = (Map<String, Object>) bucket.get("terms");
+                String column = String.valueOf(terms.get("field"));
+                groupColumns.add(column);
+                if (limit == 0) {
+                    Object size = terms.get("size");
+                    if (size instanceof Number number) {
+                        limit = number.intValue();
+                    }
+                }
+                Object order = terms.get("order");
+                if (order instanceof Map<?, ?> om) {
+                    for (Map.Entry<?, ?> oe : om.entrySet()) {
+                        String key = String.valueOf(oe.getKey());
+                        boolean desc = "desc".equalsIgnoreCase(String.valueOf(oe.getValue()));
+                        sorts.add(new SqlTransferStatement.Sort("_key".equals(key) ? column : key, desc));
+                    }
+                }
+                Object sub = bucket.get("aggs");
+                level = sub instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+                break;
+            }
+            if (!foundBucket) {
+                for (Map.Entry<String, Object> entry : level.entrySet()) {
+                    aggregateProjections.add(metricProjection(entry.getKey(), entry.getValue()));
+                }
+                break;
+            }
+        }
+        List<SqlTransferStatement.Projection> projections = new ArrayList<>();
+        for (String column : groupColumns) {
+            projections.add(new SqlTransferStatement.Projection(BTreeNode.column(column), null));
+        }
+        projections.addAll(aggregateProjections);
+        List<BTreeNode> groupNodes = new ArrayList<>();
+        for (String column : groupColumns) {
+            groupNodes.add(BTreeNode.column(column));
+        }
+        BTreeNode where = body.containsKey("query") ? dslToTree(body.get("query")) : null;
+        return SqlTransferStatement.select("_", projections, where, sorts, groupNodes, null, 0, limit);
+    }
+
+    /**
+     * 反向构造聚合投影。
+     *
+     * @param alias 聚合别名（aggs 键）
+     * @param value 指标映射
+     * @return 投影
+     */
+    @SuppressWarnings("unchecked")
+    private static SqlTransferStatement.Projection metricProjection(String alias, Object value) {
+        if (!(value instanceof Map<?, ?> metricMap)) {
+            throw new IllegalArgumentException("ES 聚合指标不是对象: " + value);
+        }
+        Map.Entry<?, ?> metric = metricMap.entrySet().iterator().next();
+        String name = String.valueOf(metric.getKey());
+        String field = String.valueOf(((Map<String, Object>) metric.getValue()).get("field"));
+        return switch (name) {
+            case "value_count" -> new SqlTransferStatement.Projection(
+                    BTreeNode.function("COUNT", BTreeNode.raw("*")), alias);
+            case "sum", "avg", "min", "max" -> new SqlTransferStatement.Projection(
+                    BTreeNode.function(name.toUpperCase(Locale.ROOT), BTreeNode.column(field)), alias);
+            default -> throw new UnsupportedOperationException("无法反向解析 ES 聚合指标: " + name);
+        };
+    }
+
+    /**
      * Query DSL 转表达式树。
      *
      * @param dsl DSL
