@@ -391,7 +391,12 @@ class ExtractorTest {
     @Test
     void bzip2ExtractsSingleFileByContent(@TempDir Path dir) throws Exception {
         Path bz2 = dir.resolve("data.txt.bz2");
-        writeBzip2(bz2, "bzip2-text".getBytes(StandardCharsets.UTF_8));
+        byte[] payload = "bzip2-text".getBytes(StandardCharsets.UTF_8);
+        writeBzip2(bz2, payload);
+        try (java.io.InputStream in = new com.chua.common.support.network.download.extractor.bzip2.Bzip2InputStream(
+                Files.newInputStream(bz2))) {
+            assertArrayEquals(payload, in.readAllBytes(), "自研 Bzip2InputStream 必须解出原始字节");
+        }
         File out = dir.resolve("out-bz2").toFile();
         assertTrue(ExtractorFactory.getExtractor("data.txt.bz2").extract(bz2.toFile(), out),
                 ".bz2 必须解出「去掉 .bz2」的单文件");
