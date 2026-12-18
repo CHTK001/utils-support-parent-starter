@@ -9,7 +9,6 @@ import com.chua.shield.support.format.ShieldFormat;
 import com.chua.shield.support.license.LicenseCodec;
 import com.chua.shield.support.license.LicenseKeyFiles;
 import com.chua.shield.support.license.LicensePayload;
-import com.chua.shield.support.nativeimage.NativeCompiler;
 import com.chua.shield.support.runtime.ShieldBootstrap;
 import com.chua.shield.support.spi.ArchivePlan;
 import com.chua.shield.support.spi.ArchiveSource;
@@ -136,7 +135,6 @@ public final class JarShieldPackager {
         int renamedClasses = 0;
         String keyProvider = options.nativeKey() ? "native" : "java";
         Map<String, byte[]> vmBlobs = new LinkedHashMap<>();
-        Map<String, String> nativeSources = new LinkedHashMap<>();
         List<String> resourceNames = new ArrayList<>();
         String manifestClassPath = buildClassPath(source, target, sourceManifest, handler.name());
         try {
@@ -190,10 +188,9 @@ public final class JarShieldPackager {
                         String className = newInternal.replace('/', '.');
                         String label = "class:" + className;
                         Set<String> vmpMethods = vmpMethodsFor(options.vmpRules(), originalDotted);
-                        Set<String> nativeMethods = vmpMethodsFor(options.nativeRules(), originalDotted);
                         TransformSpec spec = new TransformSpec(stringKey, options.obscureStrings(),
                                 options.controlFlow(), options.padding(), options.stripDebug(),
-                                vmpMethods, vmBlobs, nativeMethods, nativeSources);
+                                vmpMethods, vmBlobs);
                         ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name, classBytes);
                         byte[] processed = processor.process(name, classBytes, new FileProcessContext(spec));
                         put(out, written, ShieldFormat.classEntry(className),
@@ -204,7 +201,7 @@ public final class JarShieldPackager {
                         ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name, entry.content());
                         TransformSpec spec = new TransformSpec(stringKey, options.obscureStrings(),
                                 options.controlFlow(), options.padding(), options.stripDebug(),
-                                Set.of(), vmBlobs, Set.of(), nativeSources);
+                                Set.of(), vmBlobs);
                         byte[] processed = processor.process(name, entry.content(), new FileProcessContext(spec));
                         put(out, written, ShieldFormat.resourceEntry(name),
                                 sealEntry(masterKey, binding, label, processed));
@@ -220,14 +217,6 @@ public final class JarShieldPackager {
                     String resourceName = "META-INF/shield/vm/" + vm.getKey() + ".bin";
                     put(out, written, ShieldFormat.resourceEntry(resourceName),
                             sealEntry(masterKey, binding, "resource:" + resourceName, vm.getValue()));
-                    encryptedResources++;
-                }
-                // 原生方法：C 源码编译成当前平台 DLL/SO/DYLIB，加密存放为资源
-                for (Map.Entry<String, String> nativeEntry : nativeSources.entrySet()) {
-                    byte[] library = NativeCompiler.compile(nativeEntry.getKey(), nativeEntry.getValue());
-                    String resourceName = "META-INF/shield/native/" + nativeEntry.getKey() + ".bin";
-                    put(out, written, ShieldFormat.resourceEntry(resourceName),
-                            sealEntry(masterKey, binding, "resource:" + resourceName, library));
                     encryptedResources++;
                 }
                 // 加密资源索引（逻辑名列表，加密存放），供 ShieldClassLoader 提供 getResource/getResources URL
@@ -254,7 +243,7 @@ public final class JarShieldPackager {
         }
 
         return new ShieldOptions.Result(target, handler.name(), encryptedClasses, plaintextClasses,
-                encryptedResources, plaintextResources, vmBlobs.size(), nativeSources.size(),
+                encryptedResources, plaintextResources, vmBlobs.size(),
                 renamedClasses, binding, keyProvider);
     }
 

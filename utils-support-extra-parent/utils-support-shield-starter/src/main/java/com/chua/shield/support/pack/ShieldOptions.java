@@ -100,7 +100,6 @@ public record ShieldOptions(String appId,
                 .encryptResources(encryptResources)
                 .encryptSuffixes(encryptSuffixes)
                 .vmpRules(vmpRules)
-                .nativeRules(nativeRules)
                 .nativeKey(nativeKey)
                 .keyHelper(keyHelper)
                 .mainClass(mainClass)
@@ -123,7 +122,6 @@ public record ShieldOptions(String appId,
         private boolean encryptResources = true;
         private Set<String> encryptSuffixes = DEFAULT_SUFFIXES;
         private Set<String> vmpRules = Set.of();
-        private Set<String> nativeRules = Set.of();
         private boolean nativeKey;
         private String keyHelper = DEFAULT_KEY_HELPER;
         private String mainClass;
@@ -202,23 +200,6 @@ public record ShieldOptions(String appId,
         }
 
         /**
-         * 本地化编译（转 DLL/SO/DYLIB）规则，形如 {@code com.demo.Calc#compute}，仅支持 static 标量方法。
-         */
-        public Builder nativeRules(Set<String> value) {
-            this.nativeRules = value == null ? Set.of() : new LinkedHashSet<>(value);
-            return this;
-        }
-
-        public Builder nativeRule(String value) {
-            if (value != null && !value.isBlank()) {
-                Set<String> rules = new LinkedHashSet<>(this.nativeRules);
-                rules.add(value.trim());
-                this.nativeRules = rules;
-            }
-            return this;
-        }
-
-        /**
          * 使用原生密钥进程（{@code shield-keyholder}）持有主密钥，JVM 堆内不驻留主密钥。
          */
         public Builder nativeKey(boolean value) {
@@ -259,7 +240,7 @@ public record ShieldOptions(String appId,
             }
             return new ShieldOptions(appId, keyFile, binding, validityDays,
                     obscureStrings, controlFlow, rename, stripDebug, padding,
-                    encryptResources, encryptSuffixes, vmpRules, nativeRules, nativeKey, keyHelper,
+                    encryptResources, encryptSuffixes, vmpRules, nativeKey, keyHelper,
                     mainClass, antiDebug);
         }
     }
@@ -274,7 +255,6 @@ public record ShieldOptions(String appId,
                          int encryptedResources,
                          int plaintextResources,
                          int vmpMethods,
-                         int nativeMethods,
                          int renamedClasses,
                          String binding,
                          String keyProvider) {
@@ -287,7 +267,7 @@ public record ShieldOptions(String appId,
                     "keyProvider=" + keyProvider,
                     "classes: encrypted=" + encryptedClasses + ", plaintext=" + plaintextClasses
                             + ", renamed=" + renamedClasses,
-                    "methods: vmp=" + vmpMethods + ", native=" + nativeMethods,
+                    "methods: vmp=" + vmpMethods,
                     "resources: encrypted=" + encryptedResources + ", plaintext=" + plaintextResources);
         }
     }

@@ -1,6 +1,7 @@
 package com.chua.elasticsearch.support.transfer;
 
 import com.chua.common.support.lang.ast.BTreeNode;
+import com.chua.common.support.lang.ast.parser.SqlExpressionParser;
 import com.chua.common.support.lang.datasource.transfer.JsonText;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferCapability;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferConnector;
@@ -51,6 +52,11 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
      */
     private static final String BULK_INDEX = "{\"index\"";
 
+    /**
+     * GROUP BY 文本解析器（只认裸列）。
+     */
+    private final SqlExpressionParser sqlParser = new SqlExpressionParser();
+
     @Override
     public String language() {
         return LANGUAGE;
@@ -64,9 +70,12 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
     @Override
     public SqlTransferResult translate(SqlTransferStatement statement) {
         capability().check(statement);
-        if (statement.hasExpressions() || statement.hasGrouping()) {
+        if (statement.hasGrouping() || statement.hasAggregates()) {
+            return aggregate(statement);
+        }
+        if (statement.hasExpressions()) {
             throw new UnsupportedOperationException(
-                    "ES Query DSL 转换器暂不支持表达式投影 / GROUP BY / HAVING（聚合需 aggs 语义）");
+                    "ES 转换器不支持标量函数投影（仅支持 count/sum/avg/min/max 聚合与 GROUP BY，走 aggs）");
         }
         return switch (statement.type()) {
             case SELECT -> select(statement);
@@ -87,6 +96,9 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
         if (body.containsKey("script")) {
             return reverseUpdate(body);
         }
+        if (body.containsKey("aggs")) {
+            return reverseAggregate(body);
+        }
         if (body.containsKey("size") || body.containsKey("from")
                 || body.containsKey("sort") || body.containsKey("_source")) {
             return reverseSelect(body);
@@ -98,6 +110,132 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
     }
 
     // ==================== 正向 ====================
+
+    /**
+     * 生成 SELECT 聚合请求体（aggs + terms 分桶）。
+     *
+     * @param statement 语句
+     * @return 转换结果
+     */
+    private SqlTransferResult aggregate(SqlTransferStatement statement) {
+        if (statement.having() != null) {
+            throw new UnsupportedOperationException(
+                    "ES 聚合不支持 HAVING（需 bucket_selector 脚本），请先取回结果再过滤");
+        }
+        if (statement.selectAll()) {
+            throw new UnsupportedOperationException("聚合查询必须显式列出投影列");
+        }
+        List<String> groupColumns = groupColumns(statement);
+        Map<String, Object> metrics = new LinkedHashMap<>();
+        for (int i = 0; i < statement.projections().size(); i++) {
+            SqlTransferStatement.Projection projection = statement.projections().get(i);
+            if (projection.isPlainColumn()) {
+                String column = projection.expression().getOperator();
+                if (!groupColumns.contains(column)) {
+                    throw new UnsupportedOperationException(
+                            "ES 聚合查询中非聚合列必须出现在 GROUP BY: " + column);
+                }
+                continue;
+            }
+            BTreeNode expression = projection.expression();
+            if (expression.getType() != BTreeNode.Type.FUNCTION) {
+                throw new UnsupportedOperationException("ES 聚合查询只支持列与聚合函数投影");
+            }
+            String alias = projection.alias() != null ? projection.alias()
+                    : aggregateAlias(expression.getOperator(), i);
+            metrics.put(alias, metric(expression));
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        if (statement.hasWhere()) {
+            body.put("query", treeToDsl(statement.where()));
+        }
+        body.put("size", 0);
+        int bucketSize = statement.limit() > 0 ? statement.limit() : 1000;
+        Map<String, Object> aggs = metrics;
+        for (int depth = groupColumns.size() - 1; depth >= 0; depth--) {
+            Map<String, Object> terms = new LinkedHashMap<>();
+            terms.put("field", field(groupColumns.get(depth)));
+            terms.put("size", depth == 0 ? bucketSize : 1000);
+            if (depth == groupColumns.size() - 1 && !statement.sorts().isEmpty()) {
+                terms.put("order", esOrder(statement, groupColumns));
+            }
+            Map<String, Object> bucket = new LinkedHashMap<>();
+            bucket.put("terms", terms);
+            bucket.put("aggs", aggs);
+            Map<String, Object> outer = new LinkedHashMap<>();
+            outer.put(groupColumns.get(depth), bucket);
+            aggs = outer;
+        }
+        body.put("aggs", aggs);
+        return SqlTransferResult.of(LANGUAGE, JsonText.write(body));
+    }
+
+    /**
+     * 解析 GROUP BY 列名（只允许裸列）。
+     *
+     * @param statement 语句
+     * @return 列名列表
+     */
+    private List<String> groupColumns(SqlTransferStatement statement) {
+        List<String> columns = new ArrayList<>();
+        for (String group : statement.groupBy()) {
+            BTreeNode node = sqlParser.parse(group);
+            if (node.getType() != BTreeNode.Type.COLUMN) {
+                throw new UnsupportedOperationException("ES 的 GROUP BY 只支持列名: " + group);
+            }
+            columns.add(node.getOperator());
+        }
+        return columns;
+    }
+
+    /**
+     * 渲染单个聚合指标（value_count / sum / avg / min / max）。
+     *
+     * @param expression 聚合函数节点
+     * @return 指标映射
+     */
+    private Map<String, Object> metric(BTreeNode expression) {
+        String name = expression.getOperator();
+        if (!SqlTransferStatement.isAggregateName(name)) {
+            throw new UnsupportedOperationException("ES 聚合查询不支持函数: " + name);
+        }
+        String reduce = name.toUpperCase(Locale.ROOT);
+        List<BTreeNode> args = expression.getChildren();
+        if ("COUNT".equals(reduce)) {
+            return pair("value_count", pair("field", "_index"));
+        }
+        if (args.size() != 1 || args.get(0).getType() != BTreeNode.Type.COLUMN) {
+            throw new UnsupportedOperationException("ES 的 " + reduce + " 需要单个列参数");
+        }
+        return pair(reduce.toLowerCase(Locale.ROOT), pair("field", args.get(0).getOperator()));
+    }
+
+    /**
+     * 为无别名聚合派生别名。
+     *
+     * @param function 函数名
+     * @param index    下标
+     * @return 别名
+     */
+    private static String aggregateAlias(String function, int index) {
+        return function.toLowerCase(Locale.ROOT) + "_" + index;
+    }
+
+    /**
+     * terms 的分桶排序映射（组列 → {@code _key}，聚合别名 → 子聚合）。
+     *
+     * @param statement    语句
+     * @param groupColumns 分组列
+     * @return order 映射
+     */
+    private Map<String, Object> esOrder(SqlTransferStatement statement, List<String> groupColumns) {
+        Map<String, Object> order = new LinkedHashMap<>();
+        for (SqlTransferStatement.Sort sort : statement.sorts()) {
+            order.put(groupColumns.contains(sort.column()) ? "_key" : sort.column(),
+                    sort.desc() ? "desc" : "asc");
+        }
+        return order;
+    }
 
     /**
      * 生成 SELECT 请求体。
@@ -245,7 +383,11 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
      * @return DSL
      */
     private Map<String, Object> compare(BTreeNode node) {
-        String field = field(node.getLeft().getOperator());
+        BTreeNode leftNode = node.getLeft();
+        if (leftNode == null || leftNode.getType() != BTreeNode.Type.COLUMN) {
+            throw new UnsupportedOperationException("ES 不支持函数条件（无 script 语义），只支持字段名比较");
+        }
+        String field = field(leftNode.getOperator());
         String op = node.getOperator() == null ? "=" : node.getOperator().trim().toUpperCase(Locale.ROOT);
         BTreeNode right = node.getRight();
         return switch (op) {

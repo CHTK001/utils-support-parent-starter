@@ -139,19 +139,6 @@ public final class ShieldProtector {
         return this;
     }
 
-    /**
-     * 本地化编译规则（转 DLL/SO/DYLIB）：{@code com.demo.Calc#compute}，仅支持 static 标量方法。
-     */
-    public ShieldProtector withNativeRule(String value) {
-        options.nativeRule(value);
-        return this;
-    }
-
-    public ShieldProtector withNativeRules(Set<String> value) {
-        options.nativeRules(value);
-        return this;
-    }
-
     public ShieldProtector withNativeKey(boolean value) {
         options.nativeKey(value);
         return this;

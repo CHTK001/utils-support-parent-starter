@@ -45,7 +45,7 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：KcpServer、KcpSyncClient、KcpSyncServer；scatter：`KcpScatterNodeServer`、`KcpScatterFrameTransport`、`KcpNodeServerProvider`（构建器 `KcpScatterBuilder` 在 common 的 `scatter.builder`）
+- 关键类/入口：KcpServer、KcpSyncClient、KcpSyncServer、`KcpClient`（`connect/disconnect/isConnected/close` 全都有，故实现 common 的 `com.chua.common.support.network.client.Client` 契约）；scatter：`KcpScatterNodeServer`、`KcpScatterFrameTransport`、`KcpNodeServerProvider`（构建器 `KcpScatterBuilder` 在 common 的 `scatter.builder`）
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；scatter 传输/节点服务端按 `kcp` 别名注册，`protocol=kcp` + 引入本模块即启用；KCP 参数固定（MTU 1400、nodelay(1,2,true)），客户端与服务端必须同口径
 - 易踩坑：① **请求帧必须带 4 字节长度头**（服务端按长度前缀切帧，直接写裸帧会被当成长度字段丢弃）；② KCP 客户端**必须在 `onConnected` 回调里写首帧**（与既有 KcpClient 的 `register:` 同口径），`connect()` 返回后立刻写可能发生在握手前；③ 既有 `KcpServer`/`KcpClient` 的 `execute(topic,...)` 服务端没有回包实现（只支持订阅/注解分发），不要拿它当 scatter 的请求-响应通道；④ 服务端收到 0 长度帧视为握手帧忽略
 - 最近一次大任务结论：2026-12-18 新增 scatter KCP 传输与类型化构建器，两节点 seed 组网实测收敛；全套 3/3 通过（`KcpScatterTransportTest`）。

@@ -1,6 +1,7 @@
 package com.chua.redis.support.transfer;
 
 import com.chua.common.support.lang.ast.BTreeNode;
+import com.chua.common.support.lang.ast.parser.SqlExpressionParser;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferCapability;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferConnector;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferResult;
@@ -67,6 +68,12 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
             Pattern.CASE_INSENSITIVE);
 
     /**
+     * FT.AGGREGATE 命令片段（尾段按 token 解析）。
+     */
+    private static final Pattern FT_AGGREGATE = Pattern.compile(
+            "FT\\.AGGREGATE\\s+(\\S+)\\s+\"(.*)\"(.*)", Pattern.CASE_INSENSITIVE);
+
+    /**
      * HSET 命令片段。
      */
     private static final Pattern HSET = Pattern.compile("HSET\\s+(\\S+)\\s+(.*)", Pattern.CASE_INSENSITIVE);
@@ -75,6 +82,11 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
      * DEL 命令片段。
      */
     private static final Pattern DEL = Pattern.compile("DEL\\s+(\\S+)", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * GROUP BY 文本解析器（只认裸列）。
+     */
+    private final SqlExpressionParser sqlParser = new SqlExpressionParser();
 
     @Override
     public String language() {
@@ -90,9 +102,12 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
     @Override
     public SqlTransferResult translate(SqlTransferStatement statement) {
         capability().check(statement);
-        if (statement.hasExpressions() || statement.hasGrouping()) {
+        if (statement.hasGrouping() || statement.hasAggregates()) {
+            return aggregate(statement);
+        }
+        if (statement.hasExpressions()) {
             throw new UnsupportedOperationException(
-                    "RediSearch 转换器暂不支持表达式投影 / GROUP BY / HAVING（需 FT.AGGREGATE 语义）");
+                    "RediSearch 转换器不支持标量函数投影（仅支持 count/sum/avg/min/max 聚合与 GROUP BY，走 FT.AGGREGATE）");
         }
         return switch (statement.type()) {
             case SELECT -> select(statement);
@@ -105,6 +120,10 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
     @Override
     public SqlTransferStatement reverse(SqlTransferResult result) {
         String command = result.statement().trim();
+        Matcher aggregate = FT_AGGREGATE.matcher(command);
+        if (aggregate.matches()) {
+            return reverseAggregate(aggregate);
+        }
         Matcher search = FT_SEARCH.matcher(command);
         if (search.matches()) {
             return reverseSearch(search);
@@ -145,6 +164,116 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
             sb.append(" LIMIT ").append(statement.offset()).append(' ').append(size);
         }
         return SqlTransferResult.of(LANGUAGE, sb.toString());
+    }
+
+    /**
+     * 生成 SELECT 聚合（FT.AGGREGATE）。
+     *
+     * @param statement 语句
+     * @return 转换结果
+     */
+    private SqlTransferResult aggregate(SqlTransferStatement statement) {
+        if (statement.having() != null) {
+            throw new UnsupportedOperationException(
+                    "RediSearch 的 FT.AGGREGATE 没有 HAVING（后置聚合过滤），请先取回结果再过滤");
+        }
+        if (statement.selectAll()) {
+            throw new UnsupportedOperationException("聚合查询必须显式列出投影列");
+        }
+        StringBuilder sb = new StringBuilder("FT.AGGREGATE ")
+                .append(index(statement.table()))
+                .append(" \"").append(filter(statement.where())).append('"');
+        List<String> groupColumns = groupColumns(statement);
+        if (!groupColumns.isEmpty()) {
+            sb.append(" GROUPBY ").append(groupColumns.size());
+            for (String column : groupColumns) {
+                sb.append(" @").append(field(column));
+            }
+        }
+        for (int i = 0; i < statement.projections().size(); i++) {
+            SqlTransferStatement.Projection projection = statement.projections().get(i);
+            if (projection.isPlainColumn()) {
+                String column = projection.expression().getOperator();
+                if (!groupColumns.contains(column)) {
+                    throw new UnsupportedOperationException(
+                            "RediSearch 聚合查询中非聚合列必须出现在 GROUP BY: " + column);
+                }
+                continue;
+            }
+            BTreeNode expression = projection.expression();
+            if (expression.getType() != BTreeNode.Type.FUNCTION) {
+                throw new UnsupportedOperationException("RediSearch 聚合查询只支持列与聚合函数投影");
+            }
+            reduce(sb, expression, projection.alias(), i);
+        }
+        if (!statement.sorts().isEmpty()) {
+            sb.append(" SORTBY ").append(statement.sorts().size());
+            for (SqlTransferStatement.Sort sort : statement.sorts()) {
+                sb.append(" @").append(sort.column()).append(sort.desc() ? " DESC" : " ASC");
+            }
+        }
+        if (statement.hasPaging()) {
+            int size = statement.limit() > 0 ? statement.limit() : 10;
+            sb.append(" LIMIT ").append(statement.offset()).append(' ').append(size);
+        }
+        return SqlTransferResult.of(LANGUAGE, sb.toString());
+    }
+
+    /**
+     * 解析 GROUP BY 列名（只允许裸列）。
+     *
+     * @param statement 语句
+     * @return 列名列表
+     */
+    private List<String> groupColumns(SqlTransferStatement statement) {
+        List<String> columns = new ArrayList<>();
+        for (String group : statement.groupBy()) {
+            BTreeNode node = sqlParser.parse(group);
+            if (node.getType() != BTreeNode.Type.COLUMN) {
+                throw new UnsupportedOperationException("RediSearch 的 GROUP BY 只支持列名: " + group);
+            }
+            columns.add(node.getOperator());
+        }
+        return columns;
+    }
+
+    /**
+     * 渲染一个聚合投影为 REDUCE。
+     *
+     * @param sb         缓冲区
+     * @param expression 聚合函数节点
+     * @param alias      别名（可为 null）
+     * @param index      投影下标（派生别名用）
+     */
+    private void reduce(StringBuilder sb, BTreeNode expression, String alias, int index) {
+        String name = expression.getOperator();
+        if (!SqlTransferStatement.isAggregateName(name)) {
+            throw new UnsupportedOperationException("RediSearch 聚合查询不支持函数: " + name);
+        }
+        String reduce = name.toUpperCase(Locale.ROOT);
+        String outAlias = alias != null ? alias : deriveAlias(name, index);
+        List<BTreeNode> args = expression.getChildren();
+        if ("COUNT".equals(reduce)) {
+            sb.append(" REDUCE COUNT 0 AS ").append(outAlias);
+            return;
+        }
+        if (args.size() != 1 || args.get(0).getType() != BTreeNode.Type.COLUMN) {
+            throw new UnsupportedOperationException("RediSearch 的 " + reduce + " 需要单个列参数");
+        }
+        sb.append(" REDUCE ").append(reduce).append(" 1 @")
+                .append(field(args.get(0).getOperator()))
+                .append(" AS ").append(outAlias);
+    }
+
+    /**
+     * 为无别名聚合派生别名。
+     *
+     * @param function 函数名
+     * @param index    下标
+     * @return 别名
+     */
+    private static String deriveAlias(String function, int index) {
+        return function.toLowerCase(Locale.ROOT) + "_" + index;
     }
 
     /**
@@ -290,7 +419,11 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
      * @return 片段
      */
     private String renderCompare(BTreeNode node) {
-        String name = "@" + field(node.getLeft().getOperator());
+        BTreeNode leftNode = node.getLeft();
+        if (leftNode == null || leftNode.getType() != BTreeNode.Type.COLUMN) {
+            throw new UnsupportedOperationException("RediSearch 不支持函数条件，只支持字段名比较");
+        }
+        String name = "@" + field(leftNode.getOperator());
         String op = node.getOperator() == null ? "=" : node.getOperator().trim().toUpperCase(Locale.ROOT);
         BTreeNode right = node.getRight();
         return switch (op) {
@@ -518,6 +651,129 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
         int offset = matcher.group(5) == null ? 0 : Integer.parseInt(matcher.group(5));
         int limit = matcher.group(6) == null ? 0 : Integer.parseInt(matcher.group(6));
         return SqlTransferStatement.select(index, List.of(), true, where, sorts, limit, offset);
+    }
+
+    /**
+     * 反向解析 FT.AGGREGATE。
+     *
+     * @param matcher 正则匹配结果
+     * @return 可移植语句
+     */
+    private SqlTransferStatement reverseAggregate(Matcher matcher) {
+        String index = matcher.group(1);
+        BTreeNode where = new RedisFilterParser(matcher.group(2)).parse();
+        List<String> tokens = tokenize(matcher.group(3));
+        List<String> groupColumns = new ArrayList<>();
+        List<SqlTransferStatement.Projection> aggregateProjections = new ArrayList<>();
+        List<SqlTransferStatement.Sort> sorts = new ArrayList<>();
+        int i = 0;
+        if (i < tokens.size() && "GROUPBY".equalsIgnoreCase(tokens.get(i))) {
+            i++;
+            int columns = Integer.parseInt(tokens.get(i++));
+            for (int k = 0; k < columns; k++) {
+                groupColumns.add(stripAt(tokens.get(i++)));
+            }
+            while (i < tokens.size() && "REDUCE".equalsIgnoreCase(tokens.get(i))) {
+                i++;
+                String function = tokens.get(i++).toUpperCase(Locale.ROOT);
+                int argCount = Integer.parseInt(tokens.get(i++));
+                List<String> args = new ArrayList<>();
+                for (int k = 0; k < argCount; k++) {
+                    args.add(stripAt(tokens.get(i++)));
+                }
+                String alias = null;
+                if (i < tokens.size() && "AS".equalsIgnoreCase(tokens.get(i))) {
+                    i++;
+                    alias = tokens.get(i++);
+                }
+                aggregateProjections.add(aggregateProjection(function, args, alias));
+            }
+        }
+        if (i < tokens.size() && "SORTBY".equalsIgnoreCase(tokens.get(i))) {
+            i++;
+            int count = Integer.parseInt(tokens.get(i++));
+            for (int k = 0; k < count; k++) {
+                String key = stripAt(tokens.get(i++));
+                boolean desc = false;
+                if (i < tokens.size() && ("ASC".equalsIgnoreCase(tokens.get(i))
+                        || "DESC".equalsIgnoreCase(tokens.get(i)))) {
+                    desc = "DESC".equalsIgnoreCase(tokens.get(i));
+                    i++;
+                }
+                sorts.add(new SqlTransferStatement.Sort(key, desc));
+            }
+        }
+        int offset = 0;
+        int limit = 0;
+        if (i < tokens.size() && "LIMIT".equalsIgnoreCase(tokens.get(i))) {
+            i++;
+            if (i + 1 < tokens.size()) {
+                offset = Integer.parseInt(tokens.get(i++));
+                limit = Integer.parseInt(tokens.get(i++));
+            }
+        }
+        if (i != tokens.size()) {
+            throw new IllegalArgumentException("FT.AGGREGATE 尾段无法解析: " + matcher.group(3));
+        }
+        List<SqlTransferStatement.Projection> projections = new ArrayList<>();
+        for (String column : groupColumns) {
+            projections.add(new SqlTransferStatement.Projection(BTreeNode.column(column), null));
+        }
+        projections.addAll(aggregateProjections);
+        List<BTreeNode> groupNodes = new ArrayList<>();
+        for (String column : groupColumns) {
+            groupNodes.add(BTreeNode.column(column));
+        }
+        return SqlTransferStatement.select(index, projections, where, sorts, groupNodes, null, offset, limit);
+    }
+
+    /**
+     * 反向构造聚合投影。
+     *
+     * @param function 聚合函数名
+     * @param args     参数（已去 {@code @}）
+     * @param alias    别名（可为 null）
+     * @return 投影
+     */
+    private static SqlTransferStatement.Projection aggregateProjection(String function,
+                                                                       List<String> args, String alias) {
+        if ("COUNT".equals(function)) {
+            return new SqlTransferStatement.Projection(BTreeNode.function("COUNT", BTreeNode.raw("*")), alias);
+        }
+        if (args.size() != 1) {
+            throw new IllegalArgumentException("RediSearch 聚合 " + function + " 反向需要单个列参数");
+        }
+        return new SqlTransferStatement.Projection(
+                BTreeNode.function(function, BTreeNode.column(args.get(0))), alias);
+    }
+
+    /**
+     * 按空白切出命令令牌。
+     *
+     * @param text 文本
+     * @return 令牌
+     */
+    private static List<String> tokenize(String text) {
+        List<String> tokens = new ArrayList<>();
+        if (text == null || text.isBlank()) {
+            return tokens;
+        }
+        for (String token : text.trim().split("\\s+")) {
+            if (!token.isEmpty()) {
+                tokens.add(token);
+            }
+        }
+        return tokens;
+    }
+
+    /**
+     * 去掉字段前缀 {@code @}。
+     *
+     * @param token 令牌
+     * @return 字段名
+     */
+    private static String stripAt(String token) {
+        return token.startsWith("@") ? token.substring(1) : token;
     }
 
     /**

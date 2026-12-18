@@ -181,36 +181,25 @@ public final class Bzip2InputStream extends InputStream {
         int[] block = new int[MAX_BLOCK + 1];
         int blockLength = 0;
         byte[] mtf = seqToUnseq.clone();
-        int groupNo = -1;
-        int groupPosition = 0;
-        HuffmanDecoder decoder = null;
-        int runLength = 0;
+        SymbolReader reader = new SymbolReader(decoders, selectors, nSelectors);
+        int symbol = reader.next(bits);
         while (true) {
-            if (groupPosition == 0) {
-                groupNo++;
-                if (groupNo >= nSelectors) {
-                    throw new IOException("bzip2 selector 用尽");
-                }
-                decoder = decoders[selectors[groupNo]];
-                groupPosition = GROUP_SIZE;
-            }
-            groupPosition--;
-            int symbol = decoder.decode(bits);
             if (symbol <= 1) {
-                runLength += symbol == 0 ? 1 : 2;
-                if (blockLength + runLength > blockSize) {
-                    throw new IOException("bzip2 块数据超出块大小");
-                }
-                continue;
-            }
-            if (runLength > 0) {
-                if (blockLength + runLength > blockSize) {
-                    throw new IOException("bzip2 块数据超出块大小");
-                }
-                for (int i = 0; i < runLength; i++) {
+                // RUNA/RUNB：双射二进制计数（digit ∈ {1,2}，权 1,2,4,...）
+                int run = 0;
+                int weight = 1;
+                do {
+                    run += symbol == 0 ? weight : 2 * weight;
+                    weight <<= 1;
+                    if (weight < 0 || blockLength + run > blockSize) {
+                        throw new IOException("bzip2 零游程非法或超出块大小");
+                    }
+                    symbol = reader.next(bits);
+                } while (symbol <= 1);
+                for (int i = 0; i < run; i++) {
                     block[blockLength++] = 0;
                 }
-                runLength = 0;
+                continue;
             }
             if (symbol == nInUse + 1) {
                 break;
@@ -223,6 +212,7 @@ public final class Bzip2InputStream extends InputStream {
                 throw new IOException("bzip2 块数据超出块大小");
             }
             block[blockLength++] = value & 0xFF;
+            symbol = reader.next(bits);
         }
 
         // 逆 BWT
@@ -341,6 +331,38 @@ public final class Bzip2InputStream extends InputStream {
 
         void close() throws IOException {
             in.close();
+        }
+    }
+
+    /**
+     * 按 selector 分组读取 Huffman 符号（每 50 个符号换一次表）。
+     */
+    private static final class SymbolReader {
+
+        private final HuffmanDecoder[] decoders;
+        private final int[] selectors;
+        private final int selectorCount;
+        private int groupNo = -1;
+        private int groupPosition;
+        private HuffmanDecoder decoder;
+
+        SymbolReader(HuffmanDecoder[] decoders, int[] selectors, int selectorCount) {
+            this.decoders = decoders;
+            this.selectors = selectors;
+            this.selectorCount = selectorCount;
+        }
+
+        int next(BitReader bits) throws IOException {
+            if (groupPosition == 0) {
+                groupNo++;
+                if (groupNo >= selectorCount) {
+                    throw new IOException("bzip2 selector 用尽");
+                }
+                decoder = decoders[selectors[groupNo]];
+                groupPosition = GROUP_SIZE;
+            }
+            groupPosition--;
+            return decoder.decode(bits);
         }
     }
 

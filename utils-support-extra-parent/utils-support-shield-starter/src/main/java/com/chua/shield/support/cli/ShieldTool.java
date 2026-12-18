@@ -100,17 +100,13 @@ public final class ShieldTool {
         boolean controlFlow = has(args, "--control-flow") || has(args, "--all");
         boolean rename = has(args, "--rename") || has(args, "--all");
         boolean stripDebug = has(args, "--strip-debug") || has(args, "--all");
-        boolean nativeKey = has(args, "--native-key") || has(args, "--all");
+        boolean nativeKey = has(args, "--native-key");
         boolean antiDebug = has(args, "--anti-debug") || has(args, "--all");
         boolean resources = !has(args, "--no-resources");
         String vmp = opt(args, "--vmp", null);
         Set<String> vmpRules = vmp == null || vmp.isBlank()
                 ? Set.of()
                 : Set.of(vmp.split(","));
-        String nativeMethods = opt(args, "--native-method", opt(args, "--dll", null));
-        Set<String> nativeRules = nativeMethods == null || nativeMethods.isBlank()
-                ? Set.of()
-                : Set.of(nativeMethods.split(","));
         Set<String> suffixes = ShieldOptions.DEFAULT_SUFFIXES;
 
         ShieldOptions options = ShieldOptions.builder()
@@ -126,7 +122,6 @@ public final class ShieldTool {
                 .encryptResources(resources)
                 .encryptSuffixes(suffixes)
                 .vmpRules(vmpRules)
-                .nativeRules(nativeRules)
                 .nativeKey(nativeKey)
                 .keyHelper(opt(args, "--key-helper", ShieldOptions.DEFAULT_KEY_HELPER))
                 .mainClass(opt(args, "--main", null))
@@ -267,7 +262,7 @@ public final class ShieldTool {
         lines.add("  fingerprint");
         lines.add("  pack        --in <app.jar> --out <app-shield.jar> --key <key-file> --app-id <id>");
         lines.add("              [--binding <64-hex|portable>] [--days N] [--strings] [--control-flow] [--rename]");
-        lines.add("              [--strip-debug] [--padding N] [--vmp <class#method,...>] [--native-method <class#method,...>]");
+        lines.add("              [--strip-debug] [--padding N] [--vmp <class#method,...>]");
         lines.add("              [--native-key] [--key-helper <file>] [--main <class>] [--anti-debug] [--no-resources] | --all");
         lines.add("  inspect     --jar <app-shield.jar>");
         lines.add("  detect      --in <file-or-dir>       auto-detect archive SPI handler by file content");

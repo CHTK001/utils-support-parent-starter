@@ -225,7 +225,7 @@ jdbc.write(envelope, Map.of("table", "t_event", "dataSource", dataSource));
 
 通用参数：`instruction`（指令，缺省由各段给出）、`system`、`client`（按名取客户端）、`timeout`（毫秒，缺省 60000）、`maxChars`（送入模型的数据上限，缺省 4000）、`merge`（JSON 段缺省 true）。
 
-**客户端从哪来**：处理段是 utils 的 SPI 实现，不能注入 Spring Bean，只能经 `AiStageClients` 静态注册表绑定——Spring 宿主由 `DatalakeManageAutoConfiguration#aiStageChatClientBinder` 按「`ChatClient` Bean → `ChatClientCatalog#getDefault()`」绑定；纯 Java 调用方直接 `AiStageClients.bind(client)`。**不要指望按 SPI 名取到可用客户端**：`ChatClient` 的实现（workbuddy / magpie / free-channel / openai …）构造器都需要 `ChatClientSetting`，无参 `getExtension` 只会得到 null（`AiStageClients` 的 SPI 兜底仅覆盖少数无参实现）。未绑定或调用失败一律 fail-closed（丢弃 + 写 trace），`available()` 返回 false，`GET /v2/datalake/stages` 据此展示。
+**客户端从哪来**：处理段是 utils 的实现（不依赖 Spring），唯一的客户端入口是 `AiStageClients` 静态注册表——Spring 宿主由 `DatalakeManageAutoConfiguration#aiStageChatClientBinder` 按「`ChatClient` Bean → `ChatClientCatalog#getDefault()`」绑定（Bean 注入解耦），纯 Java 调用方直接 `AiStageClients.bind(client)`。**不做 SPI 兜底**：`ChatClient` 的实现（workbuddy / magpie / free-channel / openai …）构造器都需要 `ChatClientSetting`，无参 `getExtension` 只会拿到 null——SPI 给的是实现类，不是配好凭据的实例。未绑定或调用失败一律 fail-closed（丢弃 + 写 trace），`available()` 返回 false，`GET /v2/datalake/stages` 据此展示。
 
 自定义 Sink 示例：
 

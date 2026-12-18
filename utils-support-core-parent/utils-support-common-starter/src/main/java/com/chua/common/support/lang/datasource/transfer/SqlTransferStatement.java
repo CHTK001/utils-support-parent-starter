@@ -293,6 +293,34 @@ public record SqlTransferStatement(
     }
 
     /**
+     * 是否含聚合投影（COUNT/SUM/AVG/MIN/MAX）。
+     *
+     * @return 含聚合返回 true
+     */
+    public boolean hasAggregates() {
+        for (Projection projection : projections) {
+            BTreeNode expression = projection.expression();
+            if (expression.getType() == BTreeNode.Type.FUNCTION
+                    && isAggregateName(expression.getOperator())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 是否聚合函数名。
+     *
+     * @param name 函数名
+     * @return 聚合返回 true
+     */
+    public static boolean isAggregateName(String name) {
+        return "COUNT".equalsIgnoreCase(name) || "SUM".equalsIgnoreCase(name)
+                || "AVG".equalsIgnoreCase(name) || "MIN".equalsIgnoreCase(name)
+                || "MAX".equalsIgnoreCase(name);
+    }
+
+    /**
      * 是否带 WHERE 条件。
      *
      * @return 有条件下返回 true
