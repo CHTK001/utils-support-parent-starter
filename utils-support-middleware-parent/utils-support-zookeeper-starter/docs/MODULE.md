@@ -56,3 +56,4 @@
   - **能力边界**：TTL 不支持（ZK 无过期语义，沿用接口默认的 `UnsupportedOperationException`）；支持 `Properties` 构造与复用外部 `ZookeeperClient` 的构造（复用时不 close）。
   - **测试要的 test 作用域依赖**：ZK 3.9 内嵌服务端会拉 `com.codahale.metrics.Reservoir`（`io.dropwizard.metrics:metrics-core`）与 `org.xerial.snappy.SnappyInputStream`（`org.xerial.snappy:snappy-java`），两者只在服务端路径触发，故声明为 test 作用域，生产客户端不需要。
   - **跑法**：`mvn -o test -pl utils-support-middleware-parent/utils-support-zookeeper-starter "-Dmaven.test.skip=false" "-DskipTests=false"`（根 POM 默认两个 skip 开关都开）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

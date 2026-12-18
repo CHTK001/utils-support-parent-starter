@@ -44,3 +44,4 @@
 - 当前有效口径：`QqPayApiConfig` 的支付密钥字段是 `partnerKey`（由 `apiKey` 映射），签名类型 MD5；金额按分。
 - 易踩坑：坐标名极易写错成 `IJPay-QQPay`（下载会拿到 554 字节的 404 页面）；`QqPayApi` 全部方法接收 `Map<String,String>` 参数，不接收模型对象。
 - 最近一次大任务结论：新增模块，编译与 SPI 目录通过；资金链路待凭据。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

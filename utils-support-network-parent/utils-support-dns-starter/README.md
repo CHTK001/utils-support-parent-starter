@@ -77,7 +77,7 @@ Scatter scatter = DnsScatterBuilder.dnsTcp()     // 或 dnsUdp()
 scatter.start();
 ```
 
-`option()` 只接受 `dns.*` 前缀（传 `kcp.*` 会抛 `IllegalArgumentException`），端口/TTL 在 setter 内做范围校验。
+`option()` 只接受 `dns.*` 前缀（传 `kcp.*` 会抛 `IllegalArgumentException`），端口/TTL 在 setter 内做范围校验。构建器位于 common 的 `com.chua.common.support.scatter.builder.DnsScatterBuilder`（配置入口统一在 common，本模块只提供 SPI 实现）。
 
 ## 能力与边界
 

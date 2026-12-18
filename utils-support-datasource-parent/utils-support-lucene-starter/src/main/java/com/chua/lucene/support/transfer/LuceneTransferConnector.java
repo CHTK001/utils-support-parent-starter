@@ -203,6 +203,9 @@ public class LuceneTransferConnector implements SqlTransferConnector {
         if (value instanceof Object[] array) {
             return new ArrayList<>(java.util.Arrays.asList(array));
         }
+        if (value instanceof String text) {
+            return com.chua.common.support.lang.datasource.transfer.SqlStatements.parseInlineList(text);
+        }
         throw new IllegalArgumentException("IN 取值必须是集合: " + value);
     }
 
@@ -349,8 +352,8 @@ public class LuceneTransferConnector implements SqlTransferConnector {
      * @return 表达式树
      */
     private BTreeNode rangeToTree(TermRangeQuery range) {
-        String lower = text(range.getLowerTerm());
-        String upper = text(range.getUpperTerm());
+        Object lower = number(text(range.getLowerTerm()));
+        Object upper = number(text(range.getUpperTerm()));
         boolean includeLower = range.includesLower();
         boolean includeUpper = range.includesUpper();
         if (lower == null && upper == null) {
@@ -364,6 +367,27 @@ public class LuceneTransferConnector implements SqlTransferConnector {
         }
         return BTreeNode.compare("BETWEEN", BTreeNode.column(range.getField()),
                 BTreeNode.compare("AND", BTreeNode.value(lower), BTreeNode.value(upper)));
+    }
+
+    /**
+     * 文本能转数字就转（Lucene 范围端点是字符串，回写成 SQL 时不带引号）。
+     *
+     * @param text 文本
+     * @return 数字或原文本；null 原样返回
+     */
+    private Object number(String text) {
+        if (text == null) {
+            return null;
+        }
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException ignored) {
+            try {
+                return Double.parseDouble(text);
+            } catch (NumberFormatException ignoredAgain) {
+                return text;
+            }
+        }
     }
 
     /**

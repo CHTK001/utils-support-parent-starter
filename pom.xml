@@ -328,6 +328,11 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>com.chua</groupId>
+                <artifactId>utils-support-shield-starter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>com.github.loki4j</groupId>
                 <artifactId>loki-logback-appender</artifactId>
                 <version>${loki4j.version}</version>
@@ -482,12 +487,6 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-filestorage-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <!-- 带密码 ZIP 解压（Extractor SPI 的 zip4j 实现） -->
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-zip4j-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- 图像处理 -->

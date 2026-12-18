@@ -125,6 +125,15 @@
             <scope>test</scope>
         </dependency>
         <!--
+            单元测试互操作夹具：zip4j 只用于「它写的包我们能读、我们写的包它能读」的 A/B 校验，
+            scope=test，运行期不依赖它（自研 zip 实现本身零三方依赖）。
+        -->
+        <dependency>
+            <groupId>net.lingala.zip4j</groupId>
+            <artifactId>zip4j</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!--
             单元测试：备份/恢复用例需要 H2 内存库驱动（jdbc:h2:mem:）。仅 test scope，
             生产模块不携带 H2；版本由根 POM dependencyManagement 单源管理。
         -->

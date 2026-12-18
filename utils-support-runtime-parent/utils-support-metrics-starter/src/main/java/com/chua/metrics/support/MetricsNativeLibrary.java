@@ -6,8 +6,8 @@ import com.chua.common.support.nativeapi.NativeServices;
 /**
  * 指标原生库门面。
  *
- * <p>实现由 {@code utils-support-native-metrics} 通过 SPI 注册；本类只依赖
- * {@link MetricsNativeSpi} 契约，不再反射 native 类。</p>
+ * <p>Rust 动态库（`metrics_native`）与 SPI 实现（{@code com.chua.nativemetrics.support.NativeMetricsSpi}）
+ * 随本模块 jar 一起发布，经 {@link MetricsNativeSpi} 契约由 `NativeServices` 取得，本类不反射 native 类。</p>
  *
  * @author CH
  * @since 4.0.0.50
@@ -27,7 +27,7 @@ final class MetricsNativeLibrary {
      */
     static MetricsNativeLibrary create() {
         MetricsNativeSpi spi = NativeServices.get(MetricsNativeSpi.class);
-        return spi == null ? null : new MetricsNativeLibrary(spi);
+        return spi == null || !spi.available() ? null : new MetricsNativeLibrary(spi);
     }
 
     /**

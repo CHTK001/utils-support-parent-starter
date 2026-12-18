@@ -63,3 +63,4 @@
 - 当前有效口径：客户端本地登记 `objectId + markerName + constructorArgs`，服务端只按 `objectId` 发源码；清单先行短路，验签/年龄/上限/哈希全过才建对象；替换成功才关旧快照，失败保留旧对象。传输加密必须走 keylog，清单签名密钥与 appkey 密钥分离。
 - 易踩坑：不要调用 SPI 单例 `marker.close()` 释放单个对象（会清全局标记器状态，只应关闭快照独占的 `AutoCloseable` 类加载器）；不要把 SPI 的 `dynamic` 实现带进生产依赖（仅测试期引入）；不要在未验签时打开明文降级。
 - 最近一次大任务结论：双进程生产级验收 14/14 PASS，门户测试 9/9；剩余风险集中在持久化、回滚、退避与状态面，页面只能在真实管理接口之后建设。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

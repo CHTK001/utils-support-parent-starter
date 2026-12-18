@@ -53,7 +53,7 @@
 | 采集进程 / GPU / 电池 / 磁盘 IO | `MetricsSnapshot` 的 `processes` / `gpus` / `batteries` / `diskIo` 字段 | 进程采集开关默认关闭（`metrics.enable-process=false`） |
 | 解析 native JSON | `MetricsJsonParser#parse(String)` | snake_case → camelCase；失败返回 `null` |
 | 定时推送指标 | `MetricsDataSyncAgent` | 单线程守护调度，把快照转成统一行结构写入所有已注册 sink |
-| 接入 / 替换 native 采样 | `MetricsNativeLibrary` + `MetricsNativeSpi` | 实现由 `utils-support-native-metrics` 通过 SPI 注册 |
+| 接入 / 替换 native 采样 | `MetricsNativeLibrary` + `MetricsNativeSpi` | 实现 `com.chua.nativemetrics.support.NativeMetricsSpi` 与 `metrics_native` 动态库随本模块 jar 发布，经 SPI 注册 |
 | 释放 native 资源 | `MetricsService#close()` | 实现 `AutoCloseable`；Spring Bean 销毁时自动调用 |
 
 ---
@@ -117,7 +117,7 @@ try (MetricsService service = new MetricsService(1000)) {   // 参数为 native 
 }   // close() 会停止采样器并释放 native 资源
 ```
 
-> native 库不可用时，构造 `MetricsService` 只会打 warn 日志（`metrics 原生库不可用，指标采集降级为空实现；请自行添加依赖 com.chua:utils-support-native-metrics:4.0.0.43`），不会抛异常；此时 `getCurrentSnapshot()` 返回 `null`。
+> native 库不可用时，构造 `MetricsService` 只会打 warn 日志（`metrics 原生库不可用（本平台无动态库或加载失败），指标采集降级为空实现`），不会抛异常；此时 `getCurrentSnapshot()` 返回 `null`。Windows 平台不提供 `metrics_native`，由 `utils-support-native-sysinformer` 的 `system.snapshot` 承接。
 
 ### 2.3 指标推送 Agent
 
@@ -270,7 +270,7 @@ native 采样能力由 common-starter 的契约接口 `com.chua.common.support.n
 - `NativeServices.require(type, capability)`：缺失时抛 `IllegalStateException`；
 - `NativeServices.available(type)`：能力探测。
 
-实现由 `utils-support-native-metrics` 模块注册（对应 native 库 `metrics_native`）；该模块为外部制品，本仓库源码未提供。
+实现随本模块 jar 发布：`com.chua.nativemetrics.support.NativeMetricsSpi` 经 `META-INF/services/com.chua.common.support.nativeapi.MetricsNativeSpi` 注册，`metrics_native` 动态库位于 `native/<os>-<arch>/`（Linux/macOS 提供，Windows 不提供，改用 `utils-support-native-sysinformer`）。
 
 ### 7.2 `DataSyncAgent` SPI
 
@@ -294,7 +294,7 @@ mvn -pl utils-support-runtime-parent/utils-support-metrics-starter -am clean pac
 | `org.springframework.boot:spring-boot-autoconfigure` | compile | `@AutoConfiguration`、`@ConfigurationProperties` |
 | `org.projectlombok:lombok` | provided | 编译期注解处理 |
 | `jakarta.annotation-api` | provided | 注解 |
-| `com.chua:utils-support-native-metrics` | 运行期可选 | `MetricsNativeSpi` 的实现（Rust native 采样器）；未引入时本模块降级为空实现 |
+| `com.chua:utils-support-native-metrics`（2026-12-18 已并入本模块） | 已内置 | 原 Rust 采样器与动态库合并进本模块，不再需要额外依赖 |
 
 自动配置登记：`META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` → `com.chua.metrics.support.MetricsAutoConfiguration`。
 
@@ -304,7 +304,7 @@ mvn -pl utils-support-runtime-parent/utils-support-metrics-starter -am clean pac
 
 | 能力 | 现状 |
 | --- | --- |
-| Rust native 采样器实现（`metrics_native`） | 由外部制品 `utils-support-native-metrics` 提供，本仓源码未提供；缺失时自动降级为空实现 |
+| Rust native 采样器实现（`metrics_native`） | 已并入本模块（`native/<os>-<arch>/` 动态库 + `com.chua.nativemetrics.support`），Windows 由 `utils-support-native-sysinformer` 承接 |
 | 指标的存储、查询、聚合、可视化、告警 | 源码未提供；本模块只负责采集与推送 |
 | `DataSyncAgentSink` 的具体落地（写库、写消息队列等） | 由使用方实现并注册 |
 | 目录轮询 / 差分、SPI、JSON 等通用底层能力 | 属于 `utils-support-common-starter`（`lang.directory`、`spi` 等） |

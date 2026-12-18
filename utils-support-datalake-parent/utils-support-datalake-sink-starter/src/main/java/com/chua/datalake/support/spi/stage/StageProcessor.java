@@ -45,6 +45,19 @@ public interface StageProcessor {
     String type();
 
     /**
+     * 实现当前是否可运行。
+     *
+     * <p>默认恒为 true；需要外部依赖的实现（如 {@code *-ai} 段依赖宿主装配的
+     * {@code ChatClient}）覆写本方法，供 {@code GET /v2/datalake/stages} 如实展示。
+     * 不可用时 {@link #process} 仍必须 fail-closed（丢弃并留痕），不能静默放行。</p>
+     *
+     * @return true 表示可运行
+     */
+    default boolean available() {
+        return true;
+    }
+
+    /**
      * 处理一条数据信封。
      *
      * <p>允许直接修改 {@code envelope.getParsed()}、{@code topics} 等字段；返回 {@code true}

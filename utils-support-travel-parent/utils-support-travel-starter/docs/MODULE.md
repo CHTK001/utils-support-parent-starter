@@ -45,6 +45,7 @@
 - ~~CDC 捕获实现（`ChangeCapture` 的 `cdc`，经 `CdcEngine` 路由）~~（2026-12-17，证据：本模块 `CdcChangeCapture` 随 travel-starter 编译 EXIT=0；真实源库未实测）
 - ~~Redis 存储实现（自建分片键 + 行级过期）与共用匹配/编解码（`TimeRawMatcher`/`TimeRawCodec`）~~（2026-12-17，证据：`utils-support-redis-starter` `mvn -o -q install -f` EXIT=0；实现随该模块发布）
 - ~~JDBC 分片实现的真实库门户测试（H2 内存库：写入/回溯/行版本/策略清理/分片盘点）~~（2026-12-17，证据：`JdbcTimeRawEnginePortalTest` 真实 H2 `Tests run: 3, Failures: 0, Errors: 0`；同轮修复清理条件把 Timestamp 拼进 SQL 导致清理恒 0 的缺陷，改用 `?` 绑定）
+- ~~带落库时间窗的 JDBC 查询读 0 行（H2 分片名大小写与 `tablesBetween` 不一致）~~（2026-12-18，证据：`JdbcTimeRawEngine#matching` 改为枚举现有分片 + 内存时间窗过滤；spring 统计用例与 travel 11 项测试全过）
 - ~~File 存储实现（分片 JSONL + 重启载入 + 清理重写）~~（2026-12-17，证据：`FileTimeRawEnginePortalTest` 真实文件系统 `Tests run: 1, Failures: 0, Errors: 0`）
 
 ## 5. 任务：进行中
@@ -69,3 +70,4 @@
 - 全局规则 §10：本仓「SPI」只指 `ServiceProvider`，不是 JDK `ServiceLoader`；本模块所有扩展点均走 `@Spi` + `META-INF/extensions`。
 - 查看页：`@pages/datalake` 的 `/datalake/travel`（`TravelView.vue` + `api/travelApi.ts`），直接消费 `/v2/travel/**`（记录/差异/行版本/回滚预览/分片/清理/捕获）。
 - **有状态引擎一律 `getNewExtension(name)`**：`getExtension` 会复用同一实例（实测测试方法间数据串扰），内存/JDBC 引擎与捕获实现都按新建实例取用。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

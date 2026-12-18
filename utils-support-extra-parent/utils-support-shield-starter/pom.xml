@@ -1,0 +1,32 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-extra-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-shield-starter</artifactId>
+    <name>Utils Support Shield Starter</name>
+    <description>Jar 保护模块：逐类 AES-256-GCM 加密、资源加密、字符串/指令混淆、离线机器绑定与启动引导</description>
+
+    <dependencies>
+        <!--
+            字节码改写（字符串常量加密、指令填充）用 ASM；版本由根 POM 的 dependencyManagement 单源管理。
+        -->
+        <dependency>
+            <groupId>org.ow2.asm</groupId>
+            <artifactId>asm</artifactId>
+        </dependency>
+
+        <!-- 单元测试只依赖 JUnit 5，版本由父 POM 托管 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

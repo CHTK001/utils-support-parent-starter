@@ -44,3 +44,4 @@
 - 当前有效口径：`ServiceEnum.toString()` 返回枚举名，**不是**网关 service 值，必须走 `serviceCode(...)` 映射表；签名类型固定 MD5，版本 2.0，charset UTF-8。
 - 易踩坑：`UnionPayApi` 只有 `execution(url, params)` 与 `buildAuthUrl`，没有便捷下单方法；网关地址必须显式给 `payTrans.do`，否则会打到错误端点。
 - 最近一次大任务结论：新增模块，编译与 SPI 目录通过；资金链路待凭据。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

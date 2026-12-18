@@ -36,3 +36,4 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - 捕获（`cdc`/`jdbc-diff`）与 file/jdbc/memory 存储内聚在唯一子模块；Redis 存储实现按「实现跟依赖走」放在 `utils-support-redis-starter`（该模块已依赖 datalake-sink，新增 travel 依赖无额外负担）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

@@ -169,7 +169,7 @@ Scatter scatter = KcpScatterBuilder.kcp()      // 协议固定 kcp；option() �
 scatter.start();
 ```
 
-本模块在该场景提供两个 SPI 实现：`KcpNodeServerProvider`（`scatter.node.ScatterNodeServerProvider`）与 `KcpScatterFrameTransport`（`scatter.transport.ScatterFrameTransport`）。**KCP 参数固定**（MTU 1400、`nodelay(1,2,true)`），客户端与服务端必须同口径；需要别的参数时按同名 SPI 再注册一个实现。
+本模块在该场景提供两个 SPI 实现：`KcpNodeServerProvider`（`scatter.node.ScatterNodeServerProvider`）与 `KcpScatterFrameTransport`（`scatter.transport.ScatterFrameTransport`）；**链式构建器 `KcpScatterBuilder` 按「配置入口统一在 common」口径放在 `com.chua.common.support.scatter.builder`**，本模块只提供实现。**KCP 参数固定**（MTU 1400、`nodelay(1,2,true)`），客户端与服务端必须同口径；需要别的参数时按同名 SPI 再注册一个实现。
 
 ---
 

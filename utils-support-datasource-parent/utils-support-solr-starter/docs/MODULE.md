@@ -24,10 +24,13 @@
 | --- | --- | --- | --- | --- | --- |
 | com.chua.common.support.lang.datasource.engine.ddl.DslManager | solr | com.chua.solr.support.ddl.SolrDdlManager | utils-support-solr-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.engine.ddl.DslManager 索引登记；本模块源码含实现类 |
 | com.chua.common.support.lang.datasource.engine.Engine | solr | com.chua.solr.support.engine.SolrEngine | utils-support-solr-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine 索引登记；本模块源码含实现类 |
+| com.chua.common.support.lang.datasource.transfer.SqlTransferConnector | solr | com.chua.solr.support.transfer.SolrTransferConnector | utils-support-solr-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.transfer.SqlTransferConnector 索引登记；`SolrTransferConnectorTest` 6/6（检索参数串与更新 JSON 双向；`SolrEngine.buildSolrQuery` 已委托本转换器） |
 | com.chua.common.support.lang.datasource.meta.SearchEngine | solr | com.chua.solr.support.meta.SolrSearchEngine | utils-support-solr-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.meta.SearchEngine 索引登记；本模块源码含实现类 |
 | com.chua.datalake.support.spi.sink.DataSink | solr | com.chua.solr.support.sink.SolrSink | utils-support-solr-starter | 支持 | META-INF/extensions/com.chua.datalake.support.spi.sink.DataSink 索引登记；本模块源码含实现类 |
 
 ## 4. 任务：已完成
+
+- ~~SQL ↔ Solr 转换器（检索参数串 + 更新 JSON，双向）与引擎 q 渲染收口~~（2026-12-18，证据：`SolrTransferConnectorTest` 6/6；`SolrEngine.buildSolrQuery` 委托 `SolrTransferConnector#filter`，删除引擎内 `buildConditionQuery`）
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~依赖瘦身：datalake Sink 契约 optional→provided~~（2026-12-14，证据：全仓 optional-audit 只剩 account→email 正式 optional；`mvn -o -llr clean compile` EXIT=0）
@@ -46,3 +49,4 @@
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 4 个内部模块
 - 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
 - 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

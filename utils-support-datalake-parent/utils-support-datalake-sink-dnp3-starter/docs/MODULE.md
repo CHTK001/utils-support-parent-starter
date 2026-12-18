@@ -60,3 +60,4 @@
   - `ConnectStrategy` 的延迟字段必须显式赋值（`withMinConnectDelay/withMaxConnectDelay/withReconnectDelay`），否则原生侧断言空值。
   - joou 类型在 `org.joou`（`UShort`/`UByte`/`ULong`/`UInteger`），不是 `io.stepfunc.dnp3` 包；`Counter.value` 是 `UInteger`，需要 `longValue()`。
 - 最近一次结论：协议往返与采集投递在进程内真实 outstation 上通过（3/3），Windows 原生库可用；真机未实测，README 已如实标注。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

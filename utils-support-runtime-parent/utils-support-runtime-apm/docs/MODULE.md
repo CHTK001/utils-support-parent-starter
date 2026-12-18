@@ -46,3 +46,4 @@
 - 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
 - 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
 - 有界记录口径（2026-12-17 定版）：本模块「最近 N 条」历史（传输 / 日志 / 网络 / 文件 / Span）统一用 `com.chua.common.support.collection.BoundedRecordList`，不再自写同步列表 + `remove(0)`；`TraceHandler.getSpans()` 已改返回不可变快照（旧实现返回活视图），`begin()` 用 `add` 返回的被淘汰 Span 在索引中摘除，`spanMap` 不会随淘汰泄漏。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

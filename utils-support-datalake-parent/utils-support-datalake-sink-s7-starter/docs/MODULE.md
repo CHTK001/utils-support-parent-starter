@@ -51,3 +51,4 @@
 - 当前有效口径：每轮新建连接并关闭（不维护长连接）；单点失败只计失败继续其它点；缺省 `type=word`；`area` 只认 DB/M/I/Q。
 - 易踩坑：S7 地址字段是**位地址**（字节×8），请求里要换算；读响应的 `lengthBits` 对 BYTE/WORD 是比特数，字节数需 `/8`；PDU 引用必须回读校验，错位会读到上一条响应。
 - 最近一次结论：协议往返与采集投递在本机自建应答器上通过；真机兼容性未实测，README 已如实标注。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

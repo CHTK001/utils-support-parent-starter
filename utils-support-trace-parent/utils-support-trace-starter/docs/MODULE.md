@@ -63,3 +63,4 @@
 - SkyWalking 的 `TID/SID` 正则必须带「前置非标识符字符」断言，否则 `segmentId=`、`traceId=` 这类键名会被误命中（已修，测试锁定）。
 - `ThreadTraceHook` 契约在 `utils-support-common-starter` 的 `concurrent.threadflow` 包（门面侧），实现放在本模块，避免 common 反向依赖追踪模块。
 - 测试只建一个门户类 `TraceFlowPortalTest`（挂在 `TraceFlow` 上），不单独测解析器/转化器实现类。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

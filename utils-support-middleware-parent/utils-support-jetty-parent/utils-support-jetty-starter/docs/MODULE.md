@@ -59,3 +59,4 @@
 - 当前有效口径：Jetty 12.1.15 整族同版（server / ee10 / http2），`jetty.version` 在 `utils-support-middleware-parent` 单源托管；与 Jetty 11（guacamole）不可同 classpath。
 - 易踩坑：① `WebAppContext` 需要 `jetty-ee10-webapp`，`setContextPath` 不接受结尾斜杠（本类已 `normalizeContextPath`）；② 部署必须发生在 `start()` 前，否则 `contexts` 未构建（本类自动延迟到 `doStart`）；③ 缺 KeyStore 时**不能**降级为明文，当前直接抛错；④ 首次编译需要联网拉 ee10/http2 制品（本地仓原先只有 server/util/io/http 12.1.15）。
 - 最近一次大任务结论：2026-12-18 落地 Jetty WebContainer 与 RuntimeLauncher，编译 `EXIT=0`；WebTransport 以「无可用 HTTP/3 WT 栈」为由未实现，留待选型决策。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

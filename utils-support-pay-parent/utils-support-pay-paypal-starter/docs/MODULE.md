@@ -45,3 +45,4 @@
 - 当前有效口径：Client ID 可放 `appId` 或 `extConfig.clientId`；Secret 可放 `apiKey`、`extConfig.secret` 或 `privateKey`。
 - 易踩坑：PayPal 金额是**字符串**且必须两位小数；退款接口第二参是 **capture id** 不是 order id，否则上游 404/422；无 `close` 语义别按「关单成功」实现。
 - 最近一次大任务结论：新增模块，编译与 SPI 目录通过；capture 收口与资金链路待补。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

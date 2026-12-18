@@ -37,7 +37,6 @@
         <module>utils-support-s3-starter</module>
         <module>utils-support-cad-starter</module>
         <module>utils-support-log-starter</module>
-        <module>utils-support-zip4j-starter</module>
         <module>utils-support-tika-starter</module>
     </modules>
     <dependencies>

@@ -44,3 +44,4 @@
 - 当前有效口径：`JdPayApi` 的全部方法是 `doPost` + 静态 URL 常量（`UNI_ORDER_URL`/`QUERY_ORDER_URL`/`REFUND_URL`/`REVOKE_URL`），只有 `uniOrder/queryOrder/refund/revoke` 是便捷入口。
 - 易踩坑：`RefundModel` 的订单号字段是 `oTradeNum`（原单）+ `tradeNum`（退款单），两者别写反；金额按元字符串。
 - 最近一次大任务结论：新增模块，编译与 SPI 目录通过；退款查询为降级实现。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

@@ -182,10 +182,11 @@ jdbc.write(envelope, Map.of("table", "t_event", "dataSource", dataSource));
 | --- | --- | --- |
 | `id` | String | 管线唯一标识 |
 | `stages` | Map | 阶段名 → `PipelineStageConfig`；本模块引擎当前读取键 `default` |
-| `stages.<name>.filter` | List&lt;Map&gt; | 过滤器列表（仅承载配置；本模块不执行该阶段） |
-| `stages.<name>.parser` | List&lt;Map&gt; | 解析器列表（同上） |
-| `stages.<name>.cleaner` | List&lt;Map&gt; | 清洗器列表（同上） |
-| `stages.<name>.standardizer` | List&lt;Map&gt; | 标准化器列表（同上） |
+| `stages.<name>.filter` | List&lt;Map&gt; | 过滤器列表，每项 `{"name": "null|field|ai", ...}`；引擎按 SPI 名 `filter-<name>` 取实现后顺序执行 |
+| `stages.<name>.parser` | List&lt;Map&gt; | 解析器列表（`json` / `ai`），按 `parser-<name>` 取实现 |
+| `stages.<name>.cleaner` | List&lt;Map&gt; | 清洗器列表（`trim` / `drop-empty` / `ai`），按 `cleaner-<name>` 取实现 |
+| `stages.<name>.standardizer` | List&lt;Map&gt; | 标准化器列表（`rename` / `lowercase-keys` / `ai`），按 `standardizer-<name>` 取实现 |
+| `stages.<name>.decision` | List&lt;Map&gt; | 编排决策段，需宿主装配 `DecisionsClient`，未装配时 fail-closed |
 | `stages.<name>.sink` | List&lt;Map&gt; | Sink 列表，每项至少含 `type` |
 
 ### 4.2 sink 条目键
@@ -208,7 +209,23 @@ jdbc.write(envelope, Map.of("table", "t_event", "dataSource", dataSource));
 | `spi.sink.AccessSink` | 随 `DataSink` 登记（标记接口） | `LogSink`、`StatisticSink`、`RealTimeSink` |
 | `spi.realtime.RealTimeChannel` | `com.chua.datalake.support.spi.realtime.RealTimeChannel`（本模块 resources 未内置该文件） | 无；按 javadoc 支持写「实现类全限定名」或「别名=实现类全限定名」，实现类需无参构造 |
 | `spi.pipeline.PipelineEngine` / `PipelineManager` | 可直接编码替换实现 | `DefaultPipelineEngine` / `DefaultPipelineManager` |
+| `spi.stage.StageProcessor` | `com.chua.datalake.support.spi.stage.StageProcessor` | `NullFilter`、`FieldFilter`、`JsonParser`、`TrimCleaner`、`DropEmptyCleaner`、`RenameStandardizer`、`LowercaseKeysStandardizer`、`AiFilter`、`AiParser`、`AiCleaner`、`AiStandardizer`（别名 `段名-实现名`，共 11 条） |
 | `spi.collection.ActiveCollector` / `DataHandler` | 由数据源 / 中间件模块提供实现 | 无 |
+
+### 5.1 AI 处理段（`*-ai`）
+
+四个 `*-ai` 实现共用 `AbstractAiStageProcessor`：把信封 `parsed` 序列化成 JSON 交给 `ChatClient#chatSync`，按段的语义解释答案。
+
+| 别名 | 段 | 答案口径 |
+| --- | --- | --- |
+| `filter-ai` | filter | `YES`/`NO`（也接受 `true`/`false`、`{"keep":true}`、`保留`/`丢弃`）；无法判定即丢弃 |
+| `parser-ai` | parser | 必须是 JSON 对象，按 `merge`（缺省 true）并入信封 |
+| `cleaner-ai` | cleaner | 同上 |
+| `standardizer-ai` | standardizer | 同上 |
+
+通用参数：`instruction`（指令，缺省由各段给出）、`system`、`client`（按名取客户端）、`timeout`（毫秒，缺省 60000）、`maxChars`（送入模型的数据上限，缺省 4000）、`merge`（JSON 段缺省 true）。
+
+**客户端从哪来**：处理段是 utils 的 SPI 实现，不能注入 Spring Bean，只能经 `AiStageClients` 静态注册表绑定——Spring 宿主由 `DatalakeManageAutoConfiguration#aiStageChatClientBinder` 按「`ChatClient` Bean → `ChatClientCatalog#getDefault()`」绑定；纯 Java 调用方直接 `AiStageClients.bind(client)`。**不要指望按 SPI 名取到可用客户端**：`ChatClient` 的实现（workbuddy / magpie / free-channel / openai …）构造器都需要 `ChatClientSetting`，无参 `getExtension` 只会得到 null（`AiStageClients` 的 SPI 兜底仅覆盖少数无参实现）。未绑定或调用失败一律 fail-closed（丢弃 + 写 trace），`available()` 返回 false，`GET /v2/datalake/stages` 据此展示。
 
 自定义 Sink 示例：
 
@@ -302,9 +319,9 @@ mvn -o -q -pl utils-support-datalake-parent/utils-support-datalake-sink-starter 
 | 能力 | 说明 |
 | --- | --- |
 | 采集协议实现 | `ActiveCollector` 只是契约；Kafka / Chronicle / MQTT 等采集实现由对应中间件 / datalake 模块提供 |
-| filter / parser / cleaner / standardizer 的执行 | 引擎只读取并执行 `stages.default.sink`；这些阶段在 `PipelineStageConfig` 中仅承载配置 |
+| AI 模型、凭据与计费 | `*-ai` 段只消费 `ChatClient` 契约；模型路由、鉴权、限流与用量由宿主（ai / account 模块）提供，未装配时 AI 段 fail-closed |
 | 实时通道具体实现 | `RealTimeSink` 通过 `ServiceProvider` 发现 `RealTimeChannel` 实现；javadoc 提及的订阅端 `SubscriberChannel` 不在本模块 |
-| Dispatcher 路由 | `DefaultPipelineEngine` 的 `DispatcherProvider` 参数当前预留、暂不使用 |
+| Dispatcher 队列投递 | 访问型 Sink（`log` / `statistic` / `realtime`）默认走 `DispatcherProvider` 发布到 `datalake-pipeline-<id>`；存储型 Sink 直接写，`setQueueDelivery(false)` 可全部退回直写 |
 | Spring Boot 自动装配 / 配置文件 | 无 `application*.yml`、无 `@ConfigurationProperties`、无自动配置类 |
-| 建表 / DDL / Schema 管理 | `JdbcSink` 只做参数化 `INSERT`，不建表、不改表 |
+| 表结构迁移 | `JdbcSink` 只做参数化 `INSERT`（可选 `CREATE TABLE IF NOT EXISTS`），不做迁移、索引与约束管理 |
 | 数据查询与分析 | 属于 `utils-support-datalake-parent` 下其它模块（如 `utils-support-datalake-query-starter`） |

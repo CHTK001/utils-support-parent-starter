@@ -195,6 +195,6 @@ utils-support-image-apng-starter
 | --- | --- |
 | 静态图片读写、缩放、水印、裁剪、旋转、灰度/模糊 | `utils-support-image-starter`、common-starter `com.chua.common.support.utils.BufferedImageUtils` |
 | 二维码生成与样式 | `utils-support-zxing-starter` |
-| 视频/音频转码、抽帧 | `utils-support-ffmpeg-*` 系列、`utils-support-video-processor-starter` |
+| 视频/音频转码、抽帧 | `utils-support-ffmpeg-*` 系列；HLS 切片走 `VideoProcessorSpi`（实现在 `utils-support-native-video-processor`） |
 | 多格式文件转换编排（docx→pdf 等）与转换流程 | common-starter `com.chua.common.support.file.converter`（`FileConvertSystemFlow` 等）+ 各格式 starter |
 | WebP / AVIF 等其它动图格式 | 本模块未实现，源码未提供 |

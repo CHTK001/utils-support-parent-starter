@@ -132,7 +132,8 @@ public class MockServerFilter implements ServerFilter {
     @Override
     public void doFilter(ServerRequest request, ServerResponse response,
                          ServerFilterChain chain) throws Exception {
-        String path = request.getPath();
+        // 用「生效路径」而不是原始路径：request-rewrite 的 addPrefix/stripPrefix 会被下游看到
+        String path = request.getResolvedPath();
         for (Map.Entry<String, MockRule> entry : rules.entrySet()) {
             if (match(entry.getKey(), path)) {
                 entry.getValue().writeTo(response);

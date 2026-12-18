@@ -43,3 +43,4 @@
 - 当前有效口径：支付 SPI 归 utils 层（2026-12-15 用户定版），覆盖 2026-12-02「支付归 API 层」的旧口径；已在 `规则.md` 与 utils `AGENTS.md` 同步。
 - 易踩坑：IJPay 制品会把 hutool、zxing、jcommander、dom4j、bcprov、okhttp-jvm、minio 等传递依赖带进部署 lib，只换 pay jar 会 CNFE；`IJPay-QQPay` 是错误坐标名。
 - 最近一次大任务结论：契约与六渠道实现完成编译与 SPI 目录验证；spring 侧改为消费契约并已部署 19127（health 200），渠道资金链路未实测。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

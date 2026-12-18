@@ -52,3 +52,4 @@
 - 当前有效口径：只做同一 BACnet/IP 网段的单播与本地广播；每轮新建 UDP socket；缺省 `property=presentValue`、`objectType=analogInput`；`localPort=0` 由系统分配。
 - 易踩坑：**上下文标签的 class 位是 0x08、长度只占低 3 位**（0x19 = tag 1 / len 1），按应用标签的 `0x0F` 取长度会把属性标签当成 9 字节；ComplexACK 里 service choice 不是标签，解析要从 APDU 第 4 字节（`apdu+3`）开始找 opening tag `0x3E`；BVLC 的 length 字段包含 4 字节 BVLC 头。
 - 最近一次结论：协议往返与采集投递在本机自建设备上通过；真机、COV、写与被动侧均未实测，已在 README/§2 标注。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

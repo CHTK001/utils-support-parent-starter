@@ -51,3 +51,4 @@
 - 当前有效口径：Valkey 与 Redis RESP/命令集同源；连接串协议名可为 `redis://`，如 `valkey://127.0.0.1:6381`（`ValkeyClient(String)` javadoc）。
 - 易踩坑：给 Valkey 另写命令实现即第二份实现（R4/S0）；门户测试只断注册与构造，真实读写必须带系统属性跑探针，无属性跳过不等于通过。
 - 最近一次大任务结论：2026-12-15 真实链路复验通过（200.200 Docker valkey:8，mvn 双类 6/6；探针复跑口令：起容器映射 16379 后带 `-Dengine.probe.valkey.url=redis://192.168.200.200:16379` 跑测试，脚本 `temp/valkey-run-probe.ps1`）
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

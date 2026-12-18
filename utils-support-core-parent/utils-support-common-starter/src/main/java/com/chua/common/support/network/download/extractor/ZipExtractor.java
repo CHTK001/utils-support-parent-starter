@@ -1,5 +1,7 @@
 package com.chua.common.support.network.download.extractor;
 
+import com.chua.common.support.network.download.extractor.zip.ZipEntryMeta;
+import com.chua.common.support.network.download.extractor.zip.ZipReader;
 import com.chua.common.support.spi.annotations.Spi;
 import lombok.extern.slf4j.Slf4j;
 
@@ -10,35 +12,28 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.ArrayList;
-import java.util.Enumeration;
 import java.util.List;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipException;
-import java.util.zip.ZipFile;
 
 /**
- * ZIP 压缩文件提取器（JDK 实现，支持未加密 ZIP）
+ * ZIP 压缩文件提取器（自研实现，纯 JDK）
  *
- * <p>本类是 {@link Extractor} SPI 的 {@code zip} 实现，**只依赖 JDK**（{@link ZipFile}）：
- * 上层不需要为「解压普通 ZIP」引入任何三方压缩库。解压前对所有条目做 Zip Slip 路径逃逸校验，
- * 任一条目越界则整体拒绝解压；条目数超过上限按 zip 炸弹拒绝。</p>
+ * <p>本类是 {@link Extractor} SPI 的 {@code zip} 实现，解压内核在
+ * {@link com.chua.common.support.network.download.extractor.zip} 包里：store/deflate、
+ * ZipCrypto 与 WinZip AES 密码、Zip64 读取、分卷归档，全部由 JDK 完成，**不引任何三方压缩库**。
+ * 写入侧（压缩等级、密码、分卷）见 {@link com.chua.common.support.network.download.extractor.zip.ZipWriter}。</p>
  *
- * <p><b>加密 ZIP 不在本类能力范围内</b>：{@code java.util.zip} 没有口令 API（既不能解 ZipCrypto
- * 也不能解 WinZip AES），遇到加密条目会抛 {@link ZipException} 并返回 {@code false}。
- * 需要密码解压时引入 {@code utils-support-zip4j-starter}（SPI 名 {@code zip4j}、
- * {@code order = 100}）；本类显式声明 {@code order = 0}，**优先级永远低于 zip4j 实现**，
- * {@link ExtractorFactory} 按 order 降序遍历候选，因此引入 zip4j 模块后调用方零改动即优先走它。</p>
+ * <p>安全口径：解压前对所有条目做 Zip Slip 路径逃逸校验（含绝对路径与反斜杠形式），
+ * 任一条目越界整体拒绝；条目数超过 {@value #MAX_ENTRIES} 按 zip 炸弹拒绝。</p>
  *
  * @author CH
  * @since 4.0.0.42
  */
 @Slf4j
-@Spi(value = "zip", order = 0)
+@Spi("zip")
 public class ZipExtractor implements Extractor {
 
     /**
-     * 单个 ZIP 允许的最大条目数（防 zip 炸弹；与监控侧既有阈值一致）。
+     * 单个 ZIP 允许的最大条目数（防 zip 炸弹）。
      */
     private static final int MAX_ENTRIES = 5000;
 
@@ -48,9 +43,7 @@ public class ZipExtractor implements Extractor {
     private static final int BUFFER_SIZE = 8192;
 
     /**
-     * 获取支持的扩展名列表
-     *
-     * @return 支持的扩展名数组，仅包含 ".zip"
+     * 获取支持的扩展名列表。
      */
     @Override
     public String[] supportedExtensions() {
@@ -58,14 +51,22 @@ public class ZipExtractor implements Extractor {
     }
 
     /**
-     * 从源 ZIP 文件中提取内容到目标目录
-     *
-     * @param sourceFile 源 ZIP 文件对象
-     * @param targetDir  目标解压目录对象
-     * @return 如果解压成功返回 true，否则返回 false
+     * 从源 ZIP 解压到目标目录（无密码）。
      */
     @Override
     public boolean extract(File sourceFile, File targetDir) {
+        return extract(sourceFile, targetDir, null);
+    }
+
+    /**
+     * 从源 ZIP 解压到目标目录（可带密码）。
+     *
+     * @param sourceFile 源 ZIP（可以是分卷的 {@code .zip}，自动识别 {@code .z01..zNN}）
+     * @param targetDir  目标目录
+     * @param password   密码（ZipCrypto / WinZip AES），{@code null} 表示无密码
+     * @return 是否解压成功
+     */
+    public boolean extract(File sourceFile, File targetDir, String password) {
         if (sourceFile == null || !sourceFile.exists()) {
             log.error("源文件不存在：{}", sourceFile);
             return false;
@@ -74,7 +75,6 @@ public class ZipExtractor implements Extractor {
             log.error("目标目录为空：{}", sourceFile.getName());
             return false;
         }
-
         Path targetPath = Paths.get(targetDir.getAbsolutePath()).normalize();
         try {
             Files.createDirectories(targetPath);
@@ -83,32 +83,26 @@ public class ZipExtractor implements Extractor {
             return false;
         }
 
-        try (ZipFile zipFile = new ZipFile(sourceFile)) {
-            List<ZipEntry> entries = new ArrayList<>();
-            Enumeration<? extends ZipEntry> enumeration = zipFile.entries();
-            while (enumeration.hasMoreElements()) {
-                if (entries.size() >= MAX_ENTRIES) {
-                    log.error("ZIP 条目数超过上限 {}，拒绝解压：{}", MAX_ENTRIES, sourceFile.getName());
-                    return false;
-                }
-                entries.add(enumeration.nextElement());
+        try (ZipReader reader = new ZipReader(sourceFile)) {
+            List<ZipEntryMeta> entries = reader.entries();
+            if (entries.size() > MAX_ENTRIES) {
+                log.error("ZIP 条目数超过上限 {}，拒绝解压：{}", MAX_ENTRIES, sourceFile.getName());
+                return false;
             }
-
-            // Zip Slip 校验：任一条目解析路径越出目标目录，整体拒绝（解压前拦截）
-            for (ZipEntry entry : entries) {
-                if (entry.isDirectory()) {
+            for (ZipEntryMeta entry : entries) {
+                if (entry.directory()) {
                     continue;
                 }
-                Path entryPath = targetPath.resolve(entry.getName()).normalize();
+                Path entryPath = targetPath.resolve(entry.name()).normalize();
                 if (!entryPath.startsWith(targetPath)) {
-                    log.error("ZIP 条目路径越出目标目录，拒绝解压：{} -> {}", entry.getName(), entryPath);
+                    log.error("ZIP 条目路径越出目标目录，拒绝解压：{} -> {}", entry.name(), entryPath);
                     return false;
                 }
             }
 
-            for (ZipEntry entry : entries) {
-                Path entryPath = targetPath.resolve(entry.getName()).normalize();
-                if (entry.isDirectory()) {
+            for (ZipEntryMeta entry : entries) {
+                Path entryPath = targetPath.resolve(entry.name()).normalize();
+                if (entry.directory()) {
                     Files.createDirectories(entryPath);
                     continue;
                 }
@@ -116,22 +110,18 @@ public class ZipExtractor implements Extractor {
                 if (parent != null) {
                     Files.createDirectories(parent);
                 }
-                try (InputStream in = zipFile.getInputStream(entry);
-                     OutputStream out = Files.newOutputStream(entryPath)) {
+                try (InputStream input = reader.open(entry, password);
+                     OutputStream output = Files.newOutputStream(entryPath)) {
                     byte[] buffer = new byte[BUFFER_SIZE];
-                    int len;
-                    while ((len = in.read(buffer)) != -1) {
-                        out.write(buffer, 0, len);
+                    int read;
+                    while ((read = input.read(buffer)) != -1) {
+                        output.write(buffer, 0, read);
                     }
                 }
             }
 
             log.info("ZIP 解压完成：{} -> {}", sourceFile.getName(), targetDir.getAbsolutePath());
             return true;
-        } catch (ZipException e) {
-            log.error("ZIP 解压失败（可能已加密或使用不支持的编码；JDK 实现不支持密码，"
-                    + "需要解密请引入 utils-support-zip4j-starter）：{}", sourceFile.getName(), e);
-            return false;
         } catch (IOException e) {
             log.error("ZIP 解压失败：{}", sourceFile.getName(), e);
             return false;

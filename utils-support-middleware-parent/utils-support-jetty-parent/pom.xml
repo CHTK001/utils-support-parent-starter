@@ -15,5 +15,6 @@
     <description>Jetty 12 容器族父模块：WebContainer / RuntimeLauncher / WebTransport 服务端</description>
     <modules>
         <module>utils-support-jetty-starter</module>
+        <module>utils-support-webtransport-starter</module>
     </modules>
 </project>

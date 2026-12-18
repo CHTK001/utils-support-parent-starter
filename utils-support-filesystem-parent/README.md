@@ -30,7 +30,6 @@
 | [s3](utils-support-s3-starter/README.md) | S3 FileStorage（官方 AWS SDK） |
 | [ibd](utils-support-ibd-starter/README.md) | Python 脚本编排与资源处理 |
 | [log](utils-support-log-starter/README.md) | 日志 tail、grep、时间过滤与追加 |
-| [zip4j](utils-support-zip4j-starter/README.md) | 带密码 ZIP 解压（`Extractor` SPI 的 `zip4j` 实现） |
 
 ## 安装与使用
 

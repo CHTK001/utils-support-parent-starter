@@ -45,3 +45,4 @@
 - 当前有效口径：IJPay 支付宝是静态 API + ThreadLocal 配置；`AliPayApiConfig` 无 `setFormat`，不要试图设置 format。
 - 易踩坑：`AlipayTradePrecreateResponse` 没有 `getTradeNo()`（预下单无交易号），只能取 `getQrCode()`；金额按元字符串（`setScale(2)`）传。
 - 最近一次大任务结论：支付宝由 spring 原实现迁移到本模块，spring 侧只保留退款通知验签与收口。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

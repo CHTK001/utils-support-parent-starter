@@ -55,3 +55,4 @@
   - **构造口径**：SPI 走 `Properties`（`appId`/`meta`/`namespace`），另有无参构造（`kv.apollo.appId` 等系统属性）与「复用外部 `ApolloClient`」构造（复用时不 close）。`appId` 缺失直接 `IllegalArgumentException`，不留到运行期。
   - **`start()` 的副作用**：`ApolloClient.start()` 会写系统属性 `app.id`/`apollo.meta` 并预热 namespace，属既有实现行为；离线（meta 不可达）时会回落本地缓存/默认值，**不要把「读不到」判成服务端故障**。
   - **跑法**：`mvn -o test -f utils-support-middleware-parent/utils-support-apollo-starter/pom.xml "-Dmaven.test.skip=false" "-DskipTests=false"`（工作区根 reactor 若被他会话改坏，用 `-f` 单模块跑，避免整树 POM 校验失败）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

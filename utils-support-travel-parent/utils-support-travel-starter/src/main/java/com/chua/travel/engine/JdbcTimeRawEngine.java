@@ -547,9 +547,9 @@ public class JdbcTimeRawEngine implements TimeRawEngine {
      */
     private List<TimeRawRecord> matching(TimeRawQuery query) {
         Engine running = requireEngine();
-        LocalDateTime from = toTime(query.ingest().from());
-        LocalDateTime to = toTime(query.ingest().to());
-        List<Map<String, Object>> rows = running.shardedQuery(LOGIC_TABLE, from, to, "seq", 0);
+        // 分片名按逻辑表名生成，而 H2 等库元数据返回大写表名；带时间窗走 tablesBetween 时
+        // 会因大小写差异判成「表不存在」而漏读。这里一律枚举现有分片，时间窗交给内存过滤。
+        List<Map<String, Object>> rows = running.shardedQuery(LOGIC_TABLE, null, null, "seq", 0);
         long now = System.currentTimeMillis();
         List<TimeRawRecord> out = new ArrayList<>();
         for (Map<String, Object> row : rows) {

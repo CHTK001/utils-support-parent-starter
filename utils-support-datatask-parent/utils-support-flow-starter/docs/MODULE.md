@@ -48,3 +48,4 @@
 - 当前有效口径：**utils 层禁止 Spring**（`规则.md` §8.1，仅 `utils-support-spring-starter` / `utils-support-springboot-starter` 例外）。本模块 2026-12-18 前自带 `FlowController` + `FlowAutoConfiguration` + `META-INF/spring/...imports`，属该条点名的存量技术债，已连同三个 Spring 依赖一起删除；不要再把 Controller/自动装配加回 utils 侧，需要 HTTP 接入就在 spring 仓新建 starter。
 - 易踩坑：① `FlowEngine` 的内置节点是「惰性注册」，直接调 `FlowNodeRegistry.exists(...)` 而不先触发引擎可能拿到 false；② 节点以实例加入流程（`addNode`），JSON 导入才走 `FlowNodeRegistry.createNode(type)` 克隆原型，未注册类型抛 `FlowException`；③ `docs/架构图.md` 的早期版本还写着 `@FlowNode`/SPI 加载节点，现行实现是程序式注册表，改动时以源码为准。
 - 最近一次大任务结论：2026-12-18 摘除 Spring 与 REST 层（零消费方），模块回到「纯 Java 引擎实现」定位；编译 17 源文件 BUILD SUCCESS。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

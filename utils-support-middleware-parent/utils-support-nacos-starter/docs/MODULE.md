@@ -52,3 +52,4 @@
   - **原子性**：`incr` 是读-改-写，**非原子**（Nacos 无 CAS），并发自增可能丢计数；原子计数用 Redis/ZooKeeper 实现。
   - **故障语义（实测）**：服务端不可达且无本地快照时，读路径返回 `null`（与「key 不存在」不可区分，**不能用 `get()==null` 判健康**）；写路径 `publishConfig` 返回 false → 本层抛 `IllegalStateException("Nacos KV 写入失败…")`，客户端抛 `NacosException` 时转 `NacosClientException`。
   - **测试口径**：4 个用例各起一个客户端，单次约 7s（连不上会按 timeout 重试），整类约 31s；`mvn -o test -pl utils-support-middleware-parent/utils-support-nacos-starter "-Dmaven.test.skip=false" "-DskipTests=false"`。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

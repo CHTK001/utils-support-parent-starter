@@ -58,7 +58,7 @@ public class MysqlCsvLoader implements JdbcCsvLoader {
         props.setProperty("allowLoadLocalInfile", "true");
         String table = quoteTable(targetTable);
         String columnList = String.join(", ", columns.stream().map(MysqlCsvLoader::quote).toList());
-        String sql = "LOAD DATA LOCAL INFILE '" + csvFile.toString().replace("'", "\\'") + "' "
+        String sql = "LOAD DATA LOCAL INFILE '" + quoteFileName(csvFile) + "' "
                 + "INTO TABLE " + table + " " + FIELDS_CLAUSE + " IGNORE 1 LINES (" + columnList + ")";
         log.info("[jdbc-csv] MySQL LOAD 直灌 {} 表 {}，文件 {}，列 {} 个", table, targetTable, csvFile, columns.size());
         try (Connection connection = JdbcUtils.getConnection(url, props);
@@ -110,6 +110,20 @@ public class MysqlCsvLoader implements JdbcCsvLoader {
             return "\"" + cell.replace("\"", "\"\"") + "\"";
         }
         return cell;
+    }
+
+    /**
+     * 把本地 CSV 路径转成 {@code LOAD DATA} 语句里的字面量。
+     *
+     * <p>MySQL 会按字符串转义规则解析文件名：Windows 路径里的反斜杠会被当成转义前缀
+     * （{@code D:\monitor\tmp\...} 里的 {@code \t} 变成制表符），驱动打开文件时直接报
+     * 「文件名、目录名或卷标语法不正确」。因此必须先转义反斜杠，再转义单引号。</p>
+     *
+     * @param csvFile CSV 文件路径
+     * @return SQL 字面量内容（不含两侧引号）
+     */
+    static String quoteFileName(Path csvFile) {
+        return csvFile.toString().replace("\\", "\\\\").replace("'", "\\'");
     }
 
     /**

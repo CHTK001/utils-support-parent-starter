@@ -50,6 +50,16 @@ class KcpScatterTransportTest {
             assertEquals("/kcp", decoded.getPath(), "path 必须原样回传");
             assertEquals("hello-kcp", new String(decoded.getPayload(), StandardCharsets.UTF_8),
                     "payload 必须逐字节一致");
+            // 连续短会话复用：每次 exchange 自建并关闭 KCP 会话，服务端跨包缓冲必须按会话清理
+            for (int index = 0; index < 3; index++) {
+                String body = "repeat-" + index;
+                ScatterFrame repeat = new ScatterFrame(ScatterProtocol.TYPE_REQ, 100 + index,
+                        "/kcp", body.getBytes(StandardCharsets.UTF_8));
+                ScatterFrame repeatResp = ScatterFrame.decode(new KcpScatterFrameTransport()
+                        .exchange("127.0.0.1", port, repeat.encode(), 5_000L));
+                assertEquals(body, new String(repeatResp.getPayload(), StandardCharsets.UTF_8),
+                        "第 " + index + " 次短会话应答不一致");
+            }
         } finally {
             server.stop();
         }

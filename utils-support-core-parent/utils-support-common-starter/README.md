@@ -1276,7 +1276,7 @@ server.start();
   | `registry-client` | `RegistryClientServiceDiscovery` | 注册中心客户端：本地注册即时生效并同步 hub；启动拉全量快照，之后靠 hub 增量事件保持一致 |
 
   `registry-hub` / `registry-client` 基于 `SyncServer` / `SyncClient` 传输（协议消息 `RegistrySyncMessage`）：上行与快照请求走共享主题，下行快照/事件走客户端专属主题，避免 HTTP 传输下事件串流。
-- `scatter`：无中心化集群，帧协议最小化，TCP/UDP 传输。**四条 SPI 边界**：发现方式 `ScatterDiscoveryProvider`（内置 `seed` / `udp` / `route`；DNS 等扩展按 SPI 名引入）、节点服务端 `ScatterNodeServerProvider`（内置 `tcp` / `udp`，KCP 在 `utils-support-kcp-starter`）、帧传输 `ScatterFrameTransport`（内置 `tcp` / `udp`，按发现到的节点协议选择；KCP 同上）、远程客户端 `ScatterRemoteClient`；核心零协议实现依赖。**类型化构建器**：`ScatterBuilder.tcp()/udp()`、`DnsScatterBuilder.dnsTcp()/dnsUdp()`、`KcpScatterBuilder.kcp()` 各自只接受本家参数前缀，链式配置不会串到别的提供者。
+- `scatter`：无中心化集群，帧协议最小化，TCP/UDP 传输。**四条 SPI 边界**：发现方式 `ScatterDiscoveryProvider`（内置 `seed` / `udp` / `route`；DNS 等扩展按 SPI 名引入）、节点服务端 `ScatterNodeServerProvider`（内置 `tcp` / `udp`，KCP 在 `utils-support-kcp-starter`）、帧传输 `ScatterFrameTransport`（内置 `tcp` / `udp`，按发现到的节点协议选择；KCP 同上）、远程客户端 `ScatterRemoteClient`；核心零协议实现依赖。**类型化构建器（配置入口统一在 common 的 `com.chua.common.support.scatter.builder`，SPI 实现在各模块）**：`ScatterBuilder.tcp()/udp()`、`DnsScatterBuilder.dnsTcp()/dnsUdp()`、`KcpScatterBuilder.kcp()` 各自只接受本家参数前缀。**TCP/UDP 能力面分离**：`TcpScatterBuilder` 负责 seed 引导与同端口网段 gossip（`seeds`/`subnet`），`UdpScatterBuilder` 只做广播/多播（`multicastGroup`），互相传对方的参数会直接抛 `UnsupportedOperationException`。
 - 负载均衡：`getService(path, balance, protocol)` 内置 `weight`（默认）/ `random` / `round` 策略，seed 引导节点不参与业务选取；成员自动注册、变更可订阅（详见下文）。
 
 #### 发现方式三选一（`ScatterSetting`）

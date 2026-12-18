@@ -58,3 +58,4 @@
   - 进程内 Milo 服务端需要 `javax.xml.bind.DatatypeConverter`（JDK 11+ 已移除），测试期用 `javax.xml.bind:jaxb-api` 补齐；缺它会以 `NoClassDefFoundError` 在 `OpcUaNamespace.loadNodes` 处失败。
   - 内联 `new ExpandedNodeId(nodeId, namespaces)` 不存在该构造器；用 `nodeId.expanded()`。JDK 25.0.3 对「构造器不匹配」的 `new` 表达式在 flow 分析里会抛 NPE 而不是给出正常诊断，排查时要先 `javap` 核对构造签名。
 - 最近一次结论：协议往返与采集投递在进程内真实 OPC UA 服务端上通过（3/3）；真机与加密端点未实测，README 已如实标注。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

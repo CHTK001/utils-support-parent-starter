@@ -2,6 +2,7 @@ package com.chua.solr.support.transfer;
 
 import com.chua.common.support.lang.ast.BTreeNode;
 import com.chua.common.support.lang.datasource.transfer.JsonText;
+import com.chua.common.support.lang.datasource.transfer.SqlStatements;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferCapability;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferConnector;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferResult;
@@ -298,6 +299,9 @@ public class SolrTransferConnector implements SqlTransferConnector {
         }
         if (value instanceof Object[] array) {
             return new ArrayList<>(java.util.Arrays.asList(array));
+        }
+        if (value instanceof String text) {
+            return SqlStatements.parseInlineList(text);
         }
         throw new IllegalArgumentException("IN 取值必须是集合: " + value);
     }
@@ -640,12 +644,25 @@ public class SolrTransferConnector implements SqlTransferConnector {
                 if (pos >= input.length() || input.charAt(pos) == ')') {
                     return left;
                 }
-                if (matchKeyword("OR")) {
-                    pos -= 2;
+                if (peekKeyword("OR")) {
                     return left;
                 }
+                matchKeyword("AND");
                 left = BTreeNode.and(left, parseTerm());
             }
+        }
+
+        /**
+         * 预检关键字（不消费）。
+         *
+         * @param keyword 关键字
+         * @return 命中返回 true
+         */
+        private boolean peekKeyword(String keyword) {
+            int saved = pos;
+            boolean hit = matchKeyword(keyword);
+            pos = saved;
+            return hit;
         }
 
         /**

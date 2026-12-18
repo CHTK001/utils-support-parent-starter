@@ -42,3 +42,4 @@
 - 当前有效口径：版本单源（aws-java-sdk-s3 由根 POM DM 托管，当前 1.12.797）；与 minio 实现完全独立不混用
 - 易踩坑：SPI 索引缺失时注册不保证可达，需补索引后以 `ServiceProvider.of(FileStorage.class).getExtension("s3")` 真实取用作判据，不能只看编译绿
 - 最近一次大任务结论：2026-12-14 恢复 POM（此前仅源码入库、无 pom 致 reactor 解析失败），编译与安装通过；真连端点未实测
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

@@ -1,0 +1,22 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-jetty-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-webtransport-starter</artifactId>
+    <name>Utils Support WebTransport Starter</name>
+    <description>WebTransport 服务端（Server SPI 实现）：会话/消息模型 + HTTP/3 引擎侧车监管与本地 NDJSON 桥</description>
+    <dependencies>
+        <!-- Server/AbstractServer/ServerSetting/ProtocolType 等网络契约与通用工具 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+    </dependencies>
+</project>

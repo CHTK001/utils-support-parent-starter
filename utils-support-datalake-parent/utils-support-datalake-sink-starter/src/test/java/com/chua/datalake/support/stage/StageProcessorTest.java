@@ -1,8 +1,12 @@
 package com.chua.datalake.support.stage;
 
+import com.chua.common.support.ai.chat.ChatClient;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datalake.support.model.DataEnvelope;
 import com.chua.datalake.support.spi.stage.StageProcessor;
+import com.chua.datalake.support.stage.ai.AiStageClients;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.LinkedHashMap;
@@ -17,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link StageProcessor} 门户测试：七个内置处理段经 SPI 按名发现并真实执行。
+ * {@link StageProcessor} 门户测试：七个内置处理段 + 四个 AI 处理段经 SPI 按名发现并真实执行。
  *
  * <p>门户入口 = {@code ServiceProvider.of(StageProcessor.class).getExtension(别名)}，
  * 别名带短横线（{@code filter-null} 等；冒号会被当描述类型分隔符，{@code filter:null} 取不到）。
@@ -33,6 +37,41 @@ class StageProcessorTest {
         StageProcessor processor = ServiceProvider.of(StageProcessor.class).getExtension(alias);
         assertNotNull(processor, "别名 " + alias + " 必须能 SPI 取到实现");
         return processor;
+    }
+
+    /**
+     * 每个用例前清空 AI 客户端绑定，避免用例间互相影响。
+     */
+    @BeforeEach
+    void clearAiClientsBefore() {
+        AiStageClients.unbind();
+    }
+
+    /**
+     * 用例结束后同样清空，避免残留绑定影响其它测试类。
+     */
+    @AfterEach
+    void clearAiClientsAfter() {
+        AiStageClients.unbind();
+    }
+
+    /**
+     * 构造一个只回固定答案的对话客户端替身（模型是外部不可控依赖，允许替换）。
+     *
+     * @param answer 固定答案
+     * @return 客户端
+     */
+    private static ChatClient stubClient(String answer) {
+        return new ChatClient() {
+            @Override
+            public String chatSync(String prompt) {
+                return answer;
+            }
+
+            @Override
+            public void close() {
+            }
+        };
     }
 
     @Test
@@ -127,5 +166,71 @@ class StageProcessorTest {
         assertEquals("Tom", envelope.getParsed().get("userName"));
         assertEquals(7, envelope.getParsed().get("userId"));
         assertFalse(envelope.getParsed().containsKey("user_name"), "重命名后旧键必须消失");
+    }
+
+    @Test
+    void aiStagesAreDiscoverableAndUnavailableWithoutClient() {
+        Set<String> names = ServiceProvider.of(StageProcessor.class).getExtensions();
+        for (String name : new String[]{"FILTER-AI", "PARSER-AI", "CLEANER-AI", "STANDARDIZER-AI"}) {
+            assertTrue(names.contains(name), "注册表必须含 " + name + "，实际 " + names);
+        }
+        assertEquals("ai", processor("filter-ai").type());
+        assertEquals("filter", processor("filter-ai").stage());
+        assertFalse(processor("filter-ai").available(),
+                "未绑定 ChatClient 时 AI 段必须自报不可用（/stages 据此展示 available=false）");
+        AiStageClients.bind(stubClient("YES"));
+        assertTrue(processor("filter-ai").available(), "绑定后必须自报可用");
+    }
+
+    @Test
+    void aiFilterJudgesByModelAnswer() {
+        StageProcessor filter = processor("filter-ai");
+        AiStageClients.bind(stubClient("YES"));
+        DataEnvelope kept = new DataEnvelope(new HashMap<>(Map.of("orderId", "A1")));
+        assertTrue(filter.process(kept, Map.of()), "YES 必须放行");
+
+        AiStageClients.bind(stubClient("NO"));
+        DataEnvelope dropped = new DataEnvelope(new HashMap<>(Map.of("orderId", "A2")));
+        assertFalse(filter.process(dropped, Map.of()), "NO 必须丢弃");
+        assertTrue(dropped.getTrace().stream().anyMatch(line -> line.contains("丢弃")),
+                "丢弃必须留痕，实际 " + dropped.getTrace());
+
+        AiStageClients.bind(stubClient("maybe later"));
+        DataEnvelope unparsed = new DataEnvelope(new HashMap<>(Map.of("orderId", "A3")));
+        assertFalse(filter.process(unparsed, Map.of()), "答案无法判定时必须 fail-closed 丢弃");
+        assertTrue(unparsed.getTrace().stream().anyMatch(line -> line.contains("无法判定")),
+                "无法判定必须写明原因，实际 " + unparsed.getTrace());
+    }
+
+    @Test
+    void aiParserMergesModelJsonAndKeepsSourceFields() {
+        StageProcessor parser = processor("parser-ai");
+        AiStageClients.bind(stubClient("```json\n{\"orderId\":\"A1\",\"amount\":12}\n```"));
+        DataEnvelope envelope = new DataEnvelope(new LinkedHashMap<>(Map.of("payload", "A1|12")));
+        assertTrue(parser.process(envelope, Map.of()), "合法 JSON 对象必须通过");
+        assertEquals("A1", envelope.getParsed().get("orderId"), "模型字段必须并入");
+        assertEquals(12, envelope.getParsed().get("amount"));
+        assertEquals("A1|12", envelope.getParsed().get("payload"), "merge=true 时原字段必须保留");
+
+        AiStageClients.bind(stubClient("{\"orderId\":\"A2\"}"));
+        DataEnvelope replaced = new DataEnvelope(new LinkedHashMap<>(Map.of("payload", "A2")));
+        assertTrue(parser.process(replaced, Map.of("merge", false)), "merge=false 必须整体替换");
+        assertFalse(replaced.getParsed().containsKey("payload"), "替换模式不得保留原字段");
+    }
+
+    @Test
+    void aiStageFailsClosedWithoutClientOrBadAnswer() {
+        DataEnvelope noClient = new DataEnvelope(new HashMap<>(Map.of("orderId", "A1")));
+        assertFalse(processor("standardizer-ai").process(noClient, Map.of()),
+                "没有 ChatClient 时 AI 段必须丢弃而不是静默放行");
+        assertTrue(noClient.getTrace().stream().anyMatch(line -> line.contains("ChatClient")),
+                "缺客户端必须写明原因，实际 " + noClient.getTrace());
+
+        AiStageClients.bind(stubClient("抱歉，我无法处理"));
+        DataEnvelope badAnswer = new DataEnvelope(new HashMap<>(Map.of("orderId", "A1")));
+        assertFalse(processor("cleaner-ai").process(badAnswer, Map.of()),
+                "模型未返回 JSON 时必须丢弃");
+        assertTrue(badAnswer.getTrace().stream().anyMatch(line -> line.contains("JSON")),
+                "解析失败必须留痕，实际 " + badAnswer.getTrace());
     }
 }

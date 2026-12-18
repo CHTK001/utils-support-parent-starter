@@ -15,6 +15,7 @@
     <description>扩展模块父模块：字节码/AST、序列化与 JSON、脚本引擎、Mock 与日期等通用工具</description>
     <modules>
         <module>utils-support-asm-starter</module>
+        <module>utils-support-shield-starter</module>
         <module>utils-support-ast-starter</module>
         <module>utils-support-enhance-starter</module>
         <module>utils-support-serialize-starter</module>

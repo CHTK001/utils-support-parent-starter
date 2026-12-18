@@ -15,6 +15,14 @@ import java.util.Map;
  */
 public interface ServerRequest {
     /**
+     * 请求属性名：改写后的路径。
+     *
+     * <p>{@code RequestRewriteServerFilter} 用它发布改写意图；不支持就地改写路径的实现，
+     * 下游要用 {@link #getResolvedPath()} 取生效路径（而不是裸 {@link #getPath()}）。</p>
+     */
+    String ATTR_REWRITTEN_PATH = "_rewrittenPath";
+
+    /**
      * 获取 Uri。
      *
      * @return 完整 URI，包含路径和查询参数
@@ -26,6 +34,37 @@ public interface ServerRequest {
      * @return 请求路径，不含查询参数
      */
     String getPath();
+
+    /**
+     * 改写请求路径（默认实现只发布属性，不改变 {@link #getPath()}）。
+     *
+     * <p>能在解析阶段就地改写路径的实现（如 NIO/AIO 共用请求）必须覆写本方法，
+     * 让后续过滤器、路由与访问日志都看到新路径；只支持属性传递的实现则由
+     * {@link #getResolvedPath()} 兜底。空值忽略，不允许把路径改没。</p>
+     *
+     * @param path 新路径
+     */
+    default void setPath(String path) {
+        if (path != null && !path.isEmpty()) {
+            setAttribute(ATTR_REWRITTEN_PATH, path);
+        }
+    }
+
+    /**
+     * 取「实际生效的路径」：有改写就用改写值，否则用原始 {@link #getPath()}。
+     *
+     * <p>过滤器（如 mock 的规则匹配）一律用本方法，别直接读 {@link #getPath()}，
+     * 否则 request-rewrite 会变成只写属性没人读的死端。</p>
+     *
+     * @return 生效路径
+     */
+    default String getResolvedPath() {
+        Object rewritten = getAttribute(ATTR_REWRITTEN_PATH);
+        if (rewritten instanceof String text && !text.isEmpty()) {
+            return text;
+        }
+        return getPath();
+    }
     /**
      * 获取 Method。
      *

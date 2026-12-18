@@ -56,3 +56,4 @@
 - 当前有效口径：净化必须整属性删除 `javascript:`/外链 `href/src`，不能只剥协议残留 `href="window..."`；前端仍走 sandbox iframe，两层同口径。
 - 易踩坑：`ServiceProvider` 名称规范化为大写；SPI 索引缺失会让实现不可见；PowerShell 里 `-Dtest=A,B` 逗号会被拆参，必须整体加引号；聚合构建缺子模块 POM 时改用模块 POM 直跑单测。
 - 最近一次大任务结论：qwen-svg 接入骨架已可发布，端到端生成仍未测（2026-12-14 复查官方权重仍 404），证据见验收报告 `01-AI控制台/Qwen-SVG生产级验收`；Mirage 已真推理通过（describe 两路 + Runner describe/extract 两路，合成图 OCR 命中 `MIRAGE TEST 42`、对象名 `red circle`/`blue square`），中文合成图已实测不支持（默认与 `zh` 均读成 `TE`/`super`），真实照片未测，时延在共享机偏高需独占窗口复测。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

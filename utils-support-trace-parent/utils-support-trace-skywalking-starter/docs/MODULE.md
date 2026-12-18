@@ -41,3 +41,4 @@
 
 - 反射调用必须给**精确声明返回类型**（`String.class` / `int.class`）；`ReflectUtils` 按 `MethodType.methodType(returnType, paramTypes)` 查句柄，`Object.class` 恒查不到（2026-12-16 实测）。
 - `segmentId` 是 SkyWalking 独有概念，其它来源留 null，不要伪造。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

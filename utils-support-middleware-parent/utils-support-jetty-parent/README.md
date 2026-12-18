@@ -7,6 +7,7 @@ Jetty 12 容器族聚合模块（父 POM，不产出代码）。版本 `4.0.0.51
 | 模块 README | 主要能力 |
 |---|---|
 | [jetty](utils-support-jetty-starter/README.md) | `WebContainer` 与 `RuntimeLauncher` 的 Jetty 12（ee10）实现 |
+| [webtransport](utils-support-webtransport-starter/README.md) | `Server` SPI 的 WebTransport 实现（会话/桥/引擎监管；帧层由侧车提供） |
 
 ## 为什么单独成父模块
 

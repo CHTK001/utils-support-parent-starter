@@ -104,7 +104,9 @@ public class JsonRpcServer implements RpcServer {
     /**
      * JSON 序列化器（jsonrpc4j 复用）
      */
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .findAndRegisterModules()
+            .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
     /**
      * 服务名（接口全限定名）→ 独立 JSON-RPC 处理器
@@ -260,6 +262,7 @@ public class JsonRpcServer implements RpcServer {
 
         try {
             ByteArrayOutputStream buffer = new ByteArrayOutputStream(512);
+            RpcCallContext.bind(serviceName, exchange.getRequestHeaders(), exchange.getRemoteAddress());
             server.handleRequest(new ByteArrayInputStream(body), buffer);
             byte[] response = buffer.toByteArray();
             exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
@@ -271,6 +274,7 @@ public class JsonRpcServer implements RpcServer {
             failureRequests.incrementAndGet();
             exchange.sendResponseHeaders(500, -1);
         } finally {
+            RpcCallContext.clear();
             activeRequests.decrementAndGet();
             exchange.close();
         }

@@ -34,6 +34,7 @@
 | com.chua.common.support.concurrent.rate.RateLimiterProvider | redis | com.chua.redis.support.rate.RedisRateLimiterProvider | utils-support-redis-starter | 支持 | META-INF/extensions/com.chua.common.support.concurrent.rate.RateLimiterProvider 索引登记；本模块源码含实现类 |
 | com.chua.common.support.config.center.ConfigCenter | redis | com.chua.redis.support.config.RedisConfigCenter | utils-support-redis-starter | 支持 | META-INF/extensions/com.chua.common.support.config.center.ConfigCenter 索引登记；本模块源码含实现类 |
 | com.chua.common.support.lang.datasource.engine.Engine | redis | com.chua.redis.support.engine.RediSearchEngine | utils-support-redis-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine 索引登记；本模块源码含实现类 |
+| com.chua.common.support.lang.datasource.transfer.SqlTransferConnector | redisearch | com.chua.redis.support.transfer.RediSearchTransferConnector | utils-support-redis-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.transfer.SqlTransferConnector 索引登记；`RediSearchTransferConnectorTest` 9/9（FT.SEARCH/HSET/DEL 双向；`RediSearchQueryConverter` 已改为委托本转换器） |
 | com.chua.common.support.lang.datasource.meta.SearchEngine | redis | com.chua.redis.support.meta.RedisSearchEngineImpl | utils-support-redis-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.meta.SearchEngine 索引登记；本模块源码含实现类 |
 | com.chua.common.support.lang.datasource.series.SeriesEngine | redis | com.chua.redis.support.engine.RedisSeriesEngine | utils-support-redis-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.series.SeriesEngine 索引登记；本模块源码含实现类 |
 | com.chua.common.support.network.discovery.AbstractServiceDiscovery | redis | com.chua.redis.support.discovery.RedisServiceDiscovery | utils-support-redis-starter | 支持 | META-INF/extensions/com.chua.common.support.network.discovery.AbstractServiceDiscovery 索引登记；本模块源码含实现类 |
@@ -51,6 +52,8 @@
 | com.chua.redis.support.command.RedisCommandHandler | - | -（消费） | utils-support-redis-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-middleware-parent/utils-support-redis-starter/src/main/java/com/chua/redis/support/engine/RedisEngine.java |
 
 ## 4. 任务：已完成
+
+- ~~SQL ↔ RediSearch 转换器（FT.SEARCH / HSET / DEL，双向）与 `RediSearchQueryConverter` 收口~~（2026-12-18，证据：`RediSearchTransferConnectorTest` 9/9；`RediSearchQueryConverter` 改为「SQL WHERE 文本 + 顺序参数 → 表达式树 → 转换器」，删除其手写语法）
 
 - ~~RedisClient 补 KvEngine CAS（Lua 经结构化 evalScript）及真实链路验证~~（2026-12-15，证据：`evalScript` 走 Lettuce `conn.eval` 结构化调用不经空格切分，与 spring 侧 `RedisKvEngine` 同脚本；`RedisClientCasTest` 2/2 真跑过（200.200 Docker redis:7-alpine 16380，系统属性 `kit.redis.url` 门控，Tests run: 2 全过，BUILD SUCCESS，日志 `temp/kv-round3-probe/redis-run.log`；探针容器已删回 0 残留）；顺带补模块 pom 的 junit-jupiter(test) 声明——此前本模块测试类靠残留 classpath 编译、整模块 testCompile 实际缺 JUnit）
 - ~~修 `RedisCommandHandlerTest` 无 Redis 时误报 ERROR~~（2026-12-15，证据：Jedis 构造即建连，原实现把 `new Jedis(...)` 放在 try 之外，连接失败在 assumption 之前抛出→整模块红（8 run / 2 errors）；改为构造也在保护内 + `TestAbortedException` 直通、失败时 closeQuietly。无 Redis：8 run / 0 fail / 0 error / 3 skipped BUILD SUCCESS；带 200.200 Docker redis:7-alpine（16380）真实例：8 run / 0 fail / 0 error / 0 skipped BUILD SUCCESS；探针容器已删）
@@ -71,3 +74,4 @@
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 3 个内部模块
 - 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
 - 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

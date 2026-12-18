@@ -41,3 +41,4 @@
 
 - 宿主若把门户上下文放进 MDC（`TraceFlow.attach` 会调用本实现），日志 pattern 可直接用 `%X{traceId}`。
 - 与 `spring-support-logger-starter` 的 `skywalkingTraceId` / `otelTraceId` 是**不同键**：那两条由 logger 自己写，用于事件存储按来源聚合。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

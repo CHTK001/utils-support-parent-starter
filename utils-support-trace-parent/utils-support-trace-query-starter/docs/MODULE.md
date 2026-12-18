@@ -51,3 +51,4 @@
 - 同一毫秒开始的嵌套 span 排序：`spans()` 用「开始升序 + 结束降序」，保证父在子前（`2026-12-17` 实测按开始时刻单键排序会把内层排在前面，测试先红后修）。
 - `TraceQueries.query()` 解析一次并缓存（**不能每次新建**，否则写入与读取落在不同实例，记录全丢）；动态装配/测试用 `TraceQueries.reset()`。
 - 只测门户：全部断言经 `TraceQueries` / `TraceFlow`，不直接测 `MemoryTraceQuery` 的方法。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

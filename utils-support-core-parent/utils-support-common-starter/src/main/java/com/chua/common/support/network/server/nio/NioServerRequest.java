@@ -646,6 +646,8 @@ public class NioServerRequest implements ServerRequest {
         this.streamBodyThreshold = Math.max(0L, threshold);
     }
 
+    
+
     /**
      * 消费流式请求体：只从解析缓冲取字节放进通道，不再物化 `byte[]`。
      *
@@ -1230,6 +1232,20 @@ public class NioServerRequest implements ServerRequest {
 
     @Override public String getUri() { return uri; }
     @Override public String getPath() { return path; }
+
+    /**
+     * 就地改写路径：NIO/AIO 共用本请求对象，改写后路由、后续过滤器与访问日志都读新值。
+     *
+     * @param path 新路径
+     */
+    @Override
+    public void setPath(String path) {
+        if (path == null || path.isEmpty()) {
+            return;
+        }
+        this.path = path;
+        setAttribute(ATTR_REWRITTEN_PATH, path);
+    }
     @Override public HttpMethod getMethod() {
         HttpMethod cached = methodCache;
         if (cached != null) {

@@ -164,6 +164,42 @@ public class CypherTransferConnector implements SqlTransferConnector {
         if (statement.hasWhere()) {
             sb.append(" WHERE ").append(renderer.where(statement.where()));
         }
+        if (statement.selectAll()) {
+            sb.append(" RETURN ").append(VAR);
+            appendOrderAndPaging(sb, statement, List.of());
+            return SqlTransferResult.of(LANGUAGE, sb.toString(), renderer.params);
+        }
+        if (statement.hasExpressions()) {
+            // 含表达式投影时必须有别名，才能回写 SELECT <expr> AS <alias>
+            List<String> items = new ArrayList<>();
+            Map<String, String> aliasByExpression = new LinkedHashMap<>();
+            for (int i = 0; i < statement.projections().size(); i++) {
+                SqlTransferStatement.Projection projection = statement.projections().get(i);
+                String expression = renderer.where(projection.expression());
+                String alias = projection.alias();
+                if (alias == null) {
+                    if (projection.isPlainColumn()) {
+                        items.add(expression);
+                        continue;
+                    }
+                    alias = deriveAlias(projection.expression(), i);
+                }
+                items.add(expression + " AS " + alias);
+                aliasByExpression.put(expression, alias);
+            }
+            if (statement.having() != null) {
+                String having = renderer.having(statement.having(), aliasByExpression);
+                sb.append(" WITH ").append(String.join(", ", items))
+                        .append(" WHERE ").append(having)
+                        .append(" RETURN ").append(String.join(", ",
+                                aliasByExpression.values().isEmpty()
+                                        ? List.of(VAR) : aliasByExpression.values()));
+            } else {
+                sb.append(" RETURN ").append(String.join(", ", items));
+            }
+            appendOrderAndPaging(sb, statement, new ArrayList<>(aliasByExpression.values()));
+            return SqlTransferResult.of(LANGUAGE, sb.toString(), renderer.params);
+        }
         sb.append(" RETURN ");
         if (statement.selectAll() || statement.columns().isEmpty()) {
             sb.append(VAR);
@@ -177,8 +213,25 @@ public class CypherTransferConnector implements SqlTransferConnector {
             }
             sb.append('}');
         }
-        appendOrderAndPaging(sb, statement);
+        appendOrderAndPaging(sb, statement, List.of());
         return SqlTransferResult.of(LANGUAGE, sb.toString(), renderer.params);
+    }
+
+    /**
+     * 为无别名表达式派生别名。
+     *
+     * @param expression 表达式
+     * @param index      投影下标
+     * @return 别名
+     */
+    private static String deriveAlias(BTreeNode expression, int index) {
+        if (expression.getType() == BTreeNode.Type.COLUMN) {
+            return property(expression.getOperator());
+        }
+        if (expression.getType() == BTreeNode.Type.FUNCTION) {
+            return expression.getOperator().toLowerCase(Locale.ROOT) + "_" + index;
+        }
+        return "col_" + index;
     }
 
     /**
@@ -265,7 +318,8 @@ public class CypherTransferConnector implements SqlTransferConnector {
      * @param sb        输出
      * @param statement 语句
      */
-    private void appendOrderAndPaging(StringBuilder sb, SqlTransferStatement statement) {
+    private void appendOrderAndPaging(StringBuilder sb, SqlTransferStatement statement,
+                                      List<String> aliases) {
         if (!statement.sorts().isEmpty()) {
             sb.append(" ORDER BY ");
             for (int i = 0; i < statement.sorts().size(); i++) {
@@ -273,8 +327,12 @@ public class CypherTransferConnector implements SqlTransferConnector {
                     sb.append(", ");
                 }
                 SqlTransferStatement.Sort sort = statement.sorts().get(i);
-                sb.append(VAR).append('.').append(property(sort.column()))
-                        .append(sort.desc() ? " DESC" : " ASC");
+                if (aliases.contains(sort.column())) {
+                    sb.append(sort.column());
+                } else {
+                    sb.append(VAR).append('.').append(property(sort.column()));
+                }
+                sb.append(sort.desc() ? " DESC" : " ASC");
             }
         }
         if (statement.offset() > 0) {
@@ -321,22 +379,41 @@ public class CypherTransferConnector implements SqlTransferConnector {
         }
         offset = keywordInt(leftover, "SKIP", offset);
         size = keywordInt(leftover, "LIMIT", size);
-        List<String> columns = new ArrayList<>();
+        List<SqlTransferStatement.Projection> projections = new ArrayList<>();
         boolean selectAll = VAR.equals(projection.trim());
         if (!selectAll) {
-            if (!projection.startsWith(VAR + "{") || !projection.endsWith("}")) {
-                throw new IllegalArgumentException("只支持 RETURN n 或 RETURN n{.a, .b}: " + projection);
-            }
-            String inner = projection.substring((VAR + "{").length(), projection.length() - 1);
-            for (String item : inner.split(",")) {
-                String column = item.trim();
-                if (column.isEmpty()) {
-                    continue;
+            if (projection.startsWith(VAR + "{") && projection.endsWith("}")) {
+                String inner = projection.substring((VAR + "{").length(), projection.length() - 1);
+                for (String item : inner.split(",")) {
+                    String column = item.trim();
+                    if (column.isEmpty()) {
+                        continue;
+                    }
+                    projections.add(new SqlTransferStatement.Projection(
+                            BTreeNode.column(stripVar(column)), null));
                 }
-                columns.add(stripVar(column));
+            } else {
+                for (String item : splitTopLevel(projection, ',')) {
+                    String text = item.trim();
+                    if (text.isEmpty()) {
+                        continue;
+                    }
+                    String alias = null;
+                    int asIdx = indexOfKeyword(text, "AS");
+                    if (asIdx >= 0) {
+                        alias = text.substring(asIdx + 2).trim();
+                        text = text.substring(0, asIdx).trim();
+                    }
+                    if (!text.startsWith(VAR + ".")) {
+                        throw new UnsupportedOperationException(
+                                "无法反向解析投影（函数/聚合投影目前只支持正向转换）: " + text);
+                    }
+                    projections.add(new SqlTransferStatement.Projection(
+                            BTreeNode.column(stripVar(text)), alias));
+                }
             }
         }
-        return SqlTransferStatement.select(label, columns, selectAll, where, sorts, size, offset);
+        return SqlTransferStatement.select(label, projections, where, sorts, List.of(), null, size, offset);
     }
 
     /**
@@ -998,7 +1075,7 @@ public class CypherTransferConnector implements SqlTransferConnector {
          * @return 片段
          */
         private String function(BTreeNode node) {
-            StringBuilder sb = new StringBuilder(node.getOperator()).append('(');
+            StringBuilder sb = new StringBuilder(cypherFunction(node.getOperator())).append('(');
             List<BTreeNode> children = node.getChildren();
             for (int i = 0; i < children.size(); i++) {
                 if (i > 0) {
@@ -1008,5 +1085,70 @@ public class CypherTransferConnector implements SqlTransferConnector {
             }
             return sb.append(')').toString();
         }
+
+        /**
+         * 渲染 HAVING：聚合函数/列若命中投影别名，改写成别名。
+         *
+         * @param node    条件树
+         * @param aliases 表达式文本 → 别名
+         * @return 片段
+         */
+        String having(BTreeNode node, Map<String, String> aliases) {
+            if (node == null) {
+                return "";
+            }
+            String text = where(node);
+            if (aliases.containsKey(text)) {
+                return aliases.get(text);
+            }
+            if (node.getType() == BTreeNode.Type.LOGIC) {
+                return "(" + having(node.getLeft(), aliases) + " " + node.getOperator() + " "
+                        + having(node.getRight(), aliases) + ")";
+            }
+            if (node.getType() == BTreeNode.Type.NOT) {
+                return "(NOT " + having(node.getRight(), aliases) + ")";
+            }
+            if (node.getType() == BTreeNode.Type.COMPARE) {
+                String left = having(node.getLeft(), aliases);
+                String op = node.getOperator() == null ? "=" : node.getOperator().trim();
+                String upper = op.toUpperCase(Locale.ROOT);
+                if ("IS NULL".equals(upper) || "IS NOT NULL".equals(upper)) {
+                    return left + " " + upper;
+                }
+                if ("IN".equals(upper) || "NOT IN".equals(upper)
+                        || "BETWEEN".equals(upper) || "NOT BETWEEN".equals(upper)) {
+                    return text;
+                }
+                return left + " " + op + " " + having(node.getRight(), aliases);
+            }
+            return text;
+        }
+    }
+
+    /**
+     * SQL 函数名映射为 Cypher 函数名；不认识的函数显式拒绝。
+     *
+     * @param name SQL 函数名
+     * @return Cypher 函数名
+     */
+    static String cypherFunction(String name) {
+        return switch (name.toUpperCase(Locale.ROOT)) {
+            case "LOWER" -> "toLower";
+            case "UPPER" -> "toUpper";
+            case "LENGTH" -> "size";
+            case "TRIM" -> "trim";
+            case "ABS" -> "abs";
+            case "ROUND" -> "round";
+            case "CEIL", "CEILING" -> "ceil";
+            case "FLOOR" -> "floor";
+            case "COALESCE" -> "coalesce";
+            case "COUNT" -> "count";
+            case "SUM" -> "sum";
+            case "AVG" -> "avg";
+            case "MIN" -> "min";
+            case "MAX" -> "max";
+            case "NOW" -> "datetime";
+            default -> throw new UnsupportedOperationException("Cypher 转换器不支持函数: " + name);
+        };
     }
 }

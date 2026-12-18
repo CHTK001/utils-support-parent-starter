@@ -5,3 +5,7 @@ cleaner-trim=com.chua.datalake.support.stage.cleaner.TrimCleaner
 cleaner-drop-empty=com.chua.datalake.support.stage.cleaner.DropEmptyCleaner
 standardizer-rename=com.chua.datalake.support.stage.standardizer.RenameStandardizer
 standardizer-lowercase-keys=com.chua.datalake.support.stage.standardizer.LowercaseKeysStandardizer
+filter-ai=com.chua.datalake.support.stage.ai.AiFilter
+parser-ai=com.chua.datalake.support.stage.ai.AiParser
+cleaner-ai=com.chua.datalake.support.stage.ai.AiCleaner
+standardizer-ai=com.chua.datalake.support.stage.ai.AiStandardizer

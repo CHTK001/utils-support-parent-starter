@@ -347,6 +347,9 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
         if (value instanceof Object[] array) {
             return new ArrayList<>(java.util.Arrays.asList(array));
         }
+        if (value instanceof String text) {
+            return com.chua.common.support.lang.datasource.transfer.SqlStatements.parseInlineList(text);
+        }
         throw new IllegalArgumentException("IN 取值必须是集合: " + value);
     }
 

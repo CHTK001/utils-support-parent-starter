@@ -3,8 +3,9 @@ package com.chua.common.support.nativeapi;
 /**
  * 系统指标采样原生库 SPI。
  *
- * <p>由 {@code utils-support-native-metrics} 提供实现，对应
- * {@code metrics_native} 的 start / poll / stop 三个原语。</p>
+ * <p>实现 {@code com.chua.nativemetrics.support.NativeMetricsSpi} 与 {@code metrics_native} 动态库随
+ * {@code utils-support-metrics-starter} 一起发布（2026-12-18 由独立 native 模块并入），
+ * 对应 start / poll / close 三个原语。</p>
  *
  * @author CH
  * @since 4.0.0.50

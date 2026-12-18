@@ -47,3 +47,4 @@
 - 当前有效口径：v3 需 `appId + merchantNo + privateKey(PEM) + extConfig.merchantSerialNo`；v2 需 `appId + merchantNo + apiKey`。`apiVersion` 缺省为 v3。
 - 易踩坑：v3 私钥必须是 PEM 且能被 PKCS8 解析（`parsePrivateKey` 只识别含 `PRIVATE KEY` 的文本）；金额一律按分传（`movePointRight(2)`，非整分抛异常）。
 - 最近一次大任务结论：协议实现完成并通过 SPI 目录验证，资金链路待凭据。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

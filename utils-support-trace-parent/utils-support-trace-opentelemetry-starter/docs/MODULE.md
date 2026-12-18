@@ -43,3 +43,4 @@
 
 - **不要用 `ReflectUtils` 反射读 OTel**：`ReflectUtils` 按 `MethodType.methodType(returnType, paramTypes)` 查句柄，静态接口方法 `Span.current()` 用 `Object.class` 做返回类型恒查不到（2026-12-16 实测返回 null，测试先红后改）。本模块因此改为直接调用 API + `provided` 作用域，与「契约型 provided」口径一致。
 - `available()` 只用反射探测 `io.opentelemetry.api.trace.Span` 是否存在，保证未装配 APM 时类不解析、不抛 `NoClassDefFoundError`。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

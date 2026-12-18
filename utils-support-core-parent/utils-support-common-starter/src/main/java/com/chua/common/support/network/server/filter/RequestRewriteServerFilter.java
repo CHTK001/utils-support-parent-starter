@@ -141,6 +141,56 @@ public class RequestRewriteServerFilter implements ServerFilter {
     }
 
     /**
+     * 热更新参数（不重建过滤器实例、不重启服务器）。
+     *
+     * <p>与 {@link #init(ServerFilterConfig)} 同口径：{@code stripPrefix} 非空才覆盖、
+     * {@code addPrefix} 为 null 保持原值（空串=清空前缀）、{@code setHeader.*} /
+     * {@code removeHeader.*} / {@code pathVar.*} 按键增量覆盖。参数热更新此前是空操作
+     * （本类没覆写 {@code updateConfig}），改了前缀必须重启节点才生效（2026-12-18 修复）。</p>
+     *
+     * @param config 新参数键值
+     */
+    @Override
+    public void updateConfig(Map<String, Object> config) {
+        if (CollectionUtils.isEmpty(config)) {
+            return;
+        }
+        Object strip = config.get("stripPrefix");
+        if (strip != null && StringUtils.isNotBlank(String.valueOf(strip))) {
+            stripPrefix = (int) parseLong(String.valueOf(strip), stripPrefix);
+        }
+        Object prefix = config.get("addPrefix");
+        if (prefix != null) {
+            addPrefix = normalizeAddPrefix(String.valueOf(prefix));
+        }
+        for (Map.Entry<String, Object> entry : config.entrySet()) {
+            String key = entry.getKey();
+            if (entry.getValue() == null) {
+                continue;
+            }
+            String value = String.valueOf(entry.getValue());
+            if (key.startsWith("setHeader.") && key.length() > "setHeader.".length()) {
+                setHeaders.put(key.substring("setHeader.".length()), value);
+            } else if (key.startsWith("removeHeader.") && key.length() > "removeHeader.".length()) {
+                removeHeaders.add(key.substring("removeHeader.".length()));
+            } else if (key.startsWith("pathVar.") && key.length() > "pathVar.".length() && StringUtils.isNotBlank(value)) {
+                try {
+                    pathVars.put(key.substring("pathVar.".length()), Pattern.compile(value));
+                } catch (Exception ignored) {
+                    // 非法正则忽略，热更新不因一条坏配置整体失败
+                }
+            }
+        }
+        // 同步预生成的请求属性键（新增的头/变量也要有对应属性名）
+        for (String name : setHeaders.keySet()) {
+            setHeaderKeys.put(name, SET_HEADER_PREFIX + name);
+        }
+        for (String name : removeHeaders) {
+            removeHeaderKeys.put(name, REMOVE_HEADER_PREFIX + name);
+        }
+    }
+
+    /**
      * 规整追加前缀：非「/」开头补「/」，去掉末尾「/」。
      *
      * @param raw 原始前缀
@@ -165,7 +215,9 @@ public class RequestRewriteServerFilter implements ServerFilter {
                          ServerFilterChain chain) throws Exception {
         String path = request.getPath();
         String rewritten = rewritePath(path);
-        request.setAttribute("_rewrittenPath", rewritten);
+        // 就地改写生效路径：NIO/AIO 覆写 setPath 后改的是字段，路由/下游/访问日志都会看到新路径；
+        // 不支持就地改写的实现由默认方法落到 _rewrittenPath 属性，下游用 getResolvedPath() 读。
+        request.setPath(rewritten);
         for (Map.Entry<String, String> header : setHeaders.entrySet()) {
             request.setAttribute(setHeaderKeys.get(header.getKey()), header.getValue());
         }

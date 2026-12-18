@@ -42,9 +42,16 @@ public final class SqlStatements {
     private static final SqlExpressionParser WHERE_PARSER = new SqlExpressionParser();
 
     /**
-     * 聚合函数名：没有对应中间表示，遇到即拒绝。
+     * {@code COUNT(*)} 形态（通用表达式解析器不接受 {@code *} 参数）。
      */
-    private static final List<String> AGGREGATES = List.of("COUNT", "MAX", "MIN", "SUM", "AVG");
+    private static final java.util.regex.Pattern COUNT_STAR =
+            java.util.regex.Pattern.compile("(?i)^COUNT\\s*\\(\\s*\\*\\s*\\)$");
+
+    /**
+     * LIMIT [OFFSET] 语法。
+     */
+    private static final java.util.regex.Pattern LIMIT_PATTERN =
+            java.util.regex.Pattern.compile("(?i)^(\\d+)(?:\\s+OFFSET\\s+(\\d+))?$");
 
     /**
      * 工具类，禁止实例化。
@@ -63,19 +70,33 @@ public final class SqlStatements {
         if (sql == null || sql.isBlank()) {
             throw new IllegalArgumentException("SQL 不能为空");
         }
-        Cursor c = new Cursor(tokenize(sql));
-        if (c.eof()) {
-            throw new IllegalArgumentException("SQL 不能为空");
+        String trimmed = sql.trim();
+        String head = firstWord(trimmed).toUpperCase(java.util.Locale.ROOT);
+        if ("SELECT".equals(head)) {
+            return parseSelect(trimmed);
         }
-        String head = c.peek().toUpperCase(java.util.Locale.ROOT);
+        Cursor c = new Cursor(tokenize(trimmed));
         return switch (head) {
-            case "SELECT" -> parseSelect(c);
             case "INSERT" -> parseInsert(c);
             case "UPDATE" -> parseUpdate(c);
             case "DELETE" -> parseDelete(c);
-            default -> throw new IllegalArgumentException("不支持的 SQL 类型: " + c.peek()
+            default -> throw new IllegalArgumentException("不支持的 SQL 类型: " + head
                     + "（只支持 SELECT / INSERT / UPDATE / DELETE）");
         };
+    }
+
+    /**
+     * 取文本首词。
+     *
+     * @param text 文本
+     * @return 首词
+     */
+    private static String firstWord(String text) {
+        int end = 0;
+        while (end < text.length() && !Character.isWhitespace(text.charAt(end))) {
+            end++;
+        }
+        return text.substring(0, end);
     }
 
     /**
@@ -101,6 +122,81 @@ public final class SqlStatements {
      */
     public static String writeWhere(BTreeNode where) {
         return where == null ? "" : writeNode(where);
+    }
+
+    /**
+     * 解析 {@code (1, 'a', TRUE)} 形式的 IN 列表文本。
+     *
+     * <p>规范化的 IN 取值在表达式树里是一段带括号的文本（由 SQL/Cypher 解析器产出），
+     * 各目标语言转换器都要把它拆成取值集合，因此解析只在这里做一份。</p>
+     *
+     * @param text 列表文本
+     * @return 取值集合
+     */
+    public static List<Object> parseInlineList(String text) {
+        List<Object> values = new ArrayList<>();
+        if (text == null) {
+            return values;
+        }
+        String inner = text.trim();
+        if (inner.startsWith("(") && inner.endsWith(")") || inner.startsWith("[") && inner.endsWith("]")) {
+            inner = inner.substring(1, inner.length() - 1);
+        }
+        if (inner.isBlank()) {
+            return values;
+        }
+        StringBuilder current = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < inner.length(); i++) {
+            char ch = inner.charAt(i);
+            if (ch == '\'') {
+                quoted = !quoted;
+                current.append(ch);
+                continue;
+            }
+            if (!quoted && ch == ',') {
+                values.add(parseInlineItem(current.toString()));
+                current.setLength(0);
+                continue;
+            }
+            current.append(ch);
+        }
+        if (current.length() > 0) {
+            values.add(parseInlineItem(current.toString()));
+        }
+        return values;
+    }
+
+    /**
+     * 解析单个列表元素。
+     *
+     * @param item 元素文本
+     * @return 取值
+     */
+    private static Object parseInlineItem(String item) {
+        String text = item.trim();
+        if (text.startsWith("'") && text.endsWith("'") && text.length() >= 2) {
+            return text.substring(1, text.length() - 1).replace("''", "'");
+        }
+        if ("TRUE".equalsIgnoreCase(text)) {
+            return Boolean.TRUE;
+        }
+        if ("FALSE".equalsIgnoreCase(text)) {
+            return Boolean.FALSE;
+        }
+        if ("NULL".equalsIgnoreCase(text)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException ignored) {
+            // 继续尝试浮点
+        }
+        try {
+            return Double.parseDouble(text);
+        } catch (NumberFormatException ignored) {
+            return text;
+        }
     }
 
     /**
@@ -143,14 +239,29 @@ public final class SqlStatements {
         if (statement.selectAll()) {
             sb.append('*');
         } else {
-            if (statement.columns().isEmpty()) {
+            if (statement.projections().isEmpty()) {
                 throw new IllegalArgumentException("SELECT 缺少投影列");
             }
-            sb.append(String.join(", ", statement.columns()));
+            for (int i = 0; i < statement.projections().size(); i++) {
+                if (i > 0) {
+                    sb.append(", ");
+                }
+                SqlTransferStatement.Projection projection = statement.projections().get(i);
+                sb.append(writeNode(projection.expression()));
+                if (projection.alias() != null) {
+                    sb.append(" AS ").append(projection.alias());
+                }
+            }
         }
         sb.append(" FROM ").append(statement.table());
         if (statement.hasWhere()) {
             sb.append(" WHERE ").append(writeNode(statement.where()));
+        }
+        if (!statement.groupBy().isEmpty()) {
+            sb.append(" GROUP BY ").append(String.join(", ", statement.groupBy()));
+        }
+        if (statement.having() != null) {
+            sb.append(" HAVING ").append(writeNode(statement.having()));
         }
         if (!statement.sorts().isEmpty()) {
             sb.append(" ORDER BY ");
@@ -171,6 +282,16 @@ public final class SqlStatements {
             sb.append(" OFFSET ").append(statement.offset());
         }
         return sb.toString();
+    }
+
+    /**
+     * 生成单条表达式文本（含函数、逻辑、比较）。
+     *
+     * @param expression 表达式
+     * @return 文本
+     */
+    public static String writeExpression(BTreeNode expression) {
+        return writeNode(expression);
     }
 
     /**
@@ -375,56 +496,240 @@ public final class SqlStatements {
     // ==================== 解析 ====================
 
     /**
-     * 解析 SELECT。
+     * 解析 SELECT（原文切片，保留函数调用的 `func(` 形态）。
      *
-     * @param c 游标
+     * <p>投影支持列、{@code *}、函数调用（含 {@code COUNT(*)}）与 {@code AS 别名}；
+     * 子句支持 WHERE / GROUP BY / HAVING / ORDER BY / LIMIT [OFFSET]。
+     * 算术表达式（{@code a + b}）暂不支持，会由表达式解析器显式拒绝。</p>
+     *
+     * @param sql 已 trim 的 SELECT 文本
      * @return 语句
      */
-    private static SqlTransferStatement parseSelect(Cursor c) {
-        c.expectKeyword("SELECT");
-        if (c.matchKeyword("DISTINCT")) {
+    private static SqlTransferStatement parseSelect(String sql) {
+        if (!sql.regionMatches(true, 0, "SELECT", 0, 6)) {
+            throw new IllegalArgumentException("不是 SELECT 语句: " + abbreviate(sql));
+        }
+        String rest = sql.substring(6).trim();
+        if (startsWithKeyword(rest, "DISTINCT")) {
             throw new UnsupportedOperationException("SELECT DISTINCT 没有对应的可移植语句表示，暂不支持");
         }
-        List<String> columns = new ArrayList<>();
-        boolean selectAll = false;
-        if (c.matchSymbol("*")) {
-            selectAll = true;
-        } else {
-            rejectAggregate(c);
-            do {
-                columns.add(c.nextIdentifier("投影列"));
-            } while (c.matchSymbol(","));
+        int fromIdx = indexOfTopLevelKeyword(rest, "FROM", 0);
+        if (fromIdx < 0) {
+            throw new IllegalArgumentException("SELECT 缺少 FROM: " + abbreviate(sql));
         }
-        c.expectKeyword("FROM");
-        String table = c.nextIdentifier("表名");
+        String projectionText = rest.substring(0, fromIdx).trim();
+        String tail = rest.substring(fromIdx + 4).trim();
+        int tableEnd = 0;
+        while (tableEnd < tail.length() && !Character.isWhitespace(tail.charAt(tableEnd))) {
+            tableEnd++;
+        }
+        String table = tail.substring(0, tableEnd);
+        if (table.isEmpty()) {
+            throw new IllegalArgumentException("SELECT 缺少表名");
+        }
+        String clauses = tail.substring(tableEnd);
+
+        int whereIdx = indexOfTopLevelKeyword(clauses, "WHERE", 0);
+        int groupIdx = indexOfTopLevelKeyword(clauses, "GROUP BY", 0);
+        int havingIdx = indexOfTopLevelKeyword(clauses, "HAVING", 0);
+        int orderIdx = indexOfTopLevelKeyword(clauses, "ORDER BY", 0);
+        int limitIdx = indexOfTopLevelKeyword(clauses, "LIMIT", 0);
+        int[] marks = new int[]{whereIdx, groupIdx, havingIdx, orderIdx, limitIdx};
+
         BTreeNode where = null;
-        if (c.matchKeyword("WHERE")) {
-            where = parseWhere(c);
+        if (whereIdx >= 0) {
+            where = WHERE_PARSER.parse(clause(clauses, whereIdx, "WHERE".length(), marks));
+        }
+        List<BTreeNode> groupBy = new ArrayList<>();
+        if (groupIdx >= 0) {
+            for (String item : splitTopLevel(clause(clauses, groupIdx, "GROUP BY".length(), marks), ',')) {
+                if (!item.isBlank()) {
+                    groupBy.add(WHERE_PARSER.parse(item.trim()));
+                }
+            }
+        }
+        BTreeNode having = null;
+        if (havingIdx >= 0) {
+            having = WHERE_PARSER.parse(clause(clauses, havingIdx, "HAVING".length(), marks));
         }
         List<SqlTransferStatement.Sort> sorts = new ArrayList<>();
-        if (c.matchKeyword("ORDER")) {
-            c.expectKeyword("BY");
-            do {
-                String column = c.nextIdentifier("排序列");
-                boolean desc = false;
-                if (c.matchKeyword("DESC")) {
-                    desc = true;
-                } else {
-                    c.matchKeyword("ASC");
+        if (orderIdx >= 0) {
+            for (String item : splitTopLevel(clause(clauses, orderIdx, "ORDER BY".length(), marks), ',')) {
+                String text = item.trim();
+                if (text.isEmpty()) {
+                    continue;
                 }
-                sorts.add(new SqlTransferStatement.Sort(column, desc));
-            } while (c.matchSymbol(","));
+                String[] parts = text.split("\\s+");
+                boolean desc = parts.length > 1 && "DESC".equalsIgnoreCase(parts[1]);
+                sorts.add(new SqlTransferStatement.Sort(parts[0], desc));
+            }
         }
         int limit = 0;
         int offset = 0;
-        if (c.matchKeyword("LIMIT")) {
-            limit = c.nextInt("LIMIT");
-            if (c.matchKeyword("OFFSET")) {
-                offset = c.nextInt("OFFSET");
+        if (limitIdx >= 0) {
+            java.util.regex.Matcher matcher = LIMIT_PATTERN.matcher(
+                    clause(clauses, limitIdx, "LIMIT".length(), marks));
+            if (!matcher.matches()) {
+                throw new IllegalArgumentException("LIMIT 语法不正确: "
+                        + clause(clauses, limitIdx, "LIMIT".length(), marks));
+            }
+            limit = Integer.parseInt(matcher.group(1));
+            offset = matcher.group(2) == null ? 0 : Integer.parseInt(matcher.group(2));
+        }
+
+        List<SqlTransferStatement.Projection> projections = new ArrayList<>();
+        if (!"*".equals(projectionText)) {
+            for (String rawItem : splitTopLevel(projectionText, ',')) {
+                String item = rawItem.trim();
+                if (item.isEmpty()) {
+                    throw new IllegalArgumentException("SELECT 投影存在空项");
+                }
+                String alias = null;
+                int asIdx = indexOfTopLevelKeyword(item, "AS", 0);
+                if (asIdx >= 0) {
+                    alias = item.substring(asIdx + 2).trim();
+                    item = item.substring(0, asIdx).trim();
+                }
+                projections.add(new SqlTransferStatement.Projection(parseExpression(item), alias));
             }
         }
-        c.expectEnd();
-        return SqlTransferStatement.select(table, columns, selectAll, where, sorts, limit, offset);
+        return SqlTransferStatement.select(table, projections, where, sorts, groupBy, having, limit, offset);
+    }
+
+    /**
+     * 解析单个表达式（含 {@code COUNT(*)} 特殊形态）。
+     *
+     * @param text 表达式文本
+     * @return 表达式树
+     */
+    private static BTreeNode parseExpression(String text) {
+        if (COUNT_STAR.matcher(text.trim()).matches()) {
+            return BTreeNode.function("COUNT", BTreeNode.raw("*"));
+        }
+        return WHERE_PARSER.parse(text);
+    }
+
+    /**
+     * 取子句正文（到下一个子句标记为止）。
+     *
+     * @param clauses  子句区文本
+     * @param start    子句关键字起点
+     * @param skip     关键字长度
+     * @param marks    全部子句起点
+     * @return 子句正文
+     */
+    private static String clause(String clauses, int start, int skip, int[] marks) {
+        int end = clauses.length();
+        for (int mark : marks) {
+            if (mark > start && mark < end) {
+                end = mark;
+            }
+        }
+        return clauses.substring(start + skip, end).trim();
+    }
+
+    /**
+     * 判断文本是否以关键字开头（忽略大小写，要求词边界）。
+     *
+     * @param text    文本
+     * @param keyword 关键字
+     * @return 命中返回 true
+     */
+    private static boolean startsWithKeyword(String text, String keyword) {
+        if (text.length() < keyword.length() || !text.regionMatches(true, 0, keyword, 0, keyword.length())) {
+            return false;
+        }
+        return text.length() == keyword.length()
+                || !Character.isLetterOrDigit(text.charAt(keyword.length()));
+    }
+
+    /**
+     * 在顶层（忽略引号与括号内）查找关键字。
+     *
+     * @param text    文本
+     * @param keyword 关键字（可含空格，如 {@code GROUP BY}）
+     * @param from    起始位置
+     * @return 下标，未命中返回 -1
+     */
+    private static int indexOfTopLevelKeyword(String text, String keyword, int from) {
+        int depth = 0;
+        boolean quoted = false;
+        for (int i = Math.max(0, from); i + keyword.length() <= text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '\'') {
+                quoted = !quoted;
+                continue;
+            }
+            if (quoted) {
+                continue;
+            }
+            if (ch == '(') {
+                depth++;
+                continue;
+            }
+            if (ch == ')') {
+                depth--;
+                continue;
+            }
+            if (depth != 0 || !text.regionMatches(true, i, keyword, 0, keyword.length())) {
+                continue;
+            }
+            boolean beforeOk = i == 0 || !Character.isLetterOrDigit(text.charAt(i - 1));
+            int end = i + keyword.length();
+            boolean afterOk = end == text.length() || !Character.isLetterOrDigit(text.charAt(end));
+            if (beforeOk && afterOk) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * 按顶层分隔符切分（忽略引号与括号内）。
+     *
+     * @param text 文本
+     * @param sep  分隔符
+     * @return 片段
+     */
+    private static List<String> splitTopLevel(String text, char sep) {
+        List<String> parts = new ArrayList<>();
+        int depth = 0;
+        boolean quoted = false;
+        int start = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '\'') {
+                quoted = !quoted;
+                continue;
+            }
+            if (quoted) {
+                continue;
+            }
+            if (ch == '(') {
+                depth++;
+            } else if (ch == ')') {
+                depth--;
+            } else if (ch == sep && depth == 0) {
+                parts.add(text.substring(start, i));
+                start = i + 1;
+            }
+        }
+        String last = text.substring(start);
+        if (!last.isBlank()) {
+            parts.add(last);
+        }
+        return parts;
+    }
+
+    /**
+     * 截断长文本用于报错。
+     *
+     * @param text 文本
+     * @return 截断文本
+     */
+    private static String abbreviate(String text) {
+        String normalized = text.replace('\n', ' ').trim();
+        return normalized.length() <= 120 ? normalized : normalized.substring(0, 117) + "...";
     }
 
     /**
@@ -540,17 +845,6 @@ public final class SqlStatements {
      *
      * @param c 游标
      */
-    private static void rejectAggregate(Cursor c) {
-        if (c.eof()) {
-            return;
-        }
-        String head = c.peek().toUpperCase(java.util.Locale.ROOT);
-        if (AGGREGATES.contains(head) && c.peekAhead(1) != null && "(".equals(c.peekAhead(1))) {
-            throw new UnsupportedOperationException("聚合函数 " + head
-                    + " 没有对应的可移植语句表示，暂不支持");
-        }
-    }
-
     /**
      * 解析一个值（字面量）。
      *
@@ -737,7 +1031,7 @@ public final class SqlStatements {
      * @return 可作后续字符返回 true
      */
     private static boolean isIdentifierPart(char ch) {
-        return Character.isLetterOrDigit(ch) || ch == '_' || ch == '$' || ch == '.';
+        return Character.isLetterOrDigit(ch) || ch == '_' || ch == '$' || ch == '.' || ch == ':';
     }
 
     /**

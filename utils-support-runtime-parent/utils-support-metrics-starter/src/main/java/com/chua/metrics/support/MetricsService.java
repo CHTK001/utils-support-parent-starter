@@ -61,7 +61,7 @@ public class MetricsService extends DiffPolledDirectory<MetricsService.SnapshotW
         super("/metrics");
         MetricsNativeLibrary library = MetricsNativeLibrary.create();
         if (library == null) {
-            log.warn("metrics 原生库不可用，指标采集降级为空实现；请自行添加依赖 com.chua:utils-support-native-metrics:4.0.0.43");
+            log.warn("metrics 原生库不可用（本平台无动态库或加载失败），指标采集降级为空实现");
             this.nativeLib = null;
             return;
         }

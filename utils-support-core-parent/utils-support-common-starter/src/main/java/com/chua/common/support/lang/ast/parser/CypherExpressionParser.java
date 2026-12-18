@@ -680,8 +680,12 @@ public class CypherExpressionParser implements ExpressionParser {
                 }
             }
             String numStr = input.substring(start, pos);
-            return isDecimal ? Double.parseDouble(numStr)
-                    : Integer.parseInt(numStr);
+            // 注意：不能写成三元表达式 —— Double/Integer 都是数值包装类型，条件表达式会按
+            // JLS 15.25 做数值提升成 double，整数也会被装箱成 Double（历史缺陷：18 变 18.0）。
+            if (isDecimal) {
+                return Double.valueOf(numStr);
+            }
+            return Integer.valueOf(numStr);
         }
 
         boolean peekIsLetter() {

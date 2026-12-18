@@ -58,3 +58,4 @@
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 1 个内部模块
 - 易踩坑：MINA `UnixAgentFactory` 只读 `SSH_AUTH_SOCK`、其 `unix.AgentClient` 依赖 APR 原生库（无 APR 直接抛 `Error loading Apache Portable Runtime`）；会话级 `setKeyIdentityProvider(wrapIdentities(...))` 不在装配迭代器路径上，agent 身份会被整体忽略——正解是把 `JdkUnixAgentFactory` 装到 `FactoryManager` 上由工厂注入。SPI 别名大小写不敏感，索引行与 `@Spi` 必须对齐；`SshSessions` 源码曾仅存在于 jar，已恢复。
 - 最近一次大任务结论：2026-12-15 Linux 真 Unix 域套接字产品级 ssh-agent 真登录通过（`LINUX-AGENT-PROBE PASS`，sshd `Accepted publickey`）；Windows 原生/MSYS2 桥接套接字仍不可达（Connection refused，如实标注）。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

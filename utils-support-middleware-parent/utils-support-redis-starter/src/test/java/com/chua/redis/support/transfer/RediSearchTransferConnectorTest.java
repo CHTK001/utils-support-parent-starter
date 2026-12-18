@@ -89,6 +89,6 @@ class RediSearchTransferConnectorTest {
         RediSearchTransferConnector connector = new RediSearchTransferConnector();
         SqlTransferStatement statement = SqlStatements.parse(
                 "select * from idx:user where name = 'tom' and age < 60");
-        assertEquals("(@name:{tom} @age:[-inf 60])", connector.filter(statement.where()));
+        assertEquals("(@name:{tom} @age:[-inf (60])", connector.filter(statement.where()));
     }
 }

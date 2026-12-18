@@ -44,3 +44,4 @@
 - 当前有效口径：别的模块不得 import 六个实现类的具体类型，只能经 `PaymentChannels` 按别名/类型取；实现类可 `new` 仅限同包与本层探针。
 - 易踩坑：`PaymentChannels.channelOf` 先按类型别名取，再遍历 `collect()`；`collect()` 会跳过实例化失败的实现（缺传递依赖时表现为「某渠道 supports=false」而不是异常），排查先看类路径。
 - 最近一次大任务结论：契约下沉后 spring 旧契约与 10 个实现已删除，grep 旧包名 = 0。
+- 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

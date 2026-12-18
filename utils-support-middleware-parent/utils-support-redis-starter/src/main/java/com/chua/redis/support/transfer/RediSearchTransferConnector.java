@@ -4,6 +4,7 @@ import com.chua.common.support.lang.ast.BTreeNode;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferCapability;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferConnector;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferResult;
+import com.chua.common.support.lang.datasource.transfer.SqlStatements;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferStatement;
 import com.chua.common.support.spi.annotations.Spi;
 
@@ -387,6 +388,9 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
         if (value instanceof Object[] array) {
             return new ArrayList<>(java.util.Arrays.asList(array));
         }
+        if (value instanceof String text) {
+            return SqlStatements.parseInlineList(text);
+        }
         throw new IllegalArgumentException("IN 取值必须是集合: " + value);
     }
 
@@ -530,10 +534,10 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
         List<String> tokens = splitFields(fields);
         Map<String, Object> values = new LinkedHashMap<>();
         for (int i = 0; i + 1 < tokens.size(); i += 2) {
-            values.put(tokens.get(i), unquote(tokens.get(i + 1)));
+            values.put(tokens.get(i), parseScalar(unquote(tokens.get(i + 1))));
         }
         if (id != null) {
-            values.put(ID, id);
+            values.put(ID, parseScalar(id));
         }
         List<String> columns = new ArrayList<>(values.keySet());
         List<Object> row = new ArrayList<>(values.values());
@@ -552,7 +556,7 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
             throw new IllegalArgumentException("DEL 键缺少 表:主键 形式: " + key);
         }
         String table = key.substring(0, colon);
-        String id = key.substring(colon + 1);
+        Object id = parseScalar(key.substring(colon + 1));
         BTreeNode where = BTreeNode.compare("=", BTreeNode.column(ID), BTreeNode.value(id));
         return SqlTransferStatement.delete(table, where);
     }
@@ -602,6 +606,38 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
             return text.substring(1, text.length() - 1);
         }
         return text;
+    }
+
+    /**
+     * 把命令里的字面量还原成取值（数字还原为数字，布尔/空值还原为对应常量）。
+     *
+     * @param text 字面量文本
+     * @return 取值
+     */
+    private static Object parseScalar(String text) {
+        String trimmed = text == null ? "" : text.trim();
+        if (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length() >= 2) {
+            return trimmed.substring(1, trimmed.length() - 1).replace("''", "'");
+        }
+        if ("TRUE".equalsIgnoreCase(trimmed)) {
+            return Boolean.TRUE;
+        }
+        if ("FALSE".equalsIgnoreCase(trimmed)) {
+            return Boolean.FALSE;
+        }
+        if ("NULL".equalsIgnoreCase(trimmed)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(trimmed);
+        } catch (NumberFormatException ignored) {
+            // 继续尝试浮点
+        }
+        try {
+            return Double.parseDouble(trimmed);
+        } catch (NumberFormatException ignored) {
+            return trimmed;
+        }
     }
 
     /**
@@ -773,6 +809,11 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
             boolean highExclusive = high.endsWith(")");
             if (highExclusive) {
                 high = high.substring(0, high.length() - 1).trim();
+            }
+            // RediSearch 的排他下界写法也用于上界：[-inf (60]
+            if (high.startsWith("(")) {
+                highExclusive = true;
+                high = high.substring(1).trim();
             }
             low = low.replace("(", "").replace(")", "");
             boolean lowOpen = "-inf".equalsIgnoreCase(low);
