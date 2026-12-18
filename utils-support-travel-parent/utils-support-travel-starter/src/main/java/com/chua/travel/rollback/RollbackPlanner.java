@@ -91,7 +91,11 @@ public final class RollbackPlanner {
             }
             Map<String, Object> sets = new LinkedHashMap<>();
             if (record.changed().isEmpty()) {
-                sets.putAll(restored);
+                for (Map.Entry<String, Object> entry : restored.entrySet()) {
+                    if (!java.util.Objects.equals(current.get(entry.getKey()), entry.getValue())) {
+                        sets.put(entry.getKey(), entry.getValue());
+                    }
+                }
             } else {
                 for (String column : record.changed().keySet()) {
                     if (restored.containsKey(column)) {

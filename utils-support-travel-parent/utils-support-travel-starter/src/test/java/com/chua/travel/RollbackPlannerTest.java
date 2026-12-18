@@ -72,10 +72,11 @@ class RollbackPlannerTest {
         Map<String, Object> row = new java.util.LinkedHashMap<>();
         row.put("id", 9);
         row.put("note", null);
-        TimeRawRecord delete = record(1, TimeRawRecord.OP_DELETE, row, null);
+        TimeRawRecord insert = record(1, TimeRawRecord.OP_INSERT, null, row);
 
-        List<RollbackOperation> plan = RollbackPlanner.plan(List.of(delete));
+        List<RollbackOperation> plan = RollbackPlanner.plan(List.of(insert));
         assertEquals(1, plan.size());
+        assertEquals(TimeRawRecord.OP_DELETE, plan.get(0).op(), "插入的反做是删除");
         assertTrue(plan.get(0).sql().contains("note IS NULL"), "空值必须用 IS NULL 定位");
         assertEquals(List.of(9), plan.get(0).params(), "参数只含非空值");
     }

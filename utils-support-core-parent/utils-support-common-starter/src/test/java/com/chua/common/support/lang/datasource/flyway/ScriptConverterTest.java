@@ -225,6 +225,27 @@ class ScriptConverterTest {
     }
 
     /**
+     * 可移植索引：{@code CREATE [UNIQUE] INDEX IF NOT EXISTS} / {@code DROP INDEX IF EXISTS}
+     * 在 MySQL 侧必须剥掉（MySQL 8 直接语法错），H2 等方言保留。
+     */
+    @Test
+    void indexIfNotExistsIsStrippedForMysqlOnly() {
+        ScriptConverter mysql = ScriptConverter.getExtension("mysql");
+        assertNotNull(mysql);
+        assertEquals("CREATE INDEX idx_a ON t (c)",
+                mysql.convert("CREATE INDEX IF NOT EXISTS idx_a ON t (c)", "mysql"));
+        assertEquals("CREATE UNIQUE INDEX idx_b ON t (c)",
+                mysql.convert("CREATE UNIQUE INDEX IF NOT EXISTS idx_b ON t (c)", "mysql"));
+        assertEquals("DROP INDEX idx_a ON t",
+                mysql.convert("DROP INDEX IF EXISTS idx_a ON t", "mysql"));
+
+        ScriptConverter h2 = ScriptConverter.getExtension("h2");
+        assertNotNull(h2);
+        assertTrue(h2.convert("CREATE INDEX IF NOT EXISTS idx_a ON t (c)", "h2")
+                .contains("IF NOT EXISTS"), "H2 原生支持，应保留");
+    }
+
+    /**
      * 批量转换：null / 空白语句与「被丢弃的语句」都不进结果，且顺序保持。
      */
     @Test
