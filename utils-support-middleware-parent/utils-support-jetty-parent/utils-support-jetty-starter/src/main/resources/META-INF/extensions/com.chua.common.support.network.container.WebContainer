@@ -1,0 +1,2 @@
+jetty=com.chua.jetty.support.container.JettyWebContainer
+eclipse-jetty=com.chua.jetty.support.container.JettyWebContainer
