@@ -14,6 +14,8 @@
 | --- | --- | --- |
 | 普通可执行 jar 保护（逐类加密 + 资源加密 + 引导启动） | 支持 | `JarShieldPackagerTest#protectedJarRunsAndHidesPlaintext` |
 | 普通库 jar（无 Main-Class）保护 + 启动器模式（`java -jar shield.jar <主类>` / `ShieldLauncher`） | 支持 | `AdvancedProtectionTest#ordinaryLibraryJarRunsWithShieldLauncher` |
+| Spring Boot 资源分离加密：thin 布局（app.jar + lib/*.jar 分离）保持 lib 独立并自动重写相对 Class-Path | 支持 | `SpringBootSeparatedResourcesTest#thinLayoutKeepsLibSeparatedAndRewritesClassPath` |
+| Spring Boot 加密资源 URL/目录解析（getResource/getResources/getResourceAsStream，临时目录解密 + 关闭清理） | 支持 | `SpringBootSeparatedResourcesTest#encryptedSpringBootResourcesResolvableAsUrls` |
 | Spring Boot fat jar 保护（展平 BOOT-INF/classes 与嵌套 jar、合并 META-INF/services） | 支持 | `JarShieldPackagerTest#springBootFatJarIsFlattenedAndProtected`、`AdvancedProtectionTest#springBootServicesAreMergedAcrossNestedJars` |
 | WAR（WEB-INF/classes + WEB-INF/lib 展平，`--main` 指定入口） | 支持 | `FrameworkHandlersTest#warLayoutIsDetectedAndRunsWithMainClassOverride` |
 | 解包目录输入（classes 目录 / 解包运行目录） | 支持 | `FrameworkHandlersTest#explodedDirectoryInputIsDetectedAndPacked` |
@@ -65,7 +67,7 @@
 
 ## 4. 任务：已完成
 
-- ~~新增可执行 jar 保护模块（逐类加密/资源加密/字符串加密/机器绑定/启动引导）~~（2026-12-18，证据：`mvn -o clean test` 44/44 通过）
+- ~~新增可执行 jar 保护模块（逐类加密/资源加密/字符串加密/机器绑定/启动引导）~~（2026-12-18，证据：`mvn -o clean test` 46/46 通过）
 - ~~SPI 化归档处理器与文件处理器（jar/spring-boot + java/yaml/properties/json/xml/html/text/jar/default）~~（2026-12-18，证据：`ShieldSpiTest` 3/3）
 - ~~链式初始化 `ShieldProtector`（withXxx / withDefaultHardening / withFullProtection）~~（2026-12-18，证据：`chainedHardeningRenamesHidesAndRuns`）
 - ~~反反编译加固：重命名混淆、不透明谓词控制流混淆、调试信息剥离~~（2026-12-18，证据：`ClassShieldTransformerTest`、`chainedHardeningRenamesHidesAndRuns`）
@@ -88,4 +90,4 @@
 - 关键类/入口：`ShieldProtector`（链式初始化）、`JarShieldPackager`（打包主流程，输入经 `ShieldSources` 抽象为文件/目录 `ArchiveSource`）、`ShieldBootstrap`/`ShieldLauncher`（运行时入口，无主类时启动器模式）、`ShieldGuard`（许可证/指纹校验 + 选密钥提供者）、`ShieldClassLoader`（按需解密）、`ClassShieldTransformer`（ASM 改写）、`VmMethodCompiler`/`ShieldVm`（VMP）、`NativeKeyProvider`（原生密钥进程）、`ShieldProcessors`（SPI 门户：归档按 order 自动匹配、文件按魔数+后缀自动匹配）、`ShieldTool`（CLI：pack/fingerprint/keygen/inspect/detect/spi）。
 - 当前有效口径：条目密钥 = `HMAC-SHA256(master, "chua-shield/entry/v1|" + binding + "|" + label)`；打包与加载两端都经 `sealEntry`/`ShieldKeyProvider.decrypt` 派生；`ShieldVm` 运行时不得依赖 ASM（`VmOps` 复制 Opcodes 常量，已用 `OpCheck` 核对 BAD=0）；`ServiceProvider#list()` 返回键为大写；VMP 解释器用 `current` 下算操作数并在每轮先 `pc = current + 1`（曾漏递增导致死循环与栈溢出）；`DUP/DUP2` 必须递增 sp。
 - 原生密钥进程：`NativeKeyProvider` 传 `--keybox <b64> --license <b64> --binding <label>`，stdin/stdout 协议 `D <b64 label> <b64 sealed>` → `K <b64 plain>`；helper 从 jar 同目录或 `META-INF/shield/helper/` 释放到 `%TEMP%/chua-shield-helper-<hash>`，子进程工作目录设为 helper 所在目录以便加载 `libcrypto-3-x64__.dll`。
-- 最近一次大任务结论：2026-12-18 新增独立可执行 `-cli.jar`（内嵌 ASM，不依赖 common-starter，SPI 自动回落读 `META-INF/extensions` 索引）；命令行实测 `java -jar utils-support-shield-starter-4.0.0.51-cli.jar fingerprint/spi/keygen/pack/inspect/detect` 全通过，端到端 `pack → java -jar app-shield.jar` 输出正确；`mvn -o clean test` 44/44，编码检查文本文件 `BOM=0 NOT_UTF8=0 REPLACEMENT_CHAR=0`。
+- 最近一次大任务结论：2026-12-18 新增 Spring Boot 资源分离加密（thin 布局保留 lib 并重写相对 Class-Path；加密资源经加密索引 `META-INF/shield/res.idx` 解密到临时目录提供 file: URL，getResource/getResources/getResourceAsStream 均可用）；`mvn -o clean test` 46/46，文本编码检查 `BOM=0 NOT_UTF8=0 REPLACEMENT_CHAR=0`。

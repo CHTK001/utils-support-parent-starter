@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -116,5 +117,39 @@ class DnsPortalTest {
         assertNotNull(server, "dns 协议应能在 Server 门户按名解析");
         assertEquals("dns", server.getProtocol());
         assertEquals(0, server.getPort());
+    }
+
+    /**
+     * 客户端实现 common 的 {@link Client} 契约：close 后必须报告不可用，
+     * 再次查询懒重建解析器并恢复可用（不能靠默认值冒充已连接）。
+     */
+    @Test
+    void clientImplementsCommonClientContract() throws Exception {
+        DnsServer dnsServer = new DnsServer(ServerSetting.builder()
+                .protocol("dns")
+                .host("127.0.0.1")
+                .port(0)
+                .build());
+        dnsServer.addRecord(DnsRecord.builder()
+                .name("contract.test.local").type("A").content("10.0.0.7").ttl(30).build());
+        dnsServer.start();
+        try {
+            int port = dnsServer.getPort();
+            DnsResolverProvider resolver = DnsResolverProvider.create(DnsResolverProvider.DNSJAVA);
+            assertTrue(resolver instanceof Client, "dnsjava 客户端应实现 common 的 Client 契约");
+            Client client = (Client) resolver;
+            resolver.config(DnsConfig.builder().baseUrl("127.0.0.1:" + port).timeoutMs(3_000L).build());
+            assertTrue(client.isConnected(), "刚配置完的客户端可继续发起调用");
+
+            assertEquals(1, resolver.resolve("contract.test.local", "A").size());
+            client.close();
+            assertFalse(client.isConnected(), "close 后必须报告不可用");
+
+            assertEquals(1, resolver.resolve("contract.test.local", "A").size(),
+                    "再次查询应懒重建解析器");
+            assertTrue(client.isConnected(), "懒重建后恢复可用");
+        } finally {
+            dnsServer.stop();
+        }
     }
 }

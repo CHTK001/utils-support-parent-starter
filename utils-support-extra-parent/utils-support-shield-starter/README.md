@@ -51,6 +51,12 @@
   若在打包时用 `.withMainClass("demo.App")` / `--main demo.App` 指定主类，则清单直接带真实主类，仍可 `java -jar app-shield.jar` 无参运行。
 - **解包目录**（Gradle/Maven classes、解包运行目录）：直接把目录传给 `--in` / `ShieldProtector.of(dir)`。
 - **自动切换**：`ShieldProcessors.archiveHandlerFor(ArchiveSource)` 按 order 降序检查文件内容（清单属性 + 条目布局），无需手工指定框架；`ShieldTool detect --in <file-or-dir>` 可查看某个文件会被哪个 SPI 处理器接管。文件级同理：`fileProcessorFor(name, content)` 先看字节码魔数再看后缀。
+### Spring Boot 资源分离加密
+
+- **lib 资源分离（thin 布局：`app.jar` + `lib/*.jar` 目录）**：`spring-boot` 处理器识别 `Start-Class` 的 thin jar，只加密 app 的类与资源；`lib/*.jar` 保持独立不并入受保护 jar。清单 `Class-Path` 会按**输出 jar 所在目录**自动重写为相对路径（输入清单没有 `Class-Path` 时自动扫描输入同目录的 `lib/*.jar`），所以输出到别的目录（如 `out/app-shield.jar`）也能正确加载 `../lib/*.jar`。
+- **加密资源可通过 URL/目录访问**：除 `getResourceAsStream` 直接解密成流外，`ShieldClassLoader` 还会把加密资源（`static/**`、`templates/**`、`conf/*.yml` 等）按需解密到临时目录 `java.io.tmpdir/chua-shield-res-*`，使 `getResource` / `getResources` 返回 `file:` URL、目录前缀（如 `getResource("static/")`）可被 Spring 的 `ClassPathResource` / 静态资源处理器正常解析；类加载器关闭时自动清理临时目录。
+- 资源索引（逻辑资源名列表）加密存放在 `META-INF/shield/res.idx`，不暴露原始文件名到目录列表。
+
 - 注意：启用 `withRename()` 时必须同时提供主类（`--main`/`withMainClass`）；没有主类时打包会直接报错，避免重命名后启动器不知道主类。
 
 ## 获取当前电脑指纹与绑定
@@ -149,7 +155,7 @@ gcc -O2 -o shield-keyholder.exe shield_keyholder.c `
 mvn -o test -f utils-support-shield-starter/pom.xml -Dmaven.test.skip=false -DskipTests=false
 ```
 
-44 个用例，覆盖：AES-GCM/AAD/密钥派生/主密钥信封、许可证签发校验与篡改、机器指纹稳定性与当前机器指纹绑定、独立 CLI jar 的 SPI 索引回落发现、普通可执行 jar/普通库 jar（启动器模式）/Spring Boot fat jar/WAR/解包目录 端到端打包 + 真实 `java -jar`、Micronaut/Vert.x/Quarkus uber/OSGi 按内容自动切换处理器、Quarkus fast-jar 拒绝、换机拒绝、许可证篡改拒绝、SPI 发现与后缀+魔数路由、链式加固（重命名/控制流/调试剥离/字符串加密）端到端、VMP 方法解释执行、VMP 拒绝 invokedynamic、原生密钥进程（从 jar 释放 helper + DLL 执行）、helper 缺失 fail-closed、Spring Boot 嵌套 jar `META-INF/services` 合并。
+46 个用例，覆盖：AES-GCM/AAD/密钥派生/主密钥信封、许可证签发校验与篡改、机器指纹稳定性与当前机器指纹绑定、独立 CLI jar 的 SPI 索引回落发现、普通可执行 jar/普通库 jar（启动器模式）/Spring Boot fat jar/Spring Boot thin（lib 分离 + Class-Path 重写）/加密资源 URL 解析/WAR/解包目录 端到端打包 + 真实 `java -jar`、Micronaut/Vert.x/Quarkus uber/OSGi 按内容自动切换处理器、Quarkus fast-jar 拒绝、换机拒绝、许可证篡改拒绝、SPI 发现与后缀+魔数路由、链式加固（重命名/控制流/调试剥离/字符串加密）端到端、VMP 方法解释执行、VMP 拒绝 invokedynamic、原生密钥进程（从 jar 释放 helper + DLL 执行）、helper 缺失 fail-closed、Spring Boot 嵌套 jar `META-INF/services` 合并。
 
 ## 未实现 / 边界
 
