@@ -261,7 +261,7 @@ public final class HttpTaskDispatchClient implements TaskDispatchClient {
         if (node == null) {
             return TaskDispatchResult.unknown(taskId);
         }
-        HttpRequest httpRequest = newRequest(baseUrl(node) + TASK_PATH + taskId)
+        HttpRequest httpRequest = newRequest(baseUrl(node) + TASK_PATH + taskId + "/status")
                 .GET()
                 .build();
         Map<String, Object> response = send(httpRequest, "查询任务状态失败");
