@@ -141,6 +141,7 @@ public final class JarShieldPackager {
             byte[] masterKey = ShieldKeyBox.open(keyBox, binding,
                     CryptoSupport.sha256(issued.payloadBytes()), issued.signature());
             byte[] stringKey = KeyDerivation.entryKey(masterKey, binding, ShieldFormat.STRING_LABEL);
+            byte[] numberKey = options.obscureNumbers() ? CryptoSupport.random(16) : null;
             try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(temp))) {
                 Set<String> written = new HashSet<>();
                 writeManifest(out, sourceManifest, realMain, options, keyProvider, handler.name(),
@@ -157,11 +158,20 @@ public final class JarShieldPackager {
                 put(out, written, ShieldFormat.FLAGS_ENTRY,
                         sealEntry(masterKey, binding, ShieldFormat.FLAGS_LABEL,
                                 flags.getBytes(StandardCharsets.UTF_8)));
+                if (numberKey != null) {
+                    put(out, written, ShieldFormat.NUMBER_ENTRY,
+                            sealEntry(masterKey, binding, ShieldFormat.NUMBER_LABEL, numberKey));
+                }
 
                 Map<String, String> renameMap = options.rename()
                         ? buildRenameMap(plan, realMain)
                         : Map.of();
-                Remapper remapper = renameMap.isEmpty() ? null : new SimpleRemapper(renameMap);
+                MemberNames memberNames = options.renameMembers()
+                        ? buildMemberRenameMap(plan)
+                        : new MemberNames(Map.of(), Map.of());
+                Remapper remapper = renameMap.isEmpty() && memberNames.methods().isEmpty()
+                        && memberNames.fields().isEmpty()
+                        ? null : new ShieldRemapper(renameMap, memberNames.methods(), memberNames.fields());
 
                 for (ShieldEntry entry : plan.entries()) {
                     String name = entry.name();
@@ -188,9 +198,9 @@ public final class JarShieldPackager {
                         String className = newInternal.replace('/', '.');
                         String label = "class:" + className;
                         Set<String> vmpMethods = vmpMethodsFor(options.vmpRules(), originalDotted);
-                        TransformSpec spec = new TransformSpec(stringKey, options.obscureStrings(),
-                                options.controlFlow(), options.padding(), options.stripDebug(),
-                                vmpMethods, vmBlobs);
+                        TransformSpec spec = new TransformSpec(stringKey, numberKey, options.obscureStrings(),
+                                options.obscureNumbers(), options.controlFlow(), options.padding(),
+                                options.stripDebug(), vmpMethods, vmBlobs);
                         ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name, classBytes);
                         byte[] processed = processor.process(name, classBytes, new FileProcessContext(spec));
                         put(out, written, ShieldFormat.classEntry(className),

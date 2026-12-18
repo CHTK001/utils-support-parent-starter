@@ -24,12 +24,15 @@ import java.util.concurrent.ConcurrentMap;
  * 上游 DNS 服务器通过 {@link DnsConfig#getBaseUrl()} 指定
  * （如 {@code dns://223.5.5.5} 或 {@code dns://127.0.0.1:5353}），缺省使用系统解析链路。</p>
  *
+ * <p>生命周期：实现 common 的 {@link Client} 契约。JNDI 的 {@code DirContext} 是真实资源，
+ * {@link #close()} 会逐个关闭已缓存上下文并清空缓存；之后再次查询会懒重建（等价重连）。</p>
+ *
  * @author CH
  * @since 4.0.0.51
  */
 @Slf4j
 @Spi("jndi")
-public class JndiDnsResolver implements DnsResolverProvider {
+public class JndiDnsResolver implements DnsResolverProvider, Client {
 
     /**
      * JNDI DNS 工厂
@@ -45,13 +48,37 @@ public class JndiDnsResolver implements DnsResolverProvider {
     private volatile DnsConfig config = DnsConfig.builder().build();
     private final ConcurrentMap<String, DirContext> contextCache = new ConcurrentHashMap<>();
 
+    /**
+     * 客户端可用状态：{@link #close()} 置 false，懒建上下文（等价重连）后置 true
+     */
+    private volatile boolean usable = true;
+
     @Override
     public DnsResolverProvider config(DnsConfig config) {
         if (config != null) {
             this.config = config;
             contextCache.clear();
+            this.usable = true;
         }
         return this;
+    }
+
+    @Override
+    public boolean isConnected() {
+        return usable;
+    }
+
+    @Override
+    public void close() {
+        this.usable = false;
+        for (DirContext context : contextCache.values()) {
+            try {
+                context.close();
+            } catch (NamingException e) {
+                log.debug("[dns] 关闭 JNDI 上下文失败: {}", e.getMessage());
+            }
+        }
+        contextCache.clear();
     }
 
     @Override
@@ -120,6 +147,7 @@ public class JndiDnsResolver implements DnsResolverProvider {
         env.put("com.sun.jndi.dns.timeout.retries", "1");
         DirContext context = new InitialDirContext(env);
         DirContext previous = contextCache.putIfAbsent(key, context);
+        this.usable = true;
         return previous == null ? context : previous;
     }
 

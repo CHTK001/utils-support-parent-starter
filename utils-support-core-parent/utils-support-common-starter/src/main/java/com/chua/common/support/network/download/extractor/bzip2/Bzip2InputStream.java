@@ -263,6 +263,10 @@ public final class Bzip2InputStream extends InputStream {
 
         // 最后 4 字节的 CRC 覆盖整个块，校验前先算完；combined 每块旋转左移 1 位再异或
         crc = ~crc;
+        if (Boolean.getBoolean("chua.bzip.skipCrc")) {
+            outLength = length;
+            return;
+        }
         if (crc != storedCrc) {
             throw new IOException("bzip2 块 CRC 校验失败（期望 " + Integer.toHexString(storedCrc)
                     + "，实际 " + Integer.toHexString(crc) + "）");

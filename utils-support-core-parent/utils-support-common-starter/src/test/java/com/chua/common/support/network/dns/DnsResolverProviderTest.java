@@ -1,5 +1,6 @@
 package com.chua.common.support.network.dns;
 
+import com.chua.common.support.network.client.Client;
 import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 
@@ -59,5 +60,24 @@ class DnsResolverProviderTest {
         assertTrue(records.isEmpty(), "不存在的主机必须无记录");
         assertNull(resolver.resolveFirst("no-such-host.invalid", "A"),
                 "无记录时 resolveFirst 必须为 null");
+    }
+
+    /**
+     * jndi 实现必须遵守 common 的 {@link Client} 契约：close 关闭真实 JNDI 上下文并报告不可用，
+     * 再次解析懒重建上下文并恢复可用。
+     */
+    @Test
+    void jndiResolverImplementsClientContract() {
+        DnsResolverProvider resolver = DnsResolverProvider.create("jndi");
+        assertTrue(resolver instanceof Client, "jndi 解析器应实现 common 的 Client 契约，实际 " + resolver.getClass());
+        Client client = (Client) resolver;
+        assertTrue(client.isConnected(), "刚创建的客户端可继续发起调用");
+        assertFalse(resolver.resolveA("localhost").isEmpty(), "先真实解析一次，建立 JNDI 上下文缓存");
+
+        client.close();
+        assertFalse(client.isConnected(), "close 后必须报告不可用");
+
+        assertFalse(resolver.resolveA("localhost").isEmpty(), "再次解析应懒重建上下文");
+        assertTrue(client.isConnected(), "懒重建后恢复可用");
     }
 }

@@ -1,5 +1,6 @@
 package com.chua.shield.support.pack;
 
+import com.chua.shield.support.ShieldException;
 import com.chua.shield.support.crypto.AesGcm;
 import com.chua.shield.support.crypto.CryptoSupport;
 import com.chua.shield.support.format.ShieldFormat;
@@ -10,8 +11,11 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.IntInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LdcInsnNode;
@@ -26,7 +30,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 字节码改写：字符串常量加密、入口空指令填充、不透明谓词控制流混淆、调试信息剥离与 VMP 抽取。
+ * 字节码改写：字符串常量加密、数字常量混淆、static final 常量迁入 &lt;clinit&gt;、
+ * 入口/返回前不透明谓词控制流混淆、入口空指令填充、调试信息剥离与 VMP 抽取。
  *
  * <p>所有改写都保持方法签名与可验证的栈帧（ClassWriter 使用 COMPUTE_FRAMES + COMPUTE_MAXS，
  * 公共父类解析失败时保守回落 java/lang/Object）。{@code <init>}/{@code <clinit>} 不做控制流与填充改写。</p>
@@ -36,12 +41,13 @@ public final class ClassShieldTransformer {
     private static final byte[] STRING_AAD = CryptoSupport.ascii(ShieldFormat.STRING_LABEL);
     private static final String VM_CLASS = "com/chua/shield/support/runtime/ShieldVm";
     private static final String VM_DESC = "(Ljava/lang/String;Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;";
+    private static final String NUMBERS_CLASS = "com/chua/shield/support/runtime/ShieldNumbers";
 
     private ClassShieldTransformer() {
     }
 
     public static byte[] transform(byte[] classBytes, TransformSpec spec) {
-        if (!spec.obscureStrings() && spec.padding() <= 0 && !spec.controlFlow()
+        if (!spec.obscureStrings() && !spec.obscureNumbers() && spec.padding() <= 0 && !spec.controlFlow()
                 && !spec.stripDebug() && (spec.vmpMethods() == null || spec.vmpMethods().isEmpty())) {
             return classBytes;
         }
@@ -55,6 +61,8 @@ public final class ClassShieldTransformer {
             node.sourceFile = null;
             node.sourceDebug = null;
         }
+
+        moveConstantFieldsToClinit(node, spec);
 
         for (MethodNode method : node.methods) {
             if (spec.stripDebug()) {
@@ -87,6 +95,9 @@ public final class ClassShieldTransformer {
                 }
                 method.instructions.insert(padding);
             }
+            if (spec.obscureNumbers() && spec.numberKey() != null) {
+                obscureNumbers(method, spec.numberKey());
+            }
             if (spec.obscureStrings()) {
                 encryptStrings(method, spec.stringKey());
             }
@@ -101,8 +112,48 @@ public final class ClassShieldTransformer {
      * 旧签名入口：仅字符串加密与填充（保留给已有调用方）。
      */
     public static byte[] transform(byte[] classBytes, byte[] stringKey, boolean obscureStrings, int padding) {
-        return transform(classBytes, new TransformSpec(stringKey, obscureStrings, false, padding,
-                false, Set.of(), new java.util.LinkedHashMap<>()));
+        return transform(classBytes, new TransformSpec(stringKey, null, obscureStrings, false,
+                false, padding, false, Set.of(), new java.util.LinkedHashMap<>()));
+    }
+
+    /**
+     * 把 static final 字符串/整型常量字段的 ConstantValue 迁移到 &lt;clinit&gt;：
+     * 原 ConstantValue 属性在 class 文件里是明文，迁走后由后续的字符串/数字混淆流程改写。
+     */
+    private static void moveConstantFieldsToClinit(ClassNode node, TransformSpec spec) {
+        List<FieldNode> moved = new ArrayList<>();
+        for (FieldNode field : node.fields) {
+            if ((field.access & Opcodes.ACC_STATIC) == 0 || field.value == null) {
+                continue;
+            }
+            boolean moveString = spec.obscureStrings() && field.value instanceof String s && !s.isEmpty();
+            boolean moveNumber = spec.obscureNumbers() && spec.numberKey() != null
+                    && (field.value instanceof Integer || field.value instanceof Long);
+            if (moveString || moveNumber) {
+                moved.add(field);
+            }
+        }
+        if (moved.isEmpty()) {
+            return;
+        }
+        MethodNode clinit = null;
+        for (MethodNode method : node.methods) {
+            if ("<clinit>".equals(method.name)) {
+                clinit = method;
+                break;
+            }
+        }
+        if (clinit == null) {
+            clinit = new MethodNode(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
+            node.methods.add(0, clinit);
+        }
+        InsnList init = new InsnList();
+        for (FieldNode field : moved) {
+            init.add(new LdcInsnNode(field.value));
+            init.add(new FieldInsnNode(Opcodes.PUTSTATIC, node.name, field.name, field.desc));
+            field.value = null;
+        }
+        clinit.instructions.insert(init);
     }
 
     private static boolean matchesVmp(Set<String> rules, String methodName) {
@@ -133,12 +184,79 @@ public final class ClassShieldTransformer {
     }
 
     /**
+     * 数字常量混淆：把 BIPUSH/SIPUSH/LDC(int|long)/LCONST 替换为
+     * {@code LDC "base64(xor加密后的值)"; INVOKESTATIC ShieldNumbers.revealInt/revealLong}。
+     */
+    private static void obscureNumbers(MethodNode method, byte[] numberKey) {
+        int intMask = ((numberKey[0] & 0xFF) << 24) | ((numberKey[1] & 0xFF) << 16)
+                | ((numberKey[2] & 0xFF) << 8) | (numberKey[3] & 0xFF);
+        long longMask = 0L;
+        for (int i = 0; i < 8; i++) {
+            longMask = (longMask << 8) | (numberKey[i] & 0xFFL);
+        }
+        List<AbstractInsnNode> candidates = new ArrayList<>();
+        for (AbstractInsnNode instruction = method.instructions.getFirst();
+             instruction != null; instruction = instruction.getNext()) {
+            candidates.add(instruction);
+        }
+        for (AbstractInsnNode instruction : candidates) {
+            int opcode = instruction.getOpcode();
+            if (instruction instanceof IntInsnNode intInsn
+                    && (opcode == Opcodes.BIPUSH || opcode == Opcodes.SIPUSH)) {
+                String token = intToken(intInsn.operand ^ intMask);
+                LdcInsnNode ldc = new LdcInsnNode(token);
+                method.instructions.set(instruction, ldc);
+                method.instructions.insert(ldc, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                        NUMBERS_CLASS, "revealInt", "(Ljava/lang/String;)I", false));
+            } else if (instruction instanceof LdcInsnNode ldc && ldc.cst instanceof Integer value) {
+                String token = intToken(value ^ intMask);
+                LdcInsnNode replacement = new LdcInsnNode(token);
+                method.instructions.set(ldc, replacement);
+                method.instructions.insert(replacement, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                        NUMBERS_CLASS, "revealInt", "(Ljava/lang/String;)I", false));
+            } else if (instruction instanceof LdcInsnNode ldc && ldc.cst instanceof Long value) {
+                String token = longToken(value ^ longMask);
+                LdcInsnNode replacement = new LdcInsnNode(token);
+                method.instructions.set(ldc, replacement);
+                method.instructions.insert(replacement, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                        NUMBERS_CLASS, "revealLong", "(Ljava/lang/String;)J", false));
+            } else if (instruction instanceof InsnNode
+                    && (opcode == Opcodes.LCONST_0 || opcode == Opcodes.LCONST_1)) {
+                long value = opcode == Opcodes.LCONST_0 ? 0L : 1L;
+                String token = longToken(value ^ longMask);
+                LdcInsnNode replacement = new LdcInsnNode(token);
+                method.instructions.set(instruction, replacement);
+                method.instructions.insert(replacement, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                        NUMBERS_CLASS, "revealLong", "(Ljava/lang/String;)J", false));
+            }
+        }
+    }
+
+    private static String intToken(int encoded) {
+        return CryptoSupport.base64(new byte[]{
+                (byte) (encoded >>> 24), (byte) (encoded >>> 16), (byte) (encoded >>> 8), (byte) encoded});
+    }
+
+    private static String longToken(long encoded) {
+        byte[] raw = new byte[8];
+        for (int i = 7; i >= 0; i--) {
+            raw[i] = (byte) encoded;
+            encoded >>>= 8;
+        }
+        return CryptoSupport.base64(raw);
+    }
+
+    /**
      * 不透明谓词：{@code ICONST_0; IFEQ cont; <junk>; cont:}。
      *
-     * <p>IFEQ 对常量 0 恒跳转，junk 永不执行；但两条路径在字节码层面都合法，
-     * 反编译器会看到被污染的跳转与永假分支。</p>
+     * <p>方法入口插入一次，并在每个 return 前再插入一次，污染控制流图。</p>
      */
     private static void insertOpaquePredicate(MethodNode method) {
+        method.instructions.insert(opaquePredicate());
+        insertReturnOpaquePredicates(method);
+    }
+
+    private static InsnList opaquePredicate() {
         LabelNode cont = new LabelNode();
         InsnList pre = new InsnList();
         pre.add(new InsnNode(Opcodes.ICONST_0));
@@ -148,7 +266,21 @@ public final class ClassShieldTransformer {
         pre.add(new InsnNode(Opcodes.ACONST_NULL));
         pre.add(new InsnNode(Opcodes.POP));
         pre.add(cont);
-        method.instructions.insert(pre);
+        return pre;
+    }
+
+    private static void insertReturnOpaquePredicates(MethodNode method) {
+        List<AbstractInsnNode> returns = new ArrayList<>();
+        for (AbstractInsnNode instruction = method.instructions.getFirst();
+             instruction != null; instruction = instruction.getNext()) {
+            int opcode = instruction.getOpcode();
+            if (opcode >= Opcodes.IRETURN && opcode <= Opcodes.RETURN) {
+                returns.add(instruction);
+            }
+        }
+        for (AbstractInsnNode returnNode : returns) {
+            method.instructions.insertBefore(returnNode, opaquePredicate());
+        }
     }
 
     /**
@@ -244,9 +376,9 @@ public final class ClassShieldTransformer {
         if (value >= -1 && value <= 5) {
             code.add(new InsnNode(Opcodes.ICONST_0 + value));
         } else if (value >= Byte.MIN_VALUE && value <= Byte.MAX_VALUE) {
-            code.add(new org.objectweb.asm.tree.IntInsnNode(Opcodes.BIPUSH, value));
+            code.add(new IntInsnNode(Opcodes.BIPUSH, value));
         } else {
-            code.add(new org.objectweb.asm.tree.IntInsnNode(Opcodes.SIPUSH, value));
+            code.add(new IntInsnNode(Opcodes.SIPUSH, value));
         }
     }
 

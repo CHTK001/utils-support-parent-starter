@@ -1345,7 +1345,13 @@ final class FileSegmentStore implements AutoCloseable {
                         rows.add(new LinkedHashMap<>(row));
                     }
                 } catch (RuntimeException e) {
-                    // 崩溃可能留下半行；跳过它继续读，别让整张表不可读
+                    // 崩溃可能留下半行；明文模式跳过它继续读，别让整张表不可读。
+                    // 加密模式例外：崩溃只会截断密文正文（行首 enc1~ 仍在，走上面的解密失败分支），
+                    // 走到这里说明要么密文行前缀被改坏（被当旧明文直读）、要么明文字节被毁；
+                    // 静默跳过会把篡改伪装成「少一行」，必须按完整性错误上抛。
+                    if (cipher != null) {
+                        throw new IllegalStateException("分片段行损坏（加密模式下无法解析的行）: " + part.getAbsolutePath(), e);
+                    }
                     log.warn("[FileSegment] 跳过损坏行（{}…）: {}",
                             plain.length() > 80 ? plain.substring(0, 80) : plain, part.getAbsolutePath());
                 }

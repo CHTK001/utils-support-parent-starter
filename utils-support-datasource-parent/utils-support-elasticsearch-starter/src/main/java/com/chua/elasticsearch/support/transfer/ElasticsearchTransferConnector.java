@@ -150,14 +150,28 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
             body.put("query", treeToDsl(statement.where()));
         }
         body.put("size", 0);
+        if (!statement.sorts().isEmpty() && groupColumns.isEmpty()) {
+            throw new UnsupportedOperationException("ES 聚合无分组时排序没有可挂载的分桶");
+        }
+        // 排序按键挂到对应分组列那层（_key）或最内层分桶（聚合别名），
+        // 反向解析才能按层还原；聚合别名的排序必须在包含它的最内层。
+        Map<Integer, Map<String, Object>> orderByDepth = new LinkedHashMap<>();
+        for (SqlTransferStatement.Sort sort : statement.sorts()) {
+            int depth = groupColumns.indexOf(sort.column());
+            int bucket = depth < 0 ? groupColumns.size() - 1 : depth;
+            String key = depth >= 0 ? "_key" : sort.column();
+            orderByDepth.computeIfAbsent(bucket, ignored -> new LinkedHashMap<>())
+                    .put(key, sort.desc() ? "desc" : "asc");
+        }
         int bucketSize = statement.limit() > 0 ? statement.limit() : 1000;
         Map<String, Object> aggs = metrics;
         for (int depth = groupColumns.size() - 1; depth >= 0; depth--) {
             Map<String, Object> terms = new LinkedHashMap<>();
             terms.put("field", field(groupColumns.get(depth)));
             terms.put("size", depth == 0 ? bucketSize : 1000);
-            if (depth == groupColumns.size() - 1 && !statement.sorts().isEmpty()) {
-                terms.put("order", esOrder(statement, groupColumns));
+            Map<String, Object> order = orderByDepth.get(depth);
+            if (order != null) {
+                terms.put("order", order);
             }
             Map<String, Object> bucket = new LinkedHashMap<>();
             bucket.put("terms", terms);
@@ -219,22 +233,6 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
      */
     private static String aggregateAlias(String function, int index) {
         return function.toLowerCase(Locale.ROOT) + "_" + index;
-    }
-
-    /**
-     * terms 的分桶排序映射（组列 → {@code _key}，聚合别名 → 子聚合）。
-     *
-     * @param statement    语句
-     * @param groupColumns 分组列
-     * @return order 映射
-     */
-    private Map<String, Object> esOrder(SqlTransferStatement statement, List<String> groupColumns) {
-        Map<String, Object> order = new LinkedHashMap<>();
-        for (SqlTransferStatement.Sort sort : statement.sorts()) {
-            order.put(groupColumns.contains(sort.column()) ? "_key" : sort.column(),
-                    sort.desc() ? "desc" : "asc");
-        }
-        return order;
     }
 
     /**

@@ -53,7 +53,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bind: SocketAddr = format!("{}:{}", host, port).parse()?;
     let config = ServerConfig::builder()
         .with_bind_address(bind)
-        .with_identity(&identity)
+        .with_identity(identity)
         .keep_alive_interval(Some(Duration::from_secs(3)))
         .build();
     let endpoint = Endpoint::server(config)?;

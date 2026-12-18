@@ -203,15 +203,19 @@ public final class ShieldProtector {
      */
     public ShieldProtector withDefaultHardening() {
         return withObscureStrings(true)
+                .withObscureNumbers(true)
                 .withControlFlow(true)
                 .withRename(true)
                 .withStripDebug(true)
                 .withPadding(2);
     }
 
-    /** 一键打开全部能力：默认加固 + 原生密钥进程 + 反调试/反 Attach。 */
+    /**
+     * 一键打开全部纯 Java 防护：默认加固 + 成员名混淆 + 反调试/反 Attach。
+     * 原生密钥进程（Windows/Linux 需各自的 shield-keyholder 可执行文件）需显式 {@link #withNativeKey()}。
+     */
     public ShieldProtector withFullProtection() {
-        return withDefaultHardening().withNativeKey().withAntiDebug();
+        return withDefaultHardening().withRenameMembers().withAntiDebug();
     }
 
     public ShieldOptions options() {

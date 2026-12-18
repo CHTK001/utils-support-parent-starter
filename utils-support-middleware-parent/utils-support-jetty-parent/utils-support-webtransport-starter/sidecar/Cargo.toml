@@ -5,6 +5,6 @@ edition = "2021"
 description = "WebTransport over HTTP/3 engine sidecar for utils-support-webtransport-starter"
 
 [dependencies]
-wtransport = "0.7"
+wtransport = { version = "0.7", features = ["dangerous-configuration"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "net"] }
 base64 = "0.22"
