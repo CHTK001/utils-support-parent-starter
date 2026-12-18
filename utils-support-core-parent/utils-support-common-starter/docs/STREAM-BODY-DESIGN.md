@@ -91,7 +91,9 @@ default boolean isBodyStreamed() { return false; }
 | 4（流读完后 keep-alive） | **PASS** | c4：流式体读完后同一连接发 `GET /ping` 得 `200 ... pong` |
 | 5（未读完 → `Connection: close`） | **PASS** | c5：handler 只读 8 KiB 就返回 → 响应头 `Connection: close`，连接随即关闭（`read()` 返回 EOF） |
 
-> c3/c5 是同一根因链：响应头在 handler 内 `resp.end()` 时序列化，`bodyLeft` 之后才算进 `st.keepAlive` → 「头说 keep-alive、实际关连接」并把未喂完的残体留在 socket 上，c5 的连接错位连累了 c3。修法：`NioServerResponse#setBodyOwner(request)` + 头序列化时按 `req.isBodyStreamed() && !req.isBodyConsumed()` 复判（快路径 `buildEchoHeader` 同步降级）。c5 的首段长度取决于读缓冲当时大小（实测 8064 而非 8192），探针只断言「读到正数」，不写死。
+> c5/c3 是两条不同的缺陷，都已修：① **响应头先于业务判定**——头在 handler 内 `resp.end()` 就序列化，`bodyLeft` 之后才算进 `st.keepAlive` → 「头说 keep-alive、实际关连接」，修法 `NioServerResponse#setBodyOwner(request)` + 头序列化时按 `req.isBodyStreamed() && !req.isBodyConsumed()` 复判（快路径 `buildEchoHeader` 同步降级）；② **`r==2` 派发时残留体搁浅**——`onSpaceAvailable` 原先只在「暂停背压」时注册，而 `r==2` 之后先出现的是「读缓冲里有残留」而不是「暂停」，残留字节无人喂 → handler 饿死并把对端 RST 一起吞掉（c3 就是这个形态）。修法 = `r==2` 无条件 `attachBodyPump` + 就地 `pumpBodyOnLoop` + 仍背压才暂停。
+>
+> **探针口径**：c3 必须「先发头 → 等 handler 启动 → 再发体 → 再 RST」。若头体连发，RST 可能早于解析到达，那时没有 handler 可通知，属正常时序（旧版因此 5/8 假红）。断言要同时看 `handlerDone`，否则区分不了「没启动」和「启动后永久阻塞」。c5 的首段长度取决于读缓冲当时大小（实测 8064 而非 8192），只断言「读到正数」。
 
 ### 7.2 S2 落地过程中踩到的两个真实根因
 

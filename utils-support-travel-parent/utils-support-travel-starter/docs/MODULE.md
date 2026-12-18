@@ -20,8 +20,8 @@
 | 策略清理（过期 / 保留天数 / 最大条数） | 支持 | `CleanPolicy` + 两实现 `cleanable/purge`；`TravelCleanProvider` 接入 `CleanFlow` |
 | 数据湖回溯 Sink（只写） | 支持 | `sink/TravelHistorySink`（SPI `history`），未接线引擎时返回 false 不伪造成功 |
 | 变更捕获门户 | 支持 | `spi/ChangeCapture`、`spi/CaptureConfig` |
-| CDC 捕获实现（CdcEngine → 记录） | 支持 | `utils-support-travel-cdc-starter` 的 `CdcChangeCapture`（SPI `cdc`）；真实源库链路未实测 |
-| Redis 存储实现（自建分片 + 行级过期） | 支持 | `utils-support-travel-redis-starter` 的 `RedisTimeRawEngine`（SPI `redis`）；真实 Redis 链路未实测 |
+| CDC 捕获实现（CdcEngine → 记录） | 支持 | 本模块 `CdcChangeCapture`（SPI `cdc`）；真实源库链路未实测 |
+| Redis 存储实现（自建分片 + 行级过期） | 支持 | `utils-support-redis-starter` 的 `RedisTimeRawEngine`（SPI `redis`）；真实 Redis 链路未实测 |
 | File 存储实现（分片 JSONL + 重启载入 + 清理重写） | 支持 | `FileTimeRawEngine`（SPI `file`）；真实文件系统测试 1/1 |
 | 单测（门户级） | 支持 | `TimeRawEnginePortalTest` 3 run / 0 fail / 0 error / 0 skipped，@Test 3 一致 |
 
@@ -31,24 +31,25 @@
 | --- | --- | --- | --- | --- | --- |
 | `com.chua.travel.spi.TimeRawEngine` | `jdbc` | `JdbcTimeRawEngine` | 本模块 | 支持 | `META-INF/extensions/com.chua.travel.spi.TimeRawEngine` |
 | `com.chua.travel.spi.TimeRawEngine` | `memory` | `MemoryTimeRawEngine` | 本模块 | 支持 | 同上 |
-| `com.chua.travel.spi.TimeRawEngine` | `redis` | `RedisTimeRawEngine` | `utils-support-travel-redis-starter` | 支持 | `META-INF/extensions/com.chua.travel.spi.TimeRawEngine`（多 jar 同名索引合并） |
+| `com.chua.travel.spi.TimeRawEngine` | `redis` | `RedisTimeRawEngine` | `utils-support-redis-starter` | 支持 | `META-INF/extensions/com.chua.travel.spi.TimeRawEngine`（多 jar 同名索引合并） |
 | `com.chua.travel.spi.TimeRawEngine` | `file` | `FileTimeRawEngine` | 本模块 | 支持 | 同上索引 |
 | `com.chua.datalake.support.spi.sink.DataSink` | `history` | `TravelHistorySink` | 本模块 | 支持 | `META-INF/extensions/com.chua.datalake.support.spi.sink.DataSink` |
-| `com.chua.travel.spi.ChangeCapture` | `cdc` | `CdcChangeCapture` | `utils-support-travel-cdc-starter` | 支持 | `META-INF/extensions/com.chua.travel.spi.ChangeCapture`；真实源库未实测 |
+| `com.chua.travel.spi.ChangeCapture` | `cdc` | `CdcChangeCapture` | 本模块 | 支持 | `META-INF/extensions/com.chua.travel.spi.ChangeCapture`；真实源库未实测 |
+| `com.chua.travel.spi.ChangeCapture` | `jdbc-diff` | `JdbcDiffCapture` | 本模块 | 支持 | 同一索引；真实 H2 轮询比对测试 1/1 |
 | `com.chua.common.support.lang.datasource.engine.cdc.CdcEngine`（消费） | `mysql` / `postgresql` / `sqlserver` / `redis` / `file` | Debezium / Redis / File 实现 | 既有模块 | 支持 | `Engine#cdcEngine()` 按方言协议名路由 |
 
 ## 4. 任务：已完成
 
 - ~~建立时间回溯核心模块（模型、门户、memory/jdbc 实现、清理提供方、数据湖 Sink）~~（2026-12-17，证据：`mvn -o -q compile -pl utils-support-travel-parent/utils-support-travel-starter -am` EXIT=0；`utils-support-parent-starter/pom.xml` 已登记 `<module>` 与 DM）
 - ~~门户单元测试（追加/回溯/行版本/策略清理）~~（2026-12-17，证据：`mvn -o test -f .../utils-support-travel-starter/pom.xml -Dtest=TimeRawEnginePortalTest` → Tests run 3 / Failures 0 / Errors 0 / Skipped 0，@Test 3 一致）
-- ~~CDC 捕获实现（`ChangeCapture` 的 `cdc`，经 `CdcEngine` 路由）~~（2026-12-17，证据：`utils-support-travel-cdc-starter` `mvn -o -q install -f` EXIT=0）
-- ~~Redis 存储实现（自建分片键 + 行级过期）与共用匹配/编解码（`TimeRawMatcher`/`TimeRawCodec`）~~（2026-12-17，证据：`utils-support-travel-redis-starter` `mvn -o -q install -f` EXIT=0；travel 门户测试 3/3 无回归）
+- ~~CDC 捕获实现（`ChangeCapture` 的 `cdc`，经 `CdcEngine` 路由）~~（2026-12-17，证据：本模块 `CdcChangeCapture` 随 travel-starter 编译 EXIT=0；真实源库未实测）
+- ~~Redis 存储实现（自建分片键 + 行级过期）与共用匹配/编解码（`TimeRawMatcher`/`TimeRawCodec`）~~（2026-12-17，证据：`utils-support-redis-starter` `mvn -o -q install -f` EXIT=0；实现随该模块发布）
 - ~~JDBC 分片实现的真实库门户测试（H2 内存库：写入/回溯/行版本/策略清理/分片盘点）~~（2026-12-17，证据：`JdbcTimeRawEnginePortalTest` 真实 H2 `Tests run: 3, Failures: 0, Errors: 0`；同轮修复清理条件把 Timestamp 拼进 SQL 导致清理恒 0 的缺陷，改用 `?` 绑定）
 - ~~File 存储实现（分片 JSONL + 重启载入 + 清理重写）~~（2026-12-17，证据：`FileTimeRawEnginePortalTest` 真实文件系统 `Tests run: 1, Failures: 0, Errors: 0`）
 
 ## 5. 任务：进行中
 
-- 变更捕获与多存储实现（2026-12-17 开始）：`cdc`、`redis` 已落；后续按需补 `jdbc-diff` 与其它原生分区实现。
+- 变更捕获与多存储实现（2026-12-17 开始）：`cdc` / `jdbc-diff` / `file` 已落本模块，`redis` 随 `utils-support-redis-starter` 发布；外部真实链路验收见 §6。
 - spring 装配与端点（2026-12-17 开始）：`spring-support-travel-starter` 负责 DataSource 注入、清洗策略装配、`/v2/travel/**` 端点与 `/v2/delta-history/**` 兼容读取；见该模块 `docs/MODULE.md` §5。
 
 ## 6. 任务：未完成

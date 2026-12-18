@@ -19,7 +19,7 @@ import com.chua.common.support.utils.StringUtils;
  * </ul>
  *
  * <pre>{@code
- * Scatter scatter = DnsScatterBuilder.tcp()
+ * Scatter scatter = DnsScatterBuilder.dnsTcp()
  *         .nodeId("node-dns@127.0.0.1:19951")
  *         .groupId("dns-group")
  *         .host("127.0.0.1")
@@ -46,7 +46,7 @@ public final class DnsScatterBuilder extends ScatterBuilder<DnsScatterBuilder> {
      *
      * @return 构建器
      */
-    public static DnsScatterBuilder tcp() {
+    public static DnsScatterBuilder dnsTcp() {
         return new DnsScatterBuilder("tcp");
     }
 
@@ -55,7 +55,7 @@ public final class DnsScatterBuilder extends ScatterBuilder<DnsScatterBuilder> {
      *
      * @return 构建器
      */
-    public static DnsScatterBuilder udp() {
+    public static DnsScatterBuilder dnsUdp() {
         return new DnsScatterBuilder("udp");
     }
 

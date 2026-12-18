@@ -233,13 +233,11 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-datalake-sink-rfid-starter](utils-support-datalake-parent/utils-support-datalake-sink-rfid-starter/README.md)：RFID 读写器协议适配与数据湖主动采集。
 - [utils-support-datalake-sink-modbus-starter](utils-support-datalake-parent/utils-support-datalake-sink-modbus-starter/README.md)：Modbus TCP/UDP/RTU/ASCII 客户端与服务端。
 
-### 时间回溯（3）
+### 时间回溯（1）
 
 父模块：[utils-support-travel-parent](utils-support-travel-parent/docs/MODULE.md)。
 
-- [utils-support-travel-starter](utils-support-travel-parent/utils-support-travel-starter/README.md)：原始行记录存储门户（memory / jdbc）、逐列差异、策略清理与数据湖回溯 Sink。
-- [utils-support-travel-cdc-starter](utils-support-travel-parent/utils-support-travel-cdc-starter/docs/MODULE.md)：变更捕获实现（经 `CdcEngine` 按协议路由，SPI 别名 `cdc`）。
-- [utils-support-travel-redis-starter](utils-support-travel-parent/utils-support-travel-redis-starter/pom.xml)：Redis 存储实现（自建分片键 + 行级过期，SPI 别名 `redis`）。
+- [utils-support-travel-starter](utils-support-travel-parent/utils-support-travel-starter/README.md)：原始行记录门户（memory / jdbc / file）、变更捕获（`cdc` / `jdbc-diff`）、逐列差异、回滚计划、策略清理与数据湖回溯 Sink。Redis 存储实现随 `utils-support-redis-starter` 发布（SPI 名 `redis`）。
 
 ### 中间件与可观测性（22）
 

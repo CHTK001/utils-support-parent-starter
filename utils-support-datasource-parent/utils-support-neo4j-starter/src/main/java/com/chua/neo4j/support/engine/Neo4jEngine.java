@@ -840,28 +840,7 @@ public class Neo4jEngine implements Engine {
      * @return 正则字符串；null 输入返回不可能匹配的正则，保证行为可预期
      */
     static String likeToRegex(String pattern) {
-        if (pattern == null) {
-            return "(?!x)x";
-        }
-        StringBuilder sb = new StringBuilder("(?s)^");
-        for (int i = 0; i < pattern.length(); i++) {
-            char ch = pattern.charAt(i);
-            switch (ch) {
-                case '%':
-                    sb.append(".*");
-                    break;
-                case '_':
-                    sb.append('.');
-                    break;
-                default:
-                    if ("\\^$.|?*+()[]{}".indexOf(ch) >= 0) {
-                        sb.append('\\');
-                    }
-                    sb.append(ch);
-            }
-        }
-        sb.append("$");
-        return sb.toString();
+        return com.chua.common.support.lang.datasource.transfer.SqlLike.toRegex(pattern);
     }
 
     /**
