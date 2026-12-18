@@ -262,7 +262,7 @@ public class JsonRpcServer implements RpcServer {
 
         try {
             ByteArrayOutputStream buffer = new ByteArrayOutputStream(512);
-            RpcCallContext.bind(serviceName, exchange.getRequestHeaders(), exchange.getRemoteAddress());
+            RpcCallContext.bind(serviceName, firstHeaderValues(exchange), exchange.getRemoteAddress());
             server.handleRequest(new ByteArrayInputStream(body), buffer);
             byte[] response = buffer.toByteArray();
             exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
