@@ -41,11 +41,6 @@ public final class ShieldClassLoader extends URLClassLoader {
         }
         String label = "class:" + name;
         byte[] key = guard.entryKey(label);
-        if (Boolean.getBoolean("shield.debug")) {
-            System.err.println("[shield-debug] load " + name
-                    + " binding=" + guard.binding()
-                    + " key=" + CryptoSupport.hex(CryptoSupport.sha256(key)));
-        }
         byte[] plain;
         try {
             plain = AesGcm.open(key, sealed, CryptoSupport.ascii(label));

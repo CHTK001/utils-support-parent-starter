@@ -129,6 +129,7 @@ public record ShieldOptions(String appId,
      * 打包统计。
      */
     public record Result(Path output,
+                         String handler,
                          int encryptedClasses,
                          int plaintextClasses,
                          int encryptedResources,
@@ -138,6 +139,7 @@ public record ShieldOptions(String appId,
         public List<String> summary() {
             return List.of(
                     "output=" + output,
+                    "handler=" + handler,
                     "binding=" + binding,
                     "classes: encrypted=" + encryptedClasses + ", plaintext=" + plaintextClasses,
                     "resources: encrypted=" + encryptedResources + ", plaintext=" + plaintextResources);

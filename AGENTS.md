@@ -24,6 +24,8 @@
 
 通用工具（HTTP、JSON、缓存、SPI、脚本/迁移、渠道上游契约如 `MagpieSupport` / `ChannelUpstreamProvider` / `ChannelHttp` 等）。新增能力先查本层是否已有同类实现。
 
+**2026-12-18 用户定版：`utils-support-common-starter` 的包不再向外迁移。** 盘点结论见 `D:\ch\验收报告\09-源码与规范\核心基础包能力归属与重复盘点\`：`wal` / `datasource/wal` / `scatter` / `browser` / `network/{ftp,syslog,webdav,dns}` / `lang/qr` 等虽有更清晰的归属落点，但**一律不动**——收益抵不上跨模块重构（SPI 索引、分裂包、宿主装配、验收面）的回归风险。该报告只作留档，不得据其发起搬迁。真正要做的只有两件：**同一能力的重复实现收口**（CORS/日志过滤器、`ProxyTargetResolver`、`FtpClient`、`LambdaQueryWrapper` stub、校验分组 marker、`taskdistribution` 与 `asynctask` 的数据载体层）与 **`taskdistribution` 人机管理面退役**（保留 submit/status/cancel/result 四个机机端点，见报告第十章）。
+
 **CSV 直灌与分段导入归本层（2026-12-16 定版）**：`com.chua.datasource.support.csv` 提供 `JdbcCsvLoader`（mysql/mariadb `LOAD DATA LOCAL INFILE`、postgresql `COPY ... FROM STDIN`、h2 `CSVREAD`、duckdb `COPY ... FROM`，入参 `JdbcCsvTarget`，`csvCell()` 负责各方言转义、`truncate()` 负责清表）、`JdbcCsvSpooler`（每 N 行落一段、立即导入、成功删段、失败留段可 `importPending()` 补导）与 `JdbcCsvLoaders`（按 URL 遍历 SPI 解析，上层不写方言分支）。索引 `META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader`；上层（datapool 的 bulkImport 与全量「文件导入」通道）只消费，不得在业务模块留第二份实现。新增方言 = 同包一个 `@Spi` 实现 + 索引一行。
 
 ## 数据库/表备份 SPI（2026-12-02 用户定版）

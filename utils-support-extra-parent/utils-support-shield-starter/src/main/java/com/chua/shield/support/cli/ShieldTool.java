@@ -8,6 +8,9 @@ import com.chua.shield.support.license.LicensePayload;
 import com.chua.shield.support.machine.MachineFingerprint;
 import com.chua.shield.support.pack.JarShieldPackager;
 import com.chua.shield.support.pack.ShieldOptions;
+import com.chua.shield.support.spi.ShieldArchiveHandler;
+import com.chua.shield.support.spi.ShieldFileProcessor;
+import com.chua.shield.support.spi.ShieldProcessors;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,6 +52,7 @@ public final class ShieldTool {
                 case "fingerprint" -> fingerprint();
                 case "pack" -> pack(args);
                 case "inspect" -> inspect(args);
+                case "spi" -> spi();
                 default -> {
                     usage();
                     System.exit(2);
@@ -170,6 +174,18 @@ public final class ShieldTool {
         }
     }
 
+    private static void spi() {
+        System.out.println("archive handlers (order desc):");
+        for (ShieldArchiveHandler handler : ShieldProcessors.archiveHandlers()) {
+            System.out.println("  " + handler.name() + " order=" + handler.order());
+        }
+        System.out.println("file processors:");
+        for (ShieldFileProcessor processor : ShieldProcessors.fileProcessors().values()) {
+            System.out.println("  " + processor.name() + " suffixes=" + processor.suffixes()
+                    + " sensitive=" + processor.sensitive());
+        }
+    }
+
     private static String opt(String[] args, String name, String defaultValue) {
         for (int i = 0; i < args.length - 1; i++) {
             if (name.equalsIgnoreCase(args[i])) {
@@ -196,6 +212,7 @@ public final class ShieldTool {
         lines.add("  pack        --in <app.jar> --out <app-shield.jar> --key <key-file> --app-id <id>");
         lines.add("              [--binding <64-hex|portable>] [--days N] [--strings] [--padding N] [--no-resources]");
         lines.add("  inspect     --jar <app-shield.jar>");
+        lines.add("  spi");
         lines.forEach(System.out::println);
     }
 }

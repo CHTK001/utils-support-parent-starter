@@ -18,6 +18,7 @@
 | [mock](utils-support-mock-starter/README.md) | MockString 合成数据工具；不代表真实业务数据 |
 | [protobuf](utils-support-protobuf-starter/README.md) | Protostuff 注解驱动编解码 |
 | [serialize](utils-support-serialize-starter/README.md) | Kryo/JSON/Java 等序列化 SPI |
+| [shield](utils-support-shield-starter/README.md) | 可执行 jar 保护：逐类加密、资源加密、Ed25519 离线机器绑定（SPI `jar`/`spring-boot` 归档与 `java`/`yaml` 等文件处理器） |
 | [zstd](utils-support-zstd-starter/README.md) | SipStreamCompressor 的 Zstd 扩展；未登记到本父 POM |
 
 ## 安装与选择

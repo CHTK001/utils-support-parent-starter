@@ -87,7 +87,7 @@
     </profile>
     <profile>
       <id>gpu</id>
-      <!-- 模型制品（utils-support-models-parent 的 utils-support-models-onnx-*）不在本 starter 声明，需要跑对应模型用例时由使用方自行添加依赖 -->
+      <!-- 模型制品（utils-support-models-parent 的 utils-support-models-onnx-*）不随本 starter 发布，需要跑模型用例时由部署/测试环境提供模型文件（不得声明该依赖） -->
       <dependencies>
         <dependency>
           <groupId>com.microsoft.onnxruntime</groupId>

@@ -295,6 +295,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-mock-starter](utils-support-extra-parent/utils-support-mock-starter/README.md)：姓名、电话、地址等字符串生成 SPI。
 - [utils-support-protobuf-starter](utils-support-extra-parent/utils-support-protobuf-starter/README.md)：Protostuff Protobuf 序列化。
 - [utils-support-serialize-starter](utils-support-extra-parent/utils-support-serialize-starter/README.md)：Kryo、JSON、Java 序列化适配。
+- [utils-support-shield-starter](utils-support-extra-parent/utils-support-shield-starter/README.md)：可执行 jar 保护（逐类加密、资源加密、Ed25519 离线机器绑定、SPI 归档/文件处理器）。
 - [utils-support-zstd-starter](utils-support-extra-parent/utils-support-zstd-starter/README.md)：Zstd 流压缩 SPI；**未登记**。
 
 ### 算法能力（5）

@@ -10,12 +10,17 @@ import com.chua.shield.support.license.LicenseCodec;
 import com.chua.shield.support.license.LicenseKeyFiles;
 import com.chua.shield.support.license.LicensePayload;
 import com.chua.shield.support.runtime.ShieldBootstrap;
+import com.chua.shield.support.spi.ArchivePlan;
+import com.chua.shield.support.spi.FileProcessContext;
+import com.chua.shield.support.spi.ShieldArchiveHandler;
+import com.chua.shield.support.spi.ShieldEntry;
+import com.chua.shield.support.spi.ShieldFileProcessor;
+import com.chua.shield.support.spi.ShieldProcessors;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,7 +39,7 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 /**
- * 把普通可执行 jar 打成受保护 jar。
+ * 把可执行包打成受保护 jar。
  *
  * <pre>
  * java -jar app-shield.jar  →  ShieldBootstrap
@@ -44,9 +49,8 @@ import java.util.zip.ZipOutputStream;
  *                              → 反射调用原 Main-Class
  * </pre>
  *
- * <p>只支持普通 jar；Spring Boot fat jar（{@code BOOT-INF/lib}）与多版本 jar 不支持，
- * 因为嵌套 jar 的类由 Spring 自己的加载器读取，不经过本模块的解密器。遇到这类输入直接报错，
- * 不做「看起来成功但运行时缺类」的假成功。</p>
+ * <p>归档形态（普通 jar / Spring Boot fat jar …）由 {@link ShieldArchiveHandler} SPI 展开为统一逻辑条目；
+ * 条目按后缀交给 {@link ShieldFileProcessor} SPI 决定转换方式与是否加密。新增框架或文件类型只需新增 SPI 实现并登记索引。</p>
  */
 public final class JarShieldPackager {
 
@@ -81,19 +85,27 @@ public final class JarShieldPackager {
         }
 
         String realMain;
+        ShieldArchiveHandler handler;
+        ArchivePlan plan;
         Manifest sourceManifest;
         try (JarFile zip = new JarFile(source.toFile())) {
-            rejectMultiRelease(zip);
             sourceManifest = zip.getManifest();
+            Set<String> entryNames = new HashSet<>();
+            Enumeration<? extends ZipEntry> iterator = zip.entries();
+            while (iterator.hasMoreElements()) {
+                ZipEntry entry = iterator.nextElement();
+                if (!entry.isDirectory()) {
+                    entryNames.add(entry.getName());
+                }
+            }
+            handler = ShieldProcessors.archiveHandlerFor(sourceManifest, entryNames);
+            plan = handler.plan(zip, sourceManifest);
+            realMain = plan.realMain();
         } catch (IOException e) {
             throw new ShieldException("读取输入 jar 失败：" + source, e);
         }
-        if (sourceManifest == null) {
-            throw new ShieldException("输入 jar 缺少 MANIFEST：" + source);
-        }
-        realMain = sourceManifest.getMainAttributes().getValue(Attributes.Name.MAIN_CLASS);
         if (realMain == null || realMain.isBlank()) {
-            throw new ShieldException("输入 jar 缺少 Main-Class，无法确定入口");
+            throw new ShieldException("输入 jar 缺少主类，无法确定入口");
         }
 
         Path parent = target.getParent();
@@ -111,50 +123,45 @@ public final class JarShieldPackager {
         int encryptedResources = 0;
         int plaintextResources = 0;
         try {
-            // 主密钥派生需要明文缓冲，解密完成后立即清零
             byte[] masterKey = ShieldKeyBox.open(keyBox, binding,
                     CryptoSupport.sha256(issued.payloadBytes()), issued.signature());
             byte[] stringKey = KeyDerivation.entryKey(masterKey, binding, ShieldFormat.STRING_LABEL);
-            if (Boolean.getBoolean("shield.debug")) {
-                System.out.println("[shield-debug] pack binding=" + binding
-                        + " master=" + CryptoSupport.hex(CryptoSupport.sha256(masterKey)));
-                System.out.println("[shield-debug] pack demo.Hello key=" + CryptoSupport.hex(CryptoSupport.sha256(
-                        KeyDerivation.entryKey(masterKey, binding, "class:demo.Hello"))));
-            }
-            try (ZipFile zip = new ZipFile(source.toFile());
-                 ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(temp))) {
+            FileProcessContext context = new FileProcessContext(
+                    stringKey, options.obscureStrings(), options.padding());
+            try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(temp))) {
                 Set<String> written = new HashSet<>();
                 writeManifest(out, sourceManifest, realMain, options.appId());
                 written.add("META-INF/MANIFEST.MF");
                 put(out, written, ShieldFormat.LICENSE_ENTRY, issued.token());
                 put(out, written, ShieldFormat.KEY_ENTRY, keyBox);
 
-                Enumeration<? extends ZipEntry> entries = zip.entries();
-                while (entries.hasMoreElements()) {
-                    ZipEntry entry = entries.nextElement();
-                    String name = entry.getName();
-                    if (entry.isDirectory() || skip(name)) {
+                for (ShieldEntry entry : plan.entries()) {
+                    String name = entry.name();
+                    if (skip(name)) {
                         continue;
                     }
-                    byte[] data = read(zip, entry);
                     if (name.endsWith(".class")) {
                         if (ShieldFormat.isPlaintextClass(name)) {
-                            put(out, written, name, data);
+                            put(out, written, name, entry.content());
                             plaintextClasses++;
                         } else {
-                            byte[] rewritten = ClassShieldTransformer.transform(
-                                    data, stringKey, options.obscureStrings(), options.padding());
-                            put(out, written, ShieldFormat.classEntry(classOf(name)),
-                                    AesGcm.seal(masterKey, rewritten,
-                                            CryptoSupport.ascii("class:" + classOf(name))));
+                            String className = classOf(name);
+                            String label = "class:" + className;
+                            ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name);
+                            byte[] processed = processor.process(name, entry.content(), context);
+                            put(out, written, ShieldFormat.classEntry(className),
+                                    sealEntry(masterKey, binding, label, processed));
                             encryptedClasses++;
                         }
                     } else if (shouldEncryptResource(name, options)) {
+                        String label = "resource:" + name;
+                        ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name);
+                        byte[] processed = processor.process(name, entry.content(), context);
                         put(out, written, ShieldFormat.resourceEntry(name),
-                                AesGcm.seal(masterKey, data, CryptoSupport.ascii("resource:" + name)));
+                                sealEntry(masterKey, binding, label, processed));
                         encryptedResources++;
                     } else {
-                        put(out, written, name, data);
+                        put(out, written, name, entry.content());
                         plaintextResources++;
                     }
                 }
@@ -173,17 +180,8 @@ public final class JarShieldPackager {
             throw e;
         }
 
-        return new ShieldOptions.Result(target, encryptedClasses, plaintextClasses,
+        return new ShieldOptions.Result(target, handler.name(), encryptedClasses, plaintextClasses,
                 encryptedResources, plaintextResources, binding);
-    }
-
-    private static void rejectMultiRelease(ZipFile zip) {
-        Enumeration<? extends ZipEntry> entries = zip.entries();
-        while (entries.hasMoreElements()) {
-            if (entries.nextElement().getName().startsWith("META-INF/versions/")) {
-                throw new ShieldException("不支持多版本（multi-release）jar，请先用普通 jar 打包");
-            }
-        }
     }
 
     private static void writeManifest(ZipOutputStream out, Manifest source,
@@ -220,9 +218,29 @@ public final class JarShieldPackager {
                 || upper.endsWith(".DSA") || upper.endsWith(".EC");
     }
 
+    /**
+     * 按条目身份派生密钥并加密，派生密钥用完立即清零。
+     */
+    private static byte[] sealEntry(byte[] masterKey, String binding, String label, byte[] plaintext) {
+        byte[] entryKey = KeyDerivation.entryKey(masterKey, binding, label);
+        try {
+            return AesGcm.seal(entryKey, plaintext, CryptoSupport.ascii(label));
+        } finally {
+            CryptoSupport.zeroize(entryKey);
+        }
+    }
+
+    /**
+     * 资源是否加密：文件处理器声明敏感（java/yaml/properties/json/xml/html/text/jar），
+     * 或打包选项 {@code encryptSuffixes} 命中。
+     */
     private static boolean shouldEncryptResource(String name, ShieldOptions options) {
         if (!options.encryptResources() || ShieldFormat.isPlaintextResource(name)) {
             return false;
+        }
+        ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name);
+        if (processor.sensitive()) {
+            return true;
         }
         String lower = name.toLowerCase(Locale.ROOT);
         for (String suffix : options.encryptSuffixes()) {
@@ -235,14 +253,6 @@ public final class JarShieldPackager {
 
     private static String classOf(String entryName) {
         return entryName.substring(0, entryName.length() - ".class".length()).replace('/', '.');
-    }
-
-    private static byte[] read(ZipFile zip, ZipEntry entry) throws IOException {
-        try (InputStream in = zip.getInputStream(entry)) {
-            ByteArrayOutputStream buffer = new ByteArrayOutputStream(Math.max(1024, (int) Math.min(entry.getSize(), 1 << 20)));
-            in.transferTo(buffer);
-            return buffer.toByteArray();
-        }
     }
 
     private static void put(ZipOutputStream out, String name, byte[] data) throws IOException {
@@ -301,7 +311,9 @@ public final class JarShieldPackager {
                     if (entry.isDirectory() || !ShieldFormat.isPlaintextClass(name) || written.contains(name)) {
                         continue;
                     }
-                    put(out, written, name, read(runtime, entry));
+                    try (var in = runtime.getInputStream(entry)) {
+                        put(out, written, name, in.readAllBytes());
+                    }
                     copied++;
                 }
             }
@@ -330,7 +342,7 @@ public final class JarShieldPackager {
      */
     public static void printSummary(ShieldOptions.Result result, OutputStream out) throws IOException {
         for (String line : result.summary()) {
-            out.write((line + System.lineSeparator()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.write((line + System.lineSeparator()).getBytes(StandardCharsets.UTF_8));
         }
         out.flush();
     }

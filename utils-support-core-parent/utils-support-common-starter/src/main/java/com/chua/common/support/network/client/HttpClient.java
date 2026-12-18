@@ -40,7 +40,7 @@ import java.util.concurrent.CompletableFuture;
  * @see DefaultHttpClient
  * @see AbstractHttpClient
  */
-public interface HttpClient extends AutoCloseable {
+public interface HttpClient extends Client {
 
     /**
      * 执行 HTTP 请求，获取响应。

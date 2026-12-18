@@ -1,0 +1,2 @@
+jar=com.chua.shield.support.spi.archive.JarArchiveHandler
+spring-boot=com.chua.shield.support.spi.archive.SpringBootArchiveHandler

@@ -1,6 +1,7 @@
 package com.chua.kcp.support.client;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.network.client.Client;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.objects.annotation.OnClose;
 import com.chua.common.support.objects.annotation.OnError;

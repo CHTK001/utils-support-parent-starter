@@ -1,0 +1,9 @@
+java=com.chua.shield.support.spi.file.JavaFileProcessor
+yaml=com.chua.shield.support.spi.file.YamlFileProcessor
+properties=com.chua.shield.support.spi.file.PropertiesFileProcessor
+json=com.chua.shield.support.spi.file.JsonFileProcessor
+xml=com.chua.shield.support.spi.file.XmlFileProcessor
+html=com.chua.shield.support.spi.file.HtmlFileProcessor
+text=com.chua.shield.support.spi.file.TextFileProcessor
+jar=com.chua.shield.support.spi.file.JarFileProcessor
+default=com.chua.shield.support.spi.file.DefaultFileProcessor

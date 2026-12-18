@@ -243,6 +243,164 @@ public class NettyHttpServer extends AbstractServer {
         return TransportFamily.NETTY;
     }
 
+    /**
+     * 流式请求体分流器（位于 {@link HttpObjectAggregator} 之前）。
+     *
+     * <p>命中「{@code streamBody} 开启且 Content-Length 超过阈值」时，本处理器接管该请求的
+     * {@code HttpRequest}/{@code HttpContent}，把体按段投进 {@code BodyChannel} 并在独立线程上
+     * 执行 handler；通道满则 {@code autoRead=false} 背压，消费方腾空后再恢复。
+     * 未命中的请求原样 {@code fireChannelRead} 交给聚合器，既有全量路径行为不变。</p>
+     */
+    private final class HttpStreamSplitHandler extends io.netty.channel.ChannelInboundHandlerAdapter {
+
+        /** 当前正在流式接收的请求（事件循环内访问）。 */
+        private NettyServerRequest streaming;
+
+        /** 通道满时暂存的整段内容（已 retain，投递成功后释放）。 */
+        private io.netty.buffer.ByteBuf pending;
+
+        /** 体已收完但还有 pending 未投递。 */
+        private boolean finishDeferred;
+
+        /** 流式 handler 仍在跑（期间不接受新请求，避免同一连接上并发处理两条）。 */
+        private boolean streamActive;
+
+        @Override
+        public void channelRead(io.netty.channel.ChannelHandlerContext ctx, Object msg) {
+            if (msg instanceof io.netty.handler.codec.http.HttpRequest req) {
+                if (streamActive) {
+                    // 同一连接在上一条流式请求处理中还收到新请求（pipelining）：
+                    // 保序处理需要排队，当前不支持——直接断开，避免两条并发处理
+                    log.warn("Netty 流式请求处理中出现 pipeline 请求，关闭连接");
+                    io.netty.util.ReferenceCountUtil.release(msg);
+                    ctx.close();
+                    return;
+                }
+                long len = io.netty.handler.codec.http.HttpUtil.getContentLength(req, 0L);
+                if (setting.isStreamBody() && len > setting.getStreamBodyThreshold()) {
+                    begin(ctx, req);
+                    io.netty.util.ReferenceCountUtil.release(req);
+                    return;
+                }
+                ctx.fireChannelRead(req);
+                return;
+            }
+            if (msg instanceof io.netty.handler.codec.http.HttpContent content && streaming != null) {
+                onContent(ctx, content);
+                return;
+            }
+            ctx.fireChannelRead(msg);
+        }
+
+        /**
+         * 进入流式：造一个只带头的空请求给 {@link NettyServerRequest} 复用头解析，
+         * 并立刻在独立线程上跑 handler（它会阻塞读流）。
+         */
+        private void begin(io.netty.channel.ChannelHandlerContext ctx,
+                           io.netty.handler.codec.http.HttpRequest req) {
+            io.netty.handler.codec.http.DefaultFullHttpRequest shell =
+                    new io.netty.handler.codec.http.DefaultFullHttpRequest(
+                            req.protocolVersion(), req.method(), req.uri(),
+                            io.netty.buffer.Unpooled.EMPTY_BUFFER);
+            shell.headers().set(req.headers());
+            NettyServerRequest serverRequest =
+                    new NettyServerRequest(shell, ctx.channel(), setting.getCharset());
+            serverRequest.enableBodyStream(8);
+            streaming = serverRequest;
+            serverRequest.bodyChannel().setOnSpaceAvailable(
+                    () -> ctx.executor().execute(() -> drain(ctx)));
+            NettyServerResponse serverResponse = new NettyServerResponse(ctx, shell);
+            executor.execute(() -> {
+                try {
+                    handleRequest(serverRequest, serverResponse);
+                } catch (Throwable failure) {
+                    log.warn("Netty 流式请求处理异常: {}", failure.getMessage(), failure);
+                    if (!serverResponse.isCommitted()) {
+                        serverResponse.sendError(500, "Internal Server Error");
+                    }
+                } finally {
+                    if (!serverResponse.isEnded()) {
+                        serverResponse.end();
+                    }
+                    // 体没读完就不能复用连接：残体还在路上，复用会被当成下一条请求
+                    boolean consumed = serverRequest.isBodyConsumed();
+                    release(shell, serverResponse);
+                    if (!consumed) {
+                        ctx.close();
+                    }
+                }
+            });
+        }
+
+        /** 收一段体：通道满即停读并整段暂存（不丢字节），否则直接投递。 */
+        private void onContent(io.netty.channel.ChannelHandlerContext ctx,
+                               io.netty.handler.codec.http.HttpContent content) {
+            boolean last = content instanceof io.netty.handler.codec.http.LastHttpContent;
+            if (content.content().isReadable()) {
+                if (pending != null || !streaming.offerBytes(content.content())) {
+                    pending = content.retain();
+                    io.netty.util.ReferenceCountUtil.release(content);
+                    ctx.channel().config().setAutoRead(false);
+                    if (last) {
+                        finishDeferred = true;
+                    }
+                    return;
+                }
+            }
+            io.netty.util.ReferenceCountUtil.release(content);
+            if (last) {
+                completeBody();
+            }
+        }
+
+        /** 体收完：标 finish 并释放分流器状态（后续请求回到聚合器）。 */
+        private void completeBody() {
+            NettyServerRequest req = streaming;
+            if (req != null) {
+                req.finishBodyStream();
+            }
+            streaming = null;
+            finishDeferred = false;
+        }
+
+        /** 消费方腾空后：补投 pending、必要时补 finish，并恢复读。 */
+        private void drain(io.netty.channel.ChannelHandlerContext ctx) {
+            if (finishDeferred && pending != null) {
+                if (!streaming.offerBytes(pending.content())) {
+                    return;
+                }
+                io.netty.util.ReferenceCountUtil.release(pending);
+                pending = null;
+                completeBody();
+            }
+            if (ctx.channel().isActive()) {
+                ctx.channel().config().setAutoRead(true);
+            }
+        }
+
+        @Override
+        public void channelInactive(io.netty.channel.ChannelHandlerContext ctx) throws Exception {
+            if (streaming != null) {
+                streaming.failBodyStream(new java.io.IOException("连接已关闭"));
+                streaming = null;
+            }
+            if (pending != null) {
+                io.netty.util.ReferenceCountUtil.release(pending);
+                pending = null;
+            }
+            super.channelInactive(ctx);
+        }
+
+        @Override
+        public void exceptionCaught(io.netty.channel.ChannelHandlerContext ctx, Throwable cause) {
+            if (streaming != null) {
+                streaming.failBodyStream(new java.io.IOException("连接异常: " + cause.getMessage()));
+                streaming = null;
+            }
+            ctx.close();
+        }
+    }
+
     private final class NettyHttpHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
         private NettyServerRequest cachedRequest;
         private NettyServerResponse cachedResponse;

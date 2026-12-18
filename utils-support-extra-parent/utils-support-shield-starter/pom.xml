@@ -15,6 +15,15 @@
 
     <dependencies>
         <!--
+            SPI 门户（ServiceProvider / @Spi）与扩展索引由 common-starter 提供，与其他 utils starter 一致；
+            该依赖只在打包期使用，受保护 jar 运行时只携带 runtime/crypto/format/license/machine 这些纯 JDK 类。
+        -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+
+        <!--
             字节码改写（字符串常量加密、指令填充）用 ASM；版本由根 POM 的 dependencyManagement 单源管理。
         -->
         <dependency>
