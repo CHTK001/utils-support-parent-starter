@@ -50,12 +50,16 @@ import java.util.Locale;
  * 不做 AXFR/IXFR 区域传送、不做 DNSSEC 验证、不做缓存（dnsjava 的 {@code Cache}
  * 由宿主自行装配）。</p>
  *
+ * <p>生命周期：实现 common 的 {@link Client} 契约。DNS 走 UDP/TCP 单次报文、没有会话，
+ * 因此 {@link #connect()} 保持默认空实现，解析器在首次查询时懒创建；
+ * {@link #close()} 释放缓存的解析器并把自身标记为不可用，之后再查询会懒重建（等价重连）。</p>
+ *
  * @author CH
  * @since 4.0.0.51
  */
 @Slf4j
 @Spi(DnsResolverProvider.DNSJAVA)
-public class DnsClient implements DnsResolverProvider {
+public class DnsClient implements DnsResolverProvider, Client {
 
     /**
      * 默认 DNS 端口
@@ -75,13 +79,31 @@ public class DnsClient implements DnsResolverProvider {
     private volatile DnsConfig config = DnsConfig.builder().build();
     private volatile Resolver resolver;
 
+    /**
+     * 客户端可用状态：{@link #close()} 置 false，懒建解析器（等价重连）后置 true
+     */
+    private volatile boolean usable = true;
+
     @Override
     public DnsResolverProvider config(DnsConfig config) {
         if (config != null) {
             this.config = config;
             this.resolver = null;
+            this.usable = true;
         }
         return this;
+    }
+
+    @Override
+    public boolean isConnected() {
+        return usable;
+    }
+
+    @Override
+    public void close() {
+        this.usable = false;
+        this.resolver = null;
+        log.debug("[dns] 客户端已关闭（下次查询会懒重建解析器）");
     }
 
     @Override
@@ -142,6 +164,7 @@ public class DnsClient implements DnsResolverProvider {
         synchronized (this) {
             if (this.resolver == null) {
                 this.resolver = createResolver();
+                this.usable = true;
             }
             return this.resolver;
         }

@@ -422,8 +422,10 @@ public class HttpProxyServer extends AbstractProxyServer {
         // 预读的首个头先行发出（安全判定已通过），并把它的请求体长度作为中继初始状态：
         // 否则 forwardRequests 会以 inHead=true 起步，把首个请求的体当成下一个请求头解析
         long firstBody = parseContentLength(firstHead, firstHead.length);
+        // 首个请求头不经 forwardRequests：这里也要按 request-rewrite 改请求行，否则只改写 keep-alive 的后续请求
+        byte[] rewrittenFirst = applyRewrite(firstHead, firstHead.length);
         try {
-            backOut.write(firstHead, 0, firstHead.length);
+            backOut.write(rewrittenFirst, 0, rewrittenFirst.length);
             backOut.flush();
         } catch (IOException e) {
             log.debug("[http-proxy] 写首个请求头失败: {}", e.getMessage());

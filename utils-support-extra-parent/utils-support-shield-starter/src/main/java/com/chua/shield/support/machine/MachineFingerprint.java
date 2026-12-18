@@ -70,6 +70,17 @@ public final class MachineFingerprint {
     }
 
     /**
+     * 获取当前电脑的指纹标签（{@link #label()} 的语义化入口）。
+     *
+     * <p>一机一包绑定流程：在目标机器执行 {@code ShieldTool fingerprint} 或调用本方法取得 64 位标签，
+     * 打包时传给 {@code ShieldProtector#withBinding(String)} / {@code ShieldTool pack --binding}；
+     * 也可直接调用 {@code ShieldProtector#withCurrentMachine()} 在目标机上当场绑定。</p>
+     */
+    public static String current() {
+        return label();
+    }
+
+    /**
      * 由组件表计算标签：按名称排序后拼成 {@code name=hash} 行再取 SHA-256。
      */
     public static String label(Map<String, String> components) {

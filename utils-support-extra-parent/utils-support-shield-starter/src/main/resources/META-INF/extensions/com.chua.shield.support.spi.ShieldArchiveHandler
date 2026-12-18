@@ -1,2 +1,8 @@
 jar=com.chua.shield.support.spi.archive.JarArchiveHandler
 spring-boot=com.chua.shield.support.spi.archive.SpringBootArchiveHandler
+quarkus=com.chua.shield.support.spi.archive.QuarkusArchiveHandler
+micronaut=com.chua.shield.support.spi.archive.MicronautArchiveHandler
+vertx=com.chua.shield.support.spi.archive.VertxArchiveHandler
+war=com.chua.shield.support.spi.archive.WarArchiveHandler
+osgi=com.chua.shield.support.spi.archive.OsgiArchiveHandler
+directory=com.chua.shield.support.spi.archive.DirectoryArchiveHandler

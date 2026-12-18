@@ -122,6 +122,78 @@ class AdvancedProtectionTest {
     Path work;
 
     @Test
+    void ordinaryLibraryJarRunsWithShieldLauncher() throws Exception {
+        Path app = compilePlainApp(work.resolve("library"));
+        Path library = work.resolve("library/library.jar");
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        try (JarFile source = new JarFile(app.toFile());
+             JarOutputStream out = new JarOutputStream(Files.newOutputStream(library), manifest)) {
+            var entries = source.entries();
+            while (entries.hasMoreElements()) {
+                var entry = entries.nextElement();
+                if (entry.isDirectory() || entry.getName().equalsIgnoreCase("META-INF/MANIFEST.MF")) {
+                    continue;
+                }
+                byte[] data;
+                try (InputStream in = source.getInputStream(entry)) {
+                    data = in.readAllBytes();
+                }
+                putEntry(out, entry.getName(), data);
+            }
+        }
+        Path key = writeKey(work.resolve("key.txt"));
+        Path output = work.resolve("library-shield.jar");
+
+        ShieldOptions.Result result = ShieldProtector.of(library)
+                .withKeyFile(key)
+                .withAppId("lib-app")
+                .withPortable()
+                .withObscureStrings(true)
+                .pack(output);
+
+        assertEquals("jar", result.handler(), "没有 Main-Class 的普通库 jar 也必须支持");
+        Run run = runJar(output, "demo.App");
+        assertEquals(0, run.exitCode(), run.output());
+        assertTrue(run.output().contains("secret=TOP-SECRET-88|calc=32"), run.output());
+
+        // 直接通过 ShieldLauncher 入口（-cp 方式）同样可运行
+        boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
+        Path java = Path.of(System.getProperty("java.home"), "bin", windows ? "java.exe" : "java");
+        ProcessBuilder builder = new ProcessBuilder(java.toString(), "-cp", output.toString(),
+                "com.chua.shield.support.runtime.ShieldLauncher", "demo.App");
+        builder.redirectErrorStream(true);
+        Process process = builder.start();
+        String launcherOutput = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, process.waitFor(), launcherOutput);
+        assertTrue(launcherOutput.contains("secret=TOP-SECRET-88|calc=32"), launcherOutput);
+
+        // 库 jar + 重命名加固：必须显式指定主类（重命名后主类名由清单携带）
+        Path hardened = work.resolve("library-hardened.jar");
+        ShieldOptions.Result hardenedResult = ShieldProtector.of(library)
+                .withKeyFile(key)
+                .withAppId("lib-app")
+                .withPortable()
+                .withDefaultHardening()
+                .withMainClass("demo.App")
+                .pack(hardened);
+        assertEquals(2, hardenedResult.renamedClasses());
+        Run hardenedRun = runJar(hardened);
+        assertEquals(0, hardenedRun.exitCode(), hardenedRun.output());
+        assertTrue(hardenedRun.output().contains("secret=TOP-SECRET-88|calc=32"), hardenedRun.output());
+
+        // 重命名启用却没给主类时必须打包期报错，避免运行期不知道主类
+        ShieldException error = assertThrows(ShieldException.class, () ->
+                ShieldProtector.of(library)
+                        .withKeyFile(key)
+                        .withAppId("lib-app")
+                        .withPortable()
+                        .withDefaultHardening()
+                        .pack(work.resolve("bad-library.jar")));
+        assertTrue(error.getMessage().contains("主类"), error.getMessage());
+    }
+
+    @Test
     void chainedHardeningRenamesHidesAndRuns() throws Exception {
         Path app = compilePlainApp(work.resolve("plain"));
         Path key = writeKey(work.resolve("key.txt"));
@@ -264,6 +336,40 @@ class AdvancedProtectionTest {
     }
 
     @Test
+    void currentMachineFingerprintIsExposedAndBindable() throws Exception {
+        String fingerprint = ShieldProtector.currentMachineFingerprint();
+        assertEquals(fingerprint, com.chua.shield.support.machine.MachineFingerprint.label());
+        assertEquals(fingerprint, com.chua.shield.support.machine.MachineFingerprint.current());
+        assertTrue(fingerprint.matches("[0-9a-f]{64}"), fingerprint);
+
+        Path app = compilePlainApp(work.resolve("bound"));
+        Path key = writeKey(work.resolve("key.txt"));
+        Path output = work.resolve("bound.jar");
+
+        // 显式拿本机指纹做绑定，打包后必须在当前机器运行成功
+        ShieldProtector.of(app)
+                .withKeyFile(key)
+                .withAppId("demo-app")
+                .withBinding(fingerprint)
+                .pack(output);
+        Run ok = runJar(output);
+        assertEquals(0, ok.exitCode(), ok.output());
+        assertTrue(ok.output().contains("secret=TOP-SECRET-88|calc=32"), ok.output());
+
+        // 绑到别的机器后拒绝运行，错误提示里带出当前机器指纹便于对照
+        Path wrong = work.resolve("wrong.jar");
+        ShieldProtector.of(app)
+                .withKeyFile(key)
+                .withAppId("demo-app")
+                .withBinding("0".repeat(64))
+                .pack(wrong);
+        Run rejected = runJar(wrong);
+        assertTrue(rejected.exitCode() != 0, rejected.output());
+        assertTrue(rejected.output().contains("machine fingerprint mismatch"), rejected.output());
+        assertTrue(rejected.output().contains(fingerprint), rejected.output());
+    }
+
+    @Test
     void springBootServicesAreMergedAcrossNestedJars() throws Exception {
         Path dir = work.resolve("boot-services");
         Path tag = writeSource(dir, "demo/Tag.java", BOOT_TAG_SOURCE);
@@ -398,10 +504,17 @@ class AdvancedProtectionTest {
         }
     }
 
-    private Run runJar(Path jar) throws Exception {
+    private Run runJar(Path jar, String... args) throws Exception {
         boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
         Path java = Path.of(System.getProperty("java.home"), "bin", windows ? "java.exe" : "java");
-        ProcessBuilder builder = new ProcessBuilder(java.toString(), "-jar", jar.toString());
+        List<String> command = new ArrayList<>();
+        command.add(java.toString());
+        command.add("-jar");
+        command.add(jar.toString());
+        for (String arg : args) {
+            command.add(arg);
+        }
+        ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(jar.toAbsolutePath().getParent().toFile());
         builder.redirectErrorStream(true);
         Process process = builder.start();

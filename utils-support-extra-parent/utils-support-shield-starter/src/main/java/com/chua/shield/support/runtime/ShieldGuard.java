@@ -78,7 +78,7 @@ public final class ShieldGuard implements AutoCloseable {
             throw new ShieldException("许可证已过期（license expired）");
         }
         if (!payload.accepts(bindingLabel)) {
-            throw new ShieldException("机器指纹不匹配（machine fingerprint mismatch）");
+            throw new ShieldException("机器指纹不匹配（machine fingerprint mismatch）：当前=" + bindingLabel);
         }
         String effectiveBinding = payload.bindings().contains(MachineFingerprint.PORTABLE)
                 ? MachineFingerprint.PORTABLE

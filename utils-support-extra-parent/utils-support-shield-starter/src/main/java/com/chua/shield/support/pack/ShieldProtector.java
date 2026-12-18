@@ -36,6 +36,16 @@ public final class ShieldProtector {
         return new ShieldProtector();
     }
 
+    /**
+     * 获取当前电脑的指纹标签（64 位十六进制）。
+     *
+     * <p>绑定到当前机器：{@code withCurrentMachine()}；绑定到远端目标机：先在目标机运行
+     * {@code ShieldTool fingerprint}（或调用本方法）拿到标签，再 {@code withBinding(标签)}。</p>
+     */
+    public static String currentMachineFingerprint() {
+        return MachineFingerprint.current();
+    }
+
     /** 以输入 jar 起步。 */
     public static ShieldProtector of(Path input) {
         return new ShieldProtector().withInput(input);
@@ -141,6 +151,15 @@ public final class ShieldProtector {
 
     public ShieldProtector withKeyHelper(String value) {
         options.keyHelper(value);
+        return this;
+    }
+
+    /**
+     * 显式指定主类（普通库 jar / WAR / 解包目录等没有 Main-Class 的输入使用；
+     * 不指定时可由 {@code java -jar app-shield.jar <主类>} 在运行时给出）。
+     */
+    public ShieldProtector withMainClass(String value) {
+        options.mainClass(value);
         return this;
     }
 

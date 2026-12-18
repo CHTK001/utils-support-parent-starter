@@ -53,6 +53,7 @@ public final class ShieldTool {
                 case "pack" -> pack(args);
                 case "inspect" -> inspect(args);
                 case "spi" -> spi();
+                case "detect" -> detect(args);
                 default -> {
                     usage();
                     System.exit(2);
@@ -122,6 +123,7 @@ public final class ShieldTool {
                 .vmpRules(vmpRules)
                 .nativeKey(nativeKey)
                 .keyHelper(opt(args, "--key-helper", ShieldOptions.DEFAULT_KEY_HELPER))
+                .mainClass(opt(args, "--main", null))
                 .build();
         ShieldOptions.Result result = JarShieldPackager.pack(Path.of(in), Path.of(out), options);
         for (String line : result.summary()) {
@@ -149,6 +151,11 @@ public final class ShieldTool {
             System.out.println("format=" + attributes.getValue(ShieldFormat.ATTR_FORMAT));
             System.out.println("appId=" + attributes.getValue(ShieldFormat.ATTR_APP_ID));
             System.out.println("realMain=" + attributes.getValue(ShieldFormat.ATTR_MAIN));
+            System.out.println("keyProvider=" + attributes.getValue(ShieldFormat.ATTR_KEY_PROVIDER));
+            String helper = attributes.getValue(ShieldFormat.ATTR_KEY_HELPER);
+            if (helper != null) {
+                System.out.println("keyHelper=" + helper);
+            }
             if (!ShieldFormat.VERSION.equals(attributes.getValue(ShieldFormat.ATTR_FORMAT))) {
                 System.out.println("not a chua-shield package");
                 return;
@@ -186,6 +193,19 @@ public final class ShieldTool {
             byte[] keyBox = ShieldFormat.readEntry(file, ShieldFormat.KEY_ENTRY);
             System.out.println("keyBox=" + (keyBox == null ? "missing" : keyBox.length + " bytes"));
         }
+    }
+
+    private static void detect(String[] args) {
+        String in = opt(args, "--in", null);
+        if (in == null) {
+            usage();
+            System.exit(2);
+            return;
+        }
+        System.out.println("input=" + Path.of(in).toAbsolutePath());
+        System.out.println("handler=" + ShieldProcessors.detect(Path.of(in)));
+        System.out.println("handlers=" + ShieldProcessors.archiveHandlers().stream()
+                .map(h -> h.name() + "(" + h.order() + ")").toList());
     }
 
     private static void spi() {
@@ -228,6 +248,7 @@ public final class ShieldTool {
         lines.add("              [--strip-debug] [--padding N] [--vmp <class#method,...>] [--native-key]");
         lines.add("              [--key-helper <file>] [--no-resources] | --all");
         lines.add("  inspect     --jar <app-shield.jar>");
+        lines.add("  detect      --in <file-or-dir>       auto-detect archive SPI handler by file content");
         lines.add("  spi");
         lines.forEach(System.out::println);
     }

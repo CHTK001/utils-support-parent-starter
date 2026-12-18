@@ -4,6 +4,7 @@ import com.chua.shield.support.spi.file.DefaultFileProcessor;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -17,10 +18,40 @@ class ShieldSpiTest {
         List<ShieldArchiveHandler> handlers = ShieldProcessors.archiveHandlers();
 
         List<String> names = handlers.stream().map(ShieldArchiveHandler::name).toList();
-        assertTrue(names.contains("jar"), "普通 jar 处理器必须可发现: " + names);
-        assertTrue(names.contains("spring-boot"), "Spring Boot 处理器必须可发现: " + names);
-        assertEquals("spring-boot", names.get(0), "Spring Boot 优先级必须高于普通 jar");
-        assertTrue(handlers.get(0).order() > handlers.get(handlers.size() - 1).order());
+        for (String expected : List.of("spring-boot", "quarkus", "micronaut", "vertx", "war",
+                "osgi", "directory", "jar")) {
+            assertTrue(names.contains(expected), "缺少归档处理器 " + expected + "，实际=" + names);
+        }
+        assertEquals("spring-boot", names.get(0), "Spring Boot 优先级最高");
+        assertEquals("jar", names.get(names.size() - 1), "普通 jar 兜底优先级最低");
+        for (int i = 1; i < handlers.size(); i++) {
+            assertTrue(handlers.get(i - 1).order() >= handlers.get(i).order(), "必须按 order 降序排列");
+        }
+    }
+
+    @Test
+    void fallbackIndexDiscoveryWorksWithoutServiceProvider() {
+        // 独立 CLI jar 不含 common-starter 时走 loadFromIndexes，必须发现同一批实现
+        Map<String, ShieldArchiveHandler> handlers = ShieldProcessors.loadFromIndexes(ShieldArchiveHandler.class);
+        for (String expected : List.of("JAR", "SPRING-BOOT", "QUARKUS", "MICRONAUT", "VERTX", "WAR",
+                "OSGI", "DIRECTORY")) {
+            assertTrue(handlers.containsKey(expected), "索引发现缺少处理器 " + expected + "，实际=" + handlers.keySet());
+        }
+        Map<String, ShieldFileProcessor> processors = ShieldProcessors.loadFromIndexes(ShieldFileProcessor.class);
+        for (String expected : List.of("JAVA", "YAML", "PROPERTIES", "JSON", "XML", "HTML", "TEXT", "JAR", "DEFAULT")) {
+            assertTrue(processors.containsKey(expected), "索引发现缺少文件处理器 " + expected + "，实际=" + processors.keySet());
+        }
+        assertEquals(8, handlers.size());
+        assertEquals(9, processors.size());
+    }
+
+    @Test
+    void fileProcessorSwitchesByContentMagicBeforeSuffix() {
+        byte[] classMagic = new byte[]{(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE, 0, 0, 0, 65};
+        assertEquals("java", ShieldProcessors.fileProcessorFor("META-INF/blob-without-suffix", classMagic).name(),
+                "无扩展名的 class 魔数文件必须自动切到 java 处理器");
+        assertEquals("default", ShieldProcessors.fileProcessorFor("blob.bin", new byte[]{1, 2, 3}).name());
+        assertEquals("yaml", ShieldProcessors.fileProcessorFor("conf/app.yml", "a: 1".getBytes()).name());
     }
 
     @Test

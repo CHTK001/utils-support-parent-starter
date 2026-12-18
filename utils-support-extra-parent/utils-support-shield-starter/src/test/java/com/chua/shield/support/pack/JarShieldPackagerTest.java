@@ -144,23 +144,6 @@ class JarShieldPackagerTest {
     }
 
     @Test
-    void jarWithoutMainClassIsRejected() throws Exception {
-        Path jar = work.resolve("no-main.jar");
-        Manifest manifest = new Manifest();
-        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
-        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar), manifest)) {
-            out.putNextEntry(new ZipEntry("demo/Hello.class"));
-            out.write(new byte[]{1, 2, 3});
-            out.closeEntry();
-        }
-        Path keyFile = writeKey(work.resolve("shield-key.txt"));
-
-        ShieldException error = assertThrows(ShieldException.class,
-                () -> JarShieldPackager.pack(jar, work.resolve("out.jar"), options(keyFile, null)));
-        assertTrue(error.getMessage().contains("Main-Class"));
-    }
-
-    @Test
     void multiReleaseJarIsRejected() throws Exception {
         Path jar = work.resolve("mr.jar");
         Manifest manifest = new Manifest();

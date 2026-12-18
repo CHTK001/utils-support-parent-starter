@@ -19,12 +19,17 @@ import java.util.jar.Manifest;
  * 受保护 jar 的入口：{@code java -jar app-shield.jar} 会先落到这里。
  *
  * <p>职责固定为四步：校验许可证与机器指纹 → 安装字符串密钥 → 建立解密类加载器 →
- * 反射调用真实主类的 {@code main}。真实主类名来自清单的 {@code Shield-Real-Main}。</p>
+ * 反射调用真实主类的 {@code main}。</p>
+ *
+ * <p>普通 jar / 库 jar（清单没有真实主类或打包时未指定主类）走启动器模式：
+ * {@code java -jar app-shield.jar <主类全名> [参数...]}（等价于
+ * {@code java -cp app-shield.jar com.chua.shield.support.runtime.ShieldLauncher <主类全名> [参数...]}）。</p>
  */
 public final class ShieldBootstrap {
 
     private static final int EXIT_SHIELD_ERROR = 3;
     private static final int EXIT_BOOT_ERROR = 4;
+    private static final int EXIT_USAGE = 2;
 
     private ShieldBootstrap() {
     }
@@ -32,15 +37,42 @@ public final class ShieldBootstrap {
     public static void main(String[] args) throws Throwable {
         Path jar = locateJar();
         String realMain;
-        List<URL> classPath;
         try (JarFile jarFile = new JarFile(jar.toFile())) {
             Manifest manifest = jarFile.getManifest();
             if (manifest == null) {
                 throw new ShieldException("受保护程序缺少 MANIFEST（manifest is missing）");
             }
             realMain = manifest.getMainAttributes().getValue(ShieldFormat.ATTR_MAIN);
-            if (realMain == null || realMain.isBlank()) {
-                throw new ShieldException("受保护程序缺少真实主类（Shield-Real-Main is missing）");
+        } catch (ShieldException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ShieldException("读取受保护程序失败：" + jar, e);
+        }
+        if (realMain == null || realMain.isBlank()) {
+            // 启动器模式：第一个参数就是主类
+            if (args.length == 0) {
+                System.err.println("[shield] 用法: java -jar " + jar.getFileName() + " <主类全名> [参数...]");
+                System.exit(EXIT_USAGE);
+                return;
+            }
+            String mainClass = args[0];
+            String[] rest = new String[args.length - 1];
+            System.arraycopy(args, 1, rest, 0, rest.length);
+            runJar(jar, mainClass, rest);
+            return;
+        }
+        runJar(jar, realMain, args);
+    }
+
+    /**
+     * 在指定 jar 内打开保护上下文并调用主类。
+     */
+    public static void runJar(Path jar, String mainClass, String[] args) throws Throwable {
+        List<URL> classPath;
+        try (JarFile jarFile = new JarFile(jar.toFile())) {
+            Manifest manifest = jarFile.getManifest();
+            if (manifest == null) {
+                throw new ShieldException("受保护程序缺少 MANIFEST（manifest is missing）");
             }
             classPath = classPath(jar, manifest);
         } catch (ShieldException e) {
@@ -55,8 +87,8 @@ public final class ShieldBootstrap {
                 try (ShieldClassLoader loader = new ShieldClassLoader(
                         jar, classPath.toArray(URL[]::new), ClassLoader.getSystemClassLoader(), guard)) {
                     Thread.currentThread().setContextClassLoader(loader);
-                    Class<?> mainClass = Class.forName(realMain, true, loader);
-                    Method main = mainClass.getMethod("main", String[].class);
+                    Class<?> target = Class.forName(mainClass, true, loader);
+                    Method main = target.getMethod("main", String[].class);
                     main.invoke(null, (Object) args);
                 }
             }
@@ -71,9 +103,13 @@ public final class ShieldBootstrap {
         }
     }
 
-    private static Path locateJar() {
+    static Path locateJar() {
+        return locateJarOf(ShieldBootstrap.class);
+    }
+
+    static Path locateJarOf(Class<?> anchor) {
         try {
-            URL location = ShieldBootstrap.class.getProtectionDomain().getCodeSource().getLocation();
+            URL location = anchor.getProtectionDomain().getCodeSource().getLocation();
             Path path = Path.of(location.toURI());
             if (Files.isDirectory(path)) {
                 throw new ShieldException("引导类不在 jar 内，无法定位受保护程序：" + path);

@@ -26,7 +26,6 @@ public final class ShieldVm {
 
     private static final String VM_PREFIX = "META-INF/shield/vm/";
     private static final Map<String, Program> PROGRAMS = new HashMap<>();
-    private static final boolean DEBUG = System.getenv("SHIELD_VM_DEBUG") != null;
 
     private ShieldVm() {
     }
@@ -201,7 +200,6 @@ public final class ShieldVm {
             Object[] stack = new Object[64];
             int sp = 0;
             int pc = 0;
-            int steps = 0;
             while (true) {
                 int current = pc;
                 int code = op[current];
@@ -570,7 +568,7 @@ public final class ShieldVm {
                         }
                         throw new ShieldException("VM 抛出异常：" + exception);
                     }
-                    default -> throw new ShieldException("VM 不支持指令：" + code + " @pc=" + pc);
+                    default -> throw new ShieldException("VM 不支持指令：" + code + " @pc=" + current);
                 }
                 if (sp > stack.length - 2) {
                     Object[] grown = new Object[stack.length * 2];

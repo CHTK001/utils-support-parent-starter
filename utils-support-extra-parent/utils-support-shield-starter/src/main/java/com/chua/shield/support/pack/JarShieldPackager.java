@@ -11,11 +11,13 @@ import com.chua.shield.support.license.LicenseKeyFiles;
 import com.chua.shield.support.license.LicensePayload;
 import com.chua.shield.support.runtime.ShieldBootstrap;
 import com.chua.shield.support.spi.ArchivePlan;
+import com.chua.shield.support.spi.ArchiveSource;
 import com.chua.shield.support.spi.FileProcessContext;
 import com.chua.shield.support.spi.ShieldArchiveHandler;
 import com.chua.shield.support.spi.ShieldEntry;
 import com.chua.shield.support.spi.ShieldFileProcessor;
 import com.chua.shield.support.spi.ShieldProcessors;
+import com.chua.shield.support.spi.ShieldSources;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.commons.ClassRemapper;
@@ -69,8 +71,8 @@ public final class JarShieldPackager {
     public static ShieldOptions.Result pack(Path input, Path output, ShieldOptions options) {
         Path source = input.toAbsolutePath().normalize();
         Path target = output.toAbsolutePath().normalize();
-        if (!Files.isRegularFile(source)) {
-            throw new ShieldException("输入 jar 不存在：" + source);
+        if (!Files.exists(source)) {
+            throw new ShieldException("输入不存在：" + source);
         }
         if (source.equals(target)) {
             throw new ShieldException("输出不能覆盖输入：" + target);
@@ -97,24 +99,22 @@ public final class JarShieldPackager {
         ShieldArchiveHandler handler;
         ArchivePlan plan;
         Manifest sourceManifest;
-        try (JarFile zip = new JarFile(source.toFile())) {
-            sourceManifest = zip.getManifest();
-            Set<String> entryNames = new HashSet<>();
-            Enumeration<? extends ZipEntry> iterator = zip.entries();
-            while (iterator.hasMoreElements()) {
-                ZipEntry entry = iterator.nextElement();
-                if (!entry.isDirectory()) {
-                    entryNames.add(entry.getName());
-                }
-            }
-            handler = ShieldProcessors.archiveHandlerFor(sourceManifest, entryNames);
-            plan = handler.plan(zip, sourceManifest);
-            realMain = plan.realMain();
-        } catch (IOException e) {
-            throw new ShieldException("读取输入 jar 失败：" + source, e);
+        try (ArchiveSource archive = ShieldSources.open(source)) {
+            sourceManifest = archive.manifest();
+            handler = ShieldProcessors.archiveHandlerFor(archive);
+            plan = handler.plan(archive);
+            realMain = options.mainClass() != null ? options.mainClass() : plan.realMain();
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ShieldException("读取输入归档失败：" + source, e);
         }
-        if (realMain == null || realMain.isBlank()) {
-            throw new ShieldException("输入 jar 缺少主类，无法确定入口");
+        if (realMain == null) {
+            realMain = "";
+        }
+        if (options.rename() && realMain.isBlank()) {
+            throw new ShieldException("启用重命名混淆时必须指定主类（--main / withMainClass），"
+                    + "否则启动器无法得知被重命名后的主类");
         }
 
         Path parent = target.getParent();
@@ -134,13 +134,16 @@ public final class JarShieldPackager {
         int renamedClasses = 0;
         String keyProvider = options.nativeKey() ? "native" : "java";
         Map<String, byte[]> vmBlobs = new LinkedHashMap<>();
+        List<String> resourceNames = new ArrayList<>();
+        String manifestClassPath = buildClassPath(source, target, sourceManifest, handler.name());
         try {
             byte[] masterKey = ShieldKeyBox.open(keyBox, binding,
                     CryptoSupport.sha256(issued.payloadBytes()), issued.signature());
             byte[] stringKey = KeyDerivation.entryKey(masterKey, binding, ShieldFormat.STRING_LABEL);
             try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(temp))) {
                 Set<String> written = new HashSet<>();
-                writeManifest(out, sourceManifest, realMain, options, keyProvider);
+                writeManifest(out, sourceManifest, realMain, options, keyProvider, handler.name(),
+                        manifestClassPath);
                 written.add("META-INF/MANIFEST.MF");
                 put(out, written, ShieldFormat.LICENSE_ENTRY, issued.token());
                 put(out, written, ShieldFormat.KEY_ENTRY, keyBox);
@@ -178,20 +181,21 @@ public final class JarShieldPackager {
                         TransformSpec spec = new TransformSpec(stringKey, options.obscureStrings(),
                                 options.controlFlow(), options.padding(), options.stripDebug(),
                                 vmpMethods, vmBlobs);
-                        ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name);
+                        ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name, classBytes);
                         byte[] processed = processor.process(name, classBytes, new FileProcessContext(spec));
                         put(out, written, ShieldFormat.classEntry(className),
                                 sealEntry(masterKey, binding, label, processed));
                         encryptedClasses++;
-                    } else if (shouldEncryptResource(name, options)) {
+                    } else if (shouldEncryptResource(name, entry.content(), options)) {
                         String label = "resource:" + name;
-                        ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name);
+                        ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name, entry.content());
                         TransformSpec spec = new TransformSpec(stringKey, options.obscureStrings(),
                                 options.controlFlow(), options.padding(), options.stripDebug(),
                                 Set.of(), vmBlobs);
                         byte[] processed = processor.process(name, entry.content(), new FileProcessContext(spec));
                         put(out, written, ShieldFormat.resourceEntry(name),
                                 sealEntry(masterKey, binding, label, processed));
+                        resourceNames.add(name);
                         encryptedResources++;
                     } else {
                         put(out, written, name, entry.content());
@@ -204,6 +208,13 @@ public final class JarShieldPackager {
                     put(out, written, ShieldFormat.resourceEntry(resourceName),
                             sealEntry(masterKey, binding, "resource:" + resourceName, vm.getValue()));
                     encryptedResources++;
+                }
+                // 加密资源索引（逻辑名列表，加密存放），供 ShieldClassLoader 提供 getResource/getResources URL
+                if (!resourceNames.isEmpty()) {
+                    String index = String.join("\n", resourceNames);
+                    put(out, written, ShieldFormat.RESOURCE_INDEX_ENTRY,
+                            sealEntry(masterKey, binding, ShieldFormat.RESOURCE_INDEX_LABEL,
+                                    index.getBytes(StandardCharsets.UTF_8)));
                 }
                 // 引导与密码学实现必须随包携带，否则 java -jar 找不到 Main-Class
                 plaintextClasses += writeRuntimeClasses(out, written);
@@ -276,12 +287,22 @@ public final class JarShieldPackager {
     }
 
     private static void writeManifest(ZipOutputStream out, Manifest source,
-                                      String realMain, ShieldOptions options, String keyProvider) throws IOException {
+                                      String realMain, ShieldOptions options,
+                                      String keyProvider, String handlerName) throws IOException {
         Manifest manifest = new Manifest();
-        manifest.getMainAttributes().putAll(source.getMainAttributes());
+        if (source != null) {
+            manifest.getMainAttributes().putAll(source.getMainAttributes());
+        }
         Attributes main = manifest.getMainAttributes();
+        if (main.getValue(Attributes.Name.MANIFEST_VERSION) == null) {
+            main.put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        }
         main.put(Attributes.Name.MAIN_CLASS, ShieldFormat.BOOTSTRAP_CLASS);
-        main.put(new Attributes.Name(ShieldFormat.ATTR_MAIN), realMain);
+        if (realMain != null && !realMain.isBlank()) {
+            main.put(new Attributes.Name(ShieldFormat.ATTR_MAIN), realMain);
+        } else {
+            main.remove(new Attributes.Name(ShieldFormat.ATTR_MAIN));
+        }
         main.put(new Attributes.Name(ShieldFormat.ATTR_APP_ID), options.appId());
         main.put(new Attributes.Name(ShieldFormat.ATTR_FORMAT), ShieldFormat.VERSION);
         main.put(new Attributes.Name(ShieldFormat.ATTR_KEY_PROVIDER), keyProvider);
@@ -291,6 +312,10 @@ public final class JarShieldPackager {
         // 旧签名声明会指向已被删除的摘要文件，必须去掉
         main.remove(new Attributes.Name("Signature-Version"));
         main.remove(new Attributes.Name("Magic"));
+        // 展平型框架的原 Class-Path 指向已不存在的嵌套 jar，必须去掉；普通 jar 保留相对依赖路径
+        if (!"jar".equals(handlerName) && !"directory".equals(handlerName) && !"osgi".equals(handlerName)) {
+            main.remove(Attributes.Name.CLASS_PATH);
+        }
 
         ZipEntry entry = new ZipEntry("META-INF/MANIFEST.MF");
         out.putNextEntry(entry);
@@ -329,11 +354,11 @@ public final class JarShieldPackager {
      * 资源是否加密：文件处理器声明敏感（java/yaml/properties/json/xml/html/text/jar），
      * 或打包选项 {@code encryptSuffixes} 命中。
      */
-    private static boolean shouldEncryptResource(String name, ShieldOptions options) {
+    private static boolean shouldEncryptResource(String name, byte[] content, ShieldOptions options) {
         if (!options.encryptResources() || ShieldFormat.isPlaintextResource(name)) {
             return false;
         }
-        ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name);
+        ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name, content);
         if (processor.sensitive()) {
             return true;
         }

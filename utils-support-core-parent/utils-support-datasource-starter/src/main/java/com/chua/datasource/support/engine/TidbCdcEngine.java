@@ -647,13 +647,19 @@ public class TidbCdcEngine implements CdcEngine {
                                                String qualified, String orderBy) throws SQLException {
         Map<String, RowStamp> rows = new LinkedHashMap<>();
         String pk = primaryKeys.get(0);
+        String base = "SELECT * FROM " + quote(database) + "." + quote(table);
+        String first = base + " ORDER BY " + orderBy + " LIMIT ?";
+        String nextSql = base + " WHERE " + quote(pk) + " > ? ORDER BY " + orderBy + " LIMIT ?";
         Object last = null;
-        String sql = "SELECT * FROM " + quote(database) + "." + quote(table)
-                + " WHERE " + quote(pk) + " > ? ORDER BY " + orderBy + " LIMIT ?";
+        boolean firstPage = true;
         while (true) {
-            try (java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setObject(1, last);
-                ps.setInt(2, pageSize);
+            try (java.sql.PreparedStatement ps = conn.prepareStatement(firstPage ? first : nextSql)) {
+                if (firstPage) {
+                    ps.setInt(1, pageSize);
+                } else {
+                    ps.setObject(1, last);
+                    ps.setInt(2, pageSize);
+                }
                 List<Object> keys = new ArrayList<>();
                 int read = collect(ps, primaryKeys, rows, qualified, keys);
                 if (read < pageSize) {
@@ -664,6 +670,7 @@ public class TidbCdcEngine implements CdcEngine {
                 if (last == null) {
                     return rows;
                 }
+                firstPage = false;
             }
         }
     }

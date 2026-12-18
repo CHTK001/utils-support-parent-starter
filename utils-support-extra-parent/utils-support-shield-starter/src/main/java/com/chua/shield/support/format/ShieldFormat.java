@@ -58,6 +58,10 @@ public final class ShieldFormat {
 
     public static final String LICENSE_ENTRY = "META-INF/shield/license.bin";
     public static final String KEY_ENTRY = "META-INF/shield/key.bin";
+    public static final String RESOURCE_INDEX_ENTRY = "META-INF/shield/res.idx";
+
+    /** 加密资源索引的派生标签。 */
+    public static final String RESOURCE_INDEX_LABEL = "resource-index";
 
     private static final String CLASS_PREFIX = "META-INF/shield/c/";
     private static final String RESOURCE_PREFIX = "META-INF/shield/r/";

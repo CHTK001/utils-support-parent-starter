@@ -351,6 +351,25 @@ public class JsonRpcServer implements RpcServer {
     }
 
     /**
+     * 把请求头转成「键 → 首个值」的只读视图，供 {@link RpcCallContext} 使用。
+     *
+     * @param exchange HTTP 交换对象
+     * @return 头映射（键小写、只取第一个值）
+     */
+    private static java.util.Map<String, String> firstHeaderValues(HttpExchange exchange) {
+        java.util.Map<String, String> values = new java.util.LinkedHashMap<>();
+        com.sun.net.httpserver.Headers headers = exchange.getRequestHeaders();
+        if (headers != null) {
+            headers.forEach((name, list) -> {
+                if (name != null && list != null && !list.isEmpty()) {
+                    values.put(name, list.get(0));
+                }
+            });
+        }
+        return values;
+    }
+
+    /**
      * 完整读取请求体到字节数组（服务端需要「解析路由 + 转发处理」两次消费同一请求体）。
      *
      * @param input 请求体输入流

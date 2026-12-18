@@ -30,7 +30,8 @@ public record ShieldOptions(String appId,
                             Set<String> encryptSuffixes,
                             Set<String> vmpRules,
                             boolean nativeKey,
-                            String keyHelper) {
+                            String keyHelper,
+                            String mainClass) {
 
     /** 默认加密的资源后缀。 */
     public static final Set<String> DEFAULT_SUFFIXES = Set.of(
@@ -67,6 +68,7 @@ public record ShieldOptions(String appId,
                 : Set.copyOf(encryptSuffixes.stream().map(s -> s.toLowerCase(Locale.ROOT)).toList());
         vmpRules = vmpRules == null ? Set.of() : Set.copyOf(vmpRules);
         keyHelper = keyHelper == null || keyHelper.isBlank() ? DEFAULT_KEY_HELPER : keyHelper;
+        mainClass = mainClass == null || mainClass.isBlank() ? null : mainClass.trim();
     }
 
     public static Builder builder() {
@@ -98,7 +100,8 @@ public record ShieldOptions(String appId,
                 .encryptSuffixes(encryptSuffixes)
                 .vmpRules(vmpRules)
                 .nativeKey(nativeKey)
-                .keyHelper(keyHelper);
+                .keyHelper(keyHelper)
+                .mainClass(mainClass);
     }
 
     /**
@@ -119,6 +122,7 @@ public record ShieldOptions(String appId,
         private Set<String> vmpRules = Set.of();
         private boolean nativeKey;
         private String keyHelper = DEFAULT_KEY_HELPER;
+        private String mainClass;
 
         public Builder appId(String value) {
             this.appId = value;
@@ -208,6 +212,14 @@ public record ShieldOptions(String appId,
             return this;
         }
 
+        /**
+         * 显式指定主类（覆盖归档布局推断的 Main-Class/Start-Class；普通库 jar / WAR 等没有主类的输入用）。
+         */
+        public Builder mainClass(String value) {
+            this.mainClass = value;
+            return this;
+        }
+
         public ShieldOptions build() {
             if (appId == null || appId.isBlank()) {
                 throw new ShieldException("appId 不能为空");
@@ -217,7 +229,7 @@ public record ShieldOptions(String appId,
             }
             return new ShieldOptions(appId, keyFile, binding, validityDays,
                     obscureStrings, controlFlow, rename, stripDebug, padding,
-                    encryptResources, encryptSuffixes, vmpRules, nativeKey, keyHelper);
+                    encryptResources, encryptSuffixes, vmpRules, nativeKey, keyHelper, mainClass);
         }
     }
 
