@@ -4,6 +4,11 @@ import com.chua.common.support.spi.annotations.Spi;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.*;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -151,23 +156,31 @@ public class TarGzExtractor implements Extractor {
     }
 
     /**
-     * 从字节数组中提取字符串
+     * 从字节数组中提取字符串（文件名按 UTF-8 解码，非法序列回退 ISO-8859-1）
      *
-     * @param data   源字节数组
-     * @param offset 起始偏移量
-     * @param length 提取长度
-     * @return 提取后的字符串
+     * <p>TAR 头是定长字节区（name 100 / prefix 155），名字本身不带编码信息：GNU tar 与
+     * 现代 bsdtar 写 UTF-8，老包可能是本地编码。这里按 UTF-8 **严格解码**，失败才回退
+     * ISO-8859-1（逐字节 1:1，不会抛异常，也不会把中文解成乱码替换符）。</p>
      */
     private String extractString(byte[] data, int offset, int length) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < length && (offset + i) < data.length; i++) {
-            byte b = data[offset + i];
-            if (b == 0) {
-                break;
-            }
-            sb.append((char) b);
+        int limit = Math.min(offset + length, data.length);
+        int end = offset;
+        while (end < limit && data[end] != 0) {
+            end++;
         }
-        return sb.toString();
+        if (end <= offset) {
+            return "";
+        }
+        byte[] raw = Arrays.copyOfRange(data, offset, end);
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(raw))
+                    .toString();
+        } catch (CharacterCodingException e) {
+            return new String(raw, StandardCharsets.ISO_8859_1);
+        }
     }
 
     /**

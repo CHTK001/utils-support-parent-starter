@@ -1,6 +1,7 @@
 package com.chua.kcp.support.scatter;
 
 import com.chua.common.support.network.server.ServerSetting;
+import com.chua.common.support.scatter.builder.KcpScatterBuilder;
 import com.chua.common.support.scatter.node.ScatterNodeHandler;
 import com.chua.common.support.scatter.protocol.ScatterFrame;
 import com.chua.common.support.scatter.protocol.ScatterProtocol;

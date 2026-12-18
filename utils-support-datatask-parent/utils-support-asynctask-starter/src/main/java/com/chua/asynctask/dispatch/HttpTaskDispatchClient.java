@@ -38,11 +38,19 @@ public final class HttpTaskDispatchClient implements TaskDispatchClient {
      * 提交端点
      */
     private static final String SUBMIT_PATH = "/v2/taskdistribution/task/submit";
-
     /**
      * 详情端点前缀
      */
     private static final String TASK_PATH = "/v2/taskdistribution/task/";
+
+    /**
+     * 集群内机器调用使用的 User-Agent。
+     *
+     * <p>宿主的爬虫 UA 嗅探会把 JDK 默认的 {@code Java-http-client/x} 判为机器人并回 403，
+     * 因此派发客户端必须显式带一个稳定的非机器人 UA。</p>
+     */
+    private static final String DEFAULT_USER_AGENT =
+            "Mozilla/5.0 (compatible; chua-task-dispatch/1.0; +https://chua.starter)";
 
     /**
      * 节点注册表
@@ -376,7 +384,10 @@ public final class HttpTaskDispatchClient implements TaskDispatchClient {
     private HttpRequest.Builder newRequest(String url) {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create(url))
-                .timeout(requestTimeout);
+                .timeout(requestTimeout)
+                // 宿主的爬虫 UA 嗅探会拦掉 JDK 默认的 "Java-http-client/x"（403 请求被识别为爬虫客户端），
+                // 机器入口必须带一个稳定的非机器人 UA，否则远端派发在启用了该守卫的宿主上恒失败。
+                .header("User-Agent", DEFAULT_USER_AGENT);
         if (!token.isEmpty()) {
             builder.header("X-Task-Token", token);
         }

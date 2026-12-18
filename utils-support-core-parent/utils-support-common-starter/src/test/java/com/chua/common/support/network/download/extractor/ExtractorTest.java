@@ -255,7 +255,8 @@ class ExtractorTest {
     @Test
     void tarAndTarGzExtractByContent(@TempDir Path dir) throws Exception {
         Path tar = dir.resolve("data.tar");
-        writeTar(tar, "tar-content".getBytes(StandardCharsets.UTF_8));
+        writeTar(tar, "payload.txt".getBytes(StandardCharsets.US_ASCII),
+                "tar-content".getBytes(StandardCharsets.UTF_8));
 
         File outTar = dir.resolve("out-tar").toFile();
         assertTrue(ExtractorFactory.getExtractor("data.tar").extract(tar.toFile(), outTar),
@@ -317,12 +318,38 @@ class ExtractorTest {
         assertFalse(Files.exists(dir.resolve("a")), "不得留下中间目录");
     }
 
+    @Test
+    void tarUtf8EntryNamesExtract(@TempDir Path dir) throws Exception {
+        Path tar = dir.resolve("utf8.tar");
+        writeTar(tar, "文档/说明.txt".getBytes(StandardCharsets.UTF_8),
+                "中文内容".getBytes(StandardCharsets.UTF_8));
+        File out = dir.resolve("out-tar-utf8").toFile();
+        assertTrue(ExtractorFactory.getExtractor("utf8.tar").extract(tar.toFile(), out),
+                "UTF-8 条目名的 tar 必须能解压");
+        assertEquals("中文内容", Files.readString(out.toPath().resolve("文档").resolve("说明.txt")),
+                "UTF-8 条目名必须按原样落盘（不得逐字节当 char 解成乱码）");
+    }
+
+    @Test
+    void tarLegacyNonUtf8NameFallsBackToLatin1(@TempDir Path dir) throws Exception {
+        Path tar = dir.resolve("latin1.tar");
+        byte[] name = new byte[]{'c', 'a', 'f', (byte) 0xE9, '.', 't', 'x', 't'};
+        writeTar(tar, name, "legacy".getBytes(StandardCharsets.UTF_8));
+        File out = dir.resolve("out-tar-latin1").toFile();
+        assertTrue(ExtractorFactory.getExtractor("latin1.tar").extract(tar.toFile(), out),
+                "非法 UTF-8 的旧包名必须回退 ISO-8859-1 而不是解压失败");
+        assertEquals("legacy", Files.readString(out.toPath().resolve("café.txt")),
+                "0xE9 必须按 ISO-8859-1 解成 é");
+    }
+
     /**
      * 手写最小 ustar 包（单条目 + 两个结束空块），避免为一条测试引入 tar 库。
+     *
+     * @param nameBytes 条目名的原始字节（调用方自行决定 UTF-8 / 老编码）
      */
-    private static void writeTar(Path target, byte[] payload) throws Exception {
+    private static void writeTar(Path target, byte[] nameBytes, byte[] payload) throws Exception {
         byte[] header = new byte[512];
-        put(header, 0, "payload.txt");
+        putBytes(header, 0, nameBytes);
         put(header, 100, "0000644");
         put(header, 108, "0000000");
         put(header, 116, "0000000");
@@ -351,8 +378,11 @@ class ExtractorTest {
         }
     }
 
+    private static void putBytes(byte[] buffer, int offset, byte[] value) {
+        System.arraycopy(value, 0, buffer, offset, value.length);
+    }
+
     private static void put(byte[] buffer, int offset, String value) {
-        byte[] bytes = value.getBytes(StandardCharsets.US_ASCII);
-        System.arraycopy(bytes, 0, buffer, offset, bytes.length);
+        putBytes(buffer, offset, value.getBytes(StandardCharsets.US_ASCII));
     }
 }

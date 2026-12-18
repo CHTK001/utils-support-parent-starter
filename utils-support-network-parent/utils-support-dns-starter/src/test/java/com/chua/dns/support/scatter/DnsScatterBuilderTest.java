@@ -1,16 +1,19 @@
 package com.chua.dns.support.scatter;
 
+import com.chua.common.support.scatter.builder.DnsScatterBuilder;
 import com.chua.common.support.scatter.discovery.AbstractScatterDiscovery;
 import com.chua.dns.support.discovery.DnsScatterDiscovery;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * DNS 链式构建器门户测试：类型化方法 + 配置校验，防止把别家参数写到 DNS 上。
+ * DNS 链式构建器在 dns 模块内的落地测试：common 定义配置入口，本模块提供 SPI 实现。
+ *
+ * <p>构建器的参数校验在 common 的 {@code ScatterBuilderTypedTest} 覆盖，这里只断言
+ * 「dns 实现真的被选中」这个需要本模块在类路径上才成立的行为。</p>
  *
  * @author CH
  * @since 4.0.0.51
@@ -34,20 +37,5 @@ class DnsScatterBuilderTest {
         assertTrue("dns".equalsIgnoreCase(discovery.getSetting().getDiscovery()),
                 "应为 DNS 发现提供商: " + discovery.getSetting().getDiscovery());
         assertEquals("typed.local", discovery.getSetting().option("dns.zone"));
-    }
-
-    @Test
-    void builderValidatesConfiguration() {
-        assertThrows(IllegalArgumentException.class,
-                () -> DnsScatterBuilder.dnsTcp().option("kcp.mtu", 1200),
-                "DNS 构建器必须拒绝 kcp.* 配置项");
-        assertThrows(IllegalArgumentException.class,
-                () -> DnsScatterBuilder.dnsTcp().zone("  "), "zone 不能为空白");
-        assertThrows(IllegalArgumentException.class,
-                () -> DnsScatterBuilder.dnsTcp().zone("x.local").serverPort(70000), "端口越界必须拒绝");
-        assertThrows(IllegalArgumentException.class,
-                () -> DnsScatterBuilder.dnsTcp().zone("x.local").ttl(0), "TTL 必须 >= 1");
-        assertThrows(IllegalStateException.class,
-                () -> DnsScatterBuilder.dnsTcp().build(), "未设置 zone 时 build 必须失败");
     }
 }

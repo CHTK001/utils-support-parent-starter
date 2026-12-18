@@ -25,6 +25,7 @@
 | [resilience4j](utils-support-resilience4j-starter/README.md) | 熔断、限流及重试适配 |
 | [tomcat](utils-support-tomcat-starter/README.md) | 嵌入式 Tomcat 容器 |
 | [undertow](utils-support-undertow-starter/README.md) | 嵌入式 Undertow 容器 |
+| [jetty](utils-support-jetty-parent/README.md) | Jetty 12 嵌入式容器（WebContainer / RuntimeLauncher） |
 
 ## 安装与选择
 
