@@ -16,6 +16,11 @@ import com.chua.shield.support.spi.ShieldArchiveHandler;
 import com.chua.shield.support.spi.ShieldEntry;
 import com.chua.shield.support.spi.ShieldFileProcessor;
 import com.chua.shield.support.spi.ShieldProcessors;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.SimpleRemapper;
+import org.objectweb.asm.commons.Remapper;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -25,10 +30,14 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
@@ -44,7 +53,7 @@ import java.util.zip.ZipOutputStream;
  * <pre>
  * java -jar app-shield.jar  →  ShieldBootstrap
  *                              → 校验 Ed25519 许可证 + 机器指纹
- *                              → 解密主密钥信封
+ *                              → 选择密钥提供者（JVM 内 / 原生进程）
  *                              → ShieldClassLoader 按需解密 class/资源
  *                              → 反射调用原 Main-Class
  * </pre>
@@ -122,18 +131,24 @@ public final class JarShieldPackager {
         int plaintextClasses = 0;
         int encryptedResources = 0;
         int plaintextResources = 0;
+        int renamedClasses = 0;
+        String keyProvider = options.nativeKey() ? "native" : "java";
+        Map<String, byte[]> vmBlobs = new LinkedHashMap<>();
         try {
             byte[] masterKey = ShieldKeyBox.open(keyBox, binding,
                     CryptoSupport.sha256(issued.payloadBytes()), issued.signature());
             byte[] stringKey = KeyDerivation.entryKey(masterKey, binding, ShieldFormat.STRING_LABEL);
-            FileProcessContext context = new FileProcessContext(
-                    stringKey, options.obscureStrings(), options.padding());
             try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(temp))) {
                 Set<String> written = new HashSet<>();
-                writeManifest(out, sourceManifest, realMain, options.appId());
+                writeManifest(out, sourceManifest, realMain, options, keyProvider);
                 written.add("META-INF/MANIFEST.MF");
                 put(out, written, ShieldFormat.LICENSE_ENTRY, issued.token());
                 put(out, written, ShieldFormat.KEY_ENTRY, keyBox);
+
+                Map<String, String> renameMap = options.rename()
+                        ? buildRenameMap(plan, realMain)
+                        : Map.of();
+                Remapper remapper = renameMap.isEmpty() ? null : new SimpleRemapper(renameMap);
 
                 for (ShieldEntry entry : plan.entries()) {
                     String name = entry.name();
@@ -144,19 +159,37 @@ public final class JarShieldPackager {
                         if (ShieldFormat.isPlaintextClass(name)) {
                             put(out, written, name, entry.content());
                             plaintextClasses++;
-                        } else {
-                            String className = classOf(name);
-                            String label = "class:" + className;
-                            ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name);
-                            byte[] processed = processor.process(name, entry.content(), context);
-                            put(out, written, ShieldFormat.classEntry(className),
-                                    sealEntry(masterKey, binding, label, processed));
-                            encryptedClasses++;
+                            continue;
                         }
+                        String originalDotted = classOf(name);
+                        String internal = originalDotted.replace('.', '/');
+                        byte[] classBytes = entry.content();
+                        String newInternal = internal;
+                        if (remapper != null) {
+                            classBytes = remap(classBytes, remapper);
+                            if (renameMap.containsKey(internal)) {
+                                newInternal = renameMap.get(internal);
+                                renamedClasses++;
+                            }
+                        }
+                        String className = newInternal.replace('/', '.');
+                        String label = "class:" + className;
+                        Set<String> vmpMethods = vmpMethodsFor(options.vmpRules(), originalDotted);
+                        TransformSpec spec = new TransformSpec(stringKey, options.obscureStrings(),
+                                options.controlFlow(), options.padding(), options.stripDebug(),
+                                vmpMethods, vmBlobs);
+                        ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name);
+                        byte[] processed = processor.process(name, classBytes, new FileProcessContext(spec));
+                        put(out, written, ShieldFormat.classEntry(className),
+                                sealEntry(masterKey, binding, label, processed));
+                        encryptedClasses++;
                     } else if (shouldEncryptResource(name, options)) {
                         String label = "resource:" + name;
                         ShieldFileProcessor processor = ShieldProcessors.fileProcessorFor(name);
-                        byte[] processed = processor.process(name, entry.content(), context);
+                        TransformSpec spec = new TransformSpec(stringKey, options.obscureStrings(),
+                                options.controlFlow(), options.padding(), options.stripDebug(),
+                                Set.of(), vmBlobs);
+                        byte[] processed = processor.process(name, entry.content(), new FileProcessContext(spec));
                         put(out, written, ShieldFormat.resourceEntry(name),
                                 sealEntry(masterKey, binding, label, processed));
                         encryptedResources++;
@@ -165,8 +198,16 @@ public final class JarShieldPackager {
                         plaintextResources++;
                     }
                 }
+                // VMP 程序作为加密资源写入
+                for (Map.Entry<String, byte[]> vm : vmBlobs.entrySet()) {
+                    String resourceName = "META-INF/shield/vm/" + vm.getKey() + ".bin";
+                    put(out, written, ShieldFormat.resourceEntry(resourceName),
+                            sealEntry(masterKey, binding, "resource:" + resourceName, vm.getValue()));
+                    encryptedResources++;
+                }
                 // 引导与密码学实现必须随包携带，否则 java -jar 找不到 Main-Class
                 plaintextClasses += writeRuntimeClasses(out, written);
+                putNativeHelper(out, written, target, options);
             } finally {
                 CryptoSupport.zeroize(stringKey);
                 CryptoSupport.zeroize(masterKey);
@@ -181,18 +222,72 @@ public final class JarShieldPackager {
         }
 
         return new ShieldOptions.Result(target, handler.name(), encryptedClasses, plaintextClasses,
-                encryptedResources, plaintextResources, binding);
+                encryptedResources, plaintextResources, vmBlobs.size(), renamedClasses, binding, keyProvider);
+    }
+
+    private static Set<String> vmpMethodsFor(Set<String> rules, String dottedClassName) {
+        Set<String> methods = new HashSet<>();
+        for (String rule : rules) {
+            int hash = rule.indexOf('#');
+            String cls = hash < 0 ? rule : rule.substring(0, hash).trim();
+            String method = hash < 0 ? "*" : rule.substring(hash + 1).trim();
+            if ("*".equals(cls) || cls.equals(dottedClassName)) {
+                methods.add(method);
+            }
+        }
+        return methods;
+    }
+
+    /**
+     * 重命名映射：除真实主类与明文引导类外的业务类统一改成短名 {@code x/<base36>}。
+     */
+    private static Map<String, String> buildRenameMap(ArchivePlan plan, String realMain) {
+        String mainInternal = realMain.replace('.', '/');
+        List<String> originals = new ArrayList<>();
+        for (ShieldEntry entry : plan.entries()) {
+            String name = entry.name();
+            if (!name.endsWith(".class") || ShieldFormat.isPlaintextClass(name) || skip(name)) {
+                continue;
+            }
+            String internal = classOf(name).replace('.', '/');
+            if (internal.equals(mainInternal) || internal.startsWith("com/chua/shield/support/")) {
+                continue;
+            }
+            originals.add(internal);
+        }
+        originals.sort(String::compareTo);
+        Map<String, String> map = new LinkedHashMap<>();
+        int index = 0;
+        for (String original : originals) {
+            map.put(original, "x/" + base36(index++));
+        }
+        return map;
+    }
+
+    private static String base36(int value) {
+        return Integer.toString(value, 36);
+    }
+
+    private static byte[] remap(byte[] classBytes, Remapper remapper) {
+        ClassReader reader = new ClassReader(classBytes);
+        ClassWriter writer = new ClassWriter(0);
+        reader.accept(new ClassRemapper(writer, remapper), 0);
+        return writer.toByteArray();
     }
 
     private static void writeManifest(ZipOutputStream out, Manifest source,
-                                      String realMain, String appId) throws IOException {
+                                      String realMain, ShieldOptions options, String keyProvider) throws IOException {
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().putAll(source.getMainAttributes());
         Attributes main = manifest.getMainAttributes();
         main.put(Attributes.Name.MAIN_CLASS, ShieldFormat.BOOTSTRAP_CLASS);
         main.put(new Attributes.Name(ShieldFormat.ATTR_MAIN), realMain);
-        main.put(new Attributes.Name(ShieldFormat.ATTR_APP_ID), appId);
+        main.put(new Attributes.Name(ShieldFormat.ATTR_APP_ID), options.appId());
         main.put(new Attributes.Name(ShieldFormat.ATTR_FORMAT), ShieldFormat.VERSION);
+        main.put(new Attributes.Name(ShieldFormat.ATTR_KEY_PROVIDER), keyProvider);
+        if (options.nativeKey()) {
+            main.put(new Attributes.Name(ShieldFormat.ATTR_KEY_HELPER), options.keyHelper());
+        }
         // 旧签名声明会指向已被删除的摘要文件，必须去掉
         main.remove(new Attributes.Name("Signature-Version"));
         main.remove(new Attributes.Name("Magic"));
@@ -269,6 +364,42 @@ public final class JarShieldPackager {
             return;
         }
         put(out, name, data);
+    }
+
+    /**
+     * 原生密钥模式下，把与受保护 jar 同目录的 keyholder 可执行文件一并放进 jar 的
+     * {@code META-INF/shield/helper/} 中（运行时由 -Dshield.keyhelper 或同目录文件解析）。
+     */
+    private static void putNativeHelper(ZipOutputStream out, Set<String> written,
+                                        Path target, ShieldOptions options) throws IOException {
+        if (!options.nativeKey()) {
+            return;
+        }
+        Path helper = Path.of(options.keyHelper());
+        if (!helper.isAbsolute() && target.getParent() != null) {
+            helper = target.getParent().resolve(helper);
+        }
+        if (!Files.isRegularFile(helper)) {
+            return;
+        }
+        put(out, written, "META-INF/shield/helper/" + helper.getFileName(),
+                Files.readAllBytes(helper));
+        Path dir = helper.toAbsolutePath().getParent();
+        if (dir != null) {
+            try (Stream<Path> siblings = Files.list(dir)) {
+                for (Path sibling : siblings.filter(Files::isRegularFile).toList()) {
+                    String fileName = sibling.getFileName().toString();
+                    if (fileName.equals(helper.getFileName().toString())) {
+                        continue;
+                    }
+                    String lower = fileName.toLowerCase(Locale.ROOT);
+                    if (lower.endsWith(".dll") || lower.endsWith(".so")) {
+                        put(out, written, "META-INF/shield/helper/" + fileName,
+                                Files.readAllBytes(sibling));
+                    }
+                }
+            }
+        }
     }
 
     /**

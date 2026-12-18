@@ -24,11 +24,19 @@
         </dependency>
 
         <!--
-            字节码改写（字符串常量加密、指令填充）用 ASM；版本由根 POM 的 dependencyManagement 单源管理。
+            字节码改写（字符串常量加密、控制流混淆、VMP 抽取）用 ASM；版本由根 POM 的 dependencyManagement 单源管理。
         -->
         <dependency>
             <groupId>org.ow2.asm</groupId>
             <artifactId>asm</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.ow2.asm</groupId>
+            <artifactId>asm-tree</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.ow2.asm</groupId>
+            <artifactId>asm-commons</artifactId>
         </dependency>
 
         <!-- 单元测试只依赖 JUnit 5，版本由父 POM 托管 -->

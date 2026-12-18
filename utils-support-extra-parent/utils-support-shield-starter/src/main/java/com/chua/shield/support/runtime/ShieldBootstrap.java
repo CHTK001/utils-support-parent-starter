@@ -51,7 +51,7 @@ public final class ShieldBootstrap {
 
         try {
             try (ShieldGuard guard = ShieldGuard.open(jar)) {
-                ShieldStrings.install(guard.stringKey());
+                ShieldStrings.install(guard.provider());
                 try (ShieldClassLoader loader = new ShieldClassLoader(
                         jar, classPath.toArray(URL[]::new), ClassLoader.getSystemClassLoader(), guard)) {
                     Thread.currentThread().setContextClassLoader(loader);

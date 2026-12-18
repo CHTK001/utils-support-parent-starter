@@ -4,6 +4,7 @@ import com.chua.shield.support.ShieldException;
 import com.chua.shield.support.machine.MachineFingerprint;
 
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -13,20 +14,31 @@ import java.util.Set;
  *
  * <p>「一机一包」：{@code binding} 最多一个机器指纹标签；不填表示不绑定机器（{@code portable}）。
  * 需要给多台机器交付时分别打包，或在同机上用多个标签重新签发的方案由上层平台负责。</p>
+ *
+ * <p>推荐用 {@link ShieldProtector} 的链式初始化构造选项，{@link Builder} 供内部与高级用法使用。</p>
  */
 public record ShieldOptions(String appId,
                             Path keyFile,
                             String binding,
                             long validityDays,
                             boolean obscureStrings,
+                            boolean controlFlow,
+                            boolean rename,
+                            boolean stripDebug,
                             int padding,
                             boolean encryptResources,
-                            Set<String> encryptSuffixes) {
+                            Set<String> encryptSuffixes,
+                            Set<String> vmpRules,
+                            boolean nativeKey,
+                            String keyHelper) {
 
     /** 默认加密的资源后缀。 */
     public static final Set<String> DEFAULT_SUFFIXES = Set.of(
             ".yml", ".yaml", ".properties", ".xml", ".json", ".html", ".htm",
             ".css", ".js", ".txt", ".ftl", ".vm", ".sql", ".toml", ".conf", ".ini");
+
+    /** 原生密钥进程的默认文件名。 */
+    public static final String DEFAULT_KEY_HELPER = "shield-keyholder.exe";
 
     public ShieldOptions {
         if (appId == null || appId.isBlank()) {
@@ -53,6 +65,8 @@ public record ShieldOptions(String appId,
         encryptSuffixes = encryptSuffixes == null || encryptSuffixes.isEmpty()
                 ? DEFAULT_SUFFIXES
                 : Set.copyOf(encryptSuffixes.stream().map(s -> s.toLowerCase(Locale.ROOT)).toList());
+        vmpRules = vmpRules == null ? Set.of() : Set.copyOf(vmpRules);
+        keyHelper = keyHelper == null || keyHelper.isBlank() ? DEFAULT_KEY_HELPER : keyHelper;
     }
 
     public static Builder builder() {
@@ -67,6 +81,27 @@ public record ShieldOptions(String appId,
     }
 
     /**
+     * 由当前选项派生一个 Builder，便于在既有配置上继续链式追加。
+     */
+    public Builder toBuilder() {
+        return new Builder()
+                .appId(appId)
+                .keyFile(keyFile)
+                .binding(binding)
+                .validityDays(validityDays)
+                .obscureStrings(obscureStrings)
+                .controlFlow(controlFlow)
+                .rename(rename)
+                .stripDebug(stripDebug)
+                .padding(padding)
+                .encryptResources(encryptResources)
+                .encryptSuffixes(encryptSuffixes)
+                .vmpRules(vmpRules)
+                .nativeKey(nativeKey)
+                .keyHelper(keyHelper);
+    }
+
+    /**
      * 打包选项构造器，命令行与宿主代码共用。
      */
     public static final class Builder {
@@ -75,9 +110,15 @@ public record ShieldOptions(String appId,
         private String binding;
         private long validityDays;
         private boolean obscureStrings;
+        private boolean controlFlow;
+        private boolean rename;
+        private boolean stripDebug;
         private int padding;
         private boolean encryptResources = true;
         private Set<String> encryptSuffixes = DEFAULT_SUFFIXES;
+        private Set<String> vmpRules = Set.of();
+        private boolean nativeKey;
+        private String keyHelper = DEFAULT_KEY_HELPER;
 
         public Builder appId(String value) {
             this.appId = value;
@@ -104,6 +145,21 @@ public record ShieldOptions(String appId,
             return this;
         }
 
+        public Builder controlFlow(boolean value) {
+            this.controlFlow = value;
+            return this;
+        }
+
+        public Builder rename(boolean value) {
+            this.rename = value;
+            return this;
+        }
+
+        public Builder stripDebug(boolean value) {
+            this.stripDebug = value;
+            return this;
+        }
+
         public Builder padding(int value) {
             this.padding = value;
             return this;
@@ -119,9 +175,49 @@ public record ShieldOptions(String appId,
             return this;
         }
 
+        /**
+         * VMP 虚拟化规则，形如 {@code com.demo.Hello#secret} 或 {@code com.demo.Hello#*}。
+         */
+        public Builder vmpRules(Set<String> value) {
+            this.vmpRules = value == null ? Set.of() : new LinkedHashSet<>(value);
+            return this;
+        }
+
+        public Builder vmpRule(String value) {
+            if (value != null && !value.isBlank()) {
+                Set<String> rules = new LinkedHashSet<>(this.vmpRules);
+                rules.add(value.trim());
+                this.vmpRules = rules;
+            }
+            return this;
+        }
+
+        /**
+         * 使用原生密钥进程（{@code shield-keyholder}）持有主密钥，JVM 堆内不驻留主密钥。
+         */
+        public Builder nativeKey(boolean value) {
+            this.nativeKey = value;
+            return this;
+        }
+
+        /**
+         * 原生密钥进程文件名（相对受保护 jar 同目录，或绝对路径）。
+         */
+        public Builder keyHelper(String value) {
+            this.keyHelper = value;
+            return this;
+        }
+
         public ShieldOptions build() {
+            if (appId == null || appId.isBlank()) {
+                throw new ShieldException("appId 不能为空");
+            }
+            if (keyFile == null) {
+                throw new ShieldException("缺少 Ed25519 密钥文件");
+            }
             return new ShieldOptions(appId, keyFile, binding, validityDays,
-                    obscureStrings, padding, encryptResources, encryptSuffixes);
+                    obscureStrings, controlFlow, rename, stripDebug, padding,
+                    encryptResources, encryptSuffixes, vmpRules, nativeKey, keyHelper);
         }
     }
 
@@ -134,14 +230,20 @@ public record ShieldOptions(String appId,
                          int plaintextClasses,
                          int encryptedResources,
                          int plaintextResources,
-                         String binding) {
+                         int vmpMethods,
+                         int renamedClasses,
+                         String binding,
+                         String keyProvider) {
 
         public List<String> summary() {
             return List.of(
                     "output=" + output,
                     "handler=" + handler,
                     "binding=" + binding,
-                    "classes: encrypted=" + encryptedClasses + ", plaintext=" + plaintextClasses,
+                    "keyProvider=" + keyProvider,
+                    "classes: encrypted=" + encryptedClasses + ", plaintext=" + plaintextClasses
+                            + ", renamed=" + renamedClasses,
+                    "methods: vmp=" + vmpMethods,
                     "resources: encrypted=" + encryptedResources + ", plaintext=" + plaintextResources);
         }
     }

@@ -241,7 +241,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 
 - [utils-support-travel-starter](utils-support-travel-parent/utils-support-travel-starter/README.md)：原始行记录门户（memory / jdbc / file）、变更捕获（`cdc` / `jdbc-diff`）、逐列差异、回滚计划、策略清理与数据湖回溯 Sink。Redis 存储实现随 `utils-support-redis-starter` 发布（SPI 名 `redis`）。
 
-### 中间件与可观测性（22）
+### 中间件与可观测性（21）
 
 父模块：[utils-support-middleware-parent](utils-support-middleware-parent/README.md)。
 

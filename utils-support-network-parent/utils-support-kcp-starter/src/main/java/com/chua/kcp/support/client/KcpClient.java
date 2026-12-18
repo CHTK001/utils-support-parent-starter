@@ -54,7 +54,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.42
  */
 @Slf4j
-public class KcpClient {
+public class KcpClient implements Client {
 
     /**
      * 注册指令前缀

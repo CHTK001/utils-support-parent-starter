@@ -35,6 +35,15 @@ public final class ShieldFormat {
     /** 清单中的应用标识，必须与许可证内的 appId 一致。 */
     public static final String ATTR_APP_ID = "Shield-App-Id";
 
+    /** 清单中的运行时密钥提供者：{@code java}（默认）或 {@code native}。 */
+    public static final String ATTR_KEY_PROVIDER = "Shield-Key-Provider";
+
+    /** 原生密钥进程文件名（相对 jar 同目录，或绝对路径）。 */
+    public static final String ATTR_KEY_HELPER = "Shield-Key-Helper";
+
+    /** 原生密钥进程默认文件名。 */
+    public static final String DEFAULT_KEY_HELPER = "shield-keyholder.exe";
+
     /** 当前格式版本。 */
     public static final String VERSION = "CHUA-SHIELD/1";
 

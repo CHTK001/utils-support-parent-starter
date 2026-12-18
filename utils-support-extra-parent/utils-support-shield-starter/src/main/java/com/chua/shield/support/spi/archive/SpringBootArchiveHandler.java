@@ -75,6 +75,7 @@ public final class SpringBootArchiveHandler implements ShieldArchiveHandler {
             throw new ShieldException("Spring Boot jar 缺少 Start-Class，无法确定入口");
         }
         Map<String, byte[]> flattened = new LinkedHashMap<>();
+        Map<String, java.util.LinkedHashSet<String>> services = new LinkedHashMap<>();
         List<byte[]> nestedJars = new ArrayList<>();
         Enumeration<? extends ZipEntry> iterator = archive.entries();
         while (iterator.hasMoreElements()) {
@@ -89,25 +90,46 @@ public final class SpringBootArchiveHandler implements ShieldArchiveHandler {
             byte[] data = read(archive, entry);
             if (name.startsWith(CLASSES_PREFIX)) {
                 String target = name.substring(CLASSES_PREFIX.length());
-                flattened.putIfAbsent(target, data);
+                if (target.startsWith("META-INF/services/")) {
+                    collectService(services, target, data);
+                } else {
+                    flattened.putIfAbsent(target, data);
+                }
             } else if (name.startsWith(LIB_PREFIX) && name.endsWith(".jar")) {
                 nestedJars.add(data);
             } else if (name.startsWith("BOOT-INF/") || name.startsWith(LOADER_PREFIX)) {
                 // BOOT-INF/lib 里的非 jar 资源与 Spring Boot loader 本身在展平后都不需要
                 continue;
+            } else if (name.startsWith("META-INF/services/")) {
+                collectService(services, name, data);
             } else {
                 flattened.putIfAbsent(name, data);
             }
         }
         for (byte[] nested : nestedJars) {
-            unpackNestedJar(nested, flattened);
+            unpackNestedJar(nested, flattened, services);
         }
+        // 展平后合并所有嵌套 jar 与 BOOT-INF/classes 的 META-INF/services，ServiceLoader 才能发现全部实现
+        services.forEach((name, lines) -> flattened.put(name,
+                (String.join("\n", lines) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         List<ShieldEntry> entries = new ArrayList<>(flattened.size());
         flattened.forEach((name, data) -> entries.add(new ShieldEntry(name, data)));
         return new ArchivePlan(realMain, entries);
     }
 
-    private void unpackNestedJar(byte[] jarBytes, Map<String, byte[]> target) {
+    private static void collectService(Map<String, java.util.LinkedHashSet<String>> services,
+                                       String name, byte[] data) {
+        var lines = services.computeIfAbsent(name, key -> new java.util.LinkedHashSet<>());
+        for (String line : new String(data, java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
+            String trimmed = line.trim();
+            if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
+                lines.add(trimmed);
+            }
+        }
+    }
+
+    private void unpackNestedJar(byte[] jarBytes, Map<String, byte[]> target,
+                                 Map<String, java.util.LinkedHashSet<String>> services) {
         Set<String> seen = new HashSet<>();
         try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(jarBytes))) {
             ZipEntry entry;
@@ -117,6 +139,10 @@ public final class SpringBootArchiveHandler implements ShieldArchiveHandler {
                 }
                 String name = entry.getName();
                 if (!seen.add(name) || skipNested(name)) {
+                    continue;
+                }
+                if (name.startsWith("META-INF/services/")) {
+                    collectService(services, name, in.readAllBytes());
                     continue;
                 }
                 target.putIfAbsent(name, in.readAllBytes());
@@ -131,8 +157,7 @@ public final class SpringBootArchiveHandler implements ShieldArchiveHandler {
         if (upper.equals("META-INF/MANIFEST.MF") || upper.startsWith("META-INF/SHIELD/")) {
             return true;
         }
-        if (upper.startsWith("META-INF/VERSIONS/") || upper.equals("MODULE-INFO.CLASS")
-                || upper.startsWith("META-INF/SERVICES/")) {
+        if (upper.startsWith("META-INF/VERSIONS/") || upper.equals("MODULE-INFO.CLASS")) {
             return true;
         }
         return upper.endsWith(".SF") || upper.endsWith(".RSA")

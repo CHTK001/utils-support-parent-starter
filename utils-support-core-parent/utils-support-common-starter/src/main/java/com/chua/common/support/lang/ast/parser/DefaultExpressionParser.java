@@ -459,12 +459,46 @@ public class DefaultExpressionParser implements ExpressionParser {
                 expect(')');
                 return node;
             }
-            // 函数调用
-            if (peekIsLetter() && peekNextIs('(')) {
-                return parseFunction();
+            // 函数调用：先整体读出标识符再判 '('. 旧实现用 peekNextIs('(')，
+            // 只有单字母函数名（如 f(x)）才会被识别，lower(name) 之类一律被当成列名。
+            if (peekIsLetter()) {
+                int saved = pos;
+                String identifier = readIdentifier();
+                skipWhitespace();
+                if (match('(')) {
+                    return parseFunctionRest(identifier);
+                }
+                pos = saved;
             }
             // 列名或关键字值
             return parseColumnOrValue();
+        }
+
+        /**
+         * 在已消费函数名与 '(' 之后解析参数与右括号。
+         *
+         * @param name 函数名
+         * @return 函数节点
+         */
+        BTreeNode parseFunctionRest(String name) {
+            List<BTreeNode> args = Wraps.list();
+            skipWhitespace();
+            // COUNT(*) 这类通配参数：`*` 不是表达式，只作为函数参数存在
+            if (match('*')) {
+                args.add(BTreeNode.raw("*"));
+                expect(')');
+                return BTreeNode.function(name, args.toArray(new BTreeNode[0]));
+            }
+            if (!match(')')) {
+                do {
+                    skipWhitespace();
+                    args.add(parseOr());
+                    skipWhitespace();
+                } while (match(','));
+                expect(')');
+            }
+            BTreeNode[] array = args.toArray(new BTreeNode[0]);
+            return BTreeNode.function(name, array);
         }
 
         /**

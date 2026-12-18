@@ -203,7 +203,13 @@ public record SqlTransferStatement(
                         + ", row=" + (row == null ? "null" : row.size()));
             }
         }
-        return new SqlTransferStatement(Type.INSERT, table, List.of(), null, List.of(), List.of(),
+        // INSERT 的列清单与 SELECT 投影共用同一载体（裸列投影），
+        // 否则 columns() 取回空列表会让写语句渲染成空文档。
+        List<Projection> projections = new ArrayList<>();
+        for (String column : columns) {
+            projections.add(new Projection(BTreeNode.column(column), null));
+        }
+        return new SqlTransferStatement(Type.INSERT, table, projections, null, List.of(), List.of(),
                 null, 0, 0, Map.of(), rows);
     }
 

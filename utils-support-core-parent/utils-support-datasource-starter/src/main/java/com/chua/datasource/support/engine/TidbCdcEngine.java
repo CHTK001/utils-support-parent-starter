@@ -859,12 +859,25 @@ public class TidbCdcEngine implements CdcEngine {
     private record RowStamp(Map<String, Object> pk, long hash, Map<String, Object> row) {
 
         /**
-         * 紧凑构造器：行与主键都做不可变拷贝。
+         * 紧凑构造器：行与主键都做不可变拷贝（允许 null 列值，不能用 {@link Map#copyOf}）。
          */
         private RowStamp {
-            pk = Map.copyOf(pk);
-            row = Map.copyOf(row);
+            pk = immutable(pk);
+            row = immutable(row);
+        }
+
+        /**
+         * 允许 null 值的不可变拷贝。
+         *
+         * @param source 源行
+         * @return 不可变副本
+         */
+        private static Map<String, Object> immutable(Map<String, Object> source) {
+            if (source == null || source.isEmpty()) {
+                return Map.of();
             }
+            return java.util.Collections.unmodifiableMap(new LinkedHashMap<>(source));
+        }
     }
 
     /**

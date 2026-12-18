@@ -95,8 +95,16 @@ public final class ShieldTool {
         }
         long days = Long.parseLong(opt(args, "--days", "0"));
         int padding = Integer.parseInt(opt(args, "--padding", "0"));
-        boolean strings = has(args, "--strings");
+        boolean strings = has(args, "--strings") || has(args, "--all");
+        boolean controlFlow = has(args, "--control-flow") || has(args, "--all");
+        boolean rename = has(args, "--rename") || has(args, "--all");
+        boolean stripDebug = has(args, "--strip-debug") || has(args, "--all");
+        boolean nativeKey = has(args, "--native-key") || has(args, "--all");
         boolean resources = !has(args, "--no-resources");
+        String vmp = opt(args, "--vmp", null);
+        Set<String> vmpRules = vmp == null || vmp.isBlank()
+                ? Set.of()
+                : Set.of(vmp.split(","));
         Set<String> suffixes = ShieldOptions.DEFAULT_SUFFIXES;
 
         ShieldOptions options = ShieldOptions.builder()
@@ -105,9 +113,15 @@ public final class ShieldTool {
                 .binding(binding)
                 .validityDays(days)
                 .obscureStrings(strings)
+                .controlFlow(controlFlow)
+                .rename(rename)
+                .stripDebug(stripDebug)
                 .padding(padding)
                 .encryptResources(resources)
                 .encryptSuffixes(suffixes)
+                .vmpRules(vmpRules)
+                .nativeKey(nativeKey)
+                .keyHelper(opt(args, "--key-helper", ShieldOptions.DEFAULT_KEY_HELPER))
                 .build();
         ShieldOptions.Result result = JarShieldPackager.pack(Path.of(in), Path.of(out), options);
         for (String line : result.summary()) {
@@ -210,7 +224,9 @@ public final class ShieldTool {
         lines.add("  keygen      --out <key-file>");
         lines.add("  fingerprint");
         lines.add("  pack        --in <app.jar> --out <app-shield.jar> --key <key-file> --app-id <id>");
-        lines.add("              [--binding <64-hex|portable>] [--days N] [--strings] [--padding N] [--no-resources]");
+        lines.add("              [--binding <64-hex|portable>] [--days N] [--strings] [--control-flow] [--rename]");
+        lines.add("              [--strip-debug] [--padding N] [--vmp <class#method,...>] [--native-key]");
+        lines.add("              [--key-helper <file>] [--no-resources] | --all");
         lines.add("  inspect     --jar <app-shield.jar>");
         lines.add("  spi");
         lines.forEach(System.out::println);

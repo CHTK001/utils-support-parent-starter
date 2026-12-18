@@ -1,7 +1,6 @@
 package com.chua.shield.support.runtime;
 
 import com.chua.shield.support.ShieldException;
-import com.chua.shield.support.crypto.AesGcm;
 import com.chua.shield.support.crypto.CryptoSupport;
 import com.chua.shield.support.format.ShieldFormat;
 
@@ -10,7 +9,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -40,13 +38,7 @@ public final class ShieldClassLoader extends URLClassLoader {
             return super.findClass(name);
         }
         String label = "class:" + name;
-        byte[] key = guard.entryKey(label);
-        byte[] plain;
-        try {
-            plain = AesGcm.open(key, sealed, CryptoSupport.ascii(label));
-        } finally {
-            CryptoSupport.zeroize(key);
-        }
+        byte[] plain = guard.decrypt(label, sealed);
         try {
             return defineClass(name, plain, 0, plain.length);
         } finally {
@@ -61,13 +53,7 @@ public final class ShieldClassLoader extends URLClassLoader {
             return super.getResourceAsStream(name);
         }
         String label = "resource:" + name;
-        byte[] key = guard.entryKey(label);
-        byte[] plain;
-        try {
-            plain = AesGcm.open(key, sealed, CryptoSupport.ascii(label));
-        } finally {
-            CryptoSupport.zeroize(key);
-        }
+        byte[] plain = guard.decrypt(label, sealed);
         return new ZeroingStream(plain);
     }
 

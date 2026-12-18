@@ -1,0 +1,186 @@
+package com.chua.shield.support.pack;
+
+import com.chua.shield.support.ShieldException;
+import com.chua.shield.support.machine.MachineFingerprint;
+
+import java.nio.file.Path;
+import java.util.Set;
+
+/**
+ * 链式初始化入口：把打包选项、输入输出与全部保护能力串成一条链。
+ *
+ * <pre>{@code
+ * ShieldOptions.Result result = ShieldProtector.of(Path.of("app.jar"))
+ *         .withKeyFile(Path.of("shield-key.txt"))
+ *         .withAppId("demo-app")
+ *         .withPortable()
+ *         .withDefaultHardening()
+ *         .withVmpRule("demo.Hello#secret")
+ *         .pack(Path.of("app-shield.jar"));
+ * }</pre>
+ *
+ * <p>{@link #withDefaultHardening()} 一次性打开字符串加密、控制流混淆、重命名、调试信息剥离与入口填充；
+ * 原生密钥进程用 {@link #withNativeKey()} 打开，需把 {@code shield-keyholder} 放到受保护 jar 同目录。</p>
+ */
+public final class ShieldProtector {
+
+    private final ShieldOptions.Builder options = ShieldOptions.builder();
+    private Path input;
+    private Path output;
+
+    private ShieldProtector() {
+    }
+
+    /** 创建空的链式打包器，稍后必须调用 {@link #withInput(Path)}。 */
+    public static ShieldProtector builder() {
+        return new ShieldProtector();
+    }
+
+    /** 以输入 jar 起步。 */
+    public static ShieldProtector of(Path input) {
+        return new ShieldProtector().withInput(input);
+    }
+
+    public ShieldProtector withInput(Path value) {
+        this.input = value;
+        return this;
+    }
+
+    public ShieldProtector withOutput(Path value) {
+        this.output = value;
+        return this;
+    }
+
+    public ShieldProtector withAppId(String value) {
+        options.appId(value);
+        return this;
+    }
+
+    public ShieldProtector withKeyFile(Path value) {
+        options.keyFile(value);
+        return this;
+    }
+
+    /** 绑定当前机器的指纹（一机一包）。 */
+    public ShieldProtector withCurrentMachine() {
+        options.binding(MachineFingerprint.label());
+        return this;
+    }
+
+    /** 绑定指定 64 位指纹标签。 */
+    public ShieldProtector withBinding(String value) {
+        options.binding(value);
+        return this;
+    }
+
+    /** 不绑定机器。 */
+    public ShieldProtector withPortable() {
+        options.binding(MachineFingerprint.PORTABLE);
+        return this;
+    }
+
+    public ShieldProtector withValidityDays(long value) {
+        options.validityDays(value);
+        return this;
+    }
+
+    public ShieldProtector withObscureStrings(boolean value) {
+        options.obscureStrings(value);
+        return this;
+    }
+
+    public ShieldProtector withControlFlow(boolean value) {
+        options.controlFlow(value);
+        return this;
+    }
+
+    public ShieldProtector withRename(boolean value) {
+        options.rename(value);
+        return this;
+    }
+
+    public ShieldProtector withStripDebug(boolean value) {
+        options.stripDebug(value);
+        return this;
+    }
+
+    public ShieldProtector withPadding(int value) {
+        options.padding(value);
+        return this;
+    }
+
+    public ShieldProtector withEncryptResources(boolean value) {
+        options.encryptResources(value);
+        return this;
+    }
+
+    public ShieldProtector withEncryptSuffixes(Set<String> value) {
+        options.encryptSuffixes(value);
+        return this;
+    }
+
+    public ShieldProtector withVmpRules(Set<String> value) {
+        options.vmpRules(value);
+        return this;
+    }
+
+    public ShieldProtector withVmpRule(String value) {
+        options.vmpRule(value);
+        return this;
+    }
+
+    public ShieldProtector withNativeKey(boolean value) {
+        options.nativeKey(value);
+        return this;
+    }
+
+    public ShieldProtector withNativeKey() {
+        options.nativeKey(true);
+        return this;
+    }
+
+    public ShieldProtector withKeyHelper(String value) {
+        options.keyHelper(value);
+        return this;
+    }
+
+    /**
+     * 一键打开全部防护：字符串加密、控制流混淆、重命名、调试信息剥离、入口填充 2 条。
+     */
+    public ShieldProtector withDefaultHardening() {
+        return withObscureStrings(true)
+                .withControlFlow(true)
+                .withRename(true)
+                .withStripDebug(true)
+                .withPadding(2);
+    }
+
+    /** 一键打开全部能力：默认加固 + 原生密钥进程。 */
+    public ShieldProtector withFullProtection() {
+        return withDefaultHardening().withNativeKey();
+    }
+
+    public ShieldOptions options() {
+        return options.build();
+    }
+
+    /**
+     * 使用链上配置的输入与输出执行打包。
+     */
+    public ShieldOptions.Result pack() {
+        if (input == null || output == null) {
+            throw new ShieldException("缺少输入或输出 jar（withInput / withOutput）");
+        }
+        return pack(output);
+    }
+
+    /**
+     * 指定输出路径执行打包。
+     */
+    public ShieldOptions.Result pack(Path target) {
+        if (input == null) {
+            throw new ShieldException("缺少输入 jar（withInput）");
+        }
+        return JarShieldPackager.pack(input, target, options.build());
+    }
+}
