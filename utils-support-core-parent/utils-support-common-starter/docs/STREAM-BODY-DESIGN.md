@@ -84,7 +84,7 @@ default boolean isBodyStreamed() { return false; }
 这一实现与前三个的**前提不同**：`HttpExchange#getRequestBody()` 返回的本来就是从 socket 增量读取的阻塞流，没有「聚合器」需要绕开。所以流式的实质是「**禁止整块物化 + 追踪消费态**」：
 
 1. `JdkHttpServer.handleExchange` 按 `shouldStreamBody(exchange)` 判定：`setting.isStreamBody()` + `Content-Length` 已知且 `> streamBodyThreshold` + 非 `multipart/*`。命中则 `HttpServerRequest.enableBodyStream()`。
-2. `HttpServerRequest` 流式下 `getBody()` 抛 `IllegalStateException`，`getBodyStream()` 把 `exchange.getRequestBody()` 包进 `TrackingInputStream` 返回（**真流，边读边处理**）。
+2. `HttpServerRequest` 流式下 `getBody()` 抛 `IllegalStateException`，`getBodyStream()` **与 `getInputStream()`** 都把 `exchange.getRequestBody()` 包进 `TrackingInputStream` 返回（**真流，边读边处理**）。
 3. `TrackingInputStream` 只做两件事：累计字节超 `maxRequestSize` 抛 `IllegalArgumentException`；读到 EOF 置 `eof` 供 `isBodyConsumed()` 判定。**不需要 `BodyChannel`、背压与续读**——阻塞式流天然背压（读多少给多少）。
 4. `HttpServerResponse.bindBodyOwner(request)`：`complete()` 里 `sendResponseHeaders` **之前**按 `isBodyStreamed() && !isBodyConsumed()` 复判写 `Connection: close`。
 5. 未读完就返回时 JDK 自身会在 exchange 结束时关闭连接，配合上面的头复判，客户端不会把残体当成下一条请求。
