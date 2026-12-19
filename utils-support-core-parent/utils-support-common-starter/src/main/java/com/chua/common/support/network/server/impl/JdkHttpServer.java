@@ -199,7 +199,13 @@ public class JdkHttpServer extends AbstractServer {
      */
     private void handleExchange(HttpExchange exchange) {
         HttpServerRequest request = new HttpServerRequest(exchange, setting.getMaxRequestSize(), setting.getCharset());
+        // 真流式：com.sun.net.httpserver 的请求体本来就是增量流，这里只是「不整块物化」。
+        // 命中条件与其它实现同口径：streamBody 开启 + Content-Length 超过阈值 + 非 multipart。
+        if (shouldStreamBody(exchange)) {
+            request.enableBodyStream();
+        }
         HttpServerResponse response = new HttpServerResponse(exchange);
+        response.bindBodyOwner(request);
         try {
             handleRequest(request, response);
         } catch (Exception e) {
@@ -209,5 +215,35 @@ public class JdkHttpServer extends AbstractServer {
             }
         } finally {
             response.complete();
+        }
+    }
+
+    /**
+     * 判定本次请求是否按流式处理。
+     *
+     * <p>{@code com.sun.net.httpserver} 的请求体已是增量流，所以这里只决定「是否禁止物化」；
+     * 与 NIO/Netty/Vert.x 同口径：{@code streamBody} 开启、{@code Content-Length} 已知且超过
+     * {@code streamBodyThreshold}、非 {@code multipart/*}（上传依赖整块解析）。</p>
+     *
+     * @param exchange 当前交换
+     * @return true 表示按流式处理
+     */
+    private boolean shouldStreamBody(HttpExchange exchange) {
+        if (!setting.isStreamBody()) {
+            return false;
+        }
+        String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+        if (contentType != null && contentType.regionMatches(true, 0, "multipart/", 0, 10)) {
+            return false;
+        }
+        String raw = exchange.getRequestHeaders().getFirst("Content-Length");
+        if (raw == null) {
+            // chunked 请求体长度未知：S3 只覆盖已知长度的大体
+            return false;
+        }
+        try {
+            return Long.parseLong(raw.trim()) > setting.getStreamBodyThreshold();
+        } catch (NumberFormatException e) {
+            return false;
         }
     }}

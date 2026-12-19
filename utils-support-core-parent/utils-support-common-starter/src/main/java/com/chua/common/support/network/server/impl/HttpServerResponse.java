@@ -66,6 +66,10 @@ public class HttpServerResponse implements ServerResponse {
      * 输出
      */
     private ByteArrayOutputStream output;
+    /**
+     * 当前请求适配（流式路径绑定），用于写头前复判「体未读完 → 关闭连接」。
+     */
+    private HttpServerRequest bodyOwner;
 
     /**
      * 创建 HttpServerResponse 实例
@@ -73,6 +77,18 @@ public class HttpServerResponse implements ServerResponse {
      */
     public HttpServerResponse(HttpExchange exchange) {
         this.exchange = exchange;
+    }
+
+    /**
+     * 绑定当前请求适配，使响应写头时能按「流式体是否已读完」复判连接复用。
+     *
+     * <p>JDK {@code HttpExchange} 的响应头在 {@code sendResponseHeaders} 时才落定，
+     * 因此这里是「写头前」判定，与 NIO 的 {@code setBodyOwner} 同口径。</p>
+     *
+     * @param owner 请求适配；null 表示不参与复判
+     */
+    public void bindBodyOwner(HttpServerRequest owner) {
+        this.bodyOwner = owner;
     }
 
     /**
@@ -334,6 +350,12 @@ public class HttpServerResponse implements ServerResponse {
             ended = true;
         }
         committed = true;
+        // 流式体未读完：残体还在路上，复用连接会被当成下一条请求 —— 必须写 Connection: close。
+        // JDK HttpExchange 的响应头在 sendResponseHeaders 时才落定，这里就是「写头前」的复判点。
+        HttpServerRequest owner = bodyOwner;
+        if (owner != null && owner.isBodyStreamed() && !owner.isBodyConsumed()) {
+            exchange.getResponseHeaders().set("Connection", "close");
+        }
         OutputStream responseBody = null;
         try {
             byte[] data;

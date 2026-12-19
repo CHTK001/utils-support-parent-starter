@@ -91,6 +91,23 @@ public class HttpServerRequest implements ServerRequest {
     private Map<String, String> cachedParams;
 
     /**
+     * 是否启用流式请求体（{@code ServerSetting#streamBody} 且体超过阈值）。
+     *
+     * <p>{@code com.sun.net.httpserver} 的 {@link HttpExchange#getRequestBody()} 本身就是
+     * 从 socket 增量读取的流，因此「流式」在这里的含义是：<b>不调用 {@link #getBody()}
+     * 整块物化</b>，直接把该流交给 handler，并追踪是否读完（决定连接能否复用）。</p>
+     */
+    private boolean streamed;
+    /**
+     * 流式体的消费追踪流（仅在 {@link #streamed} 时创建）。
+     */
+    private TrackingInputStream bodyStream;
+    /**
+     * 流式读取的累计字节数（用于 {@code maxRequestSize} 上限校验）。
+     */
+    private long streamedBytes;
+
+    /**
      * 创建 HttpServerRequest 实例
      * @param exchange exchange
      * @param maxRequestSize 最大值请求大小，不允许为 null
@@ -324,10 +341,140 @@ public class HttpServerRequest implements ServerRequest {
     }
 
     /**
+     * 开启流式请求体（由 {@link JdkHttpServer} 在命中阈值时调用）。
+     *
+     * <p>{@code com.sun.net.httpserver} 的请求体本来就是增量流，开启后只是**禁止整块物化**
+     * （{@link #getBody()} 抛 {@code IllegalStateException}），把底层流原样交给 handler，
+     * 并追踪是否读完以决定连接能否复用。</p>
+     */
+    public void enableBodyStream() {
+        this.streamed = true;
+    }
+
+    /**
+     * 请求体是否走了流式。
+     *
+     * @return true 表示流式（此时 {@link #getBody()} 不可用）
+     */
+    @Override
+    public boolean isBodyStreamed() {
+        return streamed;
+    }
+
+    /**
+     * 请求体流：流式时返回底层的增量流（不物化），否则回落到默认实现。
+     *
+     * @return 请求体流
+     */
+    @Override
+    public InputStream getBodyStream() {
+        if (!streamed) {
+            return ServerRequest.super.getBodyStream();
+        }
+        TrackingInputStream stream = bodyStream;
+        if (stream == null) {
+            stream = new TrackingInputStream(exchange.getRequestBody());
+            bodyStream = stream;
+        }
+        return stream;
+    }
+
+    /**
+     * 流式体是否已被消费方读完（用于 keep-alive 判定）。
+     *
+     * @return true 表示已读完
+     */
+    public boolean isBodyConsumed() {
+        if (!streamed) {
+            return true;
+        }
+        TrackingInputStream stream = bodyStream;
+        return stream != null && stream.isEof();
+    }
+
+    /**
+     * 流式体读取失败（断链等）时由服务器调用，唤醒/标记消费者。
+     *
+     * @param cause 原因
+     */
+    public void failBodyStream(java.io.IOException cause) {
+        TrackingInputStream stream = bodyStream;
+        if (stream != null) {
+            stream.fail(cause);
+        }
+    }
+
+    /**
+     * 请求体流包装：统计已读字节（供 {@code maxRequestSize} 上限校验）并记录是否到达 EOF。
+     *
+     * <p>{@code com.sun.net.httpserver} 的流是阻塞式的，handler 在自己的线程里读；
+     * 这里只做两件轻量事：超限即抛、到 EOF 置位（keep-alive 复判的依据）。</p>
+     */
+    private final class TrackingInputStream extends java.io.FilterInputStream {
+        /** 是否已读到 EOF */
+        private volatile boolean eof;
+        /** 读失败原因 */
+        private volatile java.io.IOException failure;
+
+        TrackingInputStream(InputStream delegate) {
+            super(delegate);
+        }
+
+        boolean isEof() {
+            return eof;
+        }
+
+        void fail(java.io.IOException cause) {
+            this.failure = cause;
+        }
+
+        @Override
+        public int read() throws IOException {
+            checkFailure();
+            int b = super.read();
+            if (b < 0) {
+                eof = true;
+            } else {
+                count(1);
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            checkFailure();
+            int n = super.read(b, off, len);
+            if (n < 0) {
+                eof = true;
+            } else {
+                count(n);
+            }
+            return n;
+        }
+
+        private void checkFailure() throws IOException {
+            java.io.IOException cause = failure;
+            if (cause != null) {
+                throw cause;
+            }
+        }
+
+        private void count(int n) {
+            streamedBytes += n;
+            if (streamedBytes > maxRequestSize) {
+                throw new IllegalArgumentException("请求体超过最大限制: " + maxRequestSize);
+            }
+        }
+    }
+
+    /**
      * 获取Body
      */
     @Override
     public byte[] getBody() {
+        if (streamed) {
+            throw new IllegalStateException("请求体已流式，请使用 getBodyStream()");
+        }
         if (cachedBody == null) {
             try (InputStream is = exchange.getRequestBody()) {
                 cachedBody = is.readAllBytes();
@@ -355,6 +502,11 @@ public class HttpServerRequest implements ServerRequest {
      */
     @Override
     public InputStream getInputStream() {
+        // 流式口径与 NIO 一致：getInputStream()/getBodyStream() 都返回真流；
+        // 只有 getBody() 明确拒绝物化。
+        if (streamed) {
+            return getBodyStream();
+        }
         return new java.io.ByteArrayInputStream(getBody());
     }
 
