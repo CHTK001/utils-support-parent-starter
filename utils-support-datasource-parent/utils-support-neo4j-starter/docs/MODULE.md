@@ -22,12 +22,12 @@
 | --- | --- | --- | --- | --- | --- |
 | com.chua.common.support.lang.datasource.dialect.Dialect | neo4j | com.chua.neo4j.support.dialect.Neo4jDialect | utils-support-neo4j-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.dialect.Dialect 索引登记；本模块源码含实现类 |
 | com.chua.common.support.lang.datasource.engine.Engine | neo4j | com.chua.neo4j.support.engine.Neo4jEngine | utils-support-neo4j-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine 索引登记；本模块源码含实现类 |
-| com.chua.common.support.lang.datasource.transfer.SqlTransferConnector | cypher | com.chua.neo4j.support.transfer.CypherTransferConnector | utils-support-neo4j-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.transfer.SqlTransferConnector 索引登记；`CypherTransferConnectorTest` 14/14（SELECT/INSERT/UPDATE/DELETE 双向 + 投影函数/toLower 等与 COUNT/SUM/AVG/MIN/MAX 聚合、GROUP BY/HAVING 双向；未知函数与 GROUP BY 不在投影中的查询显式拒绝） |
+| com.chua.common.support.lang.datasource.transfer.SqlTransferConnector | cypher | com.chua.neo4j.support.transfer.CypherTransferConnector | utils-support-neo4j-starter | 支持 | META-INF/extensions/com.chua.common.support.lang.datasource.transfer.SqlTransferConnector 索引登记；`CypherTransferConnectorTest` 15/15（SELECT/INSERT/UPDATE/DELETE 双向 + 投影函数/toLower 等与 COUNT/SUM/AVG/MIN/MAX 聚合、GROUP BY/HAVING 双向 + WHERE 函数双向回映；未知函数与 GROUP BY 不在投影中的查询显式拒绝） |
 
 ## 4. 任务：已完成
 
 - ~~SQL ↔ Cypher 转换器（含引擎 WHERE 渲染收口）~~（2026-12-18，证据：`CypherTransferConnectorTest` 14/14；`Neo4jEngine.buildCypherWhere` 改为委托 `CypherTransferConnector#filter`，删除引擎内手写条件拼装与 `likeToRegex`）
-- ~~函数与聚合：投影函数/别名 + GROUP BY / HAVING 经 WITH…WHERE…RETURN 渲染，HAVING 用别名改写~~（2026-12-18，证据：`whereFunctionIsMappedToCypher`/`aggregateProjectionGroupByHavingRender`/`unknownFunctionIsRejected`/`groupByExpressionMustAppearInProjection`）
+- ~~函数与聚合：投影函数/别名 + GROUP BY / HAVING 经 WITH…WHERE…RETURN 渲染，HAVING 用别名改写；WHERE 标量函数正向 toLower 等、反向 `sqlFunction` 回映成 lower/length 等~~（2026-12-18，证据：`whereFunctionIsMappedToCypher`/`whereFunctionRoundTripsBackToSql`/`aggregateProjectionGroupByHavingRender`/`unknownFunctionIsRejected`/`groupByExpressionMustAppearInProjection`）
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
