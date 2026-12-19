@@ -67,6 +67,18 @@ default boolean isBodyStreamed() { return false; }
 5. 体收完（`LastHttpContent`）→ `finishBodyStream()`；断链/异常 → `failBodyStream(e)`，流上抛 `IOException`。
 6. 收尾一致：`NettyServerResponse.bindBodyOwner(request)` 让响应头写定时按 `isBodyStreamed() && !isBodyConsumed()` 复判 keep-alive（体未读完必须 `Connection: close`）；worker finally 里 `isBodyConsumed()` 为 false 则 `ctx.close()`，并复位 `streamActive`。
 
+### 4.2 Vert.x（2026-12-18 落地，S3 第二步）
+
+`VertxHttpServer` 在 `BodyHandler` 之前挂一条**独立的前置 Route** 接管 `Buffer` 流（聚合器路径原样保留给未命中请求）：
+
+1. `createRouter()` 里 `if (setting.isStreamBody())` 才注册 `streamRoute`（`router.route(contextPath + "/*")` 或 `router.route()`）。**必须独立 Route**：Vert.x 禁止同一条 Route 上 USER handler 位于 BODY handler 之前（`Cannot add [BODY] handler to route with [USER] handler`）。
+2. `startStreamRequest(req)` 判定：`Content-Length` 已知且 `> streamBodyThreshold`、非 `multipart/*`、非 WebSocket 升级。未命中 `ctx.next()` 交给原 `BodyHandler` 路由，行为不变。
+3. 命中则 `req.pause()` → 造 `VertxServerRequest(req, (Buffer) null)` + `enableBodyStream(8)` → `req.handler(buffer -> state.enqueue(buffer.getBytes()))` + `req.endHandler(state::end)` + `req.exceptionHandler(state::fail)` → 虚拟线程跑 `state.handle()`（handler 阻塞读流，不能占 event loop）。
+4. **`pause()` 之后必须立即 `state.drain()`**：没有这次启动，流永远不会 `resume()`，请求体永不投递（消费者死等）。
+5. 背压：`Buffer` 按 64 KB 切片进 FIFO `pending`（Vert.x 的分片可能远大于读缓冲，不切片背压无意义）；`BodyChannel.offer` 失败即 `req.pause()`；`onSpaceAvailable → runOnLoop(drain)` 回该连接 event loop 按序补投后 `req.resume()`。`MAX_PENDING_BYTES = 64 MB` 超限 `fail` + 关连接。
+6. 收尾：`VertxServerResponse.bindBodyOwner(request)` 使 `endVertx()` 在 `isBodyStreamed() && !isBodyConsumed()` 时写 `Connection: close`；体未读完必须**等 `lastWrite()` 完成**再 `req.connection().close()`——`out.end()` 是异步的，写完前关连接会把响应冲掉（客户端只看到 EOF）。
+7. fast-path（`-Dplugin.vertx.http.fast-path=true`）在 `req.body()` 之前同样先 `startStreamRequest(req)`，避免绕过流式。
+
 ## 5. 开关与阈值
 
 - `ServerSetting#streamBody`（默认 **false**）：总开关。
@@ -119,8 +131,22 @@ default boolean isBodyStreamed() { return false; }
 
 > **同修六个真实缺陷**：① `streamActive` 从没置 true（管线化守卫死代码）→ `begin()` 置位 + worker finally 复位 + `volatile`；② 背压 `pending` 单块被同批第二块覆盖（丢 chunk + retain 泄漏）→ `ArrayDeque` FIFO + `pendingBytes` + `MAX_PENDING_BYTES`（64 MB）积压上限；③ `drain()` 只补投最后一段 → 按序补投全部；④ `release(...)` 是兄弟内部类私有方法访问不到（HEAD 里的流式代码**从未编译过**）→ 上提为外层；⑤ `content.retain()` 返回 `HttpContent` 不能赋 `ByteBuf` → `content.content().retain()`；⑥ 响应头未复判流式体消费态 → `NettyServerResponse.bindBodyOwner` + keep-alive 复判（与 NIO `setBodyOwner` 同口径）。
 
+### 7.3 S3 第二步实测结果：Vert.x（2026-12-18）
 
-### 7.3 S2 落地过程中踩到的两个真实根因
+| 项 | 实测 | 说明 |
+|---|---|---|
+| 1 MiB 真流式 | **PASS** | `perf.StreamUploadProbe 1048576 true 1 vertx` → `ok=true`、`bodyContract=true`（流式下 `getBody()` 抛 `IllegalStateException`） |
+| 64 MiB 单请求 | **PASS** | 流式与全量各 1 请求均通过 |
+| 内存不随体积线性增长 | **PASS** | 8 并发 × 64 MiB + `-Xmx96m`：流式 **8/8**；全量 **0/8**（服务端 JVM 直接 `java.lang.OutOfMemoryError: Java heap space`） |
+| c3 中途 RST | **PASS** | `StreamContractProbe vertx` 3/3，含「RST → 流读 `SocketException` + `handlerDone=true` + 新连接 200」 |
+| c4 读完 keep-alive | **PASS** | 3/3 内含「流读完后同连接 `GET /ping` → `pong`」 |
+| c5 未读完 → close | **PASS** | 3/3 内含「handler 只读部分 → `Connection: close` + 连接关闭（EOF）」 |
+| 默认关闭回归 | **PASS** | `1048576 false 1 vertx` → `ok=true`（`streamBody=false` 走 BodyHandler 全量路径，行为不变） |
+
+> **Vert.x 落地要点**（§4.2）：① 独立前置 `streamRoute`（仅 `streamBody` 开启时注册）在 `BodyHandler` 之前判定——**Vert.x 禁止同一条 Route 上 USER handler 在 BODY handler 之前**（`Cannot add [BODY] handler to route with [USER] handler`，首版同 Route 挂直接启动失败）；未命中 `ctx.next()` 交回 BodyHandler。② `req.pause()` → `req.handler(Buffer→byte[])` + `req.endHandler` + `req.exceptionHandler`，`BodyChannel` 复用 NIO 的；`onSpaceAvailable → runOnLoop(drain)` 回事件循环补投并 `req.resume()`。③ **`pause()` 之后必须有一次 `drain()` 启动流**——首版没人 resume，请求体永不投递、消费者死等（探针 `resp=` 为空的根因之一）。④ Buffer 按 64 KB 切片进 FIFO（Vert.x 的分片可能远大于读缓冲，不切片背压无意义），`MAX_PENDING_BYTES=64MB` 超限 fail+close。⑤ `endVertx()` 的 `out.end()` 是**异步**的：未读完时必须等 `lastWrite()` 完成再 `req.connection().close()`，否则响应被 close 冲掉（客户端只看到 EOF）。⑥ fast-path（`handleFastRequest`）同样在 `req.body()` 之前接 `startStreamRequest`。
+
+
+### 7.4 S2 落地过程中踩到的两个真实根因
 
 1. **`feed()` 顶部有一条快速路径绕过了流式分支**：「BODY 阶段直接从 `data` 拷进 `body` 数组」在 `switch (parseState)` 之前，导致体被物化且 `feedStreamBody` 从不被调用。定位靠 `-Dstream.debug=true` 打出 `[nio] feed r=2 ... consumed=false` 之后**没有任何 `[stream] offer`**。修法：该快速路径在 `streamed` 时改走 `feedStreamBody(data)`。
 2. **背压后没有人再喂读缓冲残留**：队列满时 `feedStreamBody` 返回 0，未喂字节留在 `st.readBuf`（`buf.compact()` 保留），而此时客户端已把余量全部写进内核、不再产生可读事件 → 解析停在 1 MiB。修法：`BodyChannel.setOnSpaceAvailable` 只做「置 `bodyPumpQueued` + 入 `rearmReadQueues` + `wakeup`」，由**事件循环**线程执行 `pumpBodyOnLoop`（`st.readBuf` flip → `feed` → compact）补喂；仍有残留则保持暂停，喂空则恢复 `OP_READ`。**worker 线程不得直接操作解析器。**
