@@ -33,7 +33,7 @@
 
 ## 4. 任务：已完成
 
-- ~~`VertxHttpServer` 新增 `plugin.vertx.http.fast-path`（默认关闭）~~（2026-12-18，证据：绕开 `Router`+`BodyHandler`，从 `requestHandler` 用 `req.body()` 聚合后派发；WS 升级 / `multipart/*` / 带 `Origin` / contextPath 不匹配一律回退 `router.handle(req)`；三档执行抽成 `dispatch(...)` 供两条路径共用，`VertxServerRequest/Response` 支持「无 RoutingContext」构造。正确性：`RegressionSmoke` 四项开/关完全一致（CORS 204 / 上传 / WS / SSE 全 PASS，`FAILURES=0`），`RegressionSmoke` 四项开/关完全一致（CORS 204 / 上传 / WS / SSE 全 PASS，`FAILURES=0`），`ProxyOrderProbe` 三项也一致（不等长管线 200/4 + 200/36、200 KB 大体逐字节 204800/204800、之后同连接复用均 PASS），depth=4/32 连接逐包校验管线顺序 `errors=0`（baseline 10,384 成功、fast-path 14,932 成功）。配对 A/B（本机高负载窗口、d1/64 连接、每循环 ABBA、3 循环）：qps B/A **1.526 / 1.046 / 1.607**（3/3 ≥1.046，中位 1.607）、us/req **0.523 / 0.860 / 0.525**（中位 0.860），判定 **BETTER**；但同一窗口 `bias` 30~90%、绝对 QPS 4.6K~45K 乱跳，**幅度不可引用，需干净窗口复核**。提交 `f47b499be`，`mvn -o -q compile` EXIT=0）
+- ~~`VertxHttpServer` 新增 `plugin.vertx.http.fast-path`（默认关闭）~~（2026-12-18，证据：绕开 `Router`+`BodyHandler`，从 `requestHandler` 用 `req.body()` 聚合后派发；WS 升级 / `multipart/*` / 带 `Origin` / contextPath 不匹配一律回退 `router.handle(req)`；三档执行抽成 `dispatch(...)` 供两条路径共用，`VertxServerRequest/Response` 支持「无 RoutingContext」构造。正确性：`RegressionSmoke` 四项开/关完全一致（CORS 204 / 上传 / WS / SSE 全 PASS，`FAILURES=0`），`RegressionSmoke` 四项开/关完全一致（CORS 204 / 上传 / WS / SSE 全 PASS，`FAILURES=0`），`ProxyOrderProbe` 三项也一致（不等长管线 200/4 + 200/36、200 KB 大体逐字节 204800/204800、之后同连接复用均 PASS），depth=4/32 连接逐包校验管线顺序 `errors=0`（baseline 10,384 成功、fast-path 14,932 成功）。配对 A/B（本机高负载窗口、d1/64 连接、每循环 ABBA、3 循环）：qps B/A **1.526 / 1.046 / 1.607**（3/3 ≥1.046，中位 1.607）、us/req **0.523 / 0.860 / 0.525**（中位 0.860），判定 **BETTER**；但同一窗口 `bias` 30~90%、绝对 QPS 4.6K~45K 乱跳，**幅度不可引用**。**干净窗口复核（2026-12-19 07:26 门禁通过、逐样本 LOAD 1%~28%）结论相反：判 WORSE**——配对 qps **0.767 / 0.923 / 0.792**（全部 <1）、us/req 0.936 / 0.564 / 1.275（不一致），baseline 96,486 QPS / 26.89 µs vs fast-path 65,288 / 24.57 µs。**因此保持默认 false**；昨日噪声窗口的 +60.7% 判为噪声。提交 `f47b499be`，`mvn -o -q compile` EXIT=0）
 
 - ~~`VertxHttpServer` 无 WS 代理时不强制请求属性表~~（2026-12-17，证据：`needRoutingContext()` 按过滤器集合缓存一次、`doStart()` 失效重算；全仓只有 `VertxWebSocketProxyServerFilter` 读 `ServerAttribute#VERTX_ROUTING_CONTEXT`，无该过滤器时不再设置，请求属性表保持惰性；inline 下 `VhttpFormDataProbe`/`VhttpUploadProbe` 4/4；窗口内收益在噪声内，按结构性减负记录，不宣称提升）
 
@@ -60,7 +60,7 @@
 
 ## 6. 任务：未完成
 
-- **`plugin.vertx.http.fast-path` 的干净窗口复核（2026-12-18 起）**：实现、正确性、以及一次「高负载窗口下的配对 A/B」均已做（见 §4：qps 中位 +60.7%、us/req −14%，3/3 同向）。**仍缺**：本机 `PerfOS` 长期 100% 时的绝对值不可引用，需在干净窗口复跑同一 A/B，再决定是否把默认改为 true。复跑命令：① 先在本机干净窗口取 `raw-vertx` vs `vertx`（默认）基线，确认「raw 294K / 适配层 91K」的 3× 差距在当前树仍成立；② 再对 `vertx` 做 fast-path 开/关的配对 ABBA（`abba-run.ps1`，判据配对 `us/req ≤ 0.90` 且 qps 不降）；③ 同时跑 `RegressionSmoke` 四项与 depth=4 管线顺序探针防回归。**没有第 ① 步的基线就不要动默认值**。
+- ~~`plugin.vertx.http.fast-path` 的干净窗口复核~~（2026-12-19 07:26 门禁通过、逐样本 LOAD 1%~28%：判 **WORSE**，配对 qps 0.767/0.923/0.792、us/req 0.936/0.564/1.275，baseline 96,486 QPS / 26.89 µs vs fast-path 65,288 / 24.57 µs；**默认保持 false**；证据 `D:\ch\验收报告\08-网络与测速\Vertx适配层优化与实测\fastpath-clean-20261219\`）。**仍未测**：`raw-vertx` vs 默认 `vertx` 的 3× 基线——动默认值前仍需先取。
 
 ## 7. 上下文说明（大任务后必更新）
 
