@@ -4,7 +4,7 @@
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@Spi` | 36 | `utils-support-core-parent/utils-support-datasource-starter/src/main/java/com/chua/datasource/support/csv/DuckdbCsvLoader.java:27`<br>`utils-support-core-parent/utils-support-datasource-starter/src/main/java/com/chua/datasource/support/csv/H2CsvLoader.java:34`<br>`utils-support-core-parent/utils-support-datasource-starter/src/main/java/com/chua/datasource/support/csv/MariadbCsvLoader.java:17` |
+| `@Spi` | 37 | `utils-support-core-parent/utils-support-datasource-starter/src/main/java/com/chua/datasource/support/cluster/TidbClusterManager.java:34`<br>`utils-support-core-parent/utils-support-datasource-starter/src/main/java/com/chua/datasource/support/csv/DuckdbCsvLoader.java:27`<br>`utils-support-core-parent/utils-support-datasource-starter/src/main/java/com/chua/datasource/support/csv/H2CsvLoader.java:34` |
 
 ## 使用流程（按注解）
 

@@ -96,10 +96,10 @@ launcher.stop(artifact);
 
 ## 6. 已知限制与未完成项
 
-1. **WebTransport 引擎不支持（Jetty 侧无帧层）**。`Server` SPI 的 WebTransport 实现已落到兄弟模块 `utils-support-webtransport-starter`（会话/桥/引擎监管 + Rust `wtransport` 侧车），但**帧层引擎仍是侧车职责**，Jetty 12.1 本身不提供。实测依据（2026-12-18）：
-   - `jetty-http3-common-12.1.15.jar` 的 `StreamType` 只有 control(0x0) / push(0x1) / qpack(0x2,0x3)，**没有 WebTransport 流类型 0x41**；`frames` 包只有 `Headers/Data/Settings/GoAway/Frame`，**没有 `Http3Datagram`**（RFC 9297 数据报）。
-   - Maven Central 搜 `webtransport` 命中 0 个制品；Jetty 的 `:protocol`（`HttpHeader.C_PROTOCOL`）存在，但**没有 WT 会话/流/数据报实现**。
-   - 结论：在 Jetty 12.1 上做 WebTransport = 自研 HTTP/3 帧层（extended CONNECT + capsule + WT 流类型 + 数据报），不属于本模块范围。
+1. **Jetty 本身没有 WebTransport（只有 HTTP/3）**，因此 WT 的帧层由**本模块内置的 Rust 侧车**（`sidecar/`，`wtransport` 0.7）提供，Java 侧只做会话编排与进程监管。Jetty 侧实测依据（2026-12-18）：
+   - `jetty-core/jetty-http3` 的模块清单只有 `client / client-transport / common / qpack / server / tests`，**没有 webtransport 模块**；
+   - `jetty-http3-common`（101 类）/ `http3-server`（29 类）/ `http3-client`（23 类）类名与常量里**零 WebTransport、零 Datagram**；`StreamType` 只有 control(0x0) / push(0x1) / qpack(0x2,0x3)，`frames` 只有 `Headers/Data/Settings/GoAway/Frame`；
+   - Maven Central 搜 `webtransport` 命中 0 个制品；`HttpHeader.C_PROTOCOL` 只说明能表达 extended CONNECT，没有会话/流/数据报实现。
 2. **Jetty 12.1 与 Jetty 11 不可同 classpath**：仓库里 guacamole 仍用 Jetty 11（javax.servlet）；同一进程不要同时引入两代。
 3. **运行中不支持新增部署**（契约限制），只支持运行中卸载。
 4. `charset` / `maxRequestBodySize` / PEM 证书未映射（见 §4）。
@@ -113,3 +113,51 @@ mvn -pl utils-support-middleware-parent/utils-support-jetty-parent/utils-support
 
 实测（2026-12-18）：`BUILD SUCCESS`，`Compiling 2 source files`，`Exit=0`。
 **运行时行为（真实起容器、部署 WAR、浏览器/HTTP 冒烟）尚未实测**——本机未获准启动服务。
+
+## 8. WebTransport（`Server` / `Client`）
+
+本模块同时提供 `Server`（别名 `webtransport`）与 `Client`（别名 `webtransport`）两个 SPI 实现，包 `com.chua.jetty.support.webtransport`；QUIC/HTTP3/WT 帧层由模块内 `sidecar/`（Rust `wtransport` 0.7，server/client 双模式）提供。
+
+| 配置（`plugin.webtransport.*`） | 默认 | 说明 |
+|---|---|---|
+| `sidecar` | 无 | 引擎命令（必填），如 `...\wt-sidecar.exe` |
+| `cert` / `key` | 无 | server 的 PEM 证书链与私钥（`self-signed=true` 时可省略） |
+| `self-signed` | `false` | server 生成自签证书（仅开发/验收） |
+| `url` | 无 | client 目标 `https://host:port`（必填） |
+| `insecure` | `false` | client 关闭证书校验（仅开发/验收） |
+| `bridge-port` | `0` | 本地回环桥端口（0 = 自动） |
+| `start-timeout` | `15000` | 等 `READY` 的毫秒数 |
+| `max-sessions` | `1024` | server 会话上限 |
+
+客户端协议：每个会话一条双向流，消息按行（`\n`）分隔的 UTF-8 文本；`WebTransportClient` 固定使用服务端分配的 `s1` 会话。
+
+```java
+// 服务端
+WebTransportServer server = new WebTransportServer(setting);
+server.addListener(new WebTransportListener() {
+    @Override public void onMessage(WebTransportSession s, byte[] payload) { s.send(payload); }
+});
+server.start();
+
+// 客户端（同一 SPI 名，两个方向独立）
+WebTransportClient client = new WebTransportClient();
+client.addListener(new WebTransportListener() {
+    @Override public void onMessage(WebTransportSession s, byte[] payload) { System.out.println(new String(payload)); }
+});
+client.connect();
+client.sendText("hello");
+client.close();
+```
+
+引擎构建（产物不随仓库提交）与验收：
+
+```bash
+cd .../utils-support-jetty-starter/sidecar
+cargo build --release            # Windows: 先把 TMP/TEMP 指到可写目录
+
+# 真实链路测试（未设置环境变量则跳过，不冒充通过）
+WT_SIDECAR_BIN=<...>\wt-sidecar.exe WT_CLIENT_BIN=<...>\wt-client.exe \
+mvn -o -pl .../utils-support-jetty-starter test -Dmaven.test.skip=false -DskipTests=false
+```
+
+实测（2026-12-18）：`Tests run: 5, Failures: 0, Errors: 0, Skipped: 0` —— 门户 3/3 + 真实链路 2/2（`wt-client` 回环 `ping`/`pong`；`WebTransportClient ↔ WebTransportServer` 双向消息）。**浏览器 `new WebTransport()` 与 datagram 未实测**。

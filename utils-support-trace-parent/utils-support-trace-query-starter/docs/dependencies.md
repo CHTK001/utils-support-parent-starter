@@ -6,7 +6,6 @@
 graph LR
   CUR["utils-support-trace-query"]
   UP0["utils-support-trace"] --> CUR
-  CUR --> DOWN0["utils-support-trace-parent"]
 ```
 
 ## 上游（本模块直接依赖）
@@ -18,7 +17,7 @@ graph LR
 
 ## 下游（同仓反向依赖本模块）
 
-- `utils-support-trace-parent`
+无（同仓无模块直接依赖本模块）。
 
 ## 归类
 

@@ -173,6 +173,11 @@ public class FileEngine extends AbstractEngine {
     private int rowsPerSegment = FileSegmentStore.DEFAULT_ROWS_PER_SEGMENT;
 
     /**
+     * 调用方是否显式设过 {@link #rowsPerSegment(int)}：未设时重开沿用目录 meta 记录的值
+     */
+    private boolean rowsPerSegmentExplicit;
+
+    /**
      * 定时刷盘间隔（毫秒，≤0 表示不定时刷、只在显式 flush/close 时落盘）
      */
     private long flushIntervalMs = FileSegmentStore.DEFAULT_FLUSH_INTERVAL_MS;
@@ -249,10 +254,14 @@ public class FileEngine extends AbstractEngine {
     /**
      * 每段行数（越小越省内存、段越多；越大则单段扫描更快）。
      *
+     * <p>重开已有分片目录时若未调用本方法，沿用目录 {@code meta.properties} 里记录的
+     * 每段行数（旧目录无该键才用默认值）；显式传 ≤0 用默认值。</p>
+     *
      * @param rows 每段行数，≤0 用默认值
      * @return 当前引擎实例
      */
     public FileEngine rowsPerSegment(int rows) {
+        this.rowsPerSegmentExplicit = true;
         this.rowsPerSegment = rows > 0 ? rows : FileSegmentStore.DEFAULT_ROWS_PER_SEGMENT;
         return this;
     }
@@ -536,7 +545,7 @@ public class FileEngine extends AbstractEngine {
         meta.name = name;
         try {
             FileSegmentStore store = FileSegmentStore.open(meta.file, meta.columns, rows,
-                    rowsPerSegment, flushIntervalMs, syncOnWrite, segmentKey,
+                    rowsPerSegmentExplicit ? rowsPerSegment : 0, flushIntervalMs, syncOnWrite, segmentKey,
                     autoIncrementColumn, rowConnector, segmentBytes, segmentCipherName);
             meta.store = store;
             if (meta.columns == null || meta.columns.isEmpty()) {

@@ -4,7 +4,7 @@
 
 | Bean 名称 | 返回类型 | 声明类 | 条件 | 位置 |
 | --- | --- | --- | --- | --- |
-| `prometheusClient` | `PrometheusClient` | PrometheusAutoConfiguration | — | utils-support-middleware-parent/utils-support-prometheus-starter/src/main/java/com/chua/prometheus/support/config/PrometheusAutoConfiguration.java:35 |
-| `prometheusEngine` | `PrometheusEngine` | PrometheusAutoConfiguration | — | utils-support-middleware-parent/utils-support-prometheus-starter/src/main/java/com/chua/prometheus/support/config/PrometheusAutoConfiguration.java:60 |
+| `prometheusClient` | `PrometheusClient` | PrometheusAutoConfiguration | `@ConditionalOnMissingBean` | utils-support-middleware-parent/utils-support-prometheus-starter/src/main/java/com/chua/prometheus/support/config/PrometheusAutoConfiguration.java:35 |
+| `prometheusEngine` | `PrometheusEngine` | PrometheusAutoConfiguration | `@ConditionalOnMissingBean` | utils-support-middleware-parent/utils-support-prometheus-starter/src/main/java/com/chua/prometheus/support/config/PrometheusAutoConfiguration.java:60 |
 
 共 **2** 个 `@Bean`。宿主可用 `ApplicationContext#getBeanNamesForType` 复核实际装配结果。

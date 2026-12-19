@@ -16,7 +16,6 @@ graph LR
 | `org.ow2.asm:asm` | compile |  |
 | `org.ow2.asm:asm-tree` | compile |  |
 | `org.ow2.asm:asm-commons` | compile |  |
-| `org.ow2.asm:asm-analysis` | compile |  |
 | `org.junit.jupiter:junit-jupiter` | test |  |
 
 ## 下游（同仓反向依赖本模块）
@@ -27,6 +26,6 @@ graph LR
 
 - 同仓内部：`utils-support-common-starter`
 - 外部基础 starter：无
-- 第三方：`org.ow2.asm:asm`、`org.ow2.asm:asm-tree`、`org.ow2.asm:asm-commons`、`org.ow2.asm:asm-analysis`、`org.junit.jupiter:junit-jupiter`
+- 第三方：`org.ow2.asm:asm`、`org.ow2.asm:asm-tree`、`org.ow2.asm:asm-commons`、`org.junit.jupiter:junit-jupiter`
 
 > 依赖方向铁律：只能向下依赖（`spring-api-support-*` → `spring-support-*` → `utils-support-*`）；跨仓不得反向。改动依赖后请重跑生成器。

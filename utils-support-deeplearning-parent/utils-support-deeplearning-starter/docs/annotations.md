@@ -4,7 +4,7 @@
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@Spi` | 5 | `utils-support-core-parent/utils-support-deeplearning-starter/src/main/java/com/chua/deeplearning/support/agent/cli/AntigravityAgent.java:53`<br>`utils-support-core-parent/utils-support-deeplearning-starter/src/main/java/com/chua/deeplearning/support/agent/cli/ClaudeCodeAgent.java:37`<br>`utils-support-core-parent/utils-support-deeplearning-starter/src/main/java/com/chua/deeplearning/support/agent/cli/CodexCliAgent.java:35` |
+| `@Spi` | 5 | `utils-support-deeplearning-parent/utils-support-deeplearning-starter/src/main/java/com/chua/deeplearning/support/agent/cli/AntigravityAgent.java:53`<br>`utils-support-deeplearning-parent/utils-support-deeplearning-starter/src/main/java/com/chua/deeplearning/support/agent/cli/ClaudeCodeAgent.java:37`<br>`utils-support-deeplearning-parent/utils-support-deeplearning-starter/src/main/java/com/chua/deeplearning/support/agent/cli/CodexCliAgent.java:35` |
 
 ## 使用流程（按注解）
 

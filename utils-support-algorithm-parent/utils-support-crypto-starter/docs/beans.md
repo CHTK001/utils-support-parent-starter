@@ -4,6 +4,6 @@
 
 | Bean 名称 | 返回类型 | 声明类 | 条件 | 位置 |
 | --- | --- | --- | --- | --- |
-| `crypto` | `Crypto` | CryptoAutoConfiguration | — | utils-support-algorithm-parent/utils-support-crypto-starter/src/main/java/com/chua/crypto/support/spring/CryptoAutoConfiguration.java:37 |
+| `crypto` | `Crypto` | CryptoAutoConfiguration | `@ConditionalOnMissingBean` | utils-support-algorithm-parent/utils-support-crypto-starter/src/main/java/com/chua/crypto/support/spring/CryptoAutoConfiguration.java:37 |
 
 共 **1** 个 `@Bean`。宿主可用 `ApplicationContext#getBeanNamesForType` 复核实际装配结果。

@@ -49,7 +49,7 @@ class WebTransportEngineLiveTest {
     @AfterEach
     void clearProperties() {
         List<String> keys = List.of("sidecar", "cert", "key", "bridge-port", "start-timeout", "max-sessions",
-                "origins", "self-signed");
+                "origins", "self-signed", "url", "insecure");
         for (String key : keys) {
             System.clearProperty(WebTransportSettings.PREFIX + key);
         }
@@ -129,6 +129,69 @@ class WebTransportEngineLiveTest {
         byte[] bytes = process.getInputStream().readAllBytes();
         assertNotNull(bytes);
         return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 真实客户端 ↔ 真实服务端：`WebTransportClient` 发 `hello-client`，服务端回 `world-server`。
+     *
+     * @throws Exception 启动或断言失败
+     */
+    @Test
+    void realClientServerRoundTrip() throws Exception {
+        String sidecarBin = System.getenv("WT_SIDECAR_BIN");
+        assumeTrue(sidecarBin != null, "WT_SIDECAR_BIN 未设置，跳过客户端真实链路验收");
+
+        System.setProperty(WebTransportSettings.PREFIX + "sidecar", sidecarBin);
+        System.setProperty(WebTransportSettings.PREFIX + "self-signed", "true");
+        System.setProperty(WebTransportSettings.PREFIX + "start-timeout", "20000");
+
+        ServerSetting setting = new ServerSetting();
+        setting.setHost("127.0.0.1");
+        setting.setPort(UDP_PORT + 1);
+
+        AtomicReference<String> serverSid = new AtomicReference<>();
+        List<String> serverMessages = new CopyOnWriteArrayList<>();
+        WebTransportServer server = new WebTransportServer(setting);
+        server.addListener(new WebTransportListener() {
+            @Override
+            public void onOpen(WebTransportSession session) {
+                serverSid.set(session.getId());
+            }
+
+            @Override
+            public void onMessage(WebTransportSession session, byte[] payload) {
+                serverMessages.add(new String(payload, StandardCharsets.UTF_8));
+            }
+        });
+
+        System.setProperty(WebTransportSettings.PREFIX + "url", "https://127.0.0.1:" + (UDP_PORT + 1));
+        System.setProperty(WebTransportSettings.PREFIX + "insecure", "true");
+
+        List<String> clientMessages = new CopyOnWriteArrayList<>();
+        WebTransportClient client = new WebTransportClient();
+        client.addListener(new WebTransportListener() {
+            @Override
+            public void onMessage(WebTransportSession session, byte[] payload) {
+                clientMessages.add(new String(payload, StandardCharsets.UTF_8));
+            }
+        });
+
+        server.start();
+        try {
+            client.connect();
+            assertTrue(client.isConnected());
+            await(() -> serverSid.get() != null, "客户端未在服务端建立会话");
+
+            assertTrue(client.sendText("hello-client"));
+            await(() -> serverMessages.contains("hello-client"), "服务端未收到客户端消息: " + serverMessages);
+
+            assertTrue(server.send(serverSid.get(), "world-server".getBytes(StandardCharsets.UTF_8)));
+            await(() -> clientMessages.contains("world-server"), "客户端未收到服务端消息: " + clientMessages);
+        } finally {
+            client.close();
+            server.stop();
+        }
+        assertFalse(client.isConnected());
     }
 
     /**

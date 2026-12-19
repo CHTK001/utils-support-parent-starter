@@ -15,6 +15,7 @@ import org.objectweb.asm.tree.LookupSwitchInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TableSwitchInsnNode;
+import org.objectweb.asm.tree.TryCatchBlockNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
@@ -82,6 +83,9 @@ public final class VmMethodCompiler {
                 }
                 switch (node) {
                     case VarInsnNode var -> {
+                        if (opcode == Opcodes.RET) {
+                            throw unsupported(className, method.name, "ret");
+                        }
                         code.writeByte(opcode);
                         code.writeInt(var.var);
                     }
@@ -102,6 +106,10 @@ public final class VmMethodCompiler {
                         if (opcode == Opcodes.INVOKEDYNAMIC) {
                             throw unsupported(className, method.name, "invokedynamic");
                         }
+                        if (opcode == Opcodes.INVOKESPECIAL && !"<init>".equals(call.name)) {
+                            // 反射 Method.invoke 走动态分派，无法还原 super/私有 invokespecial 语义
+                            throw unsupported(className, method.name, "invokespecial " + call.owner + "#" + call.name);
+                        }
                         code.writeByte(opcode);
                         code.writeInt(pool(pool, poolIndex,
                                 new Member(opcode, call.owner, call.name, call.desc)));
@@ -116,6 +124,9 @@ public final class VmMethodCompiler {
                         code.writeInt(iinc.incr);
                     }
                     case JumpInsnNode jump -> {
+                        if (opcode == Opcodes.JSR) {
+                            throw unsupported(className, method.name, "jsr");
+                        }
                         Integer target = labelIndex.get(jump.label);
                         if (target == null) {
                             throw unsupported(className, method.name, "jump to unknown label");
@@ -156,51 +167,71 @@ public final class VmMethodCompiler {
             throw new ShieldException("编译 VM 指令失败：" + className + "#" + method.name, e);
         }
 
-        try (ByteArrayOutputStream out = new ByteArrayOutputStream();
-             DataOutputStream data = new DataOutputStream(out)) {
-            data.writeBytes("CVM1");
-            data.writeUTF(method.desc);
-            data.writeBoolean((method.access & Opcodes.ACC_STATIC) != 0);
-            data.writeInt(pool.size());
-            for (PoolEntry entry : pool) {
-                switch (entry) {
-                    case StringEntry string -> {
-                        data.writeByte(POOL_STRING);
-                        data.writeUTF(string.value());
-                    }
-                    case IntEntry integer -> {
-                        data.writeByte(POOL_INT);
-                        data.writeInt(integer.value());
-                    }
-                    case LongEntry l -> {
-                        data.writeByte(POOL_LONG);
-                        data.writeLong(l.value());
-                    }
-                    case FloatEntry f -> {
-                        data.writeByte(POOL_FLOAT);
-                        data.writeFloat(f.value());
-                    }
-                    case DoubleEntry d -> {
-                        data.writeByte(POOL_DOUBLE);
-                        data.writeDouble(d.value());
-                    }
-                    case MemberEntry m -> {
-                        data.writeByte(POOL_MEMBER);
-                        data.writeInt(m.member().opcode());
-                        data.writeUTF(m.member().owner());
-                        data.writeUTF(m.member().name());
-                        data.writeUTF(m.member().desc());
-                    }
-                    case TypeEntry t -> {
-                        data.writeByte(POOL_TYPE);
-                        data.writeUTF(t.desc());
+        try {
+            List<Handler> handlers = new ArrayList<>();
+            for (TryCatchBlockNode block : method.tryCatchBlocks) {
+                Integer start = labelIndex.get(block.start);
+                Integer end = labelIndex.get(block.end);
+                Integer target = labelIndex.get(block.handler);
+                if (start == null || end == null || target == null) {
+                    throw unsupported(className, method.name, "try-catch label");
+                }
+                handlers.add(new Handler(start, end, target, block.type == null ? "" : block.type));
+            }
+            byte[] bytecodeBytes = bytecode.toByteArray();
+            try (ByteArrayOutputStream out = new ByteArrayOutputStream();
+                 DataOutputStream data = new DataOutputStream(out)) {
+                data.writeBytes("CVM2");
+                data.writeUTF(method.desc);
+                data.writeBoolean((method.access & Opcodes.ACC_STATIC) != 0);
+                data.writeInt(pool.size());
+                for (PoolEntry entry : pool) {
+                    switch (entry) {
+                        case StringEntry string -> {
+                            data.writeByte(POOL_STRING);
+                            data.writeUTF(string.value());
+                        }
+                        case IntEntry integer -> {
+                            data.writeByte(POOL_INT);
+                            data.writeInt(integer.value());
+                        }
+                        case LongEntry l -> {
+                            data.writeByte(POOL_LONG);
+                            data.writeLong(l.value());
+                        }
+                        case FloatEntry f -> {
+                            data.writeByte(POOL_FLOAT);
+                            data.writeFloat(f.value());
+                        }
+                        case DoubleEntry d -> {
+                            data.writeByte(POOL_DOUBLE);
+                            data.writeDouble(d.value());
+                        }
+                        case MemberEntry m -> {
+                            data.writeByte(POOL_MEMBER);
+                            data.writeInt(m.member().opcode());
+                            data.writeUTF(m.member().owner());
+                            data.writeUTF(m.member().name());
+                            data.writeUTF(m.member().desc());
+                        }
+                        case TypeEntry t -> {
+                            data.writeByte(POOL_TYPE);
+                            data.writeUTF(t.desc());
+                        }
                     }
                 }
+                data.writeInt(handlers.size());
+                for (Handler handler : handlers) {
+                    data.writeInt(handler.start());
+                    data.writeInt(handler.end());
+                    data.writeInt(handler.target());
+                    data.writeUTF(handler.type());
+                }
+                data.writeInt(index);
+                data.write(bytecodeBytes);
+                data.flush();
+                return out.toByteArray();
             }
-            data.writeInt(index);
-            data.write(bytecode.toByteArray());
-            data.flush();
-            return out.toByteArray();
         } catch (IOException e) {
             throw new ShieldException("序列化 VM 程序失败：" + className + "#" + method.name, e);
         }
@@ -224,7 +255,12 @@ public final class VmMethodCompiler {
             case Float f -> new FloatEntry(f);
             case Double d -> new DoubleEntry(d);
             case Member m -> new MemberEntry(m);
-            case Type t -> new TypeEntry(t.getDescriptor());
+            case Type t -> {
+                if (t.getSort() == Type.METHOD) {
+                    throw new ShieldException("VM 不支持方法类型常量：" + t);
+                }
+                yield new TypeEntry(t.getDescriptor());
+            }
             case org.objectweb.asm.Handle h -> throw new ShieldException("VM 不支持方法句柄常量：" + h);
             default -> throw new ShieldException("VM 不支持常量类型：" + value.getClass().getName());
         };
@@ -265,6 +301,10 @@ public final class VmMethodCompiler {
 
     /** 常量池成员引用。 */
     public record Member(int opcode, String owner, String name, String desc) {
+    }
+
+    /** 异常处理器表项：PC 为 VM 指令索引区间 [start, end)，type 为空表示 any（finally）。 */
+    private record Handler(int start, int end, int target, String type) {
     }
 
     private sealed interface PoolEntry permits StringEntry, IntEntry, LongEntry, FloatEntry, DoubleEntry, MemberEntry, TypeEntry {

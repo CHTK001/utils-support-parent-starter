@@ -5,16 +5,13 @@
 ```mermaid
 graph LR
   CUR["utils-support-trace-parent"]
-  UP0["utils-support-trace"] --> CUR
-  UP1["utils-support-trace-query"] --> CUR
 ```
 
 ## 上游（本模块直接依赖）
 
 | 坐标 | scope | optional |
 | --- | --- | --- |
-| `com.chua:utils-support-trace-starter` | compile |  |
-| `com.chua:utils-support-trace-query-starter` | compile |  |
+| （无依赖） | | |
 
 ## 下游（同仓反向依赖本模块）
 
@@ -22,7 +19,7 @@ graph LR
 
 ## 归类
 
-- 同仓内部：`utils-support-trace-starter`、`utils-support-trace-query-starter`
+- 同仓内部：无
 - 外部基础 starter：无
 - 第三方：无
 

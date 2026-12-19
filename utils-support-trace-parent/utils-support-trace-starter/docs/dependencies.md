@@ -12,9 +12,8 @@ graph LR
   CUR --> DOWN3["utils-support-trace-arthas"]
   CUR --> DOWN4["utils-support-trace-mdc"]
   CUR --> DOWN5["utils-support-trace-opentelemetry"]
-  CUR --> DOWN6["utils-support-trace-parent"]
-  CUR --> DOWN7["utils-support-trace-query"]
-  CUR --> DOWN8["utils-support-trace-skywalking"]
+  CUR --> DOWN6["utils-support-trace-query"]
+  CUR --> DOWN7["utils-support-trace-skywalking"]
 ```
 
 ## 上游（本模块直接依赖）
@@ -33,7 +32,6 @@ graph LR
 - `utils-support-trace-arthas-starter`
 - `utils-support-trace-mdc-starter`
 - `utils-support-trace-opentelemetry-starter`
-- `utils-support-trace-parent`
 - `utils-support-trace-query-starter`
 - `utils-support-trace-skywalking-starter`
 

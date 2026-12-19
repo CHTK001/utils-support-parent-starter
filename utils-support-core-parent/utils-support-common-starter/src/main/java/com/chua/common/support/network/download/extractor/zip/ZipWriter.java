@@ -22,9 +22,13 @@ import java.util.zip.DeflaterOutputStream;
  * 自研 ZIP 写入器（纯 JDK，覆盖 JDK {@code ZipOutputStream} 的能力）。
  *
  * <p>两种用法：{@code new ZipWriter(File)}（支持分卷、首块分卷标记）与
- * {@code new ZipWriter(OutputStream)}（顺序写到任意流，与 JDK 同形态）。
- * 支持 store/deflate（等级 0–9）、ZipCrypto / AES-256 密码、**Zip64**（大尺寸/大偏移/条目数 > 65535）、
- * 条目注释、DOS 时间、自定义 extra、外部属性、归档注释；每个条目用 data descriptor 流式写，不缓存整包。</p>
+ * {@code new ZipWriter(OutputStream)}（顺序写到任意流，与 JDK 同形态），均可指定条目名/注释字符集
+ * （非 UTF-8 时不置 EFS，对应 JDK {@code ZipOutputStream(OutputStream, Charset)}）。
+ * 支持 store/deflate（等级 0–9）与**按条目混用**（{@link EntryOptions#method()}）、
+ * ZipCrypto / WinZip AES-128/192/256 密码、**Zip64**（大尺寸/大偏移/条目数 > 65535）、
+ * 条目注释、DOS 时间、自定义 extra、外部属性、归档注释；非 AES 的 DEFLATE 条目用 data descriptor 流式写，
+ * STORE 与 AES 条目把 CRC/尺寸预写进本地头（JDK {@code ZipInputStream} 拒绝 STORE+descriptor；
+ * AES 认证码在尾部、顺序读端必须先知道压缩尺寸，AES+DEFLATE 因此先预压缩到临时文件拿尺寸），不缓存整包。</p>
  *
  * @author CH
  * @since 4.0.0.51
@@ -39,20 +43,56 @@ public final class ZipWriter implements Closeable {
         NONE,
         /** 传统 ZipCrypto */
         ZIP_CRYPTO,
-        /** WinZip AES-256 */
-        AES256
+        /** WinZip AES-128（AE-1） */
+        AES128,
+        /** WinZip AES-192（AE-3） */
+        AES192,
+        /** WinZip AES-256（AE-2） */
+        AES256;
+
+        /**
+         * 是否 WinZip AES 系列。
+         */
+        boolean isAes() {
+            return this == AES128 || this == AES192 || this == AES256;
+        }
+
+        /**
+         * WinZip AES 强度标记（对应 0x9901 extra 的 strength 字节）。
+         */
+        int aesStrength() {
+            return this == AES128 ? ZipAes.AE_1 : this == AES192 ? ZipAes.AE_3 : ZipAes.AE_2;
+        }
     }
 
     /**
-     * 单条目附加选项（与 {@code ZipEntry} 的 comment/time/extra/attributes 对应）。
+     * 单条目附加选项（与 {@code ZipEntry} 的 comment/time/extra/attributes/method 对应）。
+     *
+     * @param comment            条目注释
+     * @param dosTime            DOS 时间（null 用当前时间）
+     * @param extra              自定义 extra field 原始字节
+     * @param externalAttributes 外部属性（Unix 权限 / DOS 属性）
+     * @param method             压缩方法（null = 按全局 level 推导：level=0 为 STORE，否则 DEFLATE）；
+     *                           支持按条目混用 {@link ZipFormat#METHOD_STORE}/{@link ZipFormat#METHOD_DEFLATE}
      */
-    public record EntryOptions(String comment, Integer dosTime, byte[] extra, long externalAttributes) {
+    public record EntryOptions(String comment, Integer dosTime, byte[] extra, long externalAttributes,
+                               Integer method) {
 
         /**
-         * 防御性拷贝。
+         * 防御性拷贝与压缩方法校验。
          */
         public EntryOptions {
             extra = extra == null ? new byte[0] : extra.clone();
+            if (method != null && method != ZipFormat.METHOD_STORE && method != ZipFormat.METHOD_DEFLATE) {
+                throw new IllegalArgumentException("不支持的压缩方法（仅 0/8）：" + method);
+            }
+        }
+
+        /**
+         * 兼容四参构造（方法按全局 level 推导）。
+         */
+        public EntryOptions(String comment, Integer dosTime, byte[] extra, long externalAttributes) {
+            this(comment, dosTime, extra, externalAttributes, null);
         }
 
         @Override
@@ -61,10 +101,10 @@ public final class ZipWriter implements Closeable {
         }
 
         /**
-         * 默认值（无注释、当前时间、无额外字段、无属性）。
+         * 默认值（无注释、当前时间、无额外字段、无属性、方法随全局 level）。
          */
         public static EntryOptions defaults() {
-            return new EntryOptions(null, null, new byte[0], 0);
+            return new EntryOptions(null, null, new byte[0], 0, null);
         }
     }
 
@@ -72,6 +112,7 @@ public final class ZipWriter implements Closeable {
 
     private final File target;
     private final OutputStream stream;
+    private final java.nio.charset.Charset charset;
     private long splitSize;
     private int level = Deflater.DEFAULT_COMPRESSION;
     private Encryption encryption = Encryption.NONE;
@@ -83,22 +124,59 @@ public final class ZipWriter implements Closeable {
     private boolean finished;
 
     /**
-     * 写到文件（可分卷）。
+     * 写到文件（可分卷，UTF-8 条目名/注释）。
      */
     public ZipWriter(File target) {
-        this.target = target.getAbsoluteFile();
-        this.stream = null;
+        this(target, null);
     }
 
     /**
-     * 写到任意输出流（顺序写，不支持分卷；close 会关闭该流，与 JDK 一致）。
+     * 写到文件（可分卷，指定条目名/注释字符集，对应 JDK {@code ZipOutputStream(OutputStream, Charset)}）。
+     */
+    public ZipWriter(File target, java.nio.charset.Charset charset) {
+        this.target = target.getAbsoluteFile();
+        this.stream = null;
+        this.charset = charset == null ? StandardCharsets.UTF_8 : charset;
+    }
+
+    /**
+     * 写到任意输出流（顺序写，不支持分卷；close 会关闭该流，与 JDK 一致；UTF-8 文件名/注释）。
      */
     public ZipWriter(OutputStream stream) {
+        this(stream, null);
+    }
+
+    /**
+     * 写到任意输出流（指定条目名/注释字符集；非 UTF-8 时不置 UTF-8 标志位，与 JDK 同口径）。
+     */
+    public ZipWriter(OutputStream stream, java.nio.charset.Charset charset) {
         if (stream == null) {
             throw new IllegalArgumentException("输出流不能为空");
         }
         this.stream = stream;
         this.target = null;
+        this.charset = charset == null ? StandardCharsets.UTF_8 : charset;
+    }
+
+    /**
+     * 按选项/全局 level 解析该条目实际压缩方法（Per-entry method 优先，支持 STORE/DEFLATE 混写）。
+     */
+    private int resolveMethod(EntryOptions options) {
+        if (options != null && options.method() != null) {
+            return options.method();
+        }
+        return level == Deflater.NO_COMPRESSION ? ZipFormat.METHOD_STORE : ZipFormat.METHOD_DEFLATE;
+    }
+
+    private byte[] encode(String value) {
+        return value == null ? new byte[0] : value.getBytes(charset);
+    }
+
+    /**
+     * 与 JDK 同口径：只有 UTF-8 才置 EFS（0x0800）标志位，其它字符集按原字节写且不置位。
+     */
+    private int nameFlags() {
+        return StandardCharsets.UTF_8.equals(charset) ? ZipFormat.FLAG_UTF8 : 0;
     }
 
     /**
@@ -151,11 +229,16 @@ public final class ZipWriter implements Closeable {
     }
 
     /**
-     * 归档注释。
+     * 归档注释（写入 EOCD，与 JDK {@code ZipOutputStream#setComment} 同口径，UTF-8，最长 65535 字节）。
      */
     public ZipWriter comment(String comment) {
         ensureConfigurable();
-        this.archiveComment = comment == null ? "" : comment;
+        String value = comment == null ? "" : comment;
+        int length = encode(value).length;
+        if (length > 0xFFFF) {
+            throw new IllegalArgumentException("ZIP 归档注释超长：" + length + " 字节（上限 65535）");
+        }
+        this.archiveComment = value;
         return this;
     }
 
@@ -186,8 +269,9 @@ public final class ZipWriter implements Closeable {
         if (source == null || !source.isFile()) {
             throw new IOException("源文件不存在：" + source);
         }
+        long knownCrc = resolveMethod(options) == ZipFormat.METHOD_STORE ? crcOf(source) : 0L;
         try (InputStream input = new FileInputStream(source)) {
-            return writeEntry(input, entryName, source.length(), options, true);
+            return writeEntry(input, entryName, source.length(), options, knownCrc);
         }
     }
 
@@ -202,8 +286,9 @@ public final class ZipWriter implements Closeable {
      * 加入内存数据（带选项）。
      */
     public ZipWriter add(byte[] data, String entryName, EntryOptions options) throws IOException {
+        long knownCrc = resolveMethod(options) == ZipFormat.METHOD_STORE ? crcOf(data) : 0L;
         try (InputStream input = new java.io.ByteArrayInputStream(data)) {
-            return writeEntry(input, entryName, data.length, options, true);
+            return writeEntry(input, entryName, data.length, options, knownCrc);
         }
     }
 
@@ -221,80 +306,154 @@ public final class ZipWriter implements Closeable {
         String name = entryName.endsWith("/") ? entryName : entryName + "/";
         ensureSink();
         long localOffset = sink.position();
-        byte[] nameBytes = name.getBytes(StandardCharsets.UTF_8);
-        int flags = ZipFormat.FLAG_UTF8;
+        byte[] nameBytes = encode(name);
+        int flags = nameFlags();
         int dosTime = options.dosTime() != null ? options.dosTime() : ZipFormat.nowDosDateTime();
         writeLocalHeader(flags, ZipFormat.METHOD_STORE, dosTime, nameBytes, options.extra(),
-                localOffset, 0, false);
-        writeDataDescriptor(0, 0, 0, false);
-        central.add(new CentralRecord(nameBytes, options, flags, ZipFormat.METHOD_STORE, dosTime,
+                false, 0L, 0L, 0L);
+        // 目录条目没有数据也没有 data descriptor（标志位里没置 0x08，写了描述符会让顺序读把它们当条目头）
+        central.add(new CentralRecord(nameBytes, new byte[0], options, flags, ZipFormat.METHOD_STORE, dosTime,
                 0, 0, 0, localOffset, false));
         return this;
     }
 
     private ZipWriter writeEntry(InputStream input, String entryName, long declaredSize,
-                                 EntryOptions options, boolean descriptor) throws IOException {
+                                 EntryOptions options, long knownCrc) throws IOException {
         ensureSink();
         long localOffset = sink.position();
-        byte[] nameBytes = entryName.getBytes(StandardCharsets.UTF_8);
-        int flags = ZipFormat.FLAG_DESCRIPTOR | ZipFormat.FLAG_UTF8;
-        int actualMethod = level == Deflater.NO_COMPRESSION ? ZipFormat.METHOD_STORE : ZipFormat.METHOD_DEFLATE;
-        int methodField = encryption == Encryption.AES256 ? ZipFormat.METHOD_AES : actualMethod;
+        byte[] nameBytes = encode(entryName);
+        boolean store = resolveMethod(options) == ZipFormat.METHOD_STORE;
+        boolean aes = encryption.isAes();
+        // AES 的认证码在数据尾部，顺序读端必须先知道压缩后长度（本地头写实际尺寸），
+        // 因此 AES + DEFLATE 先预压缩到临时文件拿尺寸/CRC，再写本地头。
+        boolean precompressed = !store && aes;
+        int actualMethod = store ? ZipFormat.METHOD_STORE : ZipFormat.METHOD_DEFLATE;
+        int methodField = aes ? ZipFormat.METHOD_AES : actualMethod;
+        int flags = nameFlags() | ((store || precompressed) ? 0 : ZipFormat.FLAG_DESCRIPTOR);
         if (encryption != Encryption.NONE) {
             flags |= ZipFormat.FLAG_ENCRYPTED;
         }
         int dosTime = options.dosTime() != null ? options.dosTime() : ZipFormat.nowDosDateTime();
         boolean zip64Entry = forceZip64 || declaredSize >= MAX32 || localOffset >= MAX32
                 || zip64Archive();
-        byte[] aesExtra = encryption == Encryption.AES256 ? aesExtra(actualMethod, ZipAes.AE_2) : new byte[0];
+        byte[] aesExtra = aes ? aesExtra(actualMethod, encryption.aesStrength()) : new byte[0];
         byte[] extra = concat(aesExtra, options.extra());
-        byte[] zip64Extra = zip64Entry ? zip64Extra(0, 0, 0, false) : new byte[0];
-        extra = concat(extra, zip64Extra);
 
-        writeLocalHeader(flags, methodField, dosTime, nameBytes, extra, localOffset,
-                declaredSize, zip64Entry);
-
-        CRC32 crc = new CRC32();
-        long size = 0;
-        EntrySink entrySink = new EntrySink(sink, encryption, password, dosTime);
+        File spoolFile = null;
         try {
-            if (actualMethod == ZipFormat.METHOD_STORE) {
-                byte[] buffer = new byte[8192];
-                int read;
-                while ((read = input.read(buffer)) > 0) {
-                    crc.update(buffer, 0, read);
-                    size += read;
-                    entrySink.write(buffer, 0, read);
-                }
-            } else {
+            long spoolSize = 0;
+            long spoolCrc = 0;
+            long spoolCompressed = 0;
+            if (precompressed) {
+                spoolFile = java.nio.file.Files.createTempFile("chua-zip-aes-", ".tmp").toFile();
+                CRC32 pre = new CRC32();
                 Deflater deflater = new Deflater(level, true);
-                DeflaterOutputStream compressed = new DeflaterOutputStream(entrySink, deflater, 8192);
-                try {
+                try (OutputStream fileOut = new BufferedOutputStream(new FileOutputStream(spoolFile), 8192);
+                     DeflaterOutputStream defOut = new DeflaterOutputStream(fileOut, deflater, 8192)) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = input.read(buffer)) > 0) {
+                        pre.update(buffer, 0, read);
+                        spoolSize += read;
+                        defOut.write(buffer, 0, read);
+                    }
+                    defOut.finish();
+                    defOut.flush();
+                } finally {
+                    deflater.end();
+                }
+                spoolCrc = pre.getValue();
+                spoolCompressed = spoolFile.length();
+            }
+            long headerCrc = 0;
+            long headerCompressed = 0;
+            long headerSize = 0;
+            if (store) {
+                headerCrc = knownCrc;
+                headerSize = declaredSize;
+                headerCompressed = declaredSize + encryptionOverhead();
+            } else if (precompressed) {
+                headerCrc = spoolCrc;
+                headerSize = spoolSize;
+                headerCompressed = spoolCompressed + encryptionOverhead();
+            }
+            byte[] zip64Extra = (store || precompressed)
+                    ? (zip64Entry ? localZip64ExtraKnown(headerSize, headerCompressed) : new byte[0])
+                    : (zip64Entry ? localZip64Extra() : new byte[0]);
+            extra = concat(extra, zip64Extra);
+
+            writeLocalHeader(flags, methodField, dosTime, nameBytes, extra, zip64Entry,
+                    store || precompressed ? headerCrc : 0L,
+                    store || precompressed ? headerCompressed : 0L,
+                    store || precompressed ? headerSize : 0L);
+
+            CRC32 crc = new CRC32();
+            long size = 0;
+            EntrySink entrySink = new EntrySink(sink, encryption, password, dosTime);
+            try {
+                if (store) {
                     byte[] buffer = new byte[8192];
                     int read;
                     while ((read = input.read(buffer)) > 0) {
                         crc.update(buffer, 0, read);
                         size += read;
-                        compressed.write(buffer, 0, read);
+                        entrySink.write(buffer, 0, read);
                     }
-                    compressed.finish();
-                    compressed.flush();
-                } finally {
-                    deflater.end();
+                } else if (precompressed) {
+                    try (java.io.InputStream compressedInput = new java.io.BufferedInputStream(
+                            new FileInputStream(spoolFile), 8192)) {
+                        byte[] buffer = new byte[8192];
+                        int read;
+                        while ((read = compressedInput.read(buffer)) > 0) {
+                            entrySink.write(buffer, 0, read);
+                        }
+                    }
+                } else {
+                    Deflater deflater = new Deflater(level, true);
+                    DeflaterOutputStream compressed = new DeflaterOutputStream(entrySink, deflater, 8192);
+                    try {
+                        byte[] buffer = new byte[8192];
+                        int read;
+                        while ((read = input.read(buffer)) > 0) {
+                            crc.update(buffer, 0, read);
+                            size += read;
+                            compressed.write(buffer, 0, read);
+                        }
+                        compressed.finish();
+                        compressed.flush();
+                    } finally {
+                        deflater.end();
+                    }
                 }
+            } finally {
+                entrySink.close();
             }
+            long compressedSize = entrySink.count();
+            long crcValue = precompressed ? spoolCrc : crc.getValue();
+            long uncompressedSize = precompressed ? spoolSize : size;
+            boolean zip64Now = zip64Entry || compressedSize >= MAX32 || uncompressedSize >= MAX32;
+            if (zip64Now && !zip64Entry) {
+                throw new IOException("条目实际尺寸超过 4GB，但本地头未按 Zip64 写入（请用 zip64(true)）");
+            }
+            if (store) {
+                if (size != declaredSize || compressedSize != headerCompressed || crc.getValue() != knownCrc) {
+                    throw new IOException("STORE 条目实际数据与预计算的头不一致：" + entryName);
+                }
+            } else if (precompressed) {
+                if (compressedSize != headerCompressed || uncompressedSize != headerSize) {
+                    throw new IOException("AES 条目压缩尺寸与本地头预计算不一致：" + entryName);
+                }
+            } else {
+                writeDataDescriptor(crcValue, compressedSize, uncompressedSize, zip64Now);
+            }
+            central.add(new CentralRecord(nameBytes, aesExtra, options, flags, methodField, dosTime,
+                    crcValue, compressedSize, uncompressedSize, localOffset, zip64Now));
+            return this;
         } finally {
-            entrySink.close();
+            if (spoolFile != null) {
+                spoolFile.delete();
+            }
         }
-        long compressedSize = entrySink.count();
-        boolean zip64Now = zip64Entry || compressedSize >= MAX32 || size >= MAX32;
-        if (zip64Now && !zip64Entry) {
-            throw new IOException("条目实际尺寸超过 4GB，但本地头未按 Zip64 写入（请用 zip64(true)）");
-        }
-        writeDataDescriptor(crc.getValue(), compressedSize, size, zip64Now);
-        central.add(new CentralRecord(nameBytes, options, flags, methodField, dosTime,
-                crc.getValue(), compressedSize, size, localOffset, zip64Now));
-        return this;
     }
 
     private void ensureSink() throws IOException {
@@ -311,7 +470,7 @@ public final class ZipWriter implements Closeable {
     }
 
     private void writeLocalHeader(int flags, int method, int dosTime, byte[] name, byte[] extra,
-                                  long offset, long declaredSize, boolean zip64) throws IOException {
+                                  boolean zip64, long crc, long compressedSize, long size) throws IOException {
         byte[] header = new byte[30];
         ZipFormat.putU32(header, 0, ZipFormat.LOCAL_HEADER);
         ZipFormat.putU16(header, 4, zip64 ? 45 : 20);
@@ -319,9 +478,9 @@ public final class ZipWriter implements Closeable {
         ZipFormat.putU16(header, 8, method);
         ZipFormat.putU16(header, 10, dosTime & 0xFFFF);
         ZipFormat.putU16(header, 12, (dosTime >>> 16) & 0xFFFF);
-        ZipFormat.putU32(header, 14, 0);
-        ZipFormat.putU32(header, 18, 0);
-        ZipFormat.putU32(header, 22, 0);
+        ZipFormat.putU32(header, 14, crc);
+        ZipFormat.putU32(header, 18, zip64 ? MAX32 : compressedSize);
+        ZipFormat.putU32(header, 22, zip64 ? MAX32 : size);
         ZipFormat.putU16(header, 26, name.length);
         ZipFormat.putU16(header, 28, extra.length);
         sink.write(header, 0, header.length);
@@ -355,6 +514,72 @@ public final class ZipWriter implements Closeable {
         extra[7] = 'E';
         extra[8] = (byte) strength;
         ZipFormat.putU16(extra, 9, actualMethod);
+        return extra;
+    }
+
+    /**
+     * 本地头的 Zip64 extra：占位两个 8 字节尺寸（真实值在 8 字节 data descriptor 里）。
+     */
+    private static byte[] localZip64Extra() {
+        byte[] extra = new byte[20];
+        ZipFormat.putU16(extra, 0, ZipFormat.EXTRA_ZIP64);
+        ZipFormat.putU16(extra, 2, 16);
+        return extra;
+    }
+
+    /**
+     * 已知尺寸的本地 Zip64 extra（STORE 条目没有 data descriptor，顺序读端只能从这里拿真实尺寸）。
+     */
+    private static byte[] localZip64ExtraKnown(long size, long compressedSize) {
+        byte[] extra = new byte[20];
+        ZipFormat.putU16(extra, 0, ZipFormat.EXTRA_ZIP64);
+        ZipFormat.putU16(extra, 2, 16);
+        ZipFormat.putU64(extra, 4, size);
+        ZipFormat.putU64(extra, 12, compressedSize);
+        return extra;
+    }
+
+    /**
+     * 加密头/尾给压缩后长度带来的固定开销（STORE 条目头部预写尺寸时需要算进去）。
+     */
+    private long encryptionOverhead() {
+        if (encryption == Encryption.ZIP_CRYPTO) {
+            return ZipCrypto.HEADER_SIZE;
+        }
+        if (encryption.isAes()) {
+            return ZipAes.saltLength(encryption.aesStrength()) + ZipAes.VERIFIER_LENGTH + ZipAes.AUTH_LENGTH;
+        }
+        return 0L;
+    }
+
+    private static long crcOf(byte[] data) {
+        CRC32 crc = new CRC32();
+        crc.update(data);
+        return crc.getValue();
+    }
+
+    private static long crcOf(File file) throws IOException {
+        CRC32 crc = new CRC32();
+        byte[] buffer = new byte[8192];
+        try (InputStream input = new FileInputStream(file)) {
+            int read;
+            while ((read = input.read(buffer)) > 0) {
+                crc.update(buffer, 0, read);
+            }
+        }
+        return crc.getValue();
+    }
+
+    /**
+     * 中央目录用的 Zip64 extra：固定三段（未压缩、压缩、偏移），与三个 0xFFFFFFFF 字段一一对应。
+     */
+    private static byte[] zip64ExtraAll(long size, long compressedSize, long offset) {
+        byte[] extra = new byte[28];
+        ZipFormat.putU16(extra, 0, ZipFormat.EXTRA_ZIP64);
+        ZipFormat.putU16(extra, 2, 24);
+        ZipFormat.putU64(extra, 4, size);
+        ZipFormat.putU64(extra, 12, compressedSize);
+        ZipFormat.putU64(extra, 20, offset);
         return extra;
     }
 
@@ -408,15 +633,16 @@ public final class ZipWriter implements Closeable {
             long compressedField = record.compressedSize();
             long offsetField = record.localOffset();
             if (record.zip64()) {
-                zip64Extra = zip64Extra(record.size(), record.compressedSize(), record.localOffset(), true);
+                // CD 里三个字段都被置成 0xFFFFFFFF，extra 必须按同样顺序带全三个 8 字节值
+                zip64Extra = zip64ExtraAll(record.size(), record.compressedSize(), record.localOffset());
                 sizeField = MAX32;
                 compressedField = MAX32;
                 offsetField = MAX32;
             }
             byte[] comment = record.options().comment() == null
                     ? new byte[0]
-                    : record.options().comment().getBytes(StandardCharsets.UTF_8);
-            byte[] extra = concat(record.options().extra(), zip64Extra);
+                    : encode(record.options().comment());
+            byte[] extra = concat(concat(record.aesExtra(), record.options().extra()), zip64Extra);
             byte[] header = new byte[46];
             ZipFormat.putU32(header, 0, ZipFormat.CENTRAL_HEADER);
             ZipFormat.putU16(header, 4, 0x033F);
@@ -453,7 +679,10 @@ public final class ZipWriter implements Closeable {
         if (zip64End) {
             writeZip64End(central.size(), cdSize, cdRelative, diskOfCd);
         }
-        byte[] eocd = new byte[22];
+        byte[] commentBytes = archiveComment == null || archiveComment.isEmpty()
+                ? new byte[0]
+                : encode(archiveComment);
+        byte[] eocd = new byte[22 + commentBytes.length];
         ZipFormat.putU32(eocd, 0, ZipFormat.END_OF_CENTRAL);
         ZipFormat.putU16(eocd, 4, diskOfCd);
         ZipFormat.putU16(eocd, 6, diskOfCd);
@@ -461,7 +690,10 @@ public final class ZipWriter implements Closeable {
         ZipFormat.putU16(eocd, 10, zip64End ? 0xFFFF : central.size());
         ZipFormat.putU32(eocd, 12, zip64End ? MAX32 : cdSize);
         ZipFormat.putU32(eocd, 16, zip64End ? MAX32 : cdRelative);
-        ZipFormat.putU16(eocd, 20, 0);
+        ZipFormat.putU16(eocd, 20, commentBytes.length);
+        if (commentBytes.length > 0) {
+            System.arraycopy(commentBytes, 0, eocd, 22, commentBytes.length);
+        }
         sink.write(eocd, 0, eocd.length);
         sink.finish();
         finished = true;
@@ -498,8 +730,9 @@ public final class ZipWriter implements Closeable {
         }
     }
 
-    private record CentralRecord(byte[] name, EntryOptions options, int flags, int method, int dosTime,
-                                 long crc, long compressedSize, long size, long localOffset, boolean zip64) {
+    private record CentralRecord(byte[] name, byte[] aesExtra, EntryOptions options, int flags, int method,
+                                 int dosTime, long crc, long compressedSize, long size,
+                                 long localOffset, boolean zip64) {
     }
 
     /**
@@ -576,6 +809,7 @@ public final class ZipWriter implements Closeable {
         private int part = 1;
         private long partWritten;
         private long total;
+        private boolean finished;
 
         FileSink(File target, long splitSize) throws IOException {
             this.target = target;
@@ -654,6 +888,10 @@ public final class ZipWriter implements Closeable {
 
         @Override
         public void finish() throws IOException {
+            if (finished) {
+                return;
+            }
+            finished = true;
             current.close();
             if (splitSize > 0 && !currentFile.equals(target)) {
                 if (target.exists() && !target.delete()) {
@@ -695,9 +933,10 @@ public final class ZipWriter implements Closeable {
                     byte[] header = crypto.header(check);
                     sink.write(header, 0, header.length);
                     count += header.length;
-                } else if (encryption == Encryption.AES256) {
-                    int saltLength = ZipAes.saltLength(ZipAes.AE_2);
-                    int keyLength = ZipAes.keyLength(ZipAes.AE_2);
+                } else if (encryption.isAes()) {
+                    int strength = encryption.aesStrength();
+                    int saltLength = ZipAes.saltLength(strength);
+                    int keyLength = ZipAes.keyLength(strength);
                     byte[] salt = new byte[saltLength];
                     new SecureRandom().nextBytes(salt);
                     sink.write(salt, 0, salt.length);
@@ -755,7 +994,7 @@ public final class ZipWriter implements Closeable {
                 return;
             }
             closed = true;
-            if (encryption == Encryption.AES256) {
+            if (encryption.isAes()) {
                 byte[] auth = Arrays.copyOfRange(mac.doFinal(), 0, ZipAes.AUTH_LENGTH);
                 sink.write(auth, 0, auth.length);
                 count += auth.length;

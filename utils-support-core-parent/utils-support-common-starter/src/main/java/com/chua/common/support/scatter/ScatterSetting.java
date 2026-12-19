@@ -184,12 +184,54 @@ public class ScatterSetting {
     private int discRateLimitPerSecond = 0;
 
     /**
+     * 宣告载荷模式：{@code self}（默认）= 只带自身条目，收到宣告的对端按需向宣告方拉全表
+     * （UDP 单数据报几百字节，成员数再多也不超 MTU）；{@code table} = 携带全量服务表
+     * （历史行为，表大时降级为只带自身）。
+     */
+    private String announceMode = "self";
+
+    /**
+     * 宣告突发次数（每轮向多播组/广播地址连发几次）：UDP 单包易丢、刚入网节点可能尚未就绪，
+     * 单发一次等于把整轮收敛押在一次不可靠投递上。1（默认）= 单发。
+     */
+    private int announceBurst = 1;
+
+    /**
+     * 宣告突发间隔毫秒（仅在 {@link #announceBurst} &gt; 1 时生效）。
+     */
+    private long announceBurstIntervalMillis = 300L;
+
+    /**
+     * UDP 自动发现多播 TTL（hop limit）：1（默认）= 只在本地子网扩散，不越过路由器。
+     * 0 = 沿用系统默认（不设置）。
+     */
+    private int multicastTtl = 1;
+
+    /**
+     * UDP 自动发现是否按网卡逐个收发：true（默认）= 每块可用 IPv4 网卡各建一个 socket 并显式指定
+     * 出站网卡（多网卡/虚拟网卡/多宿主机才不会只从路由表选中的那一块发出）；false = 单 socket。
+     */
+    private boolean multicastPerInterface = true;
+
+    /**
      * 是否 seed 引导模式（seeds 非空；与自动发现二选一，seeds 优先）。
      *
      * @return 是否成功（true 表示成功）
      */
     public boolean isSeedMode() {
         return CollectionUtils.isNotEmpty(seeds);
+    }
+
+    /**
+     * 宣告是否只携带自身条目（{@code announceMode=self}，默认）。
+     *
+     * <p>自身模式把 UDP 宣告压到几百字节：对端合并出新成员后，按条目自身的 host:port
+     * 定向拉取完整服务表（REQ 走单播，不受数据报大小限制），成员数再多也不会超 MTU。</p>
+     *
+     * @return true 表示只宣告自身
+     */
+    public boolean isSelfOnlyAnnounce() {
+        return !"table".equalsIgnoreCase(StringUtils.isBlank(announceMode) ? "self" : announceMode.trim());
     }
 
     /**

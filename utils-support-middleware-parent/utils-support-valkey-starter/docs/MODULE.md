@@ -1,4 +1,4 @@
-模块：utils-support-valkey-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-valkey-starter｜构建：pom.xml｜最后更新：2026-12-15
+模块：utils-support-valkey-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-valkey-starter｜构建：pom.xml｜最后更新：2026-12-19
 
 ## 1. 模块说明
 
@@ -28,8 +28,12 @@
 | com.chua.common.support.lang.datasource.engine.Engine | VALKEY | com.chua.valkey.support.engine.ValkeyEngine | utils-support-valkey-starter | 支持 | 索引 `META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine` + `@Spi("valkey")`；门户测试断言类名 |
 | com.chua.common.support.lang.datasource.kv.KvEngine | VALKEY | com.chua.valkey.support.client.ValkeyClient | utils-support-valkey-starter | 支持 | 索引 `META-INF/extensions/com.chua.common.support.lang.datasource.kv.KvEngine` + `@Spi("valkey")`；门户测试断言类名 |
 | com.chua.redis.support.engine.RediSearchEngine（能力来源） | - | -（继承复用） | utils-support-redis-starter | 支持 | `ValkeyEngine` 整类继承 store/query/count 与扫描回退；真实读写 2026-12-15 经 §2 探针验证（同日志） |
+| com.chua.datasource.support.user.UserManager | valkey | com.chua.valkey.support.user.ValkeyUserManager | utils-support-valkey-starter | 支持（注册；真实 ACL 未实测） | 2026-12-19：整类复用 `RedisUserManager`，只换别名与 `type()`；`ValkeyOpsPortalTest` 2/2 |
+| com.chua.datasource.support.cluster.ClusterManager | valkey | com.chua.valkey.support.cluster.ValkeyClusterManager | utils-support-valkey-starter | 支持（注册；真实 CLUSTER 未实测） | 2026-12-19：整类复用 `RedisClusterManager`（Valkey 的 CLUSTER 命令同源） |
 
 ## 4. 任务：已完成
+
+- ~~补 Valkey 的用户（ACL）与集群两个运维能力（复用 Redis 实现，只换别名）~~（2026-12-19，证据：`ValkeyUserManager`/`ValkeyClusterManager` + 两个索引；`ValkeyOpsPortalTest` 2/2；真实 Valkey 未实测）
 
 - ~~README 建设：三 SPI 别名/能力边界/门户与真实链路测试跑法说明~~（2026-12-15，证据：README.md 与 `ValkeyEngine`/`ValkeyClient`/`ValkeyCdcEngine`、三个索引及两份测试逐项核对；编码 BOM=0/FFFD=0）
 
@@ -46,6 +50,8 @@
 - 暂无
 
 ## 7. 上下文说明（大任务后必更新）
+
+- Valkey 运维口径（2026-12-19）：`ValkeyUserManager` / `ValkeyClusterManager` 整类继承 Redis 实现，只覆盖 `type()`，不复制逻辑；索引与构造参数口径与 redis 一致（`getNewExtension("valkey", uri)`）。Valkey 与 Redis 的 ACL/CLUSTER 命令同源，出现差异时在子类覆盖对应方法。
 
 - 关键类/入口：`ValkeyEngine`（`Engine.create("valkey")`）、`ValkeyClient`（`ServiceProvider.of(KvEngine.class).getExtension("valkey")`，构造只建连接池配置、懒连接）。
 - 当前有效口径：Valkey 与 Redis RESP/命令集同源；连接串协议名可为 `redis://`，如 `valkey://127.0.0.1:6381`（`ValkeyClient(String)` javadoc）。

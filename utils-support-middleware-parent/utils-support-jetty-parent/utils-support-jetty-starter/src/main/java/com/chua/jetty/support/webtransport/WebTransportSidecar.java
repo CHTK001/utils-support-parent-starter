@@ -54,6 +54,11 @@ public final class WebTransportSidecar implements AutoCloseable {
     private final int bridgePort;
 
     /**
+     * 是否以客户端模式运行（连接远端 WebTransport 服务）
+     */
+    private final boolean clientMode;
+
+    /**
      * 就绪信号
      */
     private final CountDownLatch ready = new CountDownLatch(1);
@@ -75,8 +80,20 @@ public final class WebTransportSidecar implements AutoCloseable {
      * @param bridgePort 桥端口
      */
     public WebTransportSidecar(WebTransportSettings settings, int bridgePort) {
+        this(settings, bridgePort, false);
+    }
+
+    /**
+     * 构造监管器（指定模式）。
+     *
+     * @param settings   配置
+     * @param bridgePort 桥端口
+     * @param clientMode true = 客户端模式（连远端 WebTransport 服务）
+     */
+    public WebTransportSidecar(WebTransportSettings settings, int bridgePort, boolean clientMode) {
         this.settings = settings;
         this.bridgePort = bridgePort;
+        this.clientMode = clientMode;
     }
 
     /**
@@ -85,7 +102,11 @@ public final class WebTransportSidecar implements AutoCloseable {
      * @throws IllegalStateException 配置缺失、进程启动失败、提前退出或就绪超时
      */
     public void start() {
-        settings.validate();
+        if (clientMode) {
+            settings.validateClient();
+        } else {
+            settings.validate();
+        }
         List<String> command = settings.getSidecarCommand();
         ProcessBuilder builder = new ProcessBuilder(command);
         Map<String, String> environment = builder.environment();
@@ -96,6 +117,9 @@ public final class WebTransportSidecar implements AutoCloseable {
         environment.put("WT_BRIDGE_PORT", String.valueOf(bridgePort));
         environment.put("WT_ORIGINS", String.join(",", settings.getAllowedOrigins()));
         environment.put("WT_SELF_SIGNED", settings.isSelfSigned() ? "1" : "0");
+        environment.put("WT_MODE", clientMode ? "client" : "server");
+        environment.put("WT_REMOTE_URL", settings.getRemoteUrl() == null ? "" : settings.getRemoteUrl());
+        environment.put("WT_INSECURE", settings.isInsecure() ? "1" : "0");
 
         try {
             process = builder.start();

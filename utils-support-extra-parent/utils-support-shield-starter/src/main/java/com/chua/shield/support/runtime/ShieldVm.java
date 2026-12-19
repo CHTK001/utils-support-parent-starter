@@ -11,9 +11,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * VMP 解释器：执行 {@code VmMethodCompiler} 生成的自定义指令流（运行时零 ASM 依赖）。
@@ -25,7 +25,7 @@ import java.util.Map;
 public final class ShieldVm {
 
     private static final String VM_PREFIX = "META-INF/shield/vm/";
-    private static final Map<String, Program> PROGRAMS = new HashMap<>();
+    private static final Map<String, Program> PROGRAMS = new ConcurrentHashMap<>();
 
     private ShieldVm() {
     }
@@ -36,13 +36,7 @@ public final class ShieldVm {
     public static Object invoke(String id, Object receiver, Object[] args) {
         Program program = PROGRAMS.get(id);
         if (program == null) {
-            synchronized (PROGRAMS) {
-                program = PROGRAMS.get(id);
-                if (program == null) {
-                    program = load(id);
-                    PROGRAMS.put(id, program);
-                }
-            }
+            program = PROGRAMS.computeIfAbsent(id, ShieldVm::load);
         }
         return program.execute(receiver, args == null ? new Object[0] : args);
     }
@@ -81,10 +75,11 @@ public final class ShieldVm {
         private final int[] a;
         private final int[] b;
         private final Object[] extra;
+        private final Handler[] handlers;
         private final int maxLocals;
 
         private Program(String desc, boolean isStatic, Object[] pool,
-                        int[] op, int[] a, int[] b, Object[] extra, int maxLocals) {
+                        int[] op, int[] a, int[] b, Object[] extra, Handler[] handlers, int maxLocals) {
             this.desc = desc;
             this.isStatic = isStatic;
             this.pool = pool;
@@ -92,13 +87,17 @@ public final class ShieldVm {
             this.a = a;
             this.b = b;
             this.extra = extra;
+            this.handlers = handlers;
             this.maxLocals = maxLocals;
+        }
+
+        private record Handler(int start, int end, int target, String type) {
         }
 
         static Program parse(byte[] data) {
             try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
                 byte[] magic = in.readNBytes(4);
-                if (magic.length != 4 || magic[0] != 'C' || magic[1] != 'V' || magic[2] != 'M' || magic[3] != '1') {
+                if (magic.length != 4 || magic[0] != 'C' || magic[1] != 'V' || magic[2] != 'M' || magic[3] != '2') {
                     throw new ShieldException("VM 程序格式非法");
                 }
                 String desc = in.readUTF();
@@ -117,6 +116,11 @@ public final class ShieldVm {
                         case 7 -> pool[i] = new TypeRef(in.readUTF());
                         default -> throw new ShieldException("VM 常量池标签非法：" + tag);
                     }
+                }
+                int handlerCount = in.readInt();
+                Handler[] handlers = new Handler[handlerCount];
+                for (int h = 0; h < handlerCount; h++) {
+                    handlers[h] = new Handler(in.readInt(), in.readInt(), in.readInt(), in.readUTF());
                 }
                 int count = in.readInt();
                 int[] op = new int[count];
@@ -179,7 +183,8 @@ public final class ShieldVm {
                 for (String arg : argDescriptors(desc)) {
                     argSlots += descSize(arg);
                 }
-                return new Program(desc, isStatic, pool, op, a, b, extra, Math.max(slots, argSlots) + 2);
+                return new Program(desc, isStatic, pool, op, a, b, extra, handlers,
+                        Math.max(slots, argSlots) + 2);
             } catch (IOException e) {
                 throw new ShieldException("解析 VM 程序失败", e);
             }
@@ -204,6 +209,7 @@ public final class ShieldVm {
                 int current = pc;
                 int code = op[current];
                 pc = current + 1;
+                try {
                 switch (code) {
                     case VmOps.NOP -> {
                     }
@@ -245,7 +251,7 @@ public final class ShieldVm {
                     }
                     case VmOps.IASTORE, VmOps.LASTORE, VmOps.FASTORE, VmOps.DASTORE, VmOps.AASTORE,
                             VmOps.BASTORE, VmOps.CASTORE, VmOps.SASTORE -> {
-                        Object value = stack[--sp];
+                        Object value = unwrap(stack[--sp]);
                         int idx = ((Number) stack[--sp]).intValue();
                         Object arr = unwrap(stack[--sp]);
                         arraySet(arr, idx, value, code);
@@ -265,12 +271,19 @@ public final class ShieldVm {
                     }
                     case VmOps.DUP_X2 -> {
                         Object v1 = stack[--sp];
-                        Object v2 = stack[--sp];
-                        Object v3 = stack[--sp];
-                        stack[sp++] = v1;
-                        stack[sp++] = v3;
-                        stack[sp++] = v2;
-                        stack[sp++] = v1;
+                        if (isCat2(v1)) {
+                            Object v2 = stack[--sp];
+                            stack[sp++] = v1;
+                            stack[sp++] = v2;
+                            stack[sp++] = v1;
+                        } else {
+                            Object v2 = stack[--sp];
+                            Object v3 = stack[--sp];
+                            stack[sp++] = v1;
+                            stack[sp++] = v3;
+                            stack[sp++] = v2;
+                            stack[sp++] = v1;
+                        }
                     }
                     case VmOps.DUP2 -> {
                         if (isCat2(stack[sp - 1])) {
@@ -280,6 +293,62 @@ public final class ShieldVm {
                             stack[sp] = stack[sp - 2];
                             stack[sp + 1] = stack[sp - 1];
                             sp += 2;
+                        }
+                    }
+                    case VmOps.DUP2_X1 -> {
+                        if (isCat2(stack[sp - 1])) {
+                            Object v1 = stack[--sp];
+                            Object v2 = stack[--sp];
+                            stack[sp++] = v1;
+                            stack[sp++] = v2;
+                            stack[sp++] = v1;
+                        } else {
+                            Object v1 = stack[--sp];
+                            Object v2 = stack[--sp];
+                            Object v3 = stack[--sp];
+                            stack[sp++] = v2;
+                            stack[sp++] = v1;
+                            stack[sp++] = v3;
+                            stack[sp++] = v2;
+                            stack[sp++] = v1;
+                        }
+                    }
+                    case VmOps.DUP2_X2 -> {
+                        if (isCat2(stack[sp - 1])) {
+                            Object v1 = stack[--sp];
+                            if (isCat2(stack[sp - 1])) {
+                                Object v2 = stack[--sp];
+                                stack[sp++] = v1;
+                                stack[sp++] = v2;
+                                stack[sp++] = v1;
+                            } else {
+                                Object v2 = stack[--sp];
+                                Object v3 = stack[--sp];
+                                stack[sp++] = v1;
+                                stack[sp++] = v3;
+                                stack[sp++] = v2;
+                                stack[sp++] = v1;
+                            }
+                        } else {
+                            Object v1 = stack[--sp];
+                            Object v2 = stack[--sp];
+                            if (isCat2(stack[sp - 1])) {
+                                Object v3 = stack[--sp];
+                                stack[sp++] = v2;
+                                stack[sp++] = v1;
+                                stack[sp++] = v3;
+                                stack[sp++] = v2;
+                                stack[sp++] = v1;
+                            } else {
+                                Object v3 = stack[--sp];
+                                Object v4 = stack[--sp];
+                                stack[sp++] = v2;
+                                stack[sp++] = v1;
+                                stack[sp++] = v4;
+                                stack[sp++] = v3;
+                                stack[sp++] = v2;
+                                stack[sp++] = v1;
+                            }
                         }
                     }
                     case VmOps.SWAP -> {
@@ -406,9 +475,9 @@ public final class ShieldVm {
                     case VmOps.D2I -> stack[sp - 1] = ((Number) stack[sp - 1]).intValue();
                     case VmOps.D2L -> stack[sp - 1] = ((Number) stack[sp - 1]).longValue();
                     case VmOps.D2F -> stack[sp - 1] = ((Number) stack[sp - 1]).floatValue();
-                    case VmOps.I2B -> stack[sp - 1] = ((Number) stack[sp - 1]).byteValue();
-                    case VmOps.I2C -> stack[sp - 1] = (int) ((Number) stack[sp - 1]).shortValue();
-                    case VmOps.I2S -> stack[sp - 1] = ((Number) stack[sp - 1]).shortValue();
+                    case VmOps.I2B -> stack[sp - 1] = (int) ((byte) ((Number) stack[sp - 1]).intValue());
+                    case VmOps.I2C -> stack[sp - 1] = (int) ((char) ((Number) stack[sp - 1]).intValue());
+                    case VmOps.I2S -> stack[sp - 1] = (int) ((short) ((Number) stack[sp - 1]).intValue());
                     case VmOps.LCMP -> {
                         long v2 = popLong(stack, --sp);
                         long v1 = popLong(stack, --sp);
@@ -417,14 +486,28 @@ public final class ShieldVm {
                     case VmOps.FCMPL, VmOps.FCMPG -> {
                         float v2 = popFloat(stack, --sp);
                         float v1 = popFloat(stack, --sp);
-                        stack[sp++] = Float.isNaN(v1) || Float.isNaN(v2)
-                                ? (code == VmOps.FCMPL ? -1 : 1) : Float.compare(v1, v2);
+                        int cmp;
+                        if (Float.isNaN(v1) || Float.isNaN(v2)) {
+                            cmp = code == VmOps.FCMPL ? -1 : 1;
+                        } else if (v1 == v2) {
+                            cmp = 0;
+                        } else {
+                            cmp = v1 < v2 ? -1 : 1;
+                        }
+                        stack[sp++] = cmp;
                     }
                     case VmOps.DCMPL, VmOps.DCMPG -> {
                         double v2 = popDouble(stack, --sp);
                         double v1 = popDouble(stack, --sp);
-                        stack[sp++] = Double.isNaN(v1) || Double.isNaN(v2)
-                                ? (code == VmOps.DCMPL ? -1 : 1) : Double.compare(v1, v2);
+                        int cmp;
+                        if (Double.isNaN(v1) || Double.isNaN(v2)) {
+                            cmp = code == VmOps.DCMPL ? -1 : 1;
+                        } else if (v1 == v2) {
+                            cmp = 0;
+                        } else {
+                            cmp = v1 < v2 ? -1 : 1;
+                        }
+                        stack[sp++] = cmp;
                     }
                     case VmOps.IFEQ -> pc = popInt(stack, --sp) == 0 ? a[current] : pc;
                     case VmOps.IFNE -> pc = popInt(stack, --sp) != 0 ? a[current] : pc;
@@ -496,7 +579,7 @@ public final class ShieldVm {
                     }
                     case VmOps.GETSTATIC -> {
                         MemberRef ref = (MemberRef) pool[a[current]];
-                        stack[sp++] = getFieldValue(ref, null);
+                        stack[sp++] = coerce(getFieldValue(ref, null), ref.desc());
                     }
                     case VmOps.PUTSTATIC -> {
                         MemberRef ref = (MemberRef) pool[a[current]];
@@ -506,7 +589,7 @@ public final class ShieldVm {
                     case VmOps.GETFIELD -> {
                         MemberRef ref = (MemberRef) pool[a[current]];
                         Object obj = unwrap(stack[--sp]);
-                        stack[sp++] = getFieldValue(ref, obj);
+                        stack[sp++] = coerce(getFieldValue(ref, obj), ref.desc());
                     }
                     case VmOps.PUTFIELD -> {
                         MemberRef ref = (MemberRef) pool[a[current]];
@@ -560,15 +643,24 @@ public final class ShieldVm {
                     case VmOps.ARRAYLENGTH -> stack[sp - 1] = Array.getLength(unwrap(stack[sp - 1]));
                     case VmOps.ATHROW -> {
                         Object exception = unwrap(stack[--sp]);
-                        if (exception instanceof RuntimeException re) {
-                            throw re;
+                        if (exception == null) {
+                            throw new NullPointerException("VM 抛出 null");
                         }
-                        if (exception instanceof Error err) {
-                            throw err;
-                        }
-                        throw new ShieldException("VM 抛出异常：" + exception);
+                        throw sneakyThrow((Throwable) exception);
                     }
                     default -> throw new ShieldException("VM 不支持指令：" + code + " @pc=" + current);
+                }
+                } catch (ShieldException internal) {
+                    throw internal;
+                } catch (Throwable failure) {
+                    int handler = findHandler(current, failure);
+                    if (handler < 0) {
+                        throw sneakyThrow(failure);
+                    }
+                    sp = 0;
+                    stack[sp++] = failure;
+                    pc = handler;
+                    continue;
                 }
                 if (sp > stack.length - 2) {
                     Object[] grown = new Object[stack.length * 2];
@@ -576,6 +668,26 @@ public final class ShieldVm {
                     stack = grown;
                 }
             }
+        }
+
+        private int findHandler(int pc, Throwable failure) {
+            for (Handler handler : handlers) {
+                if (pc < handler.start || pc >= handler.end) {
+                    continue;
+                }
+                if (handler.type.isEmpty()) {
+                    return handler.target;
+                }
+                try {
+                    Class<?> type = typeToClass(handler.type);
+                    if (type.isInstance(failure)) {
+                        return handler.target;
+                    }
+                } catch (RuntimeException ignored) {
+                    // 捕获类型不可达时不匹配该处理器
+                }
+            }
+            return -1;
         }
 
         private record CallResult(int sp, Object value, boolean hasValue) {
@@ -605,7 +717,7 @@ public final class ShieldVm {
             List<String> argDescs = argDescriptors(ref.desc());
             Object[] argv = new Object[argDescs.size()];
             for (int i = argDescs.size() - 1; i >= 0; i--) {
-                argv[i] = coerce(unwrap(stack[--sp]), argDescs.get(i));
+                argv[i] = toArgument(unwrap(stack[--sp]), argDescs.get(i));
             }
             Object receiver = opcode == VmOps.INVOKESTATIC ? null : stack[--sp];
             Class<?> owner = loadClass(ref.owner());
@@ -633,13 +745,7 @@ public final class ShieldVm {
                 return new CallResult(sp, coerce(result, returnDesc), true);
             } catch (InvocationTargetException e) {
                 Throwable cause = e.getCause() == null ? e : e.getCause();
-                if (cause instanceof RuntimeException re) {
-                    throw re;
-                }
-                if (cause instanceof Error err) {
-                    throw err;
-                }
-                throw new ShieldException("VM 调用抛出受检异常：" + cause, cause);
+                throw sneakyThrow(cause);
             } catch (ReflectiveOperationException e) {
                 throw new ShieldException("VM 调用失败：" + ref.owner() + "#" + ref.name() + ref.desc(), e);
             }
@@ -736,6 +842,11 @@ public final class ShieldVm {
         return ("J".equals(desc) || "D".equals(desc)) ? 2 : 1;
     }
 
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> RuntimeException sneakyThrow(Throwable throwable) throws T {
+        throw (T) throwable;
+    }
+
     private static Class<?> typeToClass(String descriptorOrInternal) {
         try {
             if (descriptorOrInternal.length() == 1) {
@@ -766,7 +877,33 @@ public final class ShieldVm {
         }
     }
 
+    /**
+     * 把 Java 值规整成 VM 操作数栈上的计算类型：boolean/byte/char/short 在 JVM 栈上都是 int，
+     * 统一存成 Integer；这样 IFEQ/IFNE/IRETURN 等按 int 弹栈的指令不会拿到 Boolean。
+     */
     private static Object coerce(Object value, String desc) {
+        if (value == null) {
+            return null;
+        }
+        return switch (desc.charAt(0)) {
+            case 'Z' -> value instanceof Boolean b
+                    ? (b ? 1 : 0)
+                    : (((Number) value).intValue() != 0 ? 1 : 0);
+            case 'C' -> value instanceof Character c ? (int) c.charValue() : ((Number) value).intValue();
+            case 'B' -> value instanceof Byte b ? (int) b.byteValue() : ((Number) value).intValue();
+            case 'S' -> value instanceof Short s ? (int) s.shortValue() : ((Number) value).intValue();
+            case 'I' -> value instanceof Integer i ? i : ((Number) value).intValue();
+            case 'F' -> value instanceof Float f ? f : ((Number) value).floatValue();
+            case 'J' -> value instanceof Long l ? l : ((Number) value).longValue();
+            case 'D' -> value instanceof Double d ? d : ((Number) value).doubleValue();
+            default -> value;
+        };
+    }
+
+    /**
+     * 把 VM 栈上的值转换成反射调用需要的实参包装类型（boolean→Boolean、char→Character 等）。
+     */
+    private static Object toArgument(Object value, String desc) {
         if (value == null) {
             return null;
         }

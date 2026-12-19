@@ -42,10 +42,12 @@
 | com.chua.datasource.support.process.ProcessManager | mysql | com.chua.mysql.support.process.MysqlProcessManager | utils-support-mysql-starter | 支持 | META-INF/extensions/com.chua.datasource.support.process.ProcessManager 索引登记；本模块源码含实现类 |
 | com.chua.datasource.support.slowquery.SlowQueryManager | mysql | com.chua.mysql.support.slowquery.MysqlSlowQueryManager | utils-support-mysql-starter | 支持 | META-INF/extensions/com.chua.datasource.support.slowquery.SlowQueryManager 索引登记；本模块源码含实现类 |
 | com.chua.datasource.support.user.UserManager | mysql | com.chua.mysql.support.user.MysqlUserManager | utils-support-mysql-starter | 支持 | META-INF/extensions/com.chua.datasource.support.user.UserManager 索引登记；本模块源码含实现类 |
+| com.chua.datasource.support.user.UserManager | tidb | com.chua.mysql.support.user.MysqlUserManager | utils-support-mysql-starter | 支持（复用 MySQL 实现，真实 TiDB 未实测） | 同一索引追加 `tidb` 别名（2026-12-19）：TiDB 走 MySQL 兼容的 CREATE USER / GRANT / DROP USER；若 TiDB 版本对 `mysql.user` 读取有差异，`listUsers` 可能返回空而不是报错 |
 
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~给 TiDB 复用 MySQL 的 UserManager（索引追加 tidb 别名，不复制实现）~~（2026-12-19，证据：`mvn -o compile` EXIT=0；索引文件已含两行；真实 TiDB 未实测）
 
 ## 5. 任务：进行中
 

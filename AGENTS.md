@@ -423,7 +423,7 @@
 ## ZIP 解压/打包内核（2026-12-18 定版：自研进 common，不引三方）
 
 - `Extractor` SPI 的 `zip` = `utils-support-common-starter` 的自研实现 `ZipExtractor` + `...extractor.zip.*`（`ZipReader`/`ZipWriter`/`ZipCrypto`/`ZipAes`/`ZipSource`），**纯 JDK，零三方压缩库**（deflate 仍用 `Deflater`/`Inflater`）。
-- 能力：读取 store/deflate、ZipCrypto、WinZip AES（AE-1/2/3）、UTF-8 名、Zip64 中央目录、**分卷**（`.z01..zNN + .zip`，含第一块的 4 字节分卷标记）；写入 **压缩等级 0–9、ZipCrypto / AES-256 密码、按 splitSize 分卷**（data descriptor 流式写，不缓存整包）。
+- 能力：读取 store/deflate、**CRC 校验**、ZipCrypto、WinZip AES（AE-1/2/3）、UTF-8 名、**Zip64 中央目录与写入**、**分卷**（`.z01..zNN + .zip`，含第一块的 4 字节分卷标记）；写入 **压缩等级 0–9、ZipCrypto / AES-256 密码、按 splitSize 分卷、条目注释/DOS 时间/自定义 extra/外部属性、归档注释、任意 `OutputStream`**（`new ZipWriter(OutputStream)`）；顺序读 `ZipStreamReader`（先落临时文件再随机访问）。**仍缺**：真正零落盘的流式解压（需自写 inflate 泵，绕开 Inflater 吞描述符字节）、NIO `ZipFileSystem`。
 - **AES 密钥口径（zip4j 字节码实证）**：PBKDF2-HMAC-SHA1 派生 `keyLength + macLength + 2` 字节 = `[AES 密钥][MAC 密钥][2 字节密码校验值]`，**校验值在末尾**（`derivePasswordVerifier` 从 `keyLength+macLength` 拷贝），不是开头；CTR 是**小端计数器从 1 开始**，JCE 的 `AES/CTR` 是大端，必须自己用 `AES/ECB` 加密计数器块生成密钥流。
 - **分卷口径**：第一块以 `PK\x07\x08`(0x08074b50) 4 字节标记开头并计入偏移；CD 条目记「磁盘号 + 相对该盘的本地头偏移」，EOCD 记「CD 起始盘号 + 相对偏移」。读写两侧都兼容另一种写法（绝对偏移），靠签名探测。
 - 曾被临时做成独立模块 `utils-support-zip4j-starter`（zip4j 实现），2026-12-18 按用户要求**撤回**：不留额外模块，能力直接进 common；zip4j 现在只在**测试作用域**（`ZipSelfTest` 的 A/B 互操作夹具），运行期不依赖。

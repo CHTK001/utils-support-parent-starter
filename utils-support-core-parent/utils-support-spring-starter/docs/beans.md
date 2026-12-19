@@ -4,10 +4,10 @@
 
 | Bean 名称 | 返回类型 | 声明类 | 条件 | 位置 |
 | --- | --- | --- | --- | --- |
-| `distributedLockIntercept` | `DistributedLockIntercept` | UtilsSpringConfiguration | — | utils-support-core-parent/utils-support-spring-starter/src/main/java/com/chua/spring/support/configuration/UtilsSpringConfiguration.java:33 |
-| `distributedLockAdvisor` | `DistributedLockAdvisor` | UtilsSpringConfiguration | — | utils-support-core-parent/utils-support-spring-starter/src/main/java/com/chua/spring/support/configuration/UtilsSpringConfiguration.java:45 |
-| `collapsibleIntercept` | `CollapsibleIntercept` | UtilsSpringConfiguration | — | utils-support-core-parent/utils-support-spring-starter/src/main/java/com/chua/spring/support/configuration/UtilsSpringConfiguration.java:56 |
-| `collapsibleAdvisor` | `CollapsibleAdvisor` | UtilsSpringConfiguration | — | utils-support-core-parent/utils-support-spring-starter/src/main/java/com/chua/spring/support/configuration/UtilsSpringConfiguration.java:68 |
+| `distributedLockIntercept` | `DistributedLockIntercept` | UtilsSpringConfiguration | `@ConditionalOnMissingBeanDefinition({"distributedLockIntercept", "distributedLockAdvisor"})` | utils-support-core-parent/utils-support-spring-starter/src/main/java/com/chua/spring/support/configuration/UtilsSpringConfiguration.java:33 |
+| `distributedLockAdvisor` | `DistributedLockAdvisor` | UtilsSpringConfiguration | `@ConditionalOnMissingBeanDefinition({"distributedLockIntercept", "distributedLockAdvisor"})` | utils-support-core-parent/utils-support-spring-starter/src/main/java/com/chua/spring/support/configuration/UtilsSpringConfiguration.java:45 |
+| `collapsibleIntercept` | `CollapsibleIntercept` | UtilsSpringConfiguration | `@ConditionalOnMissingBeanDefinition({"collapsibleIntercept", "collapsibleAdvisor"})` | utils-support-core-parent/utils-support-spring-starter/src/main/java/com/chua/spring/support/configuration/UtilsSpringConfiguration.java:56 |
+| `collapsibleAdvisor` | `CollapsibleAdvisor` | UtilsSpringConfiguration | `@ConditionalOnMissingBeanDefinition({"collapsibleIntercept", "collapsibleAdvisor"})` | utils-support-core-parent/utils-support-spring-starter/src/main/java/com/chua/spring/support/configuration/UtilsSpringConfiguration.java:68 |
 | `conversionService` | `ConversionService` | DateConvertConfiguration | — | utils-support-core-parent/utils-support-spring-starter/src/main/java/com/chua/spring/support/convert/DateConvertConfiguration.java:70 |
 
 共 **5** 个 `@Bean`。宿主可用 `ApplicationContext#getBeanNamesForType` 复核实际装配结果。

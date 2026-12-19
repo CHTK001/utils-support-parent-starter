@@ -1,6 +1,6 @@
 # utils-support-common-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 2305 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 2306 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
@@ -44,7 +44,7 @@ graph TD
 
 ```mermaid
 graph LR
-  P_com_chua_common_support_network["com.chua.common.support.network · 435"]
+  P_com_chua_common_support_network["com.chua.common.support.network · 436"]
   P_com_chua_common_support_lang["com.chua.common.support.lang · 421"]
   P_com_chua_common_support_ai["com.chua.common.support.ai · 345"]
   P_com_chua_common_support_task["com.chua.common.support.task · 203"]

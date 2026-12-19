@@ -1,0 +1,1 @@
+valkey=com.chua.valkey.support.cluster.ValkeyClusterManager

@@ -11,13 +11,7 @@ graph LR
 
 | 坐标 | scope | optional |
 | --- | --- | --- |
-| `com.github.javen205:IJPay-Core` | compile |  |
-| `com.github.javen205:IJPay-WxPay` | compile |  |
-| `com.github.javen205:IJPay-AliPay` | compile |  |
-| `com.github.javen205:IJPay-UnionPay` | compile |  |
-| `com.github.javen205:IJPay-JDPay` | compile |  |
-| `com.github.javen205:IJPay-PayPal` | compile |  |
-| `com.github.javen205:IJPay-QQ` | compile |  |
+| （无依赖） | | |
 
 ## 下游（同仓反向依赖本模块）
 
@@ -27,6 +21,6 @@ graph LR
 
 - 同仓内部：无
 - 外部基础 starter：无
-- 第三方：`com.github.javen205:IJPay-Core`、`com.github.javen205:IJPay-WxPay`、`com.github.javen205:IJPay-AliPay`、`com.github.javen205:IJPay-UnionPay`、`com.github.javen205:IJPay-JDPay`、`com.github.javen205:IJPay-PayPal`、`com.github.javen205:IJPay-QQ`
+- 第三方：无
 
 > 依赖方向铁律：只能向下依赖（`spring-api-support-*` → `spring-support-*` → `utils-support-*`）；跨仓不得反向。改动依赖后请重跑生成器。

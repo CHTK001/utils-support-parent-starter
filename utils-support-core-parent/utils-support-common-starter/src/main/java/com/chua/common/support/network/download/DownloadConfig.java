@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import lombok.ToString;
+import com.chua.common.support.network.ip.pool.IpPool;
 import com.chua.common.support.utils.StringUtils;
 
 /**
@@ -46,6 +47,10 @@ public class DownloadConfig {
      * HTTP 代理（可为 null，表示不使用代理）
      */
     private final Proxy proxy;
+    /**
+     * IP 代理池（可为 null；显式 proxy 优先，否则每个请求从池借出一个代理）
+     */
+    private final IpPool ipPool;
     /**
      * 下载完成后是否自动解压压缩包
      */
@@ -108,6 +113,7 @@ public class DownloadConfig {
         this.concurrency = builder.concurrency;
         this.maxSpeed = builder.maxSpeed;
         this.proxy = builder.proxy;
+        this.ipPool = builder.ipPool;
         this.autoExtract = builder.autoExtract;
         this.extractTo = builder.extractTo;
         this.skipMd5Check = builder.skipMd5Check;
@@ -170,6 +176,13 @@ public class DownloadConfig {
     */
     public Proxy getProxy() {
         return proxy;
+    }
+    /**
+     * get Ip Pool
+     * @return 返回值
+     */
+    public IpPool getIpPool() {
+        return ipPool;
     }
     /**
      * is Auto Extract
@@ -293,6 +306,10 @@ public class DownloadConfig {
          */
         private Proxy proxy;
         /**
+         * IP 代理池，可为 null
+         */
+        private IpPool ipPool;
+        /**
          * 下载完成后自动解压，默认 false
          */
         private boolean autoExtract = false;
@@ -415,6 +432,17 @@ public class DownloadConfig {
          */
         public Builder proxy(Proxy proxy) {
             this.proxy = proxy;
+            return this;
+        }
+
+        /**
+         * 设置 IP 代理池（显式 proxy 优先；否则每个请求从池借出代理，结束按健康度归还）。
+         *
+         * @param ipPool IP 池，可为 null
+         * @return Builder 自身
+         */
+        public Builder ipPool(IpPool ipPool) {
+            this.ipPool = ipPool;
             return this;
         }
 

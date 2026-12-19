@@ -2,6 +2,7 @@ package com.chua.common.support.network.download;
 
 import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.network.accelerate.AcceleratePortal;
+import com.chua.common.support.network.ip.pool.IpPool;
 import com.chua.common.support.network.download.extractor.Extractor;
 import com.chua.common.support.network.download.extractor.ExtractorFactory;
 import com.chua.common.support.spi.ServiceProvider;
@@ -91,6 +92,10 @@ public class Downloader {
      * HTTP 代理
      */
     private Proxy proxy;
+    /**
+     * IP 代理池（可为 null；未显式设置 proxy 时按请求借还）
+     */
+    private IpPool ipPool;
     /**
      * 下载完成后自动解压
      */
@@ -236,6 +241,17 @@ public class Downloader {
      */
     public Downloader proxy(Proxy proxy) {
         this.proxy = proxy;
+        return this;
+    }
+
+    /**
+     * 设置 IP 代理池（显式 proxy 优先；否则每个请求从池借出代理，结束按健康度归还）。
+     *
+     * @param ipPool IP 池，可为 null
+     * @return 当前实例
+     */
+    public Downloader ipPool(IpPool ipPool) {
+        this.ipPool = ipPool;
         return this;
     }
 
@@ -456,6 +472,7 @@ public class Downloader {
                 .concurrency(concurrency)
                 .maxSpeed(maxSpeed)
                 .proxy(proxy)
+                .ipPool(ipPool)
                 .autoExtract(autoExtract)
                 .extractTo(extractTo)
                 .skipMd5Check(skipMd5Check)

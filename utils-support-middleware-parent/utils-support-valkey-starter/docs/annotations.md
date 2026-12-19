@@ -4,7 +4,7 @@
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@Spi` | 3 | `utils-support-middleware-parent/utils-support-valkey-starter/src/main/java/com/chua/valkey/support/client/ValkeyClient.java:19`<br>`utils-support-middleware-parent/utils-support-valkey-starter/src/main/java/com/chua/valkey/support/engine/ValkeyCdcEngine.java:10`<br>`utils-support-middleware-parent/utils-support-valkey-starter/src/main/java/com/chua/valkey/support/engine/ValkeyEngine.java:14` |
+| `@Spi` | 5 | `utils-support-middleware-parent/utils-support-valkey-starter/src/main/java/com/chua/valkey/support/client/ValkeyClient.java:19`<br>`utils-support-middleware-parent/utils-support-valkey-starter/src/main/java/com/chua/valkey/support/cluster/ValkeyClusterManager.java:17`<br>`utils-support-middleware-parent/utils-support-valkey-starter/src/main/java/com/chua/valkey/support/engine/ValkeyCdcEngine.java:10` |
 
 ## 使用流程（按注解）
 

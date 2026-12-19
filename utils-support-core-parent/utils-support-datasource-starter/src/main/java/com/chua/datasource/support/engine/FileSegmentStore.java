@@ -291,7 +291,7 @@ final class FileSegmentStore implements AutoCloseable {
      * @param source          源文件（首次导入用）
      * @param initialColumns  源文件识别出的列顺序
      * @param initialRows     源文件已解析的行（首次导入用；为空表示目录已存在或空表）
-     * @param rowsPerSegment  每段行数（≤0 用默认）
+     * @param rowsPerSegment  每段行数（≤0 沿用 meta 记录，无记录用默认 5 万行）
      * @param flushIntervalMs 刷盘间隔（≤0 表示不定时刷，仅显式 flush/close 落盘）
      * @param syncImmediately 是否每次追加即落盘
      * @return 分片存储实例
@@ -315,7 +315,7 @@ final class FileSegmentStore implements AutoCloseable {
      * @param source          源文件（首次导入用）
      * @param initialColumns  源文件识别出的列顺序
      * @param initialRows     源文件已解析的行（首次导入用；为空表示目录已存在或空表）
-     * @param rowsPerSegment  每段行数（≤0 用默认）
+     * @param rowsPerSegment  每段行数（≤0 沿用 meta 记录，无记录用默认 5 万行）
      * @param flushIntervalMs 刷盘间隔（≤0 表示不定时刷，仅显式 flush/close 落盘）
      * @param syncImmediately 是否每次追加即落盘
      * @param segmentKey      段加密密钥；为空表示明文（与历史行为一致）
@@ -383,11 +383,11 @@ final class FileSegmentStore implements AutoCloseable {
             // 少了它 writeHeader 会写出空表头，后续追加行全部丢失
             columns.addAll(readColumns(dir));
         }
-        // 未显式指定算法时沿用目录 meta 里记录的算法：自定义 SPI 实现重开必须能解自己的文件名
+        // 未显式指定算法/行数/字节上限时沿用 meta 记录：自定义算法与切段参数重开不能悄悄退回默认
         String effectiveCipher = cipherName == null || cipherName.isBlank() ? readMetaCipher(dir) : cipherName;
-        // 未显式指定字节上限时沿用 meta 记录：否则重开后追加写会静默失去「按字节切段」约束
+        int effectiveRowsPerSegment = rowsPerSegment > 0 ? rowsPerSegment : readMetaRowsPerSegment(dir);
         long effectiveSegmentBytes = segmentBytes > 0 ? segmentBytes : readMetaSegmentBytes(dir);
-        FileSegmentStore store = new FileSegmentStore(dir, columns, rowsPerSegment,
+        FileSegmentStore store = new FileSegmentStore(dir, columns, effectiveRowsPerSegment,
                 flushIntervalMs, syncImmediately, segmentKey, autoIncrementColumn, rowConnector,
                 effectiveSegmentBytes, effectiveCipher);
         store.acquireDirLock();
@@ -678,6 +678,33 @@ final class FileSegmentStore implements AutoCloseable {
         } catch (IOException e) {
             log.warn("[FileSegment] 读元数据失败: {}", meta.getAbsolutePath());
             return null;
+        }
+    }
+
+    /**
+     * 读目录 meta 里记录的「每段行数」。
+     *
+     * <p>旧目录没有该键时返回 0（构造函数按默认 5 万行处理）；非数字也按 0 处理，不阻断打开。</p>
+     *
+     * @param dir 段目录
+     * @return 每段行数；未记录/非法返回 0
+     */
+    private static int readMetaRowsPerSegment(File dir) {
+        File meta = new File(dir, META_FILE);
+        if (!meta.isFile()) {
+            return 0;
+        }
+        try (java.io.InputStream in = new java.io.FileInputStream(meta)) {
+            java.util.Properties properties = new java.util.Properties();
+            properties.load(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
+            String raw = properties.getProperty("rowsPerSegment");
+            if (raw == null || raw.isBlank()) {
+                return 0;
+            }
+            return Math.max(Integer.parseInt(raw.trim()), 0);
+        } catch (IOException | NumberFormatException e) {
+            log.warn("[FileSegment] 读元数据失败: {}", meta.getAbsolutePath());
+            return 0;
         }
     }
 

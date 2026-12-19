@@ -423,6 +423,25 @@ public class VertxHttpServer extends AbstractServer {
         // contextPath：非 "/" 时限制路由前缀
         String contextPath = setting.getContextPath();
         boolean hasContextPath = StringUtils.isNotEmpty(contextPath) && !"/".equals(contextPath);
+
+        // 真流式请求体：必须排在 BodyHandler **之前**判定。命中即接管 request 的 Buffer 流，
+        // BodyHandler（整块聚合）完全不参与——这是「按 Buffer 增量喂」的落点。
+        //
+        // 注意：Vert.x 不允许在同一条 Route 上把 USER handler 放到 BODY handler 之前
+        // （报 `Cannot add [BODY] handler to route with [USER] handler`），所以流式判定
+        // 必须是**独立的一条前置 Route**；未命中时 ctx.next() 交给后面的 BodyHandler 路由。
+        // 仅在 streamBody 开启时注册：默认关闭时连这条路由匹配都不发生（默认行为/开销都不变）。
+        if (setting.isStreamBody()) {
+            io.vertx.ext.web.Route streamRoute = hasContextPath
+                    ? router.route(contextPath + "/*")
+                    : router.route();
+            streamRoute.handler(ctx -> {
+                if (!startStreamRequest(ctx.request())) {
+                    ctx.next();
+                }
+            });
+        }
+
         io.vertx.ext.web.Route rootRoute = hasContextPath
                 ? router.route(contextPath + "/*")
                 : router.route();
@@ -548,6 +567,10 @@ public class VertxHttpServer extends AbstractServer {
                 || req.path().startsWith(contextPath);
         if ((upg != null && "websocket".equalsIgnoreCase(upg)) || multipart || crossOrigin || !pathOk) {
             router.handle(req);
+            return;
+        }
+        // 大体积已知长度请求：fast-path 的 req.body() 也是整块聚合，必须先走流式接管
+        if (startStreamRequest(req)) {
             return;
         }
         io.vertx.core.Context loopContext = io.vertx.core.Vertx.currentContext();
@@ -806,6 +829,220 @@ public class VertxHttpServer extends AbstractServer {
     }
 
     /**
+     * 尝试以「真流式」接管请求体；返回 true 表示已接管，调用方不得再走聚合路径
+     * （BodyHandler / {@code req.body()}）。
+     *
+     * <p>判定条件（全部满足）：{@code setting.isStreamBody()}、{@code Content-Length} 已知且超过
+     * {@code streamBodyThreshold}、非 multipart（上传依赖 BodyHandler 落盘）、非 WebSocket 升级。
+     * 未命中一律返回 false，行为与未开启时完全一致（默认 {@code streamBody=false}）。</p>
+     *
+     * @param req 底层请求，不允许为 null
+     * @return true 表示已接管流式读取
+     */
+    private boolean startStreamRequest(io.vertx.core.http.HttpServerRequest req) {
+        if (!setting.isStreamBody()) {
+            return false;
+        }
+        String upgrade = req.getHeader("Upgrade");
+        if (upgrade != null && "websocket".equalsIgnoreCase(upgrade)) {
+            return false;
+        }
+        String contentType = req.getHeader("Content-Type");
+        if (contentType != null && contentType.regionMatches(true, 0, "multipart/", 0, 10)) {
+            return false;
+        }
+        long declared = parseContentLength(req.getHeader("Content-Length"));
+        // chunked（无 Content-Length）与小于阈值的一律走原聚合路径：S3 只覆盖已知长度的大体
+        if (declared <= setting.getStreamBodyThreshold()) {
+            return false;
+        }
+        io.vertx.core.Context loopContext = io.vertx.core.Vertx.currentContext();
+        // 先停流：等 handler 就绪、消费者有空位后再 resume，保证投递前的字节不会漏读
+        req.pause();
+        var serverRequest = new VertxServerRequest(req, (io.vertx.core.buffer.Buffer) null);
+        serverRequest.enableBodyStream(8);
+        var serverResponse = new VertxServerResponse(req.response());
+        // 响应头写定时按「体是否已消费完」复判 keep-alive（体未读完必须 Connection: close）
+        serverResponse.bindBodyOwner(serverRequest);
+        StreamState state = new StreamState(req, serverRequest, serverResponse, loopContext);
+        serverRequest.bodyChannel().setOnSpaceAvailable(() -> runOnLoop(loopContext, vertx, state::drain));
+        req.handler(buffer -> state.enqueue(buffer.getBytes()));
+        req.endHandler(ignored -> state.end());
+        req.exceptionHandler(state::fail);
+        // handler 会阻塞读流，必须离开 event loop（inlineDispatch 对内联只对非阻塞 handler 安全）
+        virtualThreadExecutor.execute(state::handle);
+        // 启动流：pause() 之后必须有一次 drain() 才会 resume（否则请求体永不投递，
+        // 消费者在空通道上等到超时）。当前就在该连接的 event loop 上，可直接调用。
+        state.drain();
+        return true;
+    }
+
+    /**
+     * 解析 {@code Content-Length} 头（缺失或非法返回 -1）。
+     *
+     * @param value 头值
+     * @return 字节长度；未知为 -1
+     */
+    private static long parseContentLength(String value) {
+        if (value == null || value.isEmpty()) {
+            return -1L;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
+    }
+
+    /**
+     * 单次流式请求的状态机：事件循环线程投递 Buffer、虚拟线程消费 BodyChannel。
+     *
+     * <p>背压与续读的口径与 Netty 侧同形：通道满即 {@code pause()}，暂存段进 FIFO
+     * （不丢字节，乱序投递会破坏体序），消费方腾空后回到 event loop 按序补投并 {@code resume()}。</p>
+     */
+    private final class StreamState {
+        /** 单段切片大小：Vert.x 的分片可能远大于读缓冲，切片后背压才有意义 */
+        private static final int SEGMENT_SIZE = 64 * 1024;
+        /** 背压期间累计暂存上限（防慢消费者把一条连接堆爆） */
+        private static final int MAX_PENDING_BYTES = 64 * 1024 * 1024;
+
+        private final io.vertx.core.http.HttpServerRequest req;
+        private final VertxServerRequest serverRequest;
+        private final VertxServerResponse serverResponse;
+        private final io.vertx.core.Context loopContext;
+        /** 已 retain 的待投递段（事件循环内访问；FIFO 保序） */
+        private final java.util.ArrayDeque<byte[]> pending = new java.util.ArrayDeque<>(8);
+        private int pendingBytes;
+        /** 体已收完但还有 pending 未投递 */
+        private boolean finishDeferred;
+        /** 当前是否处于 pause（避免无谓 resume） */
+        private boolean paused;
+        /** handler 已收尾或流已失败：不再投递 */
+        private volatile boolean finished;
+
+        StreamState(io.vertx.core.http.HttpServerRequest req, VertxServerRequest serverRequest,
+                    VertxServerResponse serverResponse, io.vertx.core.Context loopContext) {
+            this.req = req;
+            this.serverRequest = serverRequest;
+            this.serverResponse = serverResponse;
+            this.loopContext = loopContext;
+            this.paused = true;
+        }
+
+        /** 收到一段请求体（事件循环线程）：切片入队后立即尝试投递。 */
+        void enqueue(byte[] bytes) {
+            if (finished || bytes == null || bytes.length == 0) {
+                return;
+            }
+            int offset = 0;
+            while (offset < bytes.length) {
+                int n = Math.min(SEGMENT_SIZE, bytes.length - offset);
+                byte[] segment = (offset == 0 && n == bytes.length)
+                        ? bytes
+                        : java.util.Arrays.copyOfRange(bytes, offset, offset + n);
+                pending.addLast(segment);
+                pendingBytes += n;
+                offset += n;
+            }
+            if (pendingBytes > MAX_PENDING_BYTES) {
+                fail(new java.io.IOException("流式请求体积压超限"));
+                return;
+            }
+            drain();
+        }
+
+        /** 按序投递暂存段；通道满即暂停读，投空后续读。 */
+        void drain() {
+            if (finished) {
+                return;
+            }
+            while (!pending.isEmpty()) {
+                byte[] segment = pending.peekFirst();
+                if (!serverRequest.offerBytes(segment)) {
+                    if (!paused) {
+                        paused = true;
+                        req.pause();
+                    }
+                    return;
+                }
+                pending.pollFirst();
+                pendingBytes -= segment.length;
+            }
+            if (finishDeferred) {
+                finishDeferred = false;
+                serverRequest.finishBodyStream();
+            }
+            if (paused) {
+                paused = false;
+                req.resume();
+            }
+        }
+
+        /** 体收完（事件循环线程）：投完暂存后再 finish。 */
+        void end() {
+            if (finished) {
+                return;
+            }
+            finishDeferred = true;
+            drain();
+        }
+
+        /** 读失败/断链/超限：唤醒消费者并关连接（残体不能再被当成下一条请求）。 */
+        void fail(Throwable cause) {
+            if (finished) {
+                return;
+            }
+            finished = true;
+            serverRequest.failBodyStream(cause instanceof java.io.IOException io
+                    ? io
+                    : new java.io.IOException("请求体读取失败: " + cause.getMessage()));
+            pending.clear();
+            pendingBytes = 0;
+            closeConnection();
+        }
+
+        /** 虚拟线程侧：跑完整处理器链并收尾。 */
+        void handle() {
+            try {
+                handleRequest(serverRequest, serverResponse);
+            } catch (Throwable failure) {
+                log.warn("[vertx-http] 流式请求处理异常: {}", failure.getMessage(), failure);
+                if (!serverResponse.isCommitted()) {
+                    serverResponse.setStatus(500);
+                }
+            } finally {
+                finished = true;
+                boolean consumed = serverRequest.isBodyConsumed();
+                // 响应写回必须回到该连接所在的 event loop
+                runOnLoop(loopContext, vertx, () -> {
+                    if (!serverResponse.isCommitted()) {
+                        serverResponse.endVertx();
+                    }
+                    if (consumed) {
+                        return;
+                    }
+                    // 体没读完就不能复用连接：残体还在路上。必须在响应**真正写完**之后再关，
+                    // 否则 `out.end()` 的异步写会被 close 冲掉（客户端只看到 EOF）。
+                    io.vertx.core.Future<Void> write = serverResponse.lastWrite();
+                    if (write == null) {
+                        closeConnection();
+                    } else {
+                        write.onComplete(ignored -> closeConnection());
+                    }
+                });
+            }
+        }
+
+        private void closeConnection() {
+            try {
+                req.connection().close();
+            } catch (RuntimeException e) {
+                log.debug("[vertx-http] 关闭流式连接失败，已忽略: {}", e.getMessage());
+            }
+        }
+    }
+
+    /**
      * 执行停止
      */
     @Override
@@ -829,6 +1066,13 @@ public class VertxHttpServer extends AbstractServer {
          * CTX
         */
         private final RoutingContext ctx;
+        /**
+         * 末次写出的 Future（`endVertx()` 里 `out.end(...)` 的返回值）。
+         *
+         * <p>流式路径要在响应**真正写完**之后再关连接：`out.end()` 是异步的，
+         * 写完之前 `connection().close()` 会把刚写的响应冲掉（客户端只看到 EOF）。</p>
+         */
+        private volatile io.vertx.core.Future<Void> lastWrite;
         /**
          * 底层响应（fast-path 无 RoutingContext 时用它；与 resp 同一对象）
          */
@@ -878,6 +1122,15 @@ public class VertxHttpServer extends AbstractServer {
         private boolean sseMode;
 
         /**
+         * 当前请求的适配对象（流式路径绑定）。
+         *
+         * <p>用于响应头写定时复判「流式体未消费完 → Connection: close」，与 NIO 的
+         * {@code NioServerResponse#setBodyOwner} 同口径：头在 handler 内就序列化，
+         * 任何「handler 之后才知道」的关闭原因都必须在写头时重新判定。</p>
+         */
+        private VertxServerRequest bodyOwner;
+
+        /**
          * Vertx Server Response
          * @param ctx 参数
          * @return 返回值
@@ -895,6 +1148,15 @@ public class VertxHttpServer extends AbstractServer {
         VertxServerResponse(io.vertx.core.http.HttpServerResponse resp) {
             this.ctx = null;
             this.resp = resp;
+        }
+
+        /**
+         * 绑定当前请求适配，使响应写定时能按「体是否已消费完」复判 keep-alive。
+         *
+         * @param owner 请求适配；null 表示不参与复判（非流式路径）
+         */
+        void bindBodyOwner(VertxServerRequest owner) {
+            this.bodyOwner = owner;
         }
 
         /**
@@ -1227,19 +1489,35 @@ public class VertxHttpServer extends AbstractServer {
             if (contentType != null) {
                 out.putHeader("Content-Type", contentType);
             }
+            // 头与连接生命周期同源：流式体未消费完时残体还在路上，复用会被当成下一条请求
+            VertxServerRequest owner = bodyOwner;
+            if (owner != null && owner.isBodyStreamed() && !owner.isBodyConsumed()) {
+                out.putHeader("Connection", "close");
+            }
             byte[] payload = body;
             if (payload == null && outStream != null && outStream.size() > 0) {
                 payload = outStream.toByteArray();
             }
             if (payload != null) {
-                out.end(Buffer.buffer(payload));
+                lastWrite = out.end(Buffer.buffer(payload));
             } else if (bodyView != null) {
                 // 零拷贝：视图包装成 Netty ByteBuf 直接写出，不物化 byte[]
-                out.end(io.vertx.core.internal.buffer.BufferInternal.buffer(
+                lastWrite = out.end(io.vertx.core.internal.buffer.BufferInternal.buffer(
                         io.netty.buffer.Unpooled.wrappedBuffer(bodyView)));
             } else {
-                out.end();
+                lastWrite = out.end();
             }
+        }
+
+        /**
+         * 末次写出的 Future（`endVertx()` 设置；未写过返回 null）。
+         *
+         * <p>流式路径据此把「关闭连接」挂到写完成之后，避免响应被 close 冲掉。</p>
+         *
+         * @return 写出 Future；未写出为 null
+         */
+        io.vertx.core.Future<Void> lastWrite() {
+            return lastWrite;
         }
     }
 
@@ -1294,6 +1572,17 @@ public class VertxHttpServer extends AbstractServer {
          * 上传文件缓存（null 表示未读取；首次读取后不再重复读盘）。
          */
         private List<FormFile> filesCache;
+        /**
+         * 流式请求体通道（非流式时为 null）。
+         *
+         * <p>非 null 表示本请求的体已由 {@code startStreamRequest} 接管：不再经 BodyHandler
+         * 聚合，{@link #getBody()} 必须拒绝物化，调用方改用 {@link #getBodyStream()}。</p>
+         */
+        private com.chua.common.support.network.server.nio.BodyChannel bodyChannel;
+        /**
+         * 流式时从 {@code Content-Length} 头解析的声明长度（{@link Long#MIN_VALUE} 表示未解析）。
+         */
+        private long streamContentLength = Long.MIN_VALUE;
 
         /**
          * Vertx Server Request
@@ -1359,6 +1648,9 @@ public class VertxHttpServer extends AbstractServer {
          * @return 请求体字节
          */
         private byte[] bodyBytes() {
+            if (bodyChannel != null) {
+                throw new IllegalStateException("请求体已流式，请使用 getBodyStream()");
+            }
             byte[] bytes = bodyBytes;
             if (bytes != null) {
                 return bytes;
@@ -1368,6 +1660,79 @@ public class VertxHttpServer extends AbstractServer {
             bodyBytes = bytes;
             bodyBuffer = null;
             return bytes;
+        }
+
+        /**
+         * 进入流式模式：请求体不再物化为 {@code byte[]}，由 {@link com.chua.common.support.network.server.nio.BodyChannel} 承载。
+         *
+         * @param segmentCount 通道段数（段数与分片大小共同决定常驻上限）
+         */
+        void enableBodyStream(int segmentCount) {
+            this.bodyChannel = new com.chua.common.support.network.server.nio.BodyChannel(segmentCount);
+        }
+
+        /**
+         * 请求体通道（流式时非 null，供服务器挂钩「消费方腾空」回调）。
+         *
+         * @return 通道；非流式返回 null
+         */
+        com.chua.common.support.network.server.nio.BodyChannel bodyChannel() {
+            return bodyChannel;
+        }
+
+        /**
+         * 当前请求是否按流式处理。
+         *
+         * @return true 表示流式
+         */
+        boolean streamsBody() {
+            return bodyChannel != null;
+        }
+
+        /**
+         * 投递一段请求体字节（事件循环线程）。
+         *
+         * @param segment 字节段
+         * @return true 表示已入队；false 表示队列已满（调用方应暂停读）
+         */
+        boolean offerBytes(byte[] segment) {
+            com.chua.common.support.network.server.nio.BodyChannel channel = bodyChannel;
+            if (channel == null) {
+                return true;
+            }
+            return channel.offer(segment);
+        }
+
+        /**
+         * 标记请求体已投递完毕。
+         */
+        void finishBodyStream() {
+            com.chua.common.support.network.server.nio.BodyChannel channel = bodyChannel;
+            if (channel != null) {
+                channel.finish();
+            }
+        }
+
+        /**
+         * 让流式体以异常结束（断链 / 停机 / 读失败），唤醒阻塞中的消费者。
+         *
+         * @param cause 原因
+         */
+        void failBodyStream(java.io.IOException cause) {
+            com.chua.common.support.network.server.nio.BodyChannel channel = bodyChannel;
+            if (channel != null) {
+                channel.fail(cause);
+            }
+        }
+
+        /**
+         * 流式体是否已被消费方读完并全部取走（用于 keep-alive 判定）。
+         *
+         * @return true 表示已读完
+         */
+        boolean isBodyConsumed() {
+            com.chua.common.support.network.server.nio.BodyChannel channel = bodyChannel;
+            return channel != null && channel.isFinished() && channel.pendingSegments() == 0;
         }
 
         /**
@@ -1459,6 +1824,16 @@ public class VertxHttpServer extends AbstractServer {
         */
         @Override
         public long getContentLength() {
+            com.chua.common.support.network.server.nio.BodyChannel channel = bodyChannel;
+            if (channel != null) {
+                // 流式：体不物化，长度只来自 Content-Length 声明
+                long declared = streamContentLength;
+                if (declared == Long.MIN_VALUE) {
+                    declared = parseContentLength(req.getHeader("Content-Length"));
+                    streamContentLength = declared;
+                }
+                return declared;
+            }
             // 未物化时直接取缓冲长度，避免仅查长度就触发整份 body 拷贝
             byte[] bytes = bodyBytes;
             if (bytes != null) {
@@ -1474,6 +1849,27 @@ public class VertxHttpServer extends AbstractServer {
         @Override
         public byte[] getBody() {
             return bodyBytes();
+        }
+
+        /**
+         * 请求体流（流式时直接从通道读，不再整块在内存）。
+         *
+         * @return 请求体流
+         */
+        @Override
+        public java.io.InputStream getBodyStream() {
+            com.chua.common.support.network.server.nio.BodyChannel channel = bodyChannel;
+            return channel != null ? channel.newStream() : ServerRequest.super.getBodyStream();
+        }
+
+        /**
+         * 当前请求体是否走了流式通道。
+         *
+         * @return true 表示流式（此时 {@link #getBody()} 不可用）
+         */
+        @Override
+        public boolean isBodyStreamed() {
+            return bodyChannel != null;
         }
 
         /**

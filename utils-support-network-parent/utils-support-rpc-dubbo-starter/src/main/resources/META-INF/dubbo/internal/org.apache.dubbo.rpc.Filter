@@ -1,1 +1,3 @@
 dubboRpcMetricsFilter=com.chua.rpc.support.dubbo.DubboRpcMetricsFilter
+dubboRpcCallContextFilter=com.chua.rpc.support.dubbo.DubboRpcCallContextFilter
+dubboRpcCallContextConsumerFilter=com.chua.rpc.support.dubbo.DubboRpcCallContextConsumerFilter

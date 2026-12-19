@@ -6,7 +6,8 @@
 graph LR
   CUR["utils-support-image"]
   UP0["utils-support-common"] --> CUR
-  CUR --> DOWN0["utils-support-filestorage"]
+  CUR --> DOWN0["utils-support-deeplearning-onnx"]
+  CUR --> DOWN1["utils-support-filestorage"]
 ```
 
 ## 上游（本模块直接依赖）
@@ -19,6 +20,7 @@ graph LR
 
 ## 下游（同仓反向依赖本模块）
 
+- `utils-support-deeplearning-onnx-starter`
 - `utils-support-filestorage-starter`
 
 ## 归类

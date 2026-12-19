@@ -1,5 +1,7 @@
 package com.chua.common.support.network.sync;
 
+import com.chua.common.support.network.client.Client;
+
 import java.util.Map;
 
 /**

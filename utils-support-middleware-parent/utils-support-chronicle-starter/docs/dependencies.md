@@ -18,7 +18,6 @@ graph LR
 | 坐标 | scope | optional |
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | compile |  |
-| `com.chua:utils-support-datalake-sink-api-starter` | provided |  |
 | `net.openhft:chronicle-queue` | compile |  |
 | `com.chua:utils-support-datalake-sink-starter` | provided |  |
 | `net.openhft:chronicle-map` | compile |  |
@@ -35,7 +34,7 @@ graph LR
 ## 归类
 
 - 同仓内部：`utils-support-common-starter`、`utils-support-datalake-sink-starter`
-- 外部基础 starter：`utils-support-datalake-sink-api-starter`
+- 外部基础 starter：无
 - 第三方：`net.openhft:chronicle-queue`、`net.openhft:chronicle-map`、`com.fasterxml.jackson.core:jackson-databind`、`org.junit.jupiter:junit-jupiter`
 
 > 依赖方向铁律：只能向下依赖（`spring-api-support-*` → `spring-support-*` → `utils-support-*`）；跨仓不得反向。改动依赖后请重跑生成器。

@@ -5,17 +5,18 @@
 ```mermaid
 graph LR
   CUR["utils-support-symmetric"]
+  UP0["utils-support-common"] --> CUR
+  UP1["utils-support-datasource"] --> CUR
 ```
 
 ## 上游（本模块直接依赖）
 
 | 坐标 | scope | optional |
 | --- | --- | --- |
-| `org.apache.logging.log4j:log4j-core` | compile |  |
-| `org.apache.logging.log4j:log4j-api` | compile |  |
-| `org.apache.logging.log4j:log4j-slf4j2-impl` | compile |  |
-| `org.apache.logging.log4j:log4j-web` | compile |  |
-| `com.microsoft.sqlserver:mssql-jdbc` | compile |  |
+| `com.chua:utils-support-common-starter` | compile |  |
+| `com.chua:utils-support-datasource-starter` | provided |  |
+| `org.jumpmind.symmetric:symmetric-core` | compile |  |
+| `org.jumpmind.symmetric:symmetric-client` | compile |  |
 
 ## 下游（同仓反向依赖本模块）
 
@@ -23,8 +24,8 @@ graph LR
 
 ## 归类
 
-- 同仓内部：无
+- 同仓内部：`utils-support-common-starter`、`utils-support-datasource-starter`
 - 外部基础 starter：无
-- 第三方：`org.apache.logging.log4j:log4j-core`、`org.apache.logging.log4j:log4j-api`、`org.apache.logging.log4j:log4j-slf4j2-impl`、`org.apache.logging.log4j:log4j-web`、`com.microsoft.sqlserver:mssql-jdbc`
+- 第三方：`org.jumpmind.symmetric:symmetric-core`、`org.jumpmind.symmetric:symmetric-client`
 
 > 依赖方向铁律：只能向下依赖（`spring-api-support-*` → `spring-support-*` → `utils-support-*`）；跨仓不得反向。改动依赖后请重跑生成器。

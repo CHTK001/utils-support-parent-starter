@@ -254,6 +254,166 @@ class AdvancedProtectionTest {
     }
 
     @Test
+    void vmpHandlesBooleanByteCharShortOperands() throws Exception {
+        Path dir = work.resolve("vmp-primitives");
+        Path src = writeSource(dir, "demo/BoolApp.java", """
+                package demo;
+
+                public final class BoolApp {
+                    private boolean flag = true;
+                    private char letter = 'A';
+                    private byte small = 7;
+                    private short count = 3;
+
+                    public static void main(String[] args) {
+                        BoolApp app = new BoolApp();
+                        app.flag = app.toggle(app.flag);
+                        System.out.println("bool=" + app.check("DisableAttachMechanism")
+                                + "|field=" + app.flag
+                                + "|char=" + app.bump()
+                                + "|num=" + app.add((byte) 2, (short) 4));
+                    }
+
+                    public boolean check(String text) {
+                        return text.contains("DisableAttachMechanism");
+                    }
+
+                    private boolean toggle(boolean value) {
+                        return !value;
+                    }
+
+                    public int bump() {
+                        char c = letter;
+                        letter = (char) (c + 1);
+                        return letter;
+                    }
+
+                    public int add(byte b, short s) {
+                        return b + s + small + count;
+                    }
+                }
+                """);
+        Path app = jarOf(compile(dir, src), dir.resolve("bool.jar"), "demo.BoolApp");
+        Path key = writeKey(work.resolve("key.txt"));
+        Path output = work.resolve("bool-vmp.jar");
+
+        ShieldOptions.Result result = ShieldProtector.of(app)
+                .withKeyFile(key)
+                .withAppId("demo-app")
+                .withPortable()
+                .withObscureStrings(true)
+                .withVmpAll(true)
+                .pack(output);
+
+        assertTrue(result.vmpMethods() >= 4, "布尔/字符/byte/short 方法都应被 VMP 抽取: " + result.vmpMethods());
+        Run run = runJar(output);
+        assertEquals(0, run.exitCode(), run.output());
+        assertTrue(run.output().contains("bool=true|field=false|char=66|num=16"), run.output());
+    }
+
+    @Test
+    void vmpHandlesTryCatchFinallyCheckedExceptionsArraysAndDup2() throws Exception {
+        Path dir = work.resolve("vmp-exceptions");
+        Path src = writeSource(dir, "demo/VmSemanticsApp.java", """
+                package demo;
+
+                public final class VmSemanticsApp {
+                    private long counter = 5L;
+
+                    public static void main(String[] args) {
+                        VmSemanticsApp app = new VmSemanticsApp();
+                        StringBuilder sb = new StringBuilder();
+                        sb.append("safe=").append(app.safe("12")).append(',').append(app.safe("x"));
+                        sb.append("|checked=").append(app.checked());
+                        sb.append("|thrown=").append(app.throwCatch());
+                        sb.append("|objarr=").append(app.objArray());
+                        sb.append("|char=").append(app.charRoundTrip());
+                        sb.append("|long=").append(app.bumpLong());
+                        System.out.println(sb);
+                    }
+
+                    public int safe(String s) {
+                        int v = 0;
+                        try {
+                            v = Integer.parseInt(s);
+                        } catch (NumberFormatException e) {
+                            v = -1;
+                        } finally {
+                            v += 100;
+                        }
+                        return v;
+                    }
+
+                    public String checked() {
+                        try {
+                            Class.forName("no.such.Class.DoesNotExist");
+                            return "bad";
+                        } catch (ClassNotFoundException e) {
+                            return "caught";
+                        }
+                    }
+
+                    public int throwCatch() {
+                        try {
+                            throwRuntime();
+                            return 0;
+                        } catch (IllegalStateException e) {
+                            return 7;
+                        } finally {
+                            counter += 1L;
+                        }
+                    }
+
+                    private void throwRuntime() {
+                        throw new IllegalStateException("boom");
+                    }
+
+                    public String objArray() {
+                        Object[] arr = new Object[2];
+                        arr[0] = new Box("ok");
+                        return ((Box) arr[0]).value;
+                    }
+
+                    public int charRoundTrip() {
+                        int i = 0x1F600;
+                        char c = (char) i;
+                        return c == (char) 0xF600 ? 1 : 0;
+                    }
+
+                    public long bumpLong() {
+                        long[] arr = new long[] { 1L, 2L };
+                        int i = 0;
+                        long old = arr[i]++;
+                        counter++;
+                        return old * 100L + arr[0] + counter;
+                    }
+
+                    static final class Box {
+                        final String value;
+                        Box(String value) { this.value = value; }
+                    }
+                }
+                """);
+        Path app = jarOf(compile(dir, src), dir.resolve("vm-semantics.jar"), "demo.VmSemanticsApp");
+        Path key = writeKey(work.resolve("key.txt"));
+        Path output = work.resolve("vm-semantics-shield.jar");
+
+        ShieldOptions.Result result = ShieldProtector.of(app)
+                .withKeyFile(key)
+                .withAppId("demo-app")
+                .withPortable()
+                .withObscureStrings(true)
+                .withVmpAll(true)
+                .pack(output);
+
+        assertTrue(result.vmpMethods() >= 7, "应虚拟化含 try/catch 的业务方法: " + result.vmpMethods());
+        Run run = runJar(output);
+        assertEquals(0, run.exitCode(), run.output());
+        assertTrue(run.output().contains("safe=112,99|checked=caught|thrown=7|objarr=ok|char=1|long=109"),
+                run.output());
+    }
+
+    @Test
     void vmpRejectsUnsupportedInvokeDynamic() throws Exception {
         Path dir = work.resolve("vmp-bad");
         Path src = writeSource(dir, "demo/Bad.java", """
@@ -280,6 +440,153 @@ class AdvancedProtectionTest {
                         .withVmpRule("demo.Bad#text")
                         .pack(work.resolve("bad-shield.jar")));
         assertTrue(error.getMessage().contains("invokedynamic"), error.getMessage());
+    }
+
+    @Test
+    void vmpRejectsSuperInvokeSpecialAndVmpAllSkipsIt() throws Exception {
+        Path dir = work.resolve("vmp-super");
+        Path base = writeSource(dir, "demo/Base.java", """
+                package demo;
+
+                public class Base {
+                    public String text() {
+                        return "base";
+                    }
+                }
+                """);
+        Path sub = writeSource(dir, "demo/Sub.java", """
+                package demo;
+
+                public final class Sub extends Base {
+                    public static void main(String[] args) {
+                        System.out.println(new Sub().text());
+                    }
+
+                    @Override
+                    public String text() {
+                        return "sub-" + super.text();
+                    }
+                }
+                """);
+        Path app = jarOf(compile(dir, base, sub), dir.resolve("sub.jar"), "demo.Sub");
+        Path key = writeKey(work.resolve("key.txt"));
+
+        ShieldException error = assertThrows(ShieldException.class, () ->
+                ShieldProtector.of(app)
+                        .withKeyFile(key)
+                        .withAppId("demo-app")
+                        .withPortable()
+                        .withVmpRule("demo.Sub#text")
+                        .pack(work.resolve("sub-bad.jar")));
+        assertTrue(error.getMessage().contains("invokespecial"), error.getMessage());
+
+        Path output = work.resolve("sub-shield.jar");
+        ShieldProtector.of(app)
+                .withKeyFile(key)
+                .withAppId("demo-app")
+                .withPortable()
+                .withVmpAll(true)
+                .pack(output);
+        Run run = runJar(output);
+        assertEquals(0, run.exitCode(), run.output());
+        assertTrue(run.output().contains("sub-base"), run.output());
+    }
+
+    @Test
+    void concurrentVmpInvocationAndResourceLoadingAreSafe() throws Exception {
+        Path dir = work.resolve("vmp-concurrent");
+        Path worker = writeSource(dir, "demo/Worker.java", """
+                package demo;
+
+                public final class Worker {
+                    private final int base = 3;
+
+                    public int calc(int n) {
+                        int s = 0;
+                        for (int i = 0; i < n; i++) {
+                            if ((i & 1) == 0) {
+                                s += i + base;
+                            } else {
+                                s += 1;
+                            }
+                        }
+                        return s;
+                    }
+                }
+                """);
+        Path appSource = writeSource(dir, "demo/ConcurrentApp.java", """
+                package demo;
+
+                import java.io.File;
+                import java.io.InputStream;
+                import java.net.URL;
+                import java.nio.charset.StandardCharsets;
+                import java.util.ArrayList;
+                import java.util.List;
+                import java.util.concurrent.Callable;
+                import java.util.concurrent.ExecutorService;
+                import java.util.concurrent.Executors;
+                import java.util.concurrent.Future;
+
+                public final class ConcurrentApp {
+                    public static void main(String[] args) throws Exception {
+                        ExecutorService pool = Executors.newFixedThreadPool(16);
+                        List<Callable<Integer>> tasks = new ArrayList<>();
+                        for (int i = 0; i < 64; i++) {
+                            final int n = i;
+                            tasks.add(() -> {
+                                int v = new Worker().calc(n);
+                                try (InputStream in = ConcurrentApp.class.getResourceAsStream("/conf/accept.properties")) {
+                                    if (in == null) {
+                                        throw new IllegalStateException("resource stream missing");
+                                    }
+                                    String text = new String(in.readAllBytes(), StandardCharsets.UTF_8).trim();
+                                    if (!text.contains("accept.res")) {
+                                        throw new IllegalStateException("bad resource");
+                                    }
+                                }
+                                URL url = ConcurrentApp.class.getResource("/conf/accept.properties");
+                                if (url == null || !"file".equals(url.getProtocol())) {
+                                    throw new IllegalStateException("resource url missing");
+                                }
+                                return v;
+                            });
+                        }
+                        long sum = 0;
+                        for (Future<Integer> f : pool.invokeAll(tasks)) {
+                            sum += f.get();
+                        }
+                        pool.shutdown();
+                        URL url = ConcurrentApp.class.getResource("/conf/accept.properties");
+                        System.out.println("ok=true|sum=" + sum + "|res=" + new File(url.toURI()).getAbsolutePath());
+                    }
+                }
+                """);
+        Path classes = compile(dir, worker, appSource);
+        Path resource = classes.resolve("conf/accept.properties");
+        Files.createDirectories(resource.getParent());
+        Files.writeString(resource, "accept.res=concurrent-ok\n", StandardCharsets.UTF_8);
+        Path app = jarOf(classes, dir.resolve("concurrent.jar"), "demo.ConcurrentApp");
+        Path key = writeKey(work.resolve("key.txt"));
+        Path output = work.resolve("concurrent-shield.jar");
+
+        ShieldOptions.Result result = ShieldProtector.of(app)
+                .withKeyFile(key)
+                .withAppId("demo-app")
+                .withPortable()
+                .withObscureStrings(true)
+                .withVmpAll(true)
+                .pack(output);
+
+        assertTrue(result.vmpMethods() >= 2, "lambda 与 Worker 方法应被 VMP 虚拟化: " + result.vmpMethods());
+        Run run = runJar(output);
+        assertEquals(0, run.exitCode(), run.output());
+        assertTrue(run.output().contains("ok=true|sum=24896"), run.output());
+        int marker = run.output().indexOf("res=");
+        assertTrue(marker >= 0, run.output());
+        String pathText = run.output().substring(marker + 4).trim();
+        Path extracted = Path.of(pathText);
+        assertFalse(Files.exists(extracted), "加密资源临时文件应在进程退出后清理: " + extracted);
     }
 
     @Test

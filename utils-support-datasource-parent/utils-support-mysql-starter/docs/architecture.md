@@ -50,7 +50,7 @@ graph LR
 | extensions | `com.chua.datasource.support.permission.PermissionManager` | 1 | utils-support-datasource-parent/utils-support-mysql-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.permission.PermissionManager |
 | extensions | `com.chua.datasource.support.process.ProcessManager` | 1 | utils-support-datasource-parent/utils-support-mysql-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.process.ProcessManager |
 | extensions | `com.chua.datasource.support.slowquery.SlowQueryManager` | 1 | utils-support-datasource-parent/utils-support-mysql-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.slowquery.SlowQueryManager |
-| extensions | `com.chua.datasource.support.user.UserManager` | 1 | utils-support-datasource-parent/utils-support-mysql-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.user.UserManager |
+| extensions | `com.chua.datasource.support.user.UserManager` | 2 | utils-support-datasource-parent/utils-support-mysql-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.user.UserManager |
 
 ## 4. 使用方式
 

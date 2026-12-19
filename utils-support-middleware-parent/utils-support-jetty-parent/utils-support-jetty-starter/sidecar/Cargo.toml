@@ -2,7 +2,7 @@
 name = "wt-sidecar"
 version = "0.1.0"
 edition = "2021"
-description = "WebTransport over HTTP/3 engine sidecar for utils-support-webtransport-starter"
+description = "WebTransport over HTTP/3 engine sidecar for utils-support-jetty-starter"
 
 [dependencies]
 wtransport = { version = "0.7", features = ["dangerous-configuration"] }

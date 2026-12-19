@@ -4,7 +4,7 @@
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@Spi` | 19 | `utils-support-middleware-parent/utils-support-redis-starter/src/main/java/com/chua/redis/support/client/RedisClient.java:43`<br>`utils-support-middleware-parent/utils-support-redis-starter/src/main/java/com/chua/redis/support/command/DelCommandHandler.java:14`<br>`utils-support-middleware-parent/utils-support-redis-starter/src/main/java/com/chua/redis/support/command/ExpireCommandHandler.java:14` |
+| `@Spi` | 21 | `utils-support-middleware-parent/utils-support-redis-starter/src/main/java/com/chua/redis/support/client/RedisClient.java:43`<br>`utils-support-middleware-parent/utils-support-redis-starter/src/main/java/com/chua/redis/support/cluster/RedisClusterManager.java:35`<br>`utils-support-middleware-parent/utils-support-redis-starter/src/main/java/com/chua/redis/support/command/DelCommandHandler.java:14` |
 
 ## 使用流程（按注解）
 

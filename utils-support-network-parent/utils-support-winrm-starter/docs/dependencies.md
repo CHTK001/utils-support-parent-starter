@@ -5,17 +5,18 @@
 ```mermaid
 graph LR
   CUR["utils-support-winrm"]
+  UP0["utils-support-common"] --> CUR
 ```
 
 ## 上游（本模块直接依赖）
 
 | 坐标 | scope | optional |
 | --- | --- | --- |
-| `javax.xml.bind:jaxb-api` | compile |  |
+| `com.chua:utils-support-common-starter` | compile |  |
+| `io.cloudsoft.windows:winrm4j` | compile |  |
 | `com.sun.xml.bind:jaxb-impl` | compile |  |
 | `com.sun.xml.bind:jaxb-core` | compile |  |
-| `org.glassfish.jaxb:jaxb-runtime` | compile |  |
-| `org.glassfish.jaxb:jaxb-core` | compile |  |
+| `javax.activation:activation` | compile |  |
 
 ## 下游（同仓反向依赖本模块）
 
@@ -23,8 +24,8 @@ graph LR
 
 ## 归类
 
-- 同仓内部：无
+- 同仓内部：`utils-support-common-starter`
 - 外部基础 starter：无
-- 第三方：`javax.xml.bind:jaxb-api`、`com.sun.xml.bind:jaxb-impl`、`com.sun.xml.bind:jaxb-core`、`org.glassfish.jaxb:jaxb-runtime`、`org.glassfish.jaxb:jaxb-core`
+- 第三方：`io.cloudsoft.windows:winrm4j`、`com.sun.xml.bind:jaxb-impl`、`com.sun.xml.bind:jaxb-core`、`javax.activation:activation`
 
 > 依赖方向铁律：只能向下依赖（`spring-api-support-*` → `spring-support-*` → `utils-support-*`）；跨仓不得反向。改动依赖后请重跑生成器。

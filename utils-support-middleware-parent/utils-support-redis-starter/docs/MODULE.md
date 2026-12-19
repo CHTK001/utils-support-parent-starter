@@ -1,4 +1,4 @@
-模块：utils-support-redis-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-redis-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-redis-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-redis-starter｜构建：pom.xml｜最后更新：2026-12-19
 
 ## 1. 模块说明
 
@@ -50,8 +50,12 @@
 | com.chua.redis.support.command.RedisCommandHandler | SET | com.chua.redis.support.command.SetCommandHandler | utils-support-redis-starter | 支持 | META-INF/extensions/com.chua.redis.support.command.RedisCommandHandler 索引登记；本模块源码含实现类 |
 | com.chua.common.support.lang.datasource.kv.KvEngine | - | -（消费） | utils-support-redis-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-middleware-parent/utils-support-redis-starter/src/main/java/com/chua/redis/support/client/RedisClient.java、utils-support-parent-starter/utils-support-middleware-parent/utils-support-redis-starter/src/main/java/com/chua/redis/support/client/RedisClient.java |
 | com.chua.redis.support.command.RedisCommandHandler | - | -（消费） | utils-support-redis-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-middleware-parent/utils-support-redis-starter/src/main/java/com/chua/redis/support/engine/RedisEngine.java |
+| com.chua.datasource.support.user.UserManager | redis | com.chua.redis.support.user.RedisUserManager | utils-support-redis-starter | 支持（注册；真实 ACL 未实测） | 2026-12-19：Redis 6+ ACL（`ACL USERS/SETUSER/DELUSER`），连接串经 `getNewExtension("redis", uri)` 传入；`getExtension("redis")` 因缺无参构造返回 null 属设计；`RedisOpsPortalTest` 4/4 |
+| com.chua.datasource.support.cluster.ClusterManager | redis | com.chua.redis.support.cluster.RedisClusterManager | utils-support-redis-starter | 支持（注册；真实 CLUSTER 未实测） | 2026-12-19：`CLUSTER INFO/NODES` 出拓扑，`CLUSTER FAILOVER [FORCE|TAKEOVER]` 为唯一写动作；`tasks()` 恒空（Redis 无 DDL 队列）；未开集群返回 standalone 拓扑 + 原因 |
 
 ## 4. 任务：已完成
+
+- ~~补 Redis 的用户（ACL）与集群两个运维能力~~（2026-12-19，证据：`RedisUri` 统一连接串解析 + `RedisUserManager` + `RedisClusterManager` + 两个 SPI 索引；`mvn -o test -Dtest=RedisOpsPortalTest` 4/4；真实 Redis 服务端的 ACL/CLUSTER 命令链路未实测）
 
 - ~~SQL ↔ RediSearch 转换器（FT.SEARCH / HSET / DEL，双向）与 `RediSearchQueryConverter` 收口~~（2026-12-18，证据：`RediSearchTransferConnectorTest` 13/13；`RediSearchQueryConverter` 改为「SQL WHERE 文本 + 顺序参数 → 表达式树 → 转换器」，删除其手写语法）
 - ~~聚合投影：COUNT/SUM/AVG/MIN/MAX → FT.AGGREGATE 的 GROUPBY + REDUCE，聚合别名排序 → SORTBY @别名；无 HAVING~~（2026-12-18，证据：`countGroupByRendersAggregateAndRoundTrips`/`aggregateMetricsRenderReduceAndRoundTrips`/`aggregateHavingIsRejected`）
@@ -70,6 +74,8 @@
 - 暂无
 
 ## 7. 上下文说明（大任务后必更新）
+
+- Redis 运维口径（2026-12-19）：用户与集群都没有 `DataSource`，靠 `RedisUri`（`redis://[user:pass@]host:port/db`）作构造参数，宿主必须用 `getNewExtension("redis", uri)` 取实例；`type()` 只报 `redis`，Valkey 由子类改成 `valkey`。ACL 语义映射：口令= `>口令`、授权= 原样 ACL 规则（`~app:*` / `+@read`）、回收= `-规则`，`withHost` 无意义只记 debug；Redis 5 及以前没有 ACL，命令报 `unknown command` 时已翻译成「需要 Redis 6+」。集群：`CLUSTER INFO` 判 `cluster_enabled`，未开集群返回 standalone 拓扑 + 原因；唯一写动作 `failover`（参数只接受 FORCE/TAKEOVER/空，非法值在任何建连之前就拒绝）。
 
 - 关键类/入口：RedisConfigCenter、RediSearchEngine、RedisRateLimiterProvider、RedisSearchEngineImpl、RedisSeriesEngine、RedissonDispatcherProvider
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 3 个内部模块

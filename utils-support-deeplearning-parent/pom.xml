@@ -17,6 +17,7 @@
         <langchain4j.version>1.20.2</langchain4j.version>
     </properties>
     <modules>
+        <module>utils-support-deeplearning-starter</module>
         <module>utils-support-deeplearning-onnx-starter</module>
         <module>utils-support-deeplearning-sherpa-starter</module>
         <module>utils-support-deeplearning-pytorch-starter</module>

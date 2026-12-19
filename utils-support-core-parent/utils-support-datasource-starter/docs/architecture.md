@@ -1,6 +1,6 @@
 # utils-support-datasource-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 160 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 162 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
@@ -34,7 +34,7 @@ graph LR
   P_com_chua_datasource_support_flyway["com.chua.datasource.support.flyway · 3"]
   P_com_chua_datasource_support_kv["com.chua.datasource.support.kv · 3"]
   P_com_chua_datasource_support_user["com.chua.datasource.support.user · 3"]
-  P_com_chua_datasource_support_config["com.chua.datasource.support.config · 2"]
+  P_com_chua_datasource_support_cluster["com.chua.datasource.support.cluster · 2"]
 ```
 
 ## 3. 入口与使用流程
@@ -59,6 +59,7 @@ graph LR
 | extensions | `com.chua.common.support.lang.document.DocumentTemplate` | 5 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.document.DocumentTemplate |
 | extensions | `com.chua.common.support.network.server.transfer.TransferConnector` | 1 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.server.transfer.TransferConnector |
 | extensions | `com.chua.common.support.task.idempotent.IdempotentProvider` | 1 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.common.support.task.idempotent.IdempotentProvider |
+| extensions | `com.chua.datasource.support.cluster.ClusterManager` | 1 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.cluster.ClusterManager |
 | extensions | `com.chua.datasource.support.csv.JdbcCsvLoader` | 5 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.csv.JdbcCsvLoader |
 | extensions | `com.chua.datasource.support.engine.ReactorEngine` | 3 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.engine.ReactorEngine |
 | extensions | `com.chua.datasource.support.engine.store.TableStore` | 2 | utils-support-core-parent/utils-support-datasource-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.engine.store.TableStore |

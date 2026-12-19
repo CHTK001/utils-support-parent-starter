@@ -172,6 +172,61 @@ public abstract class ScatterBuilder<B extends ScatterBuilder<B>> {
     }
 
     /**
+     * 宣告载荷模式：{@code self}（默认，只带自身条目）/ {@code table}（全量服务表）。
+     *
+     * @param announceMode 模式名
+     * @return B 对象
+     */
+    public B announceMode(String announceMode) {
+        setting.setAnnounceMode(announceMode);
+        return (B) this;
+    }
+
+    /**
+     * 宣告突发次数（UDP 单包易丢，多播/广播连发若干次更稳）；1 表示单发。
+     *
+     * @param announceBurst 突发次数（&lt;=0 视为 1）
+     * @return B 对象
+     */
+    public B announceBurst(int announceBurst) {
+        setting.setAnnounceBurst(announceBurst);
+        return (B) this;
+    }
+
+    /**
+     * 宣告突发间隔毫秒。
+     *
+     * @param millis 间隔毫秒
+     * @return B 对象
+     */
+    public B announceBurstIntervalMillis(long millis) {
+        setting.setAnnounceBurstIntervalMillis(millis);
+        return (B) this;
+    }
+
+    /**
+     * UDP 多播 TTL（hop limit）；1 表示只在本地子网内扩散，0 表示沿用系统默认。
+     *
+     * @param ttl TTL
+     * @return B 对象
+     */
+    public B multicastTtl(int ttl) {
+        setting.setMulticastTtl(ttl);
+        return (B) this;
+    }
+
+    /**
+     * 是否按网卡逐个收发多播（多网卡/多宿主机必需），默认 true。
+     *
+     * @param perInterface true 表示每块可用网卡各建一个 socket
+     * @return B 对象
+     */
+    public B multicastPerInterface(boolean perInterface) {
+        setting.setMulticastPerInterface(perInterface);
+        return (B) this;
+    }
+
+    /**
      * seed 引导模式：设置 seed 地址列表。
      * @param addresses 方法入参 addresses
      * @return B 对象

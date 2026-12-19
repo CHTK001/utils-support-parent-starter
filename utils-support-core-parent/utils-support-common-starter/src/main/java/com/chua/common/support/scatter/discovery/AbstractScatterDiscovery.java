@@ -750,7 +750,7 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
                 ? setting.getHeartbeatTimeoutMillis() : setting.getTimeoutMillis();
         ScatterContext ctx = new ScatterContext(String.valueOf(genRequestId()),
                 setting.getServicePath(), hbTimeout);
-        ScatterResult<List<Discovery>> result = ScatterSyncHelper.fetch(ctx, node, hbTimeout, announcePayloadBytes());
+        ScatterResult<List<Discovery>> result = ScatterSyncHelper.fetch(ctx, node, hbTimeout, fullTablePayloadBytes());
         if (result != null && result.isSuccess() && result.getData() != null) {
             heartbeatFailCounts.remove(node.getNodeId());
             mergeRemote(result.getData());
@@ -894,23 +894,31 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
     }
 
     /**
-     * 本地服务表快照（REQ 自表与 DISC 宣告共用）：超过单帧上限时仅携带自身条目，
-     * 保证 UDP 数据报不超限。
+     * 本地服务表快照（REQ 自表与 DISC 宣告共用）。
+     *
+     * <p>{@code announceMode=self}（默认）只带自身条目：UDP 宣告是单数据报，携带全表会让
+     * 成员数一多就顶到 60KB 上限（且实际 MTU 常更小），所以把「全表」改由对端收到宣告后
+     * 单播 REQ 定向拉取——单播不受数据报大小限制，还能顺带触发对端先合并本端条目。</p>
+     *
+     * <p>{@code announceMode=table} 保留历史行为：全表，超过单帧上限时退化为只带自身。</p>
      *
      * @return 本地服务表（通常含自身条目；极端情况下可能为空列表）
      */
     protected List<Discovery> announceTable() {
+        Discovery self = findByServerId(setting.getServicePath(), setting.getNodeId());
+        if (setting.isSelfOnlyAnnounce()) {
+            return self == null ? List.of() : List.of(self);
+        }
         Set<Discovery> services = getServiceAll(setting.getServicePath());
         byte[] json = Json.toJson(Wraps.list(services)).getBytes(StandardCharsets.UTF_8);
         if (json.length <= MAX_ANNOUNCE_BYTES) {
             return Wraps.list(services);
         }
-        Discovery self = findByServerId(setting.getServicePath(), setting.getNodeId());
         return self == null ? List.of() : List.of(self);
     }
 
     /**
-     * 宣告载荷字节（本地服务表 JSON；超限时仅含自身条目）。
+     * 宣告载荷字节（本地服务表 JSON；默认只含自身条目，见 {@link #announceTable()}）。
      *
      * @return JSON 字节
      */
@@ -924,6 +932,16 @@ public abstract class AbstractScatterDiscovery extends AbstractServiceDiscovery
         announceCacheVersion = version;
         announceCacheBytes = bytes;
         return bytes;
+    }
+
+    /**
+     * REQ/gossip/心跳同步用的完整本地服务表载荷（复用 REQ 响应缓存，受服务版本号失效）；
+     * UDP 宣告仍走 {@link #announcePayloadBytes()}（默认 self-only，避免全表超过数据报上限）。
+     *
+     * @return 完整服务表 JSON 字节
+     */
+    protected byte[] fullTablePayloadBytes() {
+        return responsePayload(setting.getServicePath());
     }
 
     /**

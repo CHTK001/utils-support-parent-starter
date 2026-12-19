@@ -90,12 +90,22 @@ public class ZipExtractor implements Extractor {
                 return false;
             }
             for (ZipEntryMeta entry : entries) {
-                if (entry.directory()) {
-                    continue;
+                String entryName = entry.name();
+                if (entryName == null || entryName.isEmpty() || entryName.indexOf('\0') >= 0
+                        || entryName.matches("^[A-Za-z]:.*")
+                        || (File.separatorChar == '\\' && entryName.indexOf(':') >= 0)) {
+                    log.error("ZIP 条目路径非法，拒绝解压：{}", entryName);
+                    return false;
                 }
-                Path entryPath = targetPath.resolve(entry.name()).normalize();
+                Path entryPath;
+                try {
+                    entryPath = targetPath.resolve(entryName).normalize();
+                } catch (java.nio.file.InvalidPathException e) {
+                    log.error("ZIP 条目路径非法，拒绝解压：{}", entryName);
+                    return false;
+                }
                 if (!entryPath.startsWith(targetPath)) {
-                    log.error("ZIP 条目路径越出目标目录，拒绝解压：{} -> {}", entry.name(), entryPath);
+                    log.error("ZIP 条目路径越出目标目录，拒绝解压：{} -> {}", entryName, entryPath);
                     return false;
                 }
             }

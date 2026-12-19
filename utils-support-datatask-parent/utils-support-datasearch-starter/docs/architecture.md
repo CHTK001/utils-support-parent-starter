@@ -59,14 +59,14 @@ graph LR
 | services | `com.chua.common.support.datasearch.region.spi.RegionProvider` | 1 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.region.spi.RegionProvider |
 | services | `com.chua.common.support.datasearch.skill.spi.SkillOfflineProvider` | 43 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.skill.spi.SkillOfflineProvider |
 | services | `com.chua.common.support.datasearch.skill.spi.SkillOnlineProvider` | 7 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.skill.spi.SkillOnlineProvider |
-| services | `com.chua.common.support.datasearch.sms.spi.SmsCodeProvider` | 2 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.sms.spi.SmsCodeProvider |
+| services | `com.chua.common.support.datasearch.sms.spi.SmsCodeProvider` | 1 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.sms.spi.SmsCodeProvider |
 | services | `com.chua.common.support.datasearch.software.spi.SoftwareProvider` | 12 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.software.spi.SoftwareProvider |
 | services | `com.chua.common.support.datasearch.typhoon.spi.TyphoonProvider` | 1 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.typhoon.spi.TyphoonProvider |
 | services | `com.chua.common.support.datasearch.usage.spi.UsageParser` | 49 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.usage.spi.UsageParser |
 | services | `com.chua.common.support.datasearch.video.spi.ResourceProvider` | 21 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.video.spi.ResourceProvider |
 | services | `com.chua.common.support.datasearch.video.spi.SubtitleSearchProvider` | 1 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.video.spi.SubtitleSearchProvider |
 | services | `com.chua.common.support.datasearch.video.spi.VipParser` | 2 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.video.spi.VipParser |
-| services | `com.chua.common.support.datasearch.weather.spi.WeatherProvider` | 4 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.weather.spi.WeatherProvider |
+| services | `com.chua.common.support.datasearch.weather.spi.WeatherProvider` | 2 | utils-support-datatask-parent/utils-support-datasearch-starter/src/main/resources/META-INF/services/com.chua.common.support.datasearch.weather.spi.WeatherProvider |
 
 ## 4. 使用方式
 

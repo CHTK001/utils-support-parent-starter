@@ -1,5 +1,7 @@
 package com.chua.common.support.network.tcp;
 
+import com.chua.common.support.network.client.Client;
+
 import java.io.Closeable;
 
 /**

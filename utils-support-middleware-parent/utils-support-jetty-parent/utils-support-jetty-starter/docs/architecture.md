@@ -1,22 +1,24 @@
 # utils-support-jetty-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 2 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 9 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
 ```mermaid
 graph TD
-  L_none["无源码"]
+  L_Client["Client · 1"]
 
 ```
 
 | 层 | 文件数 |
 | --- | --- |
+| Client | 1 |
 
 ## 2. 包结构（Top 12）
 
 ```mermaid
 graph LR
+  P_com_chua_jetty_support_webtransport["com.chua.jetty.support.webtransport · 7"]
   P_com_chua_jetty_support_container["com.chua.jetty.support.container · 1"]
   P_com_chua_jetty_support_launcher["com.chua.jetty.support.launcher · 1"]
 ```
@@ -28,7 +30,9 @@ graph LR
 
 | 类型 | 接口 | 条目数 | 文件 |
 | --- | --- | --- | --- |
+| extensions | `com.chua.common.support.network.client.Client` | 1 | utils-support-middleware-parent/utils-support-jetty-parent/utils-support-jetty-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.client.Client |
 | extensions | `com.chua.common.support.network.container.WebContainer` | 2 | utils-support-middleware-parent/utils-support-jetty-parent/utils-support-jetty-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.container.WebContainer |
+| extensions | `com.chua.common.support.network.server.Server` | 1 | utils-support-middleware-parent/utils-support-jetty-parent/utils-support-jetty-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.server.Server |
 | extensions | `com.chua.runtime.core.manager.RuntimeLauncher` | 1 | utils-support-middleware-parent/utils-support-jetty-parent/utils-support-jetty-starter/src/main/resources/META-INF/extensions/com.chua.runtime.core.manager.RuntimeLauncher |
 
 ## 4. 使用方式

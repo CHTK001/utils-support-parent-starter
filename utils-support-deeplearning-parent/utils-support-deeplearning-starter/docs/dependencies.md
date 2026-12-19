@@ -6,11 +6,11 @@
 graph LR
   CUR["utils-support-deeplearning"]
   UP0["utils-support-common"] --> CUR
-  CUR --> DOWN0["utils-support-core-parent"]
-  CUR --> DOWN1["utils-support-deeplearning-3d"]
-  CUR --> DOWN2["utils-support-deeplearning-dl4j"]
-  CUR --> DOWN3["utils-support-deeplearning-jitllm"]
-  CUR --> DOWN4["utils-support-deeplearning-mxnet"]
+  CUR --> DOWN0["utils-support-deeplearning-3d"]
+  CUR --> DOWN1["utils-support-deeplearning-dl4j"]
+  CUR --> DOWN2["utils-support-deeplearning-jitllm"]
+  CUR --> DOWN3["utils-support-deeplearning-mxnet"]
+  CUR --> DOWN4["utils-support-deeplearning-onnx"]
   CUR --> DOWN5["utils-support-deeplearning-opencv"]
   CUR --> DOWN6["utils-support-deeplearning-paddle"]
   CUR --> DOWN7["utils-support-deeplearning-pytorch"]
@@ -31,11 +31,11 @@ graph LR
 
 ## 下游（同仓反向依赖本模块）
 
-- `utils-support-core-parent`
 - `utils-support-deeplearning-3d-starter`
 - `utils-support-deeplearning-dl4j-starter`
 - `utils-support-deeplearning-jitllm-starter`
 - `utils-support-deeplearning-mxnet-starter`
+- `utils-support-deeplearning-onnx-starter`
 - `utils-support-deeplearning-opencv-starter`
 - `utils-support-deeplearning-paddle-starter`
 - `utils-support-deeplearning-pytorch-starter`

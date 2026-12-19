@@ -6,8 +6,7 @@
 graph LR
   CUR["utils-support-filesystem"]
   UP0["utils-support-common"] --> CUR
-  CUR --> DOWN0["utils-support-core-parent"]
-  CUR --> DOWN1["utils-support-filesearch"]
+  CUR --> DOWN0["utils-support-filesearch"]
 ```
 
 ## 上游（本模块直接依赖）
@@ -26,7 +25,6 @@ graph LR
 
 ## 下游（同仓反向依赖本模块）
 
-- `utils-support-core-parent`
 - `utils-support-filesearch-starter`
 
 ## 归类

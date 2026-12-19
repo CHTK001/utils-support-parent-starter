@@ -1,6 +1,6 @@
 # utils-support-mongodb-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 4 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 6 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
@@ -19,7 +19,9 @@ graph TD
 graph LR
   P_com_chua_mongodb_support_manage["com.chua.mongodb.support.manage · 2"]
   P_com_chua_mongodb_support_cdc["com.chua.mongodb.support.cdc · 1"]
+  P_com_chua_mongodb_support_cluster["com.chua.mongodb.support.cluster · 1"]
   P_com_chua_mongodb_support_directory["com.chua.mongodb.support.directory · 1"]
+  P_com_chua_mongodb_support_user["com.chua.mongodb.support.user · 1"]
 ```
 
 ## 3. 入口与使用流程
@@ -31,7 +33,9 @@ graph LR
 | --- | --- | --- | --- |
 | extensions | `com.chua.common.support.lang.datasource.engine.cdc.CdcEngine` | 1 | utils-support-middleware-parent/utils-support-mongodb-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.datasource.engine.cdc.CdcEngine |
 | extensions | `com.chua.common.support.lang.directory.PolledDirectory` | 1 | utils-support-middleware-parent/utils-support-mongodb-starter/src/main/resources/META-INF/extensions/com.chua.common.support.lang.directory.PolledDirectory |
+| extensions | `com.chua.datasource.support.cluster.ClusterManager` | 1 | utils-support-middleware-parent/utils-support-mongodb-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.cluster.ClusterManager |
 | extensions | `com.chua.datasource.support.middleware.mongodb.MongoManageProvider` | 1 | utils-support-middleware-parent/utils-support-mongodb-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.middleware.mongodb.MongoManageProvider |
+| extensions | `com.chua.datasource.support.user.UserManager` | 1 | utils-support-middleware-parent/utils-support-mongodb-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.user.UserManager |
 
 ## 4. 使用方式
 

@@ -20,6 +20,7 @@ public class UdpNodeServerProvider implements ScatterNodeServerProvider {
     @Override
     public ScatterNodeServer create(ScatterSetting setting, ScatterNodeHandler handler) {
         return new ScatterNodeServerAdapter(
-                new UdpScatterNodeServer(serverSetting(setting), handler, setting.getMulticastGroup()), setting);
+                new UdpScatterNodeServer(serverSetting(setting), handler, setting.getMulticastGroup(),
+                        setting.isMulticastPerInterface(), setting.getMulticastTtl()), setting);
     }
 }

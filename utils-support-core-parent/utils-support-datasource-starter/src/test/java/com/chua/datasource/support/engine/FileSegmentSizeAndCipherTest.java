@@ -337,6 +337,32 @@ class FileSegmentSizeAndCipherTest {
     }
 
     /**
+     * 重开时未显式给 rowsPerSegment：沿用 meta 里记录的每段行数，追加写继续按该行数切段。
+     */
+    @Test
+    void rowsPerSegmentInheritsFromMetaOnReopen(@TempDir Path dir) throws Exception {
+        Path csv = seedCsv(dir, 100);
+        FileEngine first = new FileEngine().segmentStore(true).rowsPerSegment(10).flushInterval(0);
+        first.load("seg", csv.toString());
+        first.close();
+        long before = segmentsOf(csv);
+
+        FileEngine reopened = new FileEngine().segmentStore(true).flushInterval(0);
+        reopened.load("seg", csv.toString());
+        for (int i = 101; i <= 135; i++) {
+            Row row = new Row();
+            row.setId((long) i);
+            row.setName("user" + i);
+            row.setCity("city" + (i % 5));
+            reopened.insert(Row.class, row);
+        }
+        assertEquals(135, reopened.count(reopened.query(Row.class)));
+        reopened.close();
+        long after = segmentsOf(csv);
+        assertTrue(after >= before + 3, "沿用 meta 的每段 10 行后追加 35 行应新增至少 3 段，实际 " + before + "->" + after);
+    }
+
+    /**
      * 测试实体（列顺序与种子 CSV 一致）。
      */
     public static class Row {

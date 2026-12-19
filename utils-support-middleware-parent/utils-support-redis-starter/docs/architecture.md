@@ -1,6 +1,6 @@
 # utils-support-redis-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 39 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 42 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
@@ -24,14 +24,14 @@ graph LR
   P_com_chua_redis_support_command["com.chua.redis.support.command · 7"]
   P_com_chua_redis_support_model["com.chua.redis.support.model · 7"]
   P_com_chua_redis_support_meta["com.chua.redis.support.meta · 3"]
+  P_com_chua_redis_support_client["com.chua.redis.support.client · 2"]
   P_com_chua_redis_support_server["com.chua.redis.support.server · 2"]
-  P_com_chua_redis_support_client["com.chua.redis.support.client · 1"]
+  P_com_chua_redis_support_cluster["com.chua.redis.support.cluster · 1"]
   P_com_chua_redis_support_config["com.chua.redis.support.config · 1"]
   P_com_chua_redis_support_datasource["com.chua.redis.support.datasource · 1"]
   P_com_chua_redis_support_deduplicate["com.chua.redis.support.deduplicate · 1"]
   P_com_chua_redis_support_discovery["com.chua.redis.support.discovery · 1"]
   P_com_chua_redis_support_dispatcher["com.chua.redis.support.dispatcher · 1"]
-  P_com_chua_redis_support_lock["com.chua.redis.support.lock · 1"]
 ```
 
 ## 3. 入口与使用流程
@@ -53,8 +53,10 @@ graph LR
 | extensions | `com.chua.common.support.network.discovery.AbstractServiceDiscovery` | 1 | utils-support-middleware-parent/utils-support-redis-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.discovery.AbstractServiceDiscovery |
 | extensions | `com.chua.common.support.network.discovery.ServiceDiscovery` | 1 | utils-support-middleware-parent/utils-support-redis-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.discovery.ServiceDiscovery |
 | extensions | `com.chua.datalake.support.spi.sink.DataSink` | 1 | utils-support-middleware-parent/utils-support-redis-starter/src/main/resources/META-INF/extensions/com.chua.datalake.support.spi.sink.DataSink |
+| extensions | `com.chua.datasource.support.cluster.ClusterManager` | 1 | utils-support-middleware-parent/utils-support-redis-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.cluster.ClusterManager |
 | extensions | `com.chua.datasource.support.engine.ReactorEngine` | 1 | utils-support-middleware-parent/utils-support-redis-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.engine.ReactorEngine |
 | extensions | `com.chua.datasource.support.middleware.MiddlewareClientProvider` | 1 | utils-support-middleware-parent/utils-support-redis-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.middleware.MiddlewareClientProvider |
+| extensions | `com.chua.datasource.support.user.UserManager` | 1 | utils-support-middleware-parent/utils-support-redis-starter/src/main/resources/META-INF/extensions/com.chua.datasource.support.user.UserManager |
 | extensions | `com.chua.redis.support.command.RedisCommandHandler` | 6 | utils-support-middleware-parent/utils-support-redis-starter/src/main/resources/META-INF/extensions/com.chua.redis.support.command.RedisCommandHandler |
 | extensions | `com.chua.travel.spi.TimeRawEngine` | 1 | utils-support-middleware-parent/utils-support-redis-starter/src/main/resources/META-INF/extensions/com.chua.travel.spi.TimeRawEngine |
 | services | `com.chua.common.support.concurrent.lock.LockProvider` | 1 | utils-support-middleware-parent/utils-support-redis-starter/src/main/resources/META-INF/services/com.chua.common.support.concurrent.lock.LockProvider |

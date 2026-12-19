@@ -14,6 +14,7 @@ graph LR
 | --- | --- | --- |
 | `com.chua:utils-support-datasource-starter` | compile |  |
 | `org.mongodb:mongodb-driver-sync` | compile |  |
+| `org.junit.jupiter:junit-jupiter` | test |  |
 
 ## 下游（同仓反向依赖本模块）
 
@@ -23,6 +24,6 @@ graph LR
 
 - 同仓内部：`utils-support-datasource-starter`
 - 外部基础 starter：无
-- 第三方：`org.mongodb:mongodb-driver-sync`
+- 第三方：`org.mongodb:mongodb-driver-sync`、`org.junit.jupiter:junit-jupiter`
 
 > 依赖方向铁律：只能向下依赖（`spring-api-support-*` → `spring-support-*` → `utils-support-*`）；跨仓不得反向。改动依赖后请重跑生成器。

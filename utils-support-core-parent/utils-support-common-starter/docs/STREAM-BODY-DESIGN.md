@@ -1,6 +1,6 @@
 # 流式请求体设计（STREAM-BODY）
 
-> 状态：S2（NIO）已完成，S3 的 Netty 已完成（2026-12-18），AIO 已尝试并回退；S4 待实施。
+> 状态：S2（NIO）已完成，S3 的 Netty 与 Vert.x 已完成（2026-12-18），AIO 已尝试并回退；S4 待实施。
 > 关联：`ServerRequest#getBody()/getBodyView()/getInputStream()`、`NioHttpServer`、`AioHttpServer`、`NettyHttpServer`、`VertxHttpServer`。
 
 ## 1. 问题与现状
@@ -79,7 +79,7 @@ default boolean isBodyStreamed() { return false; }
 |---|---|---|
 | S1 | `ServerRequest` 加 `getBodyStream()/isBodyStreamed()` 默认方法（等价现状） | 编译 + 探针批无变化 |
 | S2 | NIO 流式读（上面 4 的 1~6） | `StreamUploadProbe` 内存目标 **PASS**；`StreamContractProbe` 契约 **3/3**（见 §7.1）。`streamBody` 默认 false |
-| S3 | AIO / JDK / Netty / Vert.x 适配（Vert.x 有 `request.body()` 增量 API，Netty 有 `HttpContent`） | 各实现同一探针。**Netty 已完成（2026-12-18）**：1 MiB 探针 `ok=true`、8×64MiB 小堆 8/8、契约 3/3（见 §7.2）；**AIO 已尝试并回退**（读模型重构，见 §6）；JDK / Vert.x 未动 |
+| S3 | AIO / JDK / Netty / Vert.x 适配（Vert.x 有 `request.body()` 增量 API，Netty 有 `HttpContent`） | 各实现同一探针。**Netty 与 Vert.x 已完成（2026-12-18）**：各 1 MiB 探针 `ok=true`、8×64MiB 小堆 8/8、契约 3/3（见 §7.2 / §7.3）；**AIO 已尝试并回退**（读模型重构，见 §6）；JDK 未动 |
 | S4 | multipart 流式落盘（`getFiles()` 不再整块缓冲） | 大文件上传内存峰值断言 |
 
 ## 7. 验收探针（S2 的最低标准）

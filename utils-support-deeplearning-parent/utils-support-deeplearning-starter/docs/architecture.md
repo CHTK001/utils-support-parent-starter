@@ -50,9 +50,9 @@ graph LR
 
 | 类型 | 接口 | 条目数 | 文件 |
 | --- | --- | --- | --- |
-| extensions | `com.chua.common.support.ai.agent.Agent` | 4 | utils-support-core-parent/utils-support-deeplearning-starter/src/main/resources/META-INF/extensions/com.chua.common.support.ai.agent.Agent |
-| extensions | `com.chua.common.support.ai.audio.VirtualClient` | 4 | utils-support-core-parent/utils-support-deeplearning-starter/src/main/resources/META-INF/extensions/com.chua.common.support.ai.audio.VirtualClient |
-| extensions | `com.chua.deeplearning.support.engine.ModelRegistrar` | 1 | utils-support-core-parent/utils-support-deeplearning-starter/src/main/resources/META-INF/extensions/com.chua.deeplearning.support.engine.ModelRegistrar |
+| extensions | `com.chua.common.support.ai.agent.Agent` | 4 | utils-support-deeplearning-parent/utils-support-deeplearning-starter/src/main/resources/META-INF/extensions/com.chua.common.support.ai.agent.Agent |
+| extensions | `com.chua.common.support.ai.audio.VirtualClient` | 4 | utils-support-deeplearning-parent/utils-support-deeplearning-starter/src/main/resources/META-INF/extensions/com.chua.common.support.ai.audio.VirtualClient |
+| extensions | `com.chua.deeplearning.support.engine.ModelRegistrar` | 1 | utils-support-deeplearning-parent/utils-support-deeplearning-starter/src/main/resources/META-INF/extensions/com.chua.deeplearning.support.engine.ModelRegistrar |
 
 ## 4. 使用方式
 

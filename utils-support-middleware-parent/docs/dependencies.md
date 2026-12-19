@@ -11,21 +11,7 @@ graph LR
 
 | 坐标 | scope | optional |
 | --- | --- | --- |
-| `io.nats:jnats` | compile |  |
-| `org.apache.kafka:kafka-clients` | compile |  |
-| `com.rabbitmq:amqp-client` | compile |  |
-| `com.alibaba.csp:sentinel-core` | compile |  |
-| `org.apache.tomcat.embed:tomcat-embed-core` | compile |  |
-| `org.apache.tomcat.embed:tomcat-embed-jasper` | compile |  |
-| `io.undertow:undertow-core` | compile |  |
-| `io.undertow:undertow-servlet` | compile |  |
-| `org.eclipse.jetty:jetty-server` | compile |  |
-| `org.eclipse.jetty:jetty-util` | compile |  |
-| `org.eclipse.jetty:jetty-io` | compile |  |
-| `org.eclipse.jetty:jetty-http` | compile |  |
-| `org.eclipse.jetty.ee10:jetty-ee10-servlet` | compile |  |
-| `org.eclipse.jetty.ee10:jetty-ee10-webapp` | compile |  |
-| `org.eclipse.jetty.http2:jetty-http2-server` | compile |  |
+| （无依赖） | | |
 
 ## 下游（同仓反向依赖本模块）
 
@@ -35,6 +21,6 @@ graph LR
 
 - 同仓内部：无
 - 外部基础 starter：无
-- 第三方：`io.nats:jnats`、`org.apache.kafka:kafka-clients`、`com.rabbitmq:amqp-client`、`com.alibaba.csp:sentinel-core`、`org.apache.tomcat.embed:tomcat-embed-core`、`org.apache.tomcat.embed:tomcat-embed-jasper`、`io.undertow:undertow-core`、`io.undertow:undertow-servlet`、`org.eclipse.jetty:jetty-server`、`org.eclipse.jetty:jetty-util`、`org.eclipse.jetty:jetty-io`、`org.eclipse.jetty:jetty-http`、`org.eclipse.jetty.ee10:jetty-ee10-servlet`、`org.eclipse.jetty.ee10:jetty-ee10-webapp`、`org.eclipse.jetty.http2:jetty-http2-server`
+- 第三方：无
 
 > 依赖方向铁律：只能向下依赖（`spring-api-support-*` → `spring-support-*` → `utils-support-*`）；跨仓不得反向。改动依赖后请重跑生成器。

@@ -21,7 +21,6 @@
         <module>utils-support-springboot-starter</module>
         <module>utils-support-osgi-starter</module>
         <module>utils-support-crawler-starter</module>
-        <module>utils-support-deeplearning-starter</module>
         <module>utils-support-filesystem-starter</module>
         <module>utils-support-maven-starter</module>
         <module>utils-support-support-starter</module>
@@ -40,13 +39,6 @@
             <dependency>
                 <groupId>com.chua</groupId>
                 <artifactId>utils-support-datasource-starter</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-
-
-            <dependency>
-                <groupId>com.chua</groupId>
-                <artifactId>utils-support-deeplearning-starter</artifactId>
                 <version>${project.version}</version>
             </dependency>
 

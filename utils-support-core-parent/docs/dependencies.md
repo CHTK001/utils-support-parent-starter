@@ -5,18 +5,13 @@
 ```mermaid
 graph LR
   CUR["utils-support-core-parent"]
-  UP0["utils-support-datasource"] --> CUR
-  UP1["utils-support-deeplearning"] --> CUR
-  UP2["utils-support-filesystem"] --> CUR
 ```
 
 ## 上游（本模块直接依赖）
 
 | 坐标 | scope | optional |
 | --- | --- | --- |
-| `com.chua:utils-support-datasource-starter` | compile |  |
-| `com.chua:utils-support-deeplearning-starter` | compile |  |
-| `com.chua:utils-support-filesystem-starter` | compile |  |
+| （无依赖） | | |
 
 ## 下游（同仓反向依赖本模块）
 
@@ -24,7 +19,7 @@ graph LR
 
 ## 归类
 
-- 同仓内部：`utils-support-datasource-starter`、`utils-support-deeplearning-starter`、`utils-support-filesystem-starter`
+- 同仓内部：无
 - 外部基础 starter：无
 - 第三方：无
 
