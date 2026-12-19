@@ -3,7 +3,6 @@ package com.chua.shield.support.machine;
 import com.chua.shield.support.crypto.CryptoSupport;
 
 import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.nio.charset.StandardCharsets;
@@ -15,25 +14,22 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 机器指纹：把若干稳定标识各自做 SHA-256 后按名称排序，再整体做一次 SHA-256 得到 64 位十六进制标签。
  *
- * <p>许可证里只保存这个单向标签，不保存 MAC、主机名或 MachineGuid 原文，
+ * <p>许可证里只保存这个单向标签，不保存 MAC、主机名等原文，
  * 与「索引里不落真实指纹」的交付口径一致。</p>
  *
- * <p>参与计算的组件：</p>
+ * <p>参与计算的组件（全部纯 Java 获取，不依赖外部进程，避免系统繁忙时采集抖动）：</p>
  * <ul>
  *   <li>{@code os}：{@code os.name + "|" + os.arch}</li>
  *   <li>{@code host}：主机名</li>
  *   <li>{@code cpu}：{@code PROCESSOR_IDENTIFIER} 或 {@code /proc/cpuinfo} 的型号</li>
- *   <li>{@code machine-id}：Windows 注册表 MachineGuid，或 Linux {@code /etc/machine-id}</li>
  *   <li>{@code mac-0..n}：非回环、非虚拟网卡的硬件地址，按十六进制排序去重</li>
  * </ul>
  *
- * <p>取不到的组件直接跳过；标签是整张组件表的摘要，因此必须在目标机上采集。
- * 插拔网卡、改主机名都会改变标签，打包时可用多个 {@code --binding} 登记一组可接受标签。</p>
+ * <p>取不到的组件直接跳过；标签是整张组件表的摘要，因此必须在目标机上采集。</p>
  */
 public final class MachineFingerprint {
 
@@ -53,7 +49,6 @@ public final class MachineFingerprint {
         put(components, "os", System.getProperty("os.name", "?") + "|" + System.getProperty("os.arch", "?"));
         put(components, "host", hostName());
         put(components, "cpu", cpuModel());
-        put(components, "machine-id", machineId());
         int index = 0;
         for (String mac : macAddresses()) {
             put(components, "mac-" + index, mac);
@@ -137,69 +132,6 @@ public final class MachineFingerprint {
                 }
             } catch (Exception ignored) {
                 // 容器或受限环境读不到就不参与指纹
-            }
-        }
-        return null;
-    }
-
-    private static String machineId() {
-        for (String path : new String[]{"/etc/machine-id", "/var/lib/dbus/machine-id"}) {
-            Path file = Path.of(path);
-            if (Files.isReadable(file)) {
-                try {
-                    String text = Files.readString(file, StandardCharsets.UTF_8).trim();
-                    if (!text.isEmpty()) {
-                        return text;
-                    }
-                } catch (Exception ignored) {
-                    // 忽略，继续找下一个来源
-                }
-            }
-        }
-        String os = System.getProperty("os.name", "");
-        if (os.toLowerCase().contains("win")) {
-            return windowsMachineGuid();
-        }
-        return null;
-    }
-
-    private static String windowsMachineGuid() {
-        Process process = null;
-        try {
-            process = new ProcessBuilder("reg", "query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid")
-                    .redirectErrorStream(true)
-                    .start();
-            boolean finished = process.waitFor(3, TimeUnit.SECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                return null;
-            }
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                return parseRegistryValue(reader);
-            }
-        } catch (Exception ignored) {
-            return null;
-        } finally {
-            if (process != null && process.isAlive()) {
-                process.destroyForcibly();
-            }
-        }
-    }
-
-    private static String parseRegistryValue(BufferedReader reader) throws Exception {
-        String line;
-        while ((line = reader.readLine()) != null) {
-            if (!line.contains("MachineGuid")) {
-                continue;
-            }
-            int start = line.indexOf("REG_SZ");
-            if (start < 0) {
-                continue;
-            }
-            String value = line.substring(start + "REG_SZ".length()).trim();
-            if (!value.isEmpty()) {
-                return value;
             }
         }
         return null;

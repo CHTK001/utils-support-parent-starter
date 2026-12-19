@@ -110,6 +110,13 @@ class CypherTransferConnectorTest {
     }
 
     @Test
+    void whereFunctionRoundTripsBackToSql() {
+        String sql = "select * from user where lower(name) = 'tom' and length(tag) > 3";
+        SqlTransferResult result = CONNECTOR.translateSql(sql);
+        assertEquals(SqlStatements.write(SqlStatements.parse(sql)), CONNECTOR.toSql(result));
+    }
+
+    @Test
     void aggregateProjectionGroupByHavingRender() {
         SqlTransferResult result = CONNECTOR.translateSql(
                 "select lower(name) as n, count(*) as c from user "

@@ -6,15 +6,14 @@ Jetty 12 容器族聚合模块（父 POM，不产出代码）。版本 `4.0.0.51
 
 | 模块 README | 主要能力 |
 |---|---|
-| [jetty](utils-support-jetty-starter/README.md) | `WebContainer` 与 `RuntimeLauncher` 的 Jetty 12（ee10）实现 |
-| [webtransport](utils-support-webtransport-starter/README.md) | `Server` SPI 的 WebTransport 实现（会话/桥/引擎监管 + 随模块交付的 Rust `wtransport` 侧车） |
+| [jetty](utils-support-jetty-starter/README.md) | `WebContainer` / `RuntimeLauncher` 的 Jetty 12（ee10）实现 + WebTransport `Server`/`Client`（随模块交付 Rust `wtransport` 侧车） |
 
 ## 为什么单独成父模块
 
 Jetty 12.1 走 `jakarta.servlet` 6 + `org.eclipse.jetty.ee10`，与仓库里已有的 Jetty 11（javax servlet，供 guacamole 使用）**不能同 classpath 混版**。单独成父模块便于：
 
 - 在父 POM 统一托管 `jetty.version`（当前 `12.1.15`），整族同版；
-- 后续把 WebTransport / HTTP/3 等 Jetty 侧能力继续收敛在同一父模块下，避免污染 Tomcat / Undertow 的依赖面。
+- `utils-support-jetty-starter` 把 WebTransport 的 `Server`/`Client` 一起收进来（`com.chua.jetty.support.webtransport`），QUIC/HTTP3 帧层由模块内 `sidecar/`（Rust `wtransport`）提供——Jetty 12.1 本身只有 HTTP/3，没有 WebTransport 层（见子模块 README §6）。
 
 ## 安装
 

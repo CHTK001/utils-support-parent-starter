@@ -299,6 +299,44 @@ class FileSegmentSizeAndCipherTest {
     }
 
     /**
+     * 重开时未显式给 segmentSize：必须沿用 meta 记录的字节上限，
+     * 否则重启后追加写会静默退回「只按行数切段」，把配置丢掉。
+     */
+    @Test
+    void segmentSizeInheritsFromMetaOnReopen(@TempDir Path dir) throws Exception {
+        Path csv = seedCsv(dir, 100);
+        long limit = 1024;
+        FileEngine first = new FileEngine().segmentStore(true).rowsPerSegment(100_000)
+                .segmentSize(limit).flushInterval(0);
+        first.load("seg", csv.toString());
+        first.close();
+
+        FileEngine reopened = new FileEngine().segmentStore(true).rowsPerSegment(100_000).flushInterval(0);
+        reopened.load("seg", csv.toString());
+        for (int i = 101; i <= 160; i++) {
+            Row row = new Row();
+            row.setId((long) i);
+            row.setName("user" + i);
+            row.setCity("city" + (i % 5));
+            reopened.insert(Row.class, row);
+        }
+        assertEquals(160, reopened.count(reopened.query(Row.class)));
+        reopened.close();
+
+        Path segDir = Path.of(csv.toString() + ".d");
+        long maxSize = 0;
+        int count = 0;
+        try (Stream<Path> files = Files.list(segDir)) {
+            for (Path p : files.filter(x -> x.getFileName().toString().endsWith(".jsonl")).toList()) {
+                count++;
+                maxSize = Math.max(maxSize, Files.size(p));
+            }
+        }
+        assertTrue(count > 2, "重开追加后仍应按字节切多段，实际=" + count);
+        assertTrue(maxSize <= limit + 200, "沿用 meta 字节上限后单段不应显著超限，最大=" + maxSize);
+    }
+
+    /**
      * 测试实体（列顺序与种子 CSV 一致）。
      */
     public static class Row {

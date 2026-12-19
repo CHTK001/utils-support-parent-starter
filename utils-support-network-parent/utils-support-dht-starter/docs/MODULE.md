@@ -1,12 +1,12 @@
-模块：utils-support-dht-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-network-parent/utils-support-dht-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-dht-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-network-parent/utils-support-dht-starter｜构建：pom.xml｜最后更新：2026-12-19
 
 ## 1. 模块说明
 
 - 一句话定位：BitTorrent DHT 协议实现，基于 Netty 传输层与成熟三方库（utils-support-dht-starter，utils-support-parent-starter/utils-support-network-parent/utils-support-dht-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：无 Spring 装配入口（纯库；依据：无 AutoConfiguration.imports、无 @SpringBootApplication）
-- 协作契约：提供 SPI：无；消费 SPI：无（ServiceProvider.of 命中 0 处）
+- 装配入口：SPI 索引 META-INF/extensions 提供 1 个接口（PolledDirectory，别名 dht）
+- 协作契约：提供 SPI：com.chua.common.support.lang.directory.PolledDirectory；消费 SPI：无（ServiceProvider.of 命中 0 处）
 - 协作契约（与相邻模块）：
 
 ## 2. 功能矩阵
@@ -21,11 +21,12 @@
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| 无 | - | - | utils-support-dht-starter | 不支持 | 扫描依据：META-INF/extensions 索引 0 条、@Spi 命中 0 处（无 @Spi 登记）、ServiceProvider.of 命中 0 处；本模块无 SPI 提供与消费 |
+| com.chua.common.support.lang.directory.PolledDirectory | dht | com.chua.common.support.network.server.dht.DhtPolledDirectory | utils-support-dht-starter | 支持（注册；需 getNewExtension 带 DirectoryPollerEnvironment） | META-INF/extensions/com.chua.common.support.lang.directory.PolledDirectory 索引（2026-12-19 补齐）；构造器要求 `dht.url` 环境键 |
 
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
+- ~~补登记 DhtPolledDirectory 的 PolledDirectory SPI 索引（此前实现了接口但无索引，SPI 取不到）~~（2026-12-19，证据：`mvn -o compile` EXIT=0；索引文件已建，缺省名 dht）
 
 ## 5. 任务：进行中
 

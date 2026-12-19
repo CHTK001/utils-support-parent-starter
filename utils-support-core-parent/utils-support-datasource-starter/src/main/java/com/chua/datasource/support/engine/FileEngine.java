@@ -262,9 +262,9 @@ public class FileEngine extends AbstractEngine {
      *
      * <p>行大小差异大时（长文本、宽表），单纯按行数切出的段可能有几十 MB，
      * 单段读取与整段重写都会明显变慢；给出字节上限后，写入过程达到
-     * 「行数或字节」任一上限即换新段。≤0 表示只看行数（与历史行为一致）。</p>
+     * 「行数或字节」任一上限即换新段。≤0 表示沿用目录 meta 记录的上限（没有记录则只看行数、与历史行为一致）。</p>
      *
-     * @param bytes 每段最大字节数，≤0 表示不限
+     * @param bytes 每段最大字节数，≤0 表示沿用 meta 记录（无记录则不限）
      * @return 当前引擎实例
      */
     public FileEngine segmentSize(long bytes) {

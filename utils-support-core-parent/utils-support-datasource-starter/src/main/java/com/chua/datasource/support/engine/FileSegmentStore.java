@@ -357,11 +357,11 @@ final class FileSegmentStore implements AutoCloseable {
     /**
      * 打开（或首次建立）分片目录，可额外指定「每段字节上限」与「段加解密算法」。
      *
-     * <p>{@code segmentBytes ≤ 0} 表示只按行数切段；{@code cipherName} 为空表示默认算法
-     * （{@code aes-gcm}），给了名字必须已注册，否则直接抛错。</p>
+     * <p>{@code segmentBytes ≤ 0} 表示沿用 meta 记录的上限（没有记录则只按行数切段）；
+     * {@code cipherName} 为空表示默认算法（{@code aes-gcm}），给了名字必须已注册，否则直接抛错。</p>
      *
-     * @param segmentBytes 每段最大字节数；≤0 表示不限
-     * @param cipherName   段加解密算法名；为空表示默认
+     * @param segmentBytes 每段最大字节数；≤0 表示沿用目录 meta 记录（无记录则不限）
+     * @param cipherName   段加解密算法名；为空表示沿用 meta 记录/默认
      * @return 分片存储实例
      * @throws IOException 目录读写失败或目录已被另一进程占用
      */
@@ -385,9 +385,11 @@ final class FileSegmentStore implements AutoCloseable {
         }
         // 未显式指定算法时沿用目录 meta 里记录的算法：自定义 SPI 实现重开必须能解自己的文件名
         String effectiveCipher = cipherName == null || cipherName.isBlank() ? readMetaCipher(dir) : cipherName;
+        // 未显式指定字节上限时沿用 meta 记录：否则重开后追加写会静默失去「按字节切段」约束
+        long effectiveSegmentBytes = segmentBytes > 0 ? segmentBytes : readMetaSegmentBytes(dir);
         FileSegmentStore store = new FileSegmentStore(dir, columns, rowsPerSegment,
                 flushIntervalMs, syncImmediately, segmentKey, autoIncrementColumn, rowConnector,
-                segmentBytes, effectiveCipher);
+                effectiveSegmentBytes, effectiveCipher);
         store.acquireDirLock();
         try {
             boolean firstTime = partsOf(dir, segmentKey, effectiveCipher).isEmpty();
@@ -676,6 +678,34 @@ final class FileSegmentStore implements AutoCloseable {
         } catch (IOException e) {
             log.warn("[FileSegment] 读元数据失败: {}", meta.getAbsolutePath());
             return null;
+        }
+    }
+
+    /**
+     * 读目录 meta 里记录的「每段字节上限」。
+     *
+     * <p>旧目录没有该键时返回 0（表示不限）；非数字也按 0 处理，不阻断打开。</p>
+     *
+     * @param dir 段目录
+     * @return 字节上限；未记录/非法返回 0
+     */
+    private static long readMetaSegmentBytes(File dir) {
+        File meta = new File(dir, META_FILE);
+        if (!meta.isFile()) {
+            return 0L;
+        }
+        try (java.io.InputStream in = new java.io.FileInputStream(meta)) {
+            java.util.Properties properties = new java.util.Properties();
+            properties.load(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
+            String raw = properties.getProperty("segmentBytes");
+            if (raw == null || raw.isBlank()) {
+                return 0L;
+            }
+            long value = Long.parseLong(raw.trim());
+            return Math.max(value, 0L);
+        } catch (IOException | NumberFormatException e) {
+            log.warn("[FileSegment] 读元数据失败: {}", meta.getAbsolutePath());
+            return 0L;
         }
     }
 

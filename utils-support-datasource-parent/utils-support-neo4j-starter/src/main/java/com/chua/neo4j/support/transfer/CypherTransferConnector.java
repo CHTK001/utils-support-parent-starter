@@ -654,7 +654,10 @@ public class CypherTransferConnector implements SqlTransferConnector {
                 for (BTreeNode child : node.getChildren()) {
                     children.add(stripVar(child));
                 }
-                yield BTreeNode.function(node.getOperator(), children.toArray(new BTreeNode[0]));
+                // Cypher 函数名回映成 SQL（toLower → lower、size → length 等），
+                // 与正向 cypherFunction 的映射一一对应
+                yield BTreeNode.function(sqlFunction(node.getOperator()),
+                        children.toArray(new BTreeNode[0]));
             }
             default -> node;
         };
@@ -672,6 +675,35 @@ public class CypherTransferConnector implements SqlTransferConnector {
             return trimmed.substring(2);
         }
         return trimmed;
+    }
+
+    /**
+     * Cypher 函数名回映成 SQL 函数名（与 {@link #cypherFunction} 的映射一一对应）。
+     * 不认识的函数保留原名：反向只承诺还原本转换器自己生成的形状，
+     * 手工写的 Cypher 未知函数不做猜测。
+     *
+     * @param cypherName Cypher 函数名
+     * @return SQL 函数名
+     */
+    static String sqlFunction(String cypherName) {
+        return switch (cypherName.toLowerCase(Locale.ROOT)) {
+            case "tolower" -> "lower";
+            case "toupper" -> "upper";
+            case "size" -> "length";
+            case "trim" -> "trim";
+            case "abs" -> "abs";
+            case "round" -> "round";
+            case "ceil" -> "ceil";
+            case "floor" -> "floor";
+            case "coalesce" -> "coalesce";
+            case "datetime", "now" -> "now";
+            case "count" -> "count";
+            case "sum" -> "sum";
+            case "avg" -> "avg";
+            case "min" -> "min";
+            case "max" -> "max";
+            default -> cypherName;
+        };
     }
 
     /**

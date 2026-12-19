@@ -102,10 +102,54 @@ public final class ZipReader implements Closeable {
         } else {
             decrypted = openZipCrypto(raw, meta, password);
         }
-        if (meta.actualMethod() == ZipFormat.METHOD_DEFLATE) {
-            return new InflaterInputStream(decrypted, new Inflater(true), 8192);
-        }
-        return decrypted;
+        InputStream data = meta.actualMethod() == ZipFormat.METHOD_DEFLATE
+                ? new InflaterInputStream(decrypted, new Inflater(true), 8192)
+                : decrypted;
+        return verifyCrc(data, meta);
+    }
+
+    /**
+     * 读完整个条目时校验 CRC32（与 JDK {@code ZipFile}/{@code ZipInputStream} 同口径）。
+     */
+    private static InputStream verifyCrc(InputStream data, ZipEntryMeta meta) {
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        return new FilterInputStream(data) {
+            private boolean verified;
+
+            private void verify() throws IOException {
+                if (verified) {
+                    return;
+                }
+                verified = true;
+                if (crc.getValue() != meta.crc()) {
+                    throw new IOException("ZIP 条目 CRC 校验失败：" + meta.name()
+                            + "（期望 " + Long.toHexString(meta.crc())
+                            + "，实际 " + Long.toHexString(crc.getValue()) + "）");
+                }
+            }
+
+            @Override
+            public int read() throws IOException {
+                int value = super.read();
+                if (value < 0) {
+                    verify();
+                } else {
+                    crc.update(value);
+                }
+                return value;
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) throws IOException {
+                int read = super.read(buffer, offset, length);
+                if (read < 0) {
+                    verify();
+                } else if (read > 0) {
+                    crc.update(buffer, offset, read);
+                }
+                return read;
+            }
+        };
     }
 
     private InputStream openZipCrypto(InputStream raw, ZipEntryMeta meta, String password) throws IOException {
@@ -318,7 +362,13 @@ public final class ZipReader implements Closeable {
             }
 
             result.add(new ZipEntryMeta(name, flags, method, crc, compressedSize, size, dosTime,
-                    localOffset, aesStrength, aesMethod, diskNumber));
+                    localOffset, aesStrength, aesMethod, diskNumber,
+                    commentLength == 0 ? "" : decodeName(
+                            source.read(position + 46 + nameLength + extraLength, commentLength), 0),
+                    extra,
+                    ZipFormat.u32(header, 38),
+                    ZipFormat.u16(header, 4),
+                    ZipFormat.u16(header, 36)));
             position += 46L + nameLength + extraLength + commentLength;
         }
         return result;

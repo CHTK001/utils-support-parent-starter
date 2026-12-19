@@ -35,7 +35,7 @@ public record ZipEntryMeta(String name,
                            int diskNumber,
                            String comment,
                            byte[] extra,
-                           int externalAttributes,
+                           long externalAttributes,
                            int versionMadeBy,
                            int internalAttributes) {
 
@@ -83,14 +83,14 @@ public record ZipEntryMeta(String name,
      * 是否 Unix 符号链接条目（外部属性高 16 位的文件类型为 0xA000）。
      */
     public boolean symbolicLink() {
-        return ((externalAttributes >>> 16) & 0xF000) == 0xA000;
+        return ((externalAttributes >>> 16) & 0xF000L) == 0xA000L;
     }
 
     /**
      * Unix 权限位（无属性时返回 0）。
      */
     public int unixMode() {
-        return externalAttributes >>> 16;
+        return (int) (externalAttributes >>> 16);
     }
 
     @Override

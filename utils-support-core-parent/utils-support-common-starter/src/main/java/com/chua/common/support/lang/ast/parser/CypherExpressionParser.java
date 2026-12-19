@@ -322,8 +322,17 @@ public class CypherExpressionParser implements ExpressionParser {
                 expect(')');
                 return node;
             }
-            if (peekIsLetter() && peekNextIs('(')) {
-                return parseFunction();
+            // 函数调用：先整体读出标识符再判 '('. 旧实现 peekNextIs('(') 只看名字首字母后的
+            // 一个字符，只有单字母函数名（如 l(x)）才会被识别，toLower(name) 之类被当成列名。
+            if (peekIsLetter()) {
+                int saved = pos;
+                readIdentifier();
+                skipWhitespace();
+                if (match('(')) {
+                    pos = saved;
+                    return parseFunction();
+                }
+                pos = saved;
             }
             return parseColumnOrValue();
         }
