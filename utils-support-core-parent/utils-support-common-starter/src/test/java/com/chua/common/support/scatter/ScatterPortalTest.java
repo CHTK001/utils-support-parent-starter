@@ -38,6 +38,68 @@ class ScatterPortalTest {
     }
 
     @Test
+    void announceDefaultsKeepUdpPayloadSmall() {
+        ScatterSetting setting = new ScatterSetting();
+        // 默认只宣告自身：UDP 单数据报不应携带全量服务表（成员多时必超 MTU）
+        assertEquals("self", setting.getAnnounceMode());
+        assertTrue(setting.isSelfOnlyAnnounce(), "默认应为 self 模式");
+        assertEquals(1, setting.getAnnounceBurst());
+        assertEquals(300L, setting.getAnnounceBurstIntervalMillis());
+        assertEquals(1, setting.getMulticastTtl());
+        assertTrue(setting.isMulticastPerInterface(), "默认按网卡逐个收发多播");
+
+        // 只有显式 table 才回退到历史全表行为（大小写不敏感）
+        setting.setAnnounceMode("table");
+        assertFalse(setting.isSelfOnlyAnnounce());
+        setting.setAnnounceMode("TABLE");
+        assertFalse(setting.isSelfOnlyAnnounce());
+        setting.setAnnounceMode("  ");
+        assertTrue(setting.isSelfOnlyAnnounce(), "空值应按默认 self 处理");
+    }
+
+    @Test
+    void announcePayloadCarriesOnlySelfWhenTableGrows() throws Exception {
+        Scatter scatter = ScatterBuilder.tcp()
+                .nodeId("portal-ann@127.0.0.1:19921")
+                .groupId("portal-ann")
+                .host("127.0.0.1")
+                .port(19921)
+                .servicePath("/portal-ann")
+                .autoDiscovery(false)
+                .persistenceEnabled(false)
+                .build();
+        try {
+            scatter.start();
+            java.lang.reflect.Method payload =
+                    com.chua.common.support.scatter.discovery.AbstractScatterDiscovery.class
+                            .getDeclaredMethod("announcePayloadBytes");
+            payload.setAccessible(true);
+            int before = ((byte[]) payload.invoke(scatter.discovery())).length;
+
+            // 往表里灌 200 个业务端点，全表 JSON 会远超 UDP 单包余量
+            for (int i = 0; i < 200; i++) {
+                scatter.discovery().registerService("/portal-ann", Discovery.builder()
+                        .serverId("portal-ann@127.0.0.1:19921:filler" + i)
+                        .scatterId("portal-ann")
+                        .protocol("http")
+                        .host("127.0.0.1")
+                        .port(20000 + i)
+                        .uriSpec("/portal-ann")
+                        .weight(1.0)
+                        .build());
+            }
+            int after = ((byte[]) payload.invoke(scatter.discovery())).length;
+
+            assertTrue(before < 600, "自身条目宣告应只有几百字节，实测 " + before);
+            assertEquals(before, after,
+                    "成员从 1 涨到 201 后，宣告载荷不应随之增长（仍只带自身），before=" + before + " after=" + after);
+        } finally {
+            scatter.discovery().leave();
+            scatter.close();
+        }
+    }
+
+    @Test
     void seedModeDiscoveryPortAndHost() {
         ScatterSetting setting = new ScatterSetting();
         setting.setPort(19901);

@@ -94,9 +94,12 @@ public class UdpBroadcastDiscovery extends AbstractScatterDiscovery {
     }
 
     /**
-     * DISC 宣告合并出新增成员后，向新成员单播回本地图（消除「等宣告方下一周期」的收敛上界）。
-     * 回表目标取新增条目自身声明的 host:port（宣告方发送 DISC 用的是一次性临时端口，
-     * 回源端口不可达）；优先选与收包源 IP 一致的条目（即宣告方本人）。
+     * DISC 宣告合并出新增成员后的回调：向新成员定向拉取完整服务表。
+     *
+     * <p>宣告默认只带自身条目（{@code announceMode=self}），所以「全表」必须在收到宣告后
+     * 用单播 REQ 补拉：单播不受数据报大小限制，对端还会在回包前先合并本端自表，
+     * 收敛仍是一来一回。回表目标取新增条目自身声明的 host:port（宣告方发送 DISC 用的是
+     * 一次性临时端口，回源端口不可达）；优先选与收包源 IP 一致的条目（即宣告方本人）。</p>
      *
      * @param sender 收包源地址（可能为 null）
      * @param added  本次合并新增的成员条目（非空）
