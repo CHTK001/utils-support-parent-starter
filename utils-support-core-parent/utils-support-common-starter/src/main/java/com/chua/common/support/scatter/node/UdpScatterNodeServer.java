@@ -112,37 +112,47 @@ public class UdpScatterNodeServer extends AbstractServer {
     }
 
     /**
-     * 创建接收 socket：按网卡模式每块可用 IPv4 网卡各建一个入组 socket（各自指定出站/入组网卡，
-     * 否则多播只会在路由表选中的那一块网卡上收到）；否则单 socket。
+     * 创建接收 socket。
+     *
+     * <p><b>必须是单个 socket</b>：Windows 没有 {@code SO_REUSEPORT}，多个 socket 绑同一 UDP 端口
+     * 时数据报只会投递给其中一个（实测后启动的那个独吞），每网卡一个接收 socket 会变成
+     * 「一半节点收不到」。正确做法是**一个 socket 绑通配地址**，再用
+     * {@code joinGroup(SocketAddress, NetworkInterface)} 对每块网卡分别入组——单 socket 可以同时
+     * 加入多块网卡上的同一个组，出站网卡的选择放在发送侧（{@link com.chua.common.support.scatter.discovery.UdpBroadcastDiscovery}）。</p>
      */
     private void createSockets() throws Exception {
         if (multicastGroup != null && !multicastGroup.isBlank()) {
             InetAddress group = InetAddress.getByName(multicastGroup.trim());
             if (group.isMulticastAddress()) {
+                MulticastSocket ms = new MulticastSocket(null);
+                ms.setReuseAddress(true);
+                ms.bind(new InetSocketAddress(setting.getHost(), setting.getPort()));
+                ms.setBroadcast(true);
+                if (multicastTtl > 0) {
+                    ms.setTimeToLive(multicastTtl);
+                }
+                int joined = 0;
                 if (perInterface) {
-                    java.util.List<NetworkInterface> nics = joinableInterfaces();
-                    for (NetworkInterface nic : nics) {
+                    for (NetworkInterface nic : joinableInterfaces()) {
                         try {
-                            sockets.add(createMulticastSocket(group, nic));
+                            ms.joinGroup(new InetSocketAddress(group, 0), nic);
+                            joined++;
                             log.debug("加入多播组: group={} nic={}", multicastGroup, nic.getName());
                         } catch (Exception e) {
-                            // 单块网卡不可用不影响其它网卡（虚拟机网卡、VPN 虚拟网卡经常不可入组）
+                            // 单块网卡不可入组不影响其它网卡（虚拟网卡、VPN 网卡常见）
                             log.warn("网卡 {} 加入多播组失败，跳过: {}", nic.getName(), e.getMessage());
                         }
                     }
-                    if (!sockets.isEmpty()) {
-                        setting.setPort(((DatagramSocket) sockets.get(0)).getLocalPort());
-                        return;
-                    }
-                    log.warn("没有可用网卡加入多播组 {}，退化为普通 UDP", multicastGroup);
-                } else {
-                    sockets.add(createMulticastSocket(group, null));
-                    setting.setPort(sockets.get(0).getLocalPort());
-                    return;
                 }
-            } else {
-                log.warn("多播组地址无效（非多播地址），退化为普通 UDP: {}", multicastGroup);
+                if (joined == 0) {
+                    // 按网卡入组全部失败或未开启按网卡模式：走默认网卡入组（保持历史行为）
+                    ms.joinGroup(group);
+                }
+                sockets.add(ms);
+                setting.setPort(ms.getLocalPort());
+                return;
             }
+            log.warn("多播组地址无效（非多播地址），退化为普通 UDP: {}", multicastGroup);
         }
         DatagramSocket ds = new DatagramSocket(new InetSocketAddress(setting.getHost(), setting.getPort()));
         ds.setBroadcast(true);
@@ -173,31 +183,6 @@ public class UdpScatterNodeServer extends AbstractServer {
             }
         }
         return usable;
-    }
-
-    /**
-     * 创建一个已加入多播组的 socket（多网卡时各 socket 绑定同一端口，靠 reuse 共享）。
-     *
-     * @param group 多播组
-     * @param nic   指定网卡（可空）
-     * @return 已入组 socket
-     * @throws Exception 绑定/入组失败
-     */
-    private DatagramSocket createMulticastSocket(InetAddress group, NetworkInterface nic) throws Exception {
-        MulticastSocket ms = new MulticastSocket(null);
-        ms.setReuseAddress(true);
-        ms.bind(new InetSocketAddress(setting.getHost(), setting.getPort()));
-        ms.setBroadcast(true);
-        if (multicastTtl > 0) {
-            ms.setTimeToLive(multicastTtl);
-        }
-        if (nic != null) {
-            ms.setNetworkInterface(nic);
-            ms.joinGroup(new InetSocketAddress(group, 0), nic);
-        } else {
-            ms.joinGroup(group);
-        }
-        return ms;
     }
 
     /**
