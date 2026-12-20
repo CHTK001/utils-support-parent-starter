@@ -1,6 +1,6 @@
 # 流式请求体设计（STREAM-BODY）
 
-> 状态：S2（NIO）已完成，S3 全部实现已落地（Netty / Vert.x / JDK，2026-12-18~19），AIO 已尝试并回退；S4 待实施。
+> 状态：S2（NIO）已完成，S3 全部实现已落地（Netty / Vert.x / JDK，2026-12-18~19），AIO 已尝试并回退；**S4（multipart 流式落盘）已完成（2026-12-19）**。
 > 关联：`ServerRequest#getBody()/getBodyView()/getInputStream()`、`NioHttpServer`、`AioHttpServer`、`NettyHttpServer`、`VertxHttpServer`。
 
 ## 1. 问题与现状
@@ -33,6 +33,20 @@ default InputStream getBodyStream() { return new ByteArrayInputStream(getBody())
 
 /** 该请求的体是否走了流式（调用方据此决定是否还能用 getBody()）。 */
 default boolean isBodyStreamed() { return false; }
+```
+
+**multipart 流式落盘（S4）新增 API**：
+
+```java
+// MultipartParser：流式入口（default 实现 = readAllBytes 后走 parse(byte[])，未实现流式的解析器行为不变）
+default List<FormFile> parse(InputStream in, String contentType) { ... }
+
+// FormFile：新增 file 组件 + 4 参兼容构造器 + getSize()
+public record FormFile(String fieldName, String fileName, String contentType, byte[] data, File file) {
+    public FormFile(String fieldName, String fileName, String contentType, byte[] data) { ... } // 旧调用不变
+    public byte[] getData() { ... } // data==null 时从 file 懒加载
+    public long getSize() { ... }   // data.length 或 file.length()
+}
 ```
 
 **契约（写进 javadoc，必须显式）**
@@ -89,6 +103,17 @@ default boolean isBodyStreamed() { return false; }
 4. `HttpServerResponse.bindBodyOwner(request)`：`complete()` 里 `sendResponseHeaders` **之前**按 `isBodyStreamed() && !isBodyConsumed()` 复判写 `Connection: close`。
 5. 未读完就返回时 JDK 自身会在 exchange 结束时关闭连接，配合上面的头复判，客户端不会把残体当成下一条请求。
 
+### 4.4 S4：multipart 流式落盘（2026-12-19 落地，阈值落盘 + 向后兼容）
+
+**目标**：`getFiles()` 不再把每个文件整块缓冲成 `byte[]`——超过阈值（默认 1 MiB，`-Dplugin.multipart.spill-threshold` 覆盖）的文件部分在解析过程中直接写临时文件；小文件仍驻内存。`FormFile` 增加可选磁盘路径组件，`getData()` 在有盘时懒加载，存量调用一行不改。
+
+1. **`FormFile` 变为 5 组 record（`fieldName/fileName/contentType/data/file`）**：新增 `file` 组件；保留 4 参构造器（`data` 形态）完全兼容旧调用。`getData()` 在 `data == null` 且 `file` 存在时从磁盘懒加载；`getSize()` 同理取 `data.length` 或 `file.length()`。
+2. **`MultipartParser` 新增流式入口 `parse(InputStream, contentType)`（default 方法）**：默认实现 `readAllBytes` 后走 `parse(byte[], ct)`——未实现流式的解析器（如 JDK 内存版）行为与既有全量路径完全一致。
+3. **`ApacheMultipartParser`（SPI `fileupload`）实现真流式**：按 `DiskFileItemFactory` 建 `RequestContext`（`getContentLength() == -1`，流式未知长度）逐部分读 `FileItemInput#getInputStream()`；`spillOrBuffer` 单文件部分先驻内存、累计超过 `SPILL_THRESHOLD` 即转入临时文件（`java.io.tmpdir`，可用 `-Dplugin.multipart.spill-dir` 覆盖），此后直接写盘不再进内存。`parse(byte[], ct)` 委托流式入口。`parseFormFields` 保持 byte[] 形态（表单字段路径不变）。
+4. **服务端 `getFiles()` 统一走 `parse(getBodyStream(), ct)`**：NIO / JDK 改流式入口；Vert.x / Quarkus 的上传本就由 `BodyHandler` 落盘，改为**直接构造 file-backed `FormFile`**（不再 `readAllBytes` 进内存）；Armeria 保持其 `preferredParser()`（jdk 内存解析器，无落盘）。
+
+**边界（实测确认，非回归）**：`NettyServerRequest` 没有 `getFiles()`/`getFormData()`（Netty HTTP 侧 multipart 本就不装配，不在 S4 范围）；Armeria 走 jdk 内存解析器，大文件也不落盘（S4 不改其解析器契约）。
+
 ## 5. 开关与阈值
 
 - `ServerSetting#streamBody`（默认 **false**）：总开关。
@@ -102,7 +127,7 @@ default boolean isBodyStreamed() { return false; }
 | S1 | `ServerRequest` 加 `getBodyStream()/isBodyStreamed()` 默认方法（等价现状） | 编译 + 探针批无变化 |
 | S2 | NIO 流式读（上面 4 的 1~6） | `StreamUploadProbe` 内存目标 **PASS**；`StreamContractProbe` 契约 **3/3**（见 §7.1）。`streamBody` 默认 false |
 | S3 | AIO / JDK / Netty / Vert.x 适配（Vert.x 有 `request.body()` 增量 API，Netty 有 `HttpContent`） | 各实现同一探针。**Netty / Vert.x / JDK 均已完成（2026-12-18~19）**：各 1 MiB 探针 `ok=true`、8×64MiB 小堆 8/8、契约 3/3（见 §7.2 / §7.3 / §7.4）；**AIO 已尝试并回退**（读模型重构，见 §6） |
-| S4 | multipart 流式落盘（`getFiles()` 不再整块缓冲） | 大文件上传内存峰值断言 |
+| S4 | multipart 流式落盘（`getFiles()` 不再整块缓冲） | **已完成（2026-12-19）**：`perf.S4MultipartProbe` 解析器直测 + 五服务端回环（nio/jdk/armeria/quarkus/vertx）全 PASS（见 §7.6） |
 
 ## 7. 验收探针（S2 的最低标准）
 
@@ -171,6 +196,23 @@ default boolean isBodyStreamed() { return false; }
 
 1. **`feed()` 顶部有一条快速路径绕过了流式分支**：「BODY 阶段直接从 `data` 拷进 `body` 数组」在 `switch (parseState)` 之前，导致体被物化且 `feedStreamBody` 从不被调用。定位靠 `-Dstream.debug=true` 打出 `[nio] feed r=2 ... consumed=false` 之后**没有任何 `[stream] offer`**。修法：该快速路径在 `streamed` 时改走 `feedStreamBody(data)`。
 2. **背压后没有人再喂读缓冲残留**：队列满时 `feedStreamBody` 返回 0，未喂字节留在 `st.readBuf`（`buf.compact()` 保留），而此时客户端已把余量全部写进内核、不再产生可读事件 → 解析停在 1 MiB。修法：`BodyChannel.setOnSpaceAvailable` 只做「置 `bodyPumpQueued` + 入 `rearmReadQueues` + `wakeup`」，由**事件循环**线程执行 `pumpBodyOnLoop`（`st.readBuf` flip → `feed` → compact）补喂；仍有残留则保持暂停，喂空则恢复 `OP_READ`。**worker 线程不得直接操作解析器。**
+
+### 7.6 S4 实测结果：multipart 流式落盘（2026-12-19）
+
+`perf.S4MultipartProbe all`（2 MiB 大文件 + 8 B 小文件 + 表单字段，`-Xmx384m`）全部 PASS：
+
+| 项 | 实测 | 说明 |
+|---|---|---|
+| 解析器直测落盘 | **PASS** | `ServiceProvider.of(MultipartParser).getExtension("fileupload").parse(InputStream, ct)`：2 MiB 文件 `raw=false,file=yes,size=2097152` 且 `getData()` 懒加载 SHA-256 与客户端一致；小文件 `raw=true,file=no` 驻内存 |
+| 解析器表单字段 | **PASS** | `parseFormFields` 仍返回表单字段（`title=metadata`） |
+| 4 参兼容构造器 | **PASS** | `new FormFile(name,file,ct,data)` 可用、`getSize()` 正确 |
+| nio / jdk 回环 | **PASS** | `getFiles()` 走 `getBodyStream()`：大文件 file-backed、小文件驻内存、表单字段不丢 |
+| armeria 回环 | **PASS** | `preferredParser()`=jdk 内存解析器 → 大文件也驻内存（S4 契约不变，非回归） |
+| quarkus / vertx 回环 | **PASS** | BodyHandler 落盘：大/小文件均 file-backed，内容懒加载一致 |
+| 17 组回归 | **`BAD_GROUPS=0`** | `temp/dl-prod-run-s4.ps1`（含 `form/upload/nio-form-files/jdk-form-files/armeria-form-files/quarkus-form-files/s4-multipart`） |
+| netty | 不适用 | `NettyServerRequest` 无 multipart 装配（既有缺口） |
+
+**运行时 classpath 坑**：fileupload2 落盘的 `DiskFileItemFactory` 依赖 commons-io 的 `AbstractStreamBuilder.getPath()`（2.15+），且探针 `lib/` 缺 commons-io / fileupload2 / vertx-web / jakarta——运行时这些 jar 必须**排在 `lib\*` 之前**（commons-io 用项目管理的 2.22.0），否则 `NoSuchMethodError: DiskFileItemFactory$Builder.getPath()`，`parser-direct` 第一步就崩。
 
 ## 8. 已知风险
 

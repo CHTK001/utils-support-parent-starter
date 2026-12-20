@@ -780,7 +780,7 @@ public class ArmeriaHttpServer extends AbstractServer {
             if (parser == null) {
                 return List.of();
             }
-            List<FormFile> parsed = parser.parse(bodyBytes, ct);
+            List<FormFile> parsed = parser.parse(getBodyStream(), ct);
             return parsed == null ? List.of() : List.copyOf(parsed);
         }
 

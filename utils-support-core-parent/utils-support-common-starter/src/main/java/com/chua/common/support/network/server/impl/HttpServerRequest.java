@@ -625,7 +625,7 @@ public class HttpServerRequest implements ServerRequest {
             resolved = Collections.emptyList();
         } else {
             MultipartParser parser = ServiceProvider.of(MultipartParser.class).getExtension("fileupload");
-            resolved = parser == null ? Collections.emptyList() : List.copyOf(parser.parse(getBody(), ct));
+            resolved = parser == null ? Collections.emptyList() : List.copyOf(parser.parse(getBodyStream(), ct));
         }
         filesCache = resolved;
         return resolved;

@@ -953,15 +953,10 @@ public class QuarkusHttpServer extends AbstractServer {
             List<FormFile> files = Wraps.list();
             for (io.vertx.ext.web.FileUpload fu : uploads) {
                 String filePath = fu.uploadedFileName();
-                byte[] data;
-                try {
-                    data = filePath != null
-                            ? java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(filePath))
-                            : new byte[0];
-                } catch (java.io.IOException e) {
-                    data = new byte[0];
-                }
-                files.add(new FormFile(fu.name(), fu.fileName(), fu.contentType(), data));
+                java.io.File file = filePath != null ? new java.io.File(filePath) : null;
+                // S4：文件已由 BodyHandler 落盘，不再 readAllBytes 整块进内存，
+                // 改为 file-backed FormFile（getData() 懒加载）
+                files.add(new FormFile(fu.name(), fu.fileName(), fu.contentType(), null, file));
             }
             return java.util.List.copyOf(files);
         }
