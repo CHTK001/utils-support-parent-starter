@@ -1,6 +1,7 @@
 package com.chua.common.support.network.sip;
 
 import com.chua.common.support.lang.algorithm.hmac.HMacUtils;
+import com.chua.common.support.network.client.Client;
 import com.chua.common.support.network.crypto.AesGcmUtils;
 import com.chua.common.support.utils.ThreadUtils;
 import lombok.extern.slf4j.Slf4j;
@@ -40,7 +41,7 @@ import javax.crypto.spec.SecretKeySpec;
  * @since 4.0.0.42
  */
 @Slf4j
-public class SipClient {
+public class SipClient implements Client {
 
     /**
      * 默认超时时间（毫秒）

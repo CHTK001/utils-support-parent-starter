@@ -1,5 +1,6 @@
 package com.chua.common.support.network.ftp;
 
+import com.chua.common.support.network.client.Client;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -67,7 +68,7 @@ import java.util.regex.Pattern;
  * @since 4.0.0.51
  */
 @Slf4j
-public class FtpClient implements AutoCloseable {
+public class FtpClient implements Client {
 
     /**
      * 默认 FTP 端口

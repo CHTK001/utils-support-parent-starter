@@ -1,5 +1,6 @@
 package com.chua.common.support.network.webdav;
 
+import com.chua.common.support.network.client.Client;
 import com.chua.common.support.network.client.ClientResponse;
 import com.chua.common.support.network.client.HttpClientBuilder;
 import com.chua.common.support.network.client.HttpClientFactory;
@@ -47,7 +48,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.52
  */
 @Slf4j
-public class WebDavClient implements AutoCloseable {
+public class WebDavClient implements Client {
 
     /**
      * 基础地址（如 http://127.0.0.1:8080）

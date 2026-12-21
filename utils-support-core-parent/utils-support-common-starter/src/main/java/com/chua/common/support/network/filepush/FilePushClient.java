@@ -1,6 +1,7 @@
 package com.chua.common.support.network.filepush;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.network.client.Client;
 import com.chua.common.support.utils.ThreadUtils;
 
 import java.io.BufferedInputStream;
@@ -83,7 +84,7 @@ import com.chua.common.support.utils.CollectionUtils;
  * @author CH
  * @since 4.0.0.42
  */
-public class FilePushClient implements AutoCloseable {
+public class FilePushClient implements Client {
 
     /**
      * SLF4J 日志（手写，避免 Lombok 注解处理器缺失时编译失败）

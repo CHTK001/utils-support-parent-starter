@@ -543,6 +543,8 @@
 
 ## 5. 任务：进行中
 
+- NativeLoader 第一阶段性能优化（2026-12-21 开始）：按加载 key 加锁、缓存 classpath 资源清单、按资源真实内容指纹隔离抽取目录、只加载本次精确匹配文件；保持 `NativeLoader.of(...).toTarget(...).glob(...).load()` 兼容。下一步：先补 `extractOnly` 回环资源测试，再改 `NativeLoader`，最后跑 common 全量测试。
+
 - ZIP 流式基准验收（2026-12-21 开始）：`ZipStreamReader` 读路径已零落盘流式（HEAD `922c8bb8e`），本任务用 zip4j 2.11.6 流式 `net.lingala.zip4j.io.inputstream.ZipInputStream` 做逐条目 parity 基准（同一字节流、store/deflate、UTF-8 名、目录/空条目、ZipCrypto + data descriptor、AES-256、强制 Zip64；逐条目断言名称/CRC/内容一致，吞吐 MB/s 只报数 + 宽松下界），并同批修正 `utils-support-parent-starter/AGENTS.md` 与 docs §7 「先落临时文件/仍缺零落盘」过时注记。进行中：基准测试落盘 + 全量回归 + 文档修正提交。
 
 - NIO 请求头值驻留（2026-12-21，已回退）：仅对完全匹配的常见协议值返回预驻留字符串，保留所有自定义值与大小写语义；影子编译与 17 组功能回归 `BAD_GROUPS=0`，但同口径 ABBA（64 连接、depth=1、1 KiB body、服务端 4 核、客户端 2 核、两 JVM、预热 2 s + 计量 8 s）基线中位 **97,392.44 QPS / 27.32 µs/请求**，改动侧 **91,823.44 QPS / 26.66 µs/请求**；CPU/请求下降约 2.4%，但 QPS 下降约 5.7%，无法证明稳定吞吐收益，故回退。

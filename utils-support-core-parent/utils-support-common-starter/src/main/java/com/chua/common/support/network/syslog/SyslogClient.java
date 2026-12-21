@@ -1,5 +1,6 @@
 package com.chua.common.support.network.syslog;
 
+import com.chua.common.support.network.client.Client;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
@@ -41,7 +42,7 @@ import java.nio.charset.StandardCharsets;
  * @since 4.0.0.51
  */
 @Slf4j
-public class SyslogClient implements AutoCloseable {
+public class SyslogClient implements Client {
 
     /**
      * 默认连接/发送超时（毫秒）。

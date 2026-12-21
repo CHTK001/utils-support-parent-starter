@@ -1,6 +1,7 @@
 package com.chua.common.support.network.frp;
 
 import com.chua.common.support.lang.algorithm.hmac.HMacUtils;
+import com.chua.common.support.network.client.Client;
 import com.chua.common.support.utils.ThreadUtils;
 import lombok.extern.slf4j.Slf4j;
 
@@ -44,7 +45,7 @@ import java.util.function.BiConsumer;
  * @since 4.0.0.51
  */
 @Slf4j
-public class FrpClient implements Closeable {
+public class FrpClient implements Client {
 
     /**
      * 默认超时时间（毫秒）
