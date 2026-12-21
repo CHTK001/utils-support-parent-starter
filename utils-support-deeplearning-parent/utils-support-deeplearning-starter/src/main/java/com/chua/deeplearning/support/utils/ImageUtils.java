@@ -86,7 +86,8 @@ public final class ImageUtils {
     /**
      * 判定 SPI 图像处理器是否可用，结果进程内缓存。
      *
-     * <p>原生实现（如 {@code RustImageProcessor}）在动态库缺失时 {@link ImageProcessor#available()}
+     * <p>原生实现（如 {@code NativeImageProcessor}，位于
+     * {@code utils-support-native-image-processor}）在动态库缺失时 {@link ImageProcessor#available()}
      * 为 {@code false}，且其 {@code process} 会直接抛「Rust 原生库未加载」。而本类的
      * resize / crop / rotate 统一是「先调 SPI、捕获异常再回落本地实现」，于是每次调用都会
      * 白跑一次注定失败的反射调用，并在 SPI 层留下一条「反射调用失败」WARN 与一条带完整栈的
