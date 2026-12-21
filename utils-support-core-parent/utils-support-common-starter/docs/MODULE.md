@@ -562,9 +562,11 @@
 
 ## 5. 任务：进行中
 
+- NIO 响应队列尾插调用微优化（2026-12-21 开始）：基于当前 JFR 的 `WrappedDeque.add → ArrayDeque.addLast` 采样，评估把响应队列尾部 `add` 改为契约等价的 `addLast`；先建当前 HEAD 同源类快照并通过真实请求校准，再跑 ABBA。未证明 CPU/请求下降且 QPS 不降则回退。
+
 - `TimeUtils` NTP 真实校时收口（2026-12-21 开始）：无参/单地址入口已实现并通过本机 Windows 管理员权限真实写入验证。待补 Linux/macOS 非容器 root 环境实测与 Windows 非管理员权限拒绝路径验证。
 
-- LinkSocket 门户下沉 common（2026-12-21 开始）：在 `com.chua.common.support.network.link` 新增 `LinkSocket` 门户、`LinkSocketProvider` SPI（`native` 实现由 `utils-support-native-link` 提供）及纯 Java 链路层对象 `LinkAddress` / `LinkEtherType` / `LinkVlanTag` / `LinkFrame` / `LinkDevice` / `LinkSocketOptions`；下一步：native-link 实现迁入、引用与测试同步并编译验证。
+- ~~LinkSocket 门户下沉 common（2026-12-21，证据：`com.chua.common.support.network.link` 新增 `LinkSocket` 门户 + `LinkSocketProvider` SPI（`native` 实现由 native-link 提供）与 `LinkAddress`/`LinkEtherType`/`LinkVlanTag`/`LinkFrame`/`LinkDevice`/`LinkSocketOptions` 纯 Java 对象；common `mvn -o test -Dtest=LinkFrameTest,LinkSocketPortalTest` 8/8、install EXIT=0；native-link `mvn -o clean test` 9/9；容器真机 `LinkPortalProbe`：`AVAILABLE=true`、`PORTAL_LOOPBACK_OK len=36`、`CLOSE_IDEMPOTENT_OK`、`LINK_PORTAL_OK`）~~
 
 
 - NIO 请求头值驻留（2026-12-21，已回退）：仅对完全匹配的常见协议值返回预驻留字符串，保留所有自定义值与大小写语义；影子编译与 17 组功能回归 `BAD_GROUPS=0`，但同口径 ABBA（64 连接、depth=1、1 KiB body、服务端 4 核、客户端 2 核、两 JVM、预热 2 s + 计量 8 s）基线中位 **97,392.44 QPS / 27.32 µs/请求**，改动侧 **91,823.44 QPS / 26.66 µs/请求**；CPU/请求下降约 2.4%，但 QPS 下降约 5.7%，无法证明稳定吞吐收益，故回退。
