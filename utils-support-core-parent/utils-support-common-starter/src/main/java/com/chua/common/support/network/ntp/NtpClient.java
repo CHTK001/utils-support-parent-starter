@@ -19,7 +19,7 @@ import java.util.List;
  * <pre>
  * t0 = 客户端发出时刻；t1 = 服务端收到时刻；
  * t2 = 服务端发出时刻；t3 = 客户端收到时刻
- * offset = ((t1 - t0) + (t2 - t3)) / 2   —— 本机时钟相对服务端的偏移
+ * offset = ((t1 - t0) + (t2 - t3)) / 2   —— 服务端时钟相对本机的偏移
  * delay  = (t3 - t0) - (t2 - t1)         —— 网络往返时延
  * </pre>
  *
@@ -101,7 +101,7 @@ public class NtpClient implements Client {
     /**
      * 查询并仅返回本机时钟偏移（毫秒），服务端走默认候选列表。
      *
-     * @return 时钟偏移毫秒（正数表示本机快于服务端）
+     * @return 时钟偏移毫秒（服务端时间减本机时间；正数表示本机落后）
      * @throws IOException 全部候选都失败
      */
     public long queryOffset() throws IOException {
@@ -219,10 +219,10 @@ public class NtpClient implements Client {
     }
 
     /**
-     * 查询并仅返回本机时钟偏移（毫秒，正数表示本机快于服务端）。
+     * 查询并仅返回本机时钟偏移（毫秒，正数表示本机落后）。
      *
      * @param host 服务器地址，不允许为 null
-     * @return 时钟偏移毫秒
+     * @return 时钟偏移毫秒（服务端时间减本机时间）
      * @throws IOException 网络异常或响应超时
      */
     public long queryOffset(String host) throws IOException {
@@ -242,7 +242,7 @@ public class NtpClient implements Client {
     public static final class NtpResult {
 
         /**
-         * 本机时钟相对服务端的偏移（毫秒，正数表示本机偏快）
+         * 服务端时钟相对本机的偏移（毫秒；正数表示本机落后）
          */
         private final long offsetMillis;
 
@@ -339,7 +339,7 @@ public class NtpClient implements Client {
          * @return stratum
          */
         public int getStratum() {
-            return message.getStratum();
+            return message == null ? 0 : message.getStratum();
         }
 
         /**
@@ -348,7 +348,7 @@ public class NtpClient implements Client {
          * @return 标识文本
          */
         public String getReferenceId() {
-            return message.referenceIdText();
+            return message == null ? "" : message.referenceIdText();
         }
     }
 }

@@ -28,7 +28,7 @@ class NtpClientGuardTest {
 
     /**
      * 本机回环上的替身 NTP 服务：把响应时间戳统一置于 {@code 客户端当前时刻 + deltaMillis}，
-     * 使客户端按 RFC 2030 算出的偏移≈delta。delta 为正 = 服务端时钟偏快（本机偏慢）。
+     * 使客户端按 RFC 2030 算出的偏移≈delta。delta 为正 = 服务端时钟领先（本机落后）。
      */
     static final class FakeNtpServer implements AutoCloseable {
 
