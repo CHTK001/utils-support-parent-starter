@@ -1721,7 +1721,7 @@ tcpProxy.start();
 | --- | --- |
 | `network.sse` | `SseClient` / `JdkSseClient`、`SseConnection`、`SseEvent`、`SseListener`，SSE 长连接与事件解析；支持自动重连：指数退避（3s 起步、上限 30s）、服务端 `retry:` 字段优先（上限 60s）、`Last-Event-ID` 断点续传、仅 `5xx`/`429` 触发重连、`SseListener.onReconnect(attempt, delayMillis)` 回调 |
 | `network.dns` | DNS 三件套：`DnsProvider`（记录管理/DDNS，阿里/腾讯/Cloudflare 等由 starter 实现）+ `DnsResolverProvider`（解析客户端，内置 `jndi`）+ `DnsServerProvider`（内嵌服务端，内置 `simple`），见 7.12 |
-| `network.ntp` | `NtpServer` / `NtpClient`：SNTP 时间同步（RFC 2030），见 7.13 |
+| `network.ntp` | `NtpServer` / `NtpClient`：SNTP 时间同步（RFC 2030）；客户端内置 4 个公共 NTP 服务端并支持按序故障转移，`query()`/`sync()` 无参即可用，见 7.13 |
 | `network.ip` | `IpLocation`、`IpPosition`、`GeoCity`、`GeoSetting`（IP 归属地）；`ip.pool`：`IpPool`、`IpEntry`、`IpCollector`（SPI 采集器，默认 `none` 空采集器）+ `IpPoolHttpInterceptor`（HTTP 轮换拦截器），见 7.1.1 |
 | `network.ssl` | `JdkCertificateProvider`、`TlsKeyLogDecoder`（TLS 解密调试） |
 | `network.syslog` | Syslog 服务端/客户端：UDP/TCP 传输、RFC 5424 / RFC 3164 双格式（见 7.8） |
@@ -1826,9 +1826,11 @@ Java 侧做「域名解析」的常见方式（按需选择）：
 
 ---
 
-### 7.13 时间同步：NTP（`network.ntp`）
+### 7.13 时间同步：NTP / SNTP（`network.ntp`）
 
 SNTP 服务端与客户端（RFC 2030，48 字节报文，手写编解码，零第三方依赖）。标准 NTP 端口为 UDP 123（绑定需相应权限），测试/受限环境可配置高端口。
+
+**SNTP 与 NTP 的关系**：RFC 4330 明确两者**报文格式完全相同**（都是 48 字节），差异只在客户端状态机——NTP 有滤波/时钟纪律/多源选择，SNTP 是「一问一答即算偏移」。本模块的 `NtpClient` 正是 SNTP 客户端（一问一答 + 四时刻算 offset/delay），`NtpServer` 是 SNTP 应答端，因此不另设 `SntpClient` 类；唯一额外护栏是 `maxOffsetMillis` 校准阈值（默认 1000ms）。
 
 ```java
 import com.chua.common.support.network.ntp.NtpClient;
@@ -1843,18 +1845,30 @@ NtpServer server = new NtpServer(NtpConfig.builder()
         .build());
 server.start();
 
-// 客户端：一次查询同时得到时钟偏移与往返时延
+// 客户端 A：不传地址，走内置默认服务端（按序故障转移）
+try (NtpClient client = new NtpClient()) {
+    NtpClient.NtpResult r = client.sync();       // 全部候选都失败才抛 IOException
+    if (r.isRefused()) {
+        System.out.println("拒绝校准：" + r.getReason());
+    } else {
+        System.out.println("offset=" + r.getOffsetMillis() + "ms, rtt=" + r.getDelayMillis() + "ms");
+    }
+}
+
+// 客户端 B：指定地址与端口（一次查询同时得到偏移与往返时延）
 try (NtpClient client = new NtpClient(NtpConfig.builder().timeoutMillis(3000).build())) {
     NtpClient.NtpResult r = client.query("127.0.0.1", 5123);
-    System.out.println("offset=" + r.getOffsetMillis() + "ms"    // 本机时钟相对服务端偏移
-            + ", rtt=" + r.getDelayMillis() + "ms"               // 网络往返时延
+    System.out.println("offset=" + r.getOffsetMillis() + "ms"
+            + ", rtt=" + r.getDelayMillis() + "ms"
             + ", stratum=" + r.getStratum());
 } finally {
     server.close();
 }
 ```
 
-偏移/时延按 RFC 2030 四时刻计算：`offset = ((t1-t0)+(t2-t3))/2`，`delay = (t3-t0)-(t2-t1)`。服务端只做应答（originate=请求 transmit，receive/transmit 用服务端时钟），不主动向上游同步。
+**内置默认服务端**：`NtpConfig.DEFAULT_SERVERS` = `ntp.aliyun.com`、`cn.pool.ntp.org`、`time.windows.com`、`pool.ntp.org`（国内可达性优先、覆盖多运营方）。`NtpClient.query()` / `sync()` / `queryOffset()` 无参入口按该顺序逐个尝试，某台不可达或响应非法自动换下一台，全部失败才抛异常并列出每台失败原因。定制方式：`servers(...)` 整体替换，或 `additionalServers(...)` 追加在默认之后（合并时去重、忽略空白项；两者都为空则回落默认）。
+
+偏移/时延按 RFC 2030 四时刻计算：`offset = ((t1-t0)+(t2-t3))/2`，`delay = (t3-t0)-(t2-t1)`。服务端只做应答（originate=请求 transmit，receive/transmit 用服务端时钟），不主动向上游同步。`NtpClient` / `NtpServer` 均实现 `network.client.Client`（与 `network.server.Server` 成对），`close()` 幂等。
 
 ### 7.14 NLIP 客户端（`network.nlip`）
 
