@@ -1011,6 +1011,37 @@ watcher.stop();
 
 同步返回 `ClientResponse`，异步返回 **Reactor `Mono`**（不是 `CompletableFuture`）。
 
+**池化二级契约**：`network.client.Client` 是与 `network.server.Server` 成对的顶层生命周期；`ConfigPoolClient<T extends Client>` 是它的池化二级接口，供「建连有成本、需要复用连接」的协议客户端使用（FTP / SSH / SFTP / SMB / DB 代理等）。配套 `AbstractConfigPoolClient<T>` 已实现借还、守卫与关池。
+
+```java
+import com.chua.common.support.network.client.ConfigPoolClient;
+
+// 三种模式（与 pool/PooledObjectClient 的数量语义一致）
+//   null / <=1  单例：所有借出返回同一实例（默认）
+//   >1          池化：GenericObjectPool，上限即大小
+//   0           关闭池化：每次 borrow() 都新建
+try (ConfigPoolClient<MyConn> pooled = MyPooledClient.pooled(8)) {
+    // 推荐：守卫自动归还，异常也归还
+    try (ConfigPoolClient.Guard<MyConn> guard = pooled.guard()) {
+        guard.get().execute("...");
+    }
+
+    // 或手动借还
+    MyConn conn = pooled.borrow();
+    try {
+        conn.execute("...");
+    } finally {
+        pooled.release(conn);
+    }
+
+    // 借到失效连接时自动剔除并重借一次
+    MyConn healthy = pooled.borrowHealthy();
+    pooled.release(healthy);
+}
+```
+
+子类两种写法：**包装器形态** `AbstractConfigPoolClient(Supplier<T>)`（推荐，自身不是 `T`）；**自身即实例形态** `AbstractConfigPoolClient(Object selfMarker)`（单例返回 `this`，要求池化会抛 `IllegalArgumentException`——一个对象不能既当池又当池内实例）。`close()` 幂等，会先关池（池内实例的 `Client.close()` 被调用）再执行一次 `doClose()`。验收见 `ConfigPoolClientTest` 9/9（含 8 线程 × 50 轮并发无泄漏、峰值不超上限）。
+
 ```java
 import com.chua.common.support.network.client.HttpClientFactory;
 import com.chua.common.support.network.client.ClientResponse;
