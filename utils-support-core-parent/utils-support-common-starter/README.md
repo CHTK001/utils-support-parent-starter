@@ -1889,7 +1889,7 @@ Java 侧做「域名解析」的常见方式（按需选择）：
 
 SNTP 服务端与客户端（RFC 2030，48 字节报文，手写编解码，零第三方依赖）。标准 NTP 端口为 UDP 123（绑定需相应权限），测试/受限环境可配置高端口。
 
-**SNTP 与 NTP 的关系**：RFC 4330 明确两者**报文格式完全相同**（都是 48 字节），差异只在客户端状态机——NTP 有滤波/时钟纪律/多源选择，SNTP 是「一问一答即算偏移」。本模块的 `NtpClient` 正是 SNTP 客户端（一问一答 + 四时刻算 offset/delay），`NtpServer` 是 SNTP 应答端，因此不另设 `SntpClient` 类。`NtpClient` 的 `maxOffsetMillis`（默认 1000ms）用于巡检结果判定，不改系统时钟；真正写入系统时钟用 `TimeUtils.syncFromNtp()` 的无参或单地址入口，两者都直接对齐。
+**SNTP 与 NTP 的关系**：RFC 4330 明确两者**报文格式完全相同**（都是 48 字节），差异只在客户端状态机——NTP 有滤波/时钟纪律/多源选择，SNTP 是「一问一答即算偏移」。本模块的 `NtpClient` 正是 SNTP 客户端（一问一答 + 四时刻算 offset/delay），`NtpServer` 是 SNTP 应答端，因此不另设 `SntpClient` 类。`NtpClient` 的 `maxOffsetMillis`（默认 1000ms）用于巡检结果判定，不改系统时钟；真正写入系统时钟用 `TimeUtils.syncTime()` 的无参或单地址入口，两者都直接对齐当前服务器。集群场景由每台服务器各自调用 `syncTime(...)`，指向同一时间源。
 
 ```java
 import com.chua.common.support.network.ntp.NtpClient;
@@ -1935,9 +1935,9 @@ try (NtpClient client = new NtpClient(NtpConfig.builder().timeoutMillis(3000).bu
 import com.chua.common.support.utils.TimeUtils;
 
 long offset = TimeUtils.ntpOffset();                    // 只读查询，走内置 NTP 池
-long applied = TimeUtils.syncFromNtp();                 // 写入：直接对齐系统时钟
-long applied2 = TimeUtils.syncFromNtp("ntp.aliyun.com");// 写入：指定服务器
-long applied3 = TimeUtils.syncFromNtp("10.0.0.5:123");  // 写入：指定服务器与端口
+long applied = TimeUtils.syncTime();                 // 写入：直接对齐系统时钟
+long applied2 = TimeUtils.syncTime("ntp.aliyun.com");// 写入：指定服务器
+long applied3 = TimeUtils.syncTime("10.0.0.5:123");  // 写入：指定服务器与端口
 ```
 
 Windows 通过 JDK FFM 直调 `kernel32!SetSystemTime`（毫秒精度，避免拉起 PowerShell 的秒级 `Set-Date`）；Linux 调 `date --set=...`，macOS 调 `sudo -n date -u ...`。三种方式都需要管理员/root 权限。回读校验直接读操作系统时钟，因为 `System.currentTimeMillis()` 在系统时钟变更后不会立即同步。

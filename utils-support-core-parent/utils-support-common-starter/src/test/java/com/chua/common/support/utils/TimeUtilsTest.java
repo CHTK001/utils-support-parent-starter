@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link TimeUtils} 门户测试。
  *
  * <p>门户口径 = 调用方真正使用的入口：{@code nowMillis()} / {@code now()}（只读）、
- * {@code ntpOffset[address]()}（只读）、{@code syncFromNtp[address]()}（仅有的两个写入入口）；
+ * {@code ntpOffset[address]()}（只读）、{@code syncTime[address]()}（仅有的两个写入入口）；
  * 包内 {@code setSystemTimeMillis()} 只供测试还原与本类内部使用。</p>
  *
  * <p><b>写入类用例的自保措施</b>：只在具备管理员/root 权限时执行；执行前用操作系统时钟
@@ -131,7 +131,7 @@ class TimeUtilsTest {
      * <p>测试服务不读取 JVM 本机时钟，避免「客户端与服务端一起偏」把偏移掩掉。</p>
      */
     @Test
-    void syncFromNtpAddressCorrectsARealOffsetAndRestores() throws Exception {
+    void syncTimeAddressCorrectsARealOffsetAndRestores() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(canSetSystemTime(),
                 "缺少改系统时间的权限，跳过 NTP 校准写入用例");
 
@@ -140,7 +140,7 @@ class TimeUtilsTest {
         try (FixedTimeNtpServer fixed = new FixedTimeNtpServer(target)) {
             fixed.start();
             String address = InetAddress.getLoopbackAddress().getHostAddress() + ":" + fixed.getPort();
-            TimeUtils.syncFromNtp(address);
+            TimeUtils.syncTime(address);
             long corrected = systemTimeMillis();
             assertTrue(Math.abs(corrected - target) < 2_000L,
                     "单地址入口应把系统时钟校到固定时间源附近，目标=" + target + " 现值=" + corrected);
@@ -193,10 +193,10 @@ class TimeUtilsTest {
     }
 
     /**
-     * 写入：syncFromNtp 用本机回环 NTP 真实校准，并在结束后还原。
+     * 写入：syncTime 用本机回环 NTP 真实校准，并在结束后还原。
      */
     @Test
-    void syncFromNtpAlignsClockToLoopbackServer() throws Exception {
+    void syncTimeAlignsClockToLoopbackServer() throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(canSetSystemTime(),
                 "缺少改系统时间的权限，跳过 NTP 校准写入用例");
 
@@ -212,7 +212,7 @@ class TimeUtilsTest {
             long original = systemTimeMillis();
             try {
                 // 走用户指定的两个公开入口之一：host:port 单地址校时。
-                long applied = TimeUtils.syncFromNtp(host + ":" + port);
+                long applied = TimeUtils.syncTime(host + ":" + port);
                 assertTrue(Math.abs(applied) < 5_000L,
                         "回环校准的偏移应在 5 秒内，实际 " + applied);
                 long drift = Math.abs(systemTimeMillis() - original);
@@ -331,8 +331,8 @@ class TimeUtilsTest {
      */
     @Test
     void publicSurfaceIsOnlyTheTwoRequestedSyncEntries() throws Exception {
-        assertEquals(long.class, TimeUtils.class.getMethod("syncFromNtp").getReturnType());
-        assertEquals(long.class, TimeUtils.class.getMethod("syncFromNtp", String.class).getReturnType());
+        assertEquals(long.class, TimeUtils.class.getMethod("syncTime").getReturnType());
+        assertEquals(long.class, TimeUtils.class.getMethod("syncTime", String.class).getReturnType());
 
         var setter = TimeUtils.class.getDeclaredMethod("setSystemTimeMillis", long.class);
         assertTrue(java.lang.reflect.Modifier.isStatic(setter.getModifiers()));

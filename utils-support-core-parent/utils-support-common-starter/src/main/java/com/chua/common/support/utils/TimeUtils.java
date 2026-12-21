@@ -26,7 +26,8 @@ import java.util.concurrent.TimeUnit;
  * 时间工具：查询时间、NTP 校时（含真正落地的系统时钟同步）。
  *
  * <p>NTP 存在的意义就是「让服务器时间对齐」——只算出偏移却要人去手工调，等于没做。
- * 本类提供只读查询与两个直接校时入口：</p>
+ * 本类提供只读查询与两个直接校时入口，作用范围是<b>当前服务器自身</b>；集群由每台节点
+ * 各自调用同一入口，不在本类做节点发现、广播或集中调度：</p>
  *
  * <table border="1">
  *   <caption>能力与系统时钟写入</caption>
@@ -35,16 +36,17 @@ import java.util.concurrent.TimeUnit;
  *   <tr><td>{@link #now()}</td><td>读当前带时区时间</td><td>否</td></tr>
  *   <tr><td>{@link #ntpOffset()} / {@link #ntpOffset(String)}</td>
  *       <td>查询 NTP 服务器与本机的偏移（只读）</td><td>否</td></tr>
- *   <tr><td>{@link #syncFromNtp()} / {@link #syncFromNtp(String)}</td>
+ *   <tr><td>{@link #syncTime()} / {@link #syncTime(String)}</td>
  *       <td><b>把本机系统时间对齐到 NTP</b></td><td><b>是</b></td></tr>
  * </table>
  *
  * <h2>写入入口的语义</h2>
  * <ul>
- *   <li><b>API 上分开</b>：{@code ntpOffset()} 只读，{@code syncFromNtp()} 才写；
+ *   <li><b>API 上分开</b>：{@code ntpOffset()} 只读，{@code syncTime()} 才写；
  *       随手写个 {@code getTime()} 不会误改时钟。</li>
  *   <li><b>无参 / 单地址入口直接校时</b>：这是 NTP 的常规用途。时钟差几分钟、几小时也应能校正，
- *       不会因为 {@link NtpConfig} 的 1000ms 巡检阈值被拒绝。</li>
+ *       不会因为 {@link NtpConfig} 的 1000ms 巡检阈值被拒绝。多台服务器各自调用本入口即可统一到
+ *       同一时间源；是否调用、何时调用由各节点自己的启动或运维流程决定。</li>
  *   <li><b>要权限</b>：Windows 改时间需管理员，Linux/macOS 需 root（或 CAP_SYS_TIME）。
  *       权限不足时把系统真实报错原样抛出，不静默失败。</li>
  *   <li><b>副作用真实存在</b>：证书有效期校验、日志时序、数据库时间戳、分布式锁 TTL、
@@ -69,9 +71,9 @@ import java.util.concurrent.TimeUnit;
  * long offset2 = TimeUtils.ntpOffset("ntp.aliyun.com"); // 指定服务器
  *
  * // 写入：真正把本机时间对齐（需要权限）
- * TimeUtils.syncFromNtp();                              // 默认服务器
- * TimeUtils.syncFromNtp("192.168.1.10");                // 指定内网 NTP
- * TimeUtils.syncFromNtp("192.168.1.10:123");            // 指定地址与端口
+ * TimeUtils.syncTime();                              // 默认服务器
+ * TimeUtils.syncTime("192.168.1.10");                // 指定内网 NTP
+ * TimeUtils.syncTime("192.168.1.10:123");            // 指定地址与端口
  * }</pre>
  *
  * @author CH
@@ -206,7 +208,7 @@ public final class TimeUtils {
      * @throws IOException         NTP 查询失败
      * @throws ClockSyncException  设置系统时间失败（含权限不足）
      */
-    public static long syncFromNtp() throws IOException {
+    public static long syncTime() throws IOException {
         return sync(null, 123);
     }
 
@@ -218,7 +220,7 @@ public final class TimeUtils {
      * @throws IOException         NTP 查询失败
      * @throws ClockSyncException  设置系统时间失败（含权限不足）
      */
-    public static long syncFromNtp(String address) throws IOException {
+    public static long syncTime(String address) throws IOException {
         HostPort hp = HostPort.parse(address, 123);
         return sync(hp.host, hp.port);
     }
@@ -256,7 +258,7 @@ public final class TimeUtils {
      * 把系统时间设置为指定毫秒时间戳（<b>会修改系统时间</b>）。
      *
      * <p>这是最底层的设置入口，不做 NTP 查询也不做偏移门禁——调用方必须自己明确目标时间。
-     * 需要「跟 NTP 对齐」请用 {@link #syncFromNtp()}。</p>
+     * 需要「跟 NTP 对齐」请用 {@link #syncTime()}。</p>
      *
      * <p><b>为什么 Windows 走 FFM 而不是 {@code Set-Date}</b>：{@code Set-Date} 要拉起一个
      * PowerShell 进程，实测单次 2.1 秒（冷启动更久），且只接受<b>秒级</b>时间字面量——
