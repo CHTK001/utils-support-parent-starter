@@ -80,24 +80,25 @@ public class SocketIOSyncClient implements SyncClient {
      * 连接
     */
     @Override
-    public void connect() {
+    public SocketIOSyncClient connect() {
         if (connected) {
-            return;
+            return this;
         }
         try {
             doConnect();
         } catch (Exception e) {
             throw new RuntimeException("Socket.IO 连接失败", e);
         }
+        return this;
     }
 
     /**
      * 断开
     */
     @Override
-    public void disconnect() {
+    public SocketIOSyncClient disconnect() {
         if (!connected) {
-            return;
+            return this;
         }
         connected = false;
         if (socket != null) {
@@ -106,6 +107,7 @@ public class SocketIOSyncClient implements SyncClient {
         }
         subscriptions.clear();
         notifyListeners(SyncFlowListener::onStop);
+        return this;
     }
 
     /**
