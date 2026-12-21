@@ -538,6 +538,8 @@
 
 ## 5. 任务：进行中
 
+- NIO 请求头值驻留（2026-12-21 开始）：仅对完全匹配的常见协议值返回预驻留字符串，保留所有自定义值与大小写语义；下一步影子编译、17 组功能回归与同口径 ABBA，若 CPU/请求无稳定下降则回退。
+
 - NIO 请求头热路径缓存（2026-12-21，已回退）：针对 JFR 中 `HashMap.getNode` 仍来自请求头查找的证据，试做常用头值缓存并保留通用 Map 语义；影子编译与 17 组功能回归 `BAD_GROUPS=0`，但同口径 ABBA（64 连接、depth=1、1 KiB body、服务端 4 核、客户端 2 核、两 JVM、预热 2 s + 计量 8 s）基线中位 **131,210.88 QPS / 22.12 µs/请求**，改动侧 **119,146.25 QPS / 23.56 µs/请求**，QPS 下降约 9.2%、CPU/请求上升约 6.5%，故回退，不保留该改动。
 
 - NLIP（ECMA-430）协议客户端 `network/nlip`（2026-12-21 开始）：新增 `NlipClient` + `NlipMessage`/`NlipSubMessage`/`NlipFormat`，覆盖官方 Python SDK 的 `add_*`/`extract_*` 方法面，conversation token 自动续传；下一步影子编译 + 本地 echo 真实往返验证，并在 README §7.11 补行。
