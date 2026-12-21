@@ -62,4 +62,22 @@ public final class DownloadUtils {
             return "";
         }
     }
+
+    /**
+     * 判断本地文件是否命中期望的 MD5。
+     *
+     * <p>文件不存在、期望值为空白或哈希读取失败时均返回 {@code false}，调用方应继续走下载或失败流程，
+     * 不能把空字符串当作有效的 MD5 命中。</p>
+     *
+     * @param file         本地文件
+     * @param expectedMd5  期望的 MD5（允许前后空白）
+     * @return true 表示文件存在且 MD5 匹配
+     */
+    public static boolean matchesMd5(Path file, String expectedMd5) {
+        if (file == null || !Files.isRegularFile(file) || StringUtils.isBlank(expectedMd5)) {
+            return false;
+        }
+        String actual = computeMd5(file);
+        return StringUtils.isNotBlank(actual) && expectedMd5.trim().equalsIgnoreCase(actual);
+    }
 }

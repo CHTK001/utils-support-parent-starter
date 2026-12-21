@@ -15,6 +15,8 @@ import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -184,6 +186,59 @@ class DownloaderTest {
         assertTrue(requestedPaths.stream().allMatch("/file.bin"::equals));
     }
 
+    @Test
+    void md5CacheHitSkipsHeadAndDownloadService(@TempDir Path dir) throws Exception {
+        String url = base + "/file.bin";
+        DownloadResult first = Downloader.create()
+                .url(url)
+                .filename("file.bin")
+                .target(dir)
+                .showProgress(false)
+                .execute();
+        assertTrue(first.isSuccess());
+        int requestsAfterFirstDownload = requestedPaths.size();
+
+        DownloadResult cached = Downloader.create()
+                .url(url)
+                .filename("file.bin")
+                .target(dir)
+                .expectedMd5(md5(PAYLOAD))
+                .showProgress(false)
+                .execute();
+
+        assertTrue(cached.isSuccess());
+        assertTrue(cached.isSkipped(), "本地 MD5 命中时应直接返回缓存结果");
+        assertEquals("md5_match", cached.getReason());
+        assertEquals(requestsAfterFirstDownload, requestedPaths.size(),
+                "MD5 命中不得再发 HEAD/GET，也不得进入 DownloadService");
+    }
+
+    @Test
+    void md5MismatchCallsDownloadServiceAndReplacesLocalFile(@TempDir Path dir) throws Exception {
+        String url = base + "/file.bin";
+        Downloader.create()
+                .url(url)
+                .filename("file.bin")
+                .target(dir)
+                .showProgress(false)
+                .execute();
+        int requestsAfterFirstDownload = requestedPaths.size();
+
+        DownloadResult result = Downloader.create()
+                .url(url)
+                .filename("file.bin")
+                .target(dir)
+                .expectedMd5("00000000000000000000000000000000")
+                .showProgress(false)
+                .execute();
+
+        assertTrue(result.isSuccess());
+        assertFalse(result.isSkipped(), "MD5 不匹配时不得返回缓存结果");
+        assertTrue(requestedPaths.size() > requestsAfterFirstDownload,
+                "MD5 不匹配时必须进入真实下载服务");
+        assertArrayEquals(PAYLOAD, Files.readAllBytes(dir.resolve("file.bin")));
+    }
+
     /**
      * 本地下载服务：HEAD 返回无体响应，GET 返回固定内容。
      *
@@ -214,5 +269,9 @@ class DownloaderTest {
         try (ServerSocket socket = new ServerSocket(0)) {
             return socket.getLocalPort();
         }
+    }
+
+    private static String md5(byte[] data) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(data));
     }
 }

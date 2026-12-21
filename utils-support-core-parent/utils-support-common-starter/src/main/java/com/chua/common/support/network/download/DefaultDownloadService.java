@@ -125,15 +125,28 @@ public class DefaultDownloadService implements DownloadService {
         String filename = DownloadUtils.resolveFilename(config.getUrl(), config.getFilename());
         Path targetDir = config.getTargetDir() != null ? config.getTargetDir() : Path.of(".");
         Path targetFile = targetDir.resolve(filename);
-        HeadInfo head = head(config);
         boolean hasParts = hasPartState(targetFile, config);
+
+        // 直接调用 DownloadService 时也要在 HEAD 之前完成 MD5 命中判断，避免无意义网络请求。
+        String precheckedMd5 = null;
+        if (!config.isForceDownload() && !config.isSkipMd5Check()
+                && StringUtils.isNotBlank(config.getExpectedMd5())
+                && Files.isRegularFile(targetFile) && !hasParts) {
+            precheckedMd5 = DownloadUtils.computeMd5(targetFile);
+            if (config.getExpectedMd5().trim().equalsIgnoreCase(precheckedMd5)) {
+                log.info("[DownloadService] 本地文件 MD5 匹配，跳过下载: {}", targetFile);
+                return buildResult(targetFile, true, "md5_match", config.getExpectedMd5().trim());
+            }
+        }
+
+        HeadInfo head = head(config);
 
         // 1. 本地完整文件检查：只有远端大小明确且本地大小一致才跳过；
         //    部分文件/分片状态必须继续走断点续传。
         if (!config.isForceDownload() && Files.isRegularFile(targetFile) && !hasParts
                 && head.length() > 0 && Files.size(targetFile) == head.length()) {
             if (!config.isSkipMd5Check() && StringUtils.isNotBlank(config.getExpectedMd5())) {
-                String actualMd5 = DownloadUtils.computeMd5(targetFile);
+                String actualMd5 = precheckedMd5 != null ? precheckedMd5 : DownloadUtils.computeMd5(targetFile);
                 if (config.getExpectedMd5().equalsIgnoreCase(actualMd5)) {
                     log.info("[DownloadService] MD5 匹配，跳过下载: {} ({})", filename, actualMd5);
                     return buildResult(targetFile, true, "md5_match", config.getExpectedMd5());

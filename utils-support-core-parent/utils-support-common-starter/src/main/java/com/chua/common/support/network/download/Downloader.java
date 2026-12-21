@@ -463,6 +463,25 @@ public class Downloader {
         Path resolvedTargetDir = targetDir != null ? targetDir : Path.of(".");
         Path targetFile = resolvedTargetDir.resolve(resolvedFilename);
 
+        // 缓存命中必须在获取 DownloadService、HEAD 和网络下载之前返回。
+        // 有分片临时文件时不命中，避免把未完成任务误当成完整文件。
+        boolean localMd5Mismatch = false;
+        if (!forceDownload && !skipMd5Check && StringUtils.isNotBlank(expectedMd5)
+                && Files.isRegularFile(targetFile) && !hasDownloadParts(targetFile)) {
+            if (DownloadUtils.matchesMd5(targetFile, expectedMd5)) {
+                log.info("[Downloader] 本地文件 MD5 匹配，跳过下载: {}", targetFile);
+                return DownloadResult.builder()
+                        .success(true)
+                        .file(targetFile)
+                        .skipped(true)
+                        .reason("md5_match")
+                        .md5(expectedMd5.trim())
+                        .build();
+            }
+            // 让下游实现跳过自己的缓存命中分支，避免再次计算同一个错误文件的 MD5。
+            localMd5Mismatch = true;
+        }
+
         // 构建下载配置
         var config = DownloadConfig.builder()
                 .url(requestUrl)
@@ -476,7 +495,7 @@ public class Downloader {
                 .autoExtract(autoExtract)
                 .extractTo(extractTo)
                 .skipMd5Check(skipMd5Check)
-                .forceDownload(forceDownload)
+                .forceDownload(forceDownload || localMd5Mismatch)
                 .showProgress(showProgress)
                 .connectTimeoutMs(connectTimeoutMs)
                 .readTimeoutMs(readTimeoutMs)
@@ -521,6 +540,30 @@ public class Downloader {
         }
 
         return result;
+    }
+
+    /**
+     * 判断目标文件旁是否存在当前下载任务的临时分片/动态块文件。
+     *
+     * @param targetFile 目标文件
+     * @return true 表示存在下载中间态
+     */
+    private boolean hasDownloadParts(Path targetFile) {
+        String prefix = partPrefix + targetFile.getFileName() + ".part";
+        Path dir = targetFile.toAbsolutePath().getParent();
+        if (dir == null) {
+            return false;
+        }
+        try (var stream = Files.newDirectoryStream(dir)) {
+            for (Path path : stream) {
+                if (path.getFileName().toString().startsWith(prefix)) {
+                    return true;
+                }
+            }
+        } catch (IOException e) {
+            log.debug("[Downloader] 检查下载临时文件失败，继续交给下载服务判断: {}", e.getMessage());
+        }
+        return false;
     }
 
     /**
