@@ -16,7 +16,6 @@ import com.chua.common.support.lang.datasource.engine.executor.SqlExecutor;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.lang.datasource.engine.wrapper.Condition;
 import com.chua.common.support.lang.datasource.transfer.SqlConditions;
-import com.chua.common.support.lang.datasource.transfer.SqlTransferConnectors;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.lang.datasource.engine.wrapper.LambdaDeleteWrapper;
 import com.chua.common.support.reflection.ReflectUtils;
@@ -54,6 +53,12 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 @Spi("elasticsearch")
 public class ElasticsearchEngine implements Engine {
+
+    /**
+     * 统一的 SQL 条件到 ES Query 转换入口；无状态，可在引擎生命周期内复用。
+     */
+    private static final com.chua.elasticsearch.support.transfer.ElasticsearchTransferConnector
+            TRANSFER_CONNECTOR = new com.chua.elasticsearch.support.transfer.ElasticsearchTransferConnector();
 
     /**
      * 已注册的数据源映射（数据源名称 → 数据源）
@@ -545,8 +550,7 @@ public class ElasticsearchEngine implements Engine {
             throw new IllegalStateException("请先 addDataSource 配置 Elasticsearch 客户端");
         }
         String indexName = indexName(entityClass);
-        Query query = new com.chua.elasticsearch.support.transfer.ElasticsearchTransferConnector()
-                .toQuery(SqlConditions.toTree(conditions));
+        Query query = TRANSFER_CONNECTOR.toQuery(SqlConditions.toTree(conditions));
         try {
             return client.search(s -> {
                 s.index(indexName).query(query);
