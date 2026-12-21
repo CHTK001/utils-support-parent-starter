@@ -179,25 +179,24 @@ public final class ZipStreamReader implements Closeable {
                 crc.update(target, offset, produced);
                 return produced;
             }
+            if (inflater.finished()) {
+                // 压缩流以 0 输出到达结束（空条目 / 恰好整块的收尾，如 Deflater 对空输入产出的
+                // "03 00" 一次 inflate 即 finished）。若此时还去按 remainingData 求 want 会
+                // 因无剩余压缩字节提前抛 EOF。
+                pushBackRemaining();
+                return -1;
+            }
             if (inflater.needsDictionary()) {
                 throw new IOException("ZIP 条目需要未提供的 zlib 字典：" + current.name());
             }
             if (inflater.needsInput()) {
-                int want = buffer.length;
-                if (!descriptor) {
-                    want = (int) Math.min(want, remainingData);
-                } else if (encryptedDescriptor) {
-                    // ZipCrypto + data descriptor：描述符不加密，解密流若一次多读会把它当密文
-                    // 解密并吞掉（随后 CRC/描述符解析读到乱码）。逐字节喂给 inflater，
-                    // 压缩流自然结束时不会越过边界读到描述符。
-                    want = 1;
-                }
-                if (want <= 0) {
-                    throw new EOFException("ZIP 压缩数据提前结束：" + current.name());
-                }
-                int read = rawData.read(buffer, 0, want);
-                if (read < 0) {
-                    if (descriptor) {
+                if (encryptedDescriptor) {
+                    // ZipCrypto + data descriptor：描述符不加密。逐字节【原始】读取（描述符也会
+                    // 作为原始字节被读到），解密单字节喂给 inflater 使其不越过压缩流边界；
+                    // 若该字节是压缩流结束后未消费的描述符首字节（getRemaining()>0），
+                    // pushBackRemaining 必须回推【原始】字节而非解密后的字节，否则描述符解析被破坏。
+                    int raw = in.read();
+                    if (raw < 0) {
                         // 没有更多压缩字节，但仍需冲刷
                         inflater.setInput(new byte[0]);
                         int flushed = inflateOrThrow(target, offset, length);
@@ -211,16 +210,44 @@ public final class ZipStreamReader implements Closeable {
                         }
                         throw new EOFException("ZIP 压缩数据提前结束：" + current.name());
                     }
-                    throw new EOFException("ZIP 压缩数据提前结束：" + current.name());
+                    lastRawByte = raw;
+                    lastInputLength = 1;
+                    buffer[0] = zipCrypto.decrypt((byte) raw);
+                    inflater.setInput(buffer, 0, 1);
+                } else {
+                    int want = buffer.length;
+                    if (!descriptor) {
+                        want = (int) Math.min(want, remainingData);
+                    }
+                    if (want <= 0) {
+                        throw new EOFException("ZIP 压缩数据提前结束：" + current.name());
+                    }
+                    int read = rawData.read(buffer, 0, want);
+                    if (read < 0) {
+                        if (descriptor) {
+                            // 没有更多压缩字节，但仍需冲刷
+                            inflater.setInput(new byte[0]);
+                            int flushed = inflateOrThrow(target, offset, length);
+                            if (flushed > 0) {
+                                crc.update(target, offset, flushed);
+                                return flushed;
+                            }
+                            if (inflater.finished()) {
+                                pushBackRemaining();
+                                return -1;
+                            }
+                        }
+                        throw new EOFException("ZIP 压缩数据提前结束：" + current.name());
+                    }
+                    if (!descriptor) {
+                        remainingData -= read;
+                    }
+                    if (read == 0) {
+                        throw new EOFException("ZIP 压缩数据提前结束：" + current.name());
+                    }
+                    lastInputLength = read;
+                    inflater.setInput(buffer, 0, read);
                 }
-                if (!descriptor) {
-                    remainingData -= read;
-                }
-                if (read == 0) {
-                    throw new EOFException("ZIP 压缩数据提前结束：" + current.name());
-                }
-                lastInputLength = read;
-                inflater.setInput(buffer, 0, read);
             }
         }
     }
@@ -236,6 +263,13 @@ public final class ZipStreamReader implements Closeable {
     private void pushBackRemaining() throws IOException {
         int remaining = inflater.getRemaining();
         if (remaining > 0) {
+            if (encryptedDescriptor && lastInputLength == 1) {
+                // ZipCrypto + data descriptor：最后喂入的 1 字节是压缩流结束后未消费的
+                // 描述符首字节。它经 decrypt 写进 buffer，回推必须用【原始】字节，
+                // 否则 finishEntry 读描述符会读到解密后的乱码（CRC 假错 / 签名偏移）。
+                in.unread(lastRawByte);
+                return;
+            }
             int start = inflaterRemainingStart(remaining);
             in.unread(buffer, start, remaining);
         }
@@ -251,6 +285,16 @@ public final class ZipStreamReader implements Closeable {
 
     private int lastInputLength;
 
+    /**
+     * ZipCrypto 条目当前的解密状态（仅在 {@code encryptedDescriptor} 模式下用于逐字节原始喂入）。
+     */
+    private ZipCrypto zipCrypto;
+
+    /**
+     * encryptedDescriptor 模式最近一次喂入的【原始】（未解密）字节，pushback 需要回推到原始流。
+     */
+    private int lastRawByte;
+
     private void drainCurrent() throws IOException {
         byte[] sink = new byte[8192];
         while (read(sink, 0, sink.length) > 0) {
@@ -264,6 +308,7 @@ public final class ZipStreamReader implements Closeable {
             inflater = null;
         }
         rawData = null;
+        zipCrypto = null;
         current = null;
         currentDone = true;
     }
@@ -397,6 +442,7 @@ public final class ZipStreamReader implements Closeable {
         if (last != byCrc && last != byTime) {
             throw new IOException("ZIP 密码错误或归档已损坏：" + name);
         }
+        this.zipCrypto = crypto;
         return new InputStream() {
             @Override
             public int read() throws IOException {
