@@ -8,6 +8,7 @@ import com.chua.common.support.scatter.ScatterSyncHelper;
 import com.chua.common.support.scatter.ScatterSetting;
 
 import java.net.InetAddress;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
