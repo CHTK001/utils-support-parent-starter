@@ -307,11 +307,30 @@ public class Yolo5PlateDetectTranslator implements Translator<Image, DetectedObj
         int channels = (int) shape.get(2);
         float[] source = hwc.toType(DataType.FLOAT32, false).toFloatArray();
         float[] out = new float[source.length];
-        for (int i = 0; i < source.length; i++) {
-            out[i] = source[i] / 255f;
+        boolean swapRb = BGR_ORDER;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int base = (y * width + x) * channels;
+                if (swapRb && channels >= 3) {
+                    out[base] = source[base + 2] / 255f;
+                    out[base + 1] = source[base + 1] / 255f;
+                    out[base + 2] = source[base] / 255f;
+                } else {
+                    for (int c = 0; c < channels; c++) {
+                        out[base + c] = source[base + c] / 255f;
+                    }
+                }
+            }
         }
         return manager.create(out, new Shape(height, width, channels));
     }
+
+    /**
+     * 模型期望的通道序是否为 BGR（open-anpr 训练链路即 {@code swapRB=true}）。
+     *
+     * <p>默认 RGB；置 {@code -Dopenanpr.detect.bgr=true} 切到 BGR，供通道顺序 A/B 对照。</p>
+     */
+    private static final boolean BGR_ORDER = Boolean.parseBoolean(System.getProperty("openanpr.detect.bgr", "false"));
 
     /**
      * HWC → CHW 并加 batch 维。
