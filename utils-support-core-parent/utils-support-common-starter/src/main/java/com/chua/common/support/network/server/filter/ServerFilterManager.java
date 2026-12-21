@@ -378,12 +378,6 @@ public class ServerFilterManager {
         private final boolean dynamicSupportPath;
 
         /**
-         * 装配期解析出的路径。supportPath 的契约是装配后保持不变；缓存路径本身，
-         * 避免每个请求再次进入同步过滤器实现的虚调用。
-         */
-        private final String cachedSupportPath;
-
-        /**
          * Static Reactive Filter Adapter
          * @param delegate 参数
          * @return 返回值
@@ -394,9 +388,8 @@ public class ServerFilterManager {
             // supportPath 在过滤器装配后是常量语义。构造时探一次：返回 null 就说明它恒为
             // Access Filter（全仓 6 个覆写者都是 return null），此后每请求、每过滤器都
             // 直接返回 null，省掉一次虚调用（JFR 实测该帧占 7.24%）。
-            this.cachedSupportPath = overridesInterfaceDefault(delegate.getClass(), "supportPath")
-                    ? delegate.supportPath() : null;
-            this.dynamicSupportPath = this.cachedSupportPath != null;
+            this.dynamicSupportPath = overridesInterfaceDefault(delegate.getClass(), "supportPath")
+                    && delegate.supportPath() != null;
         }
 
         /**
@@ -494,7 +487,7 @@ public class ServerFilterManager {
         @Override
         public String supportPath() {
             // 未覆写 supportPath 的过滤器是 Access Filter（恒 null），直接短路。
-            return dynamicSupportPath ? cachedSupportPath : null;
+            return dynamicSupportPath ? delegate.supportPath() : null;
         }
 
         @Override
