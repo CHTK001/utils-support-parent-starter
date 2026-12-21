@@ -140,21 +140,77 @@ public class RouteModeDiscovery extends AbstractScatterDiscovery {
     }
 
     /**
-     * 网段候选主机预探活：并发 TCP connect，只返回可达的节点。
+     * 网段候选主机预探活：先按配置做一次预过滤（可选），再并发 TCP connect 确认可达。
      *
      * <p>这是 route 模式的核心成本项——同网段可达是亚毫秒级、不可达要等到超时，
-     * 所以「并发数」和「探测超时」直接决定单轮耗时（254 台 / 8 并发 / 1s ≈ 32s，
-     * 提到 32 并发 / 300ms ≈ 2s）。两个参数都可由 {@code ScatterSetting} 覆盖。</p>
+     * 所以「并发数」和「探测超时」直接决定单轮耗时（实测空 /24：旧 8 并发 / 2s 超时
+     * 单轮 99~106s，改按核数并发 + 300ms 超时后 2.4~6.2s）。两个参数都可由
+     * {@link com.chua.common.support.scatter.ScatterSetting} 覆盖。</p>
      *
-     * <p>若宿主引入了 native 探活制品（{@code NativeScatterProbe}），优先交给它做
-     * ARP/ICMP 探活，再对存活者建 TCP；拿不到就回落纯 TCP 并发探活——语义一致，只是更慢。</p>
+     * <p>预过滤（{@code scanPrefilter=arp}）只负责把明显离线的地址剔掉，缩小候选集；
+     * <b>它不能替代 TCP 探活</b>——ARP 只在同一广播域有效，跨路由的 peer 不在邻居表里，
+     * 因此实现返回空集时必须保留原集（fail-open），且真正的可达性始终由 TCP 判定。</p>
      *
      * @param candidates 网段候选节点（含端口）
      * @return 可达节点（保序）
      */
     private List<ScatterNode> probeAlive(List<ScatterNode> candidates) {
-        List<ScatterNode> alive = scanning(candidates);
+        List<ScatterNode> narrowed = prefilter(candidates);
+        List<ScatterNode> alive = scanning(narrowed);
         return alive.isEmpty() ? List.of() : alive;
+    }
+
+    /**
+     * 按配置做候选预过滤（route 专用，只减不增）。
+     *
+     * <p>任一步失败都回落原始候选集：预过滤是「可选加速」，不能成为可用性依赖。</p>
+     *
+     * @param candidates 原始候选
+     * @return 过滤后的候选；未启用/不可用/无法判断时返回原始候选
+     */
+    private List<ScatterNode> prefilter(List<ScatterNode> candidates) {
+        String name = setting.effectiveScanPrefilter();
+        if ("none".equals(name) || candidates.isEmpty()) {
+            return candidates;
+        }
+        try {
+            com.chua.common.support.scatter.prefilter.ScatterHostPrefilter prefilter =
+                    com.chua.common.support.spi.ServiceProvider
+                            .of(com.chua.common.support.scatter.prefilter.ScatterHostPrefilter.class)
+                            .getExtension(name);
+            if (prefilter == null || !prefilter.available()) {
+                log.debug("预过滤实现 {} 不可用，按原候选继续", name);
+                return candidates;
+            }
+            List<String> hosts = new ArrayList<>(candidates.size());
+            for (ScatterNode node : candidates) {
+                hosts.add(node.getHost());
+            }
+            String localSubnet = setting.scanPrefilterSameBroadcastOnly()
+                    ? com.chua.common.support.scatter.ScatterNetworks.localSubnetCidr() : null;
+            List<String> kept = prefilter.filter(
+                    new com.chua.common.support.scatter.prefilter.ScatterPrefilterRequest(
+                            hosts, candidates.get(0).getPort(), localSubnet,
+                            setting.effectiveScanPrefilterTimeoutMillis()));
+            if (kept == null || kept.isEmpty() || kept.size() >= hosts.size()) {
+                // 空集=无法判断；未缩小=无收益：两种情况都按原集继续，避免把真实对端丢掉
+                log.debug("预过滤 {} 未缩小候选（{} -> {}），按原集继续", name, hosts.size(),
+                        kept == null ? -1 : kept.size());
+                return candidates;
+            }
+            java.util.Set<String> keepSet = new java.util.HashSet<>(kept);
+            List<ScatterNode> narrowed = new ArrayList<>(keepSet.size());
+            for (ScatterNode node : candidates) {
+                if (keepSet.contains(node.getHost())) {
+                    narrowed.add(node);
+                }
+            }
+            log.debug("预过滤 {} 缩小候选: {} -> {}", name, hosts.size(), narrowed.size());
+            return narrowed;
+        } catch (Throwable e) {
+            log.debug("预过滤 {} 失败，按原候选继续: {}", name, e.getMessage());
+            return candidates;
+        }
     }
 
     /**

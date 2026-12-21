@@ -249,6 +249,52 @@ public abstract class ScatterBuilder<B extends ScatterBuilder<B>> {
     }
 
     /**
+     * 网段扫描预过滤实现名（route 模式）：{@code none}（默认，不过滤）/ {@code arp}。
+     *
+     * <p>预过滤只减不增，且必须 fail-open；ARP 跨不过路由器，默认只对同广播域候选生效，
+     * seed 模式不启用本项。</p>
+     *
+     * @param name 实现名
+     * @return B 对象
+     */
+    public B scanPrefilter(String name) {
+        setting.setScanPrefilter(name);
+        return (B) this;
+    }
+
+    /**
+     * 是否只对同广播域候选启用预过滤（默认 true）。
+     *
+     * @param sameBroadcastOnly true 表示校验候选与本机同网段
+     * @return B 对象
+     */
+    public B scanPrefilterSameBroadcastOnly(boolean sameBroadcastOnly) {
+        setting.setScanPrefilterSameBroadcastOnly(sameBroadcastOnly);
+        return (B) this;
+    }
+
+    /**
+     * 预过滤等待预算毫秒（主动探测后等邻居表回填；0 由实现决定）。
+     *
+     * @param millis 预算毫秒
+     * @return B 对象
+     */
+    public B scanPrefilterTimeoutMillis(long millis) {
+        setting.setScanPrefilterTimeoutMillis(millis);
+        return (B) this;
+    }
+
+    /**
+     * 预过滤等待预算毫秒（允许传 long；与 {@link #scanPrefilterTimeoutMillis(long)} 同义）。
+     *
+     * @param millis 预算毫秒
+     * @return B 对象
+     */
+    public B scanPrefilterTimeoutMillis(int millis) {
+        return scanPrefilterTimeoutMillis((long) millis);
+    }
+
+    /**
      * seed 引导模式：设置 seed 地址列表。
      * @param addresses 方法入参 addresses
      * @return B 对象

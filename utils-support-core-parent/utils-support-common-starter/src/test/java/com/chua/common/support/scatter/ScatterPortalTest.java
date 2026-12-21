@@ -38,6 +38,52 @@ class ScatterPortalTest {
     }
 
     @Test
+    void scanPrefilterDefaultsToNoneAndNormalizes() {
+        ScatterSetting setting = new ScatterSetting();
+        // 默认不预过滤：行为必须与历史一致，ARP 是可选加速
+        assertEquals("none", setting.getScanPrefilter());
+        assertEquals("none", setting.effectiveScanPrefilter());
+        assertTrue(setting.scanPrefilterSameBroadcastOnly(), "默认只对同广播域候选启用");
+        assertEquals(0L, setting.effectiveScanPrefilterTimeoutMillis());
+
+        setting.setScanPrefilter("  ARP ");
+        assertEquals("arp", setting.effectiveScanPrefilter(), "实现名应去空白并小写");
+        setting.setScanPrefilter("");
+        assertEquals("none", setting.effectiveScanPrefilter(), "空值按 none 处理");
+        setting.setScanPrefilter(null);
+        assertEquals("none", setting.effectiveScanPrefilter(), "null 按 none 处理");
+    }
+
+    @Test
+    void routeScanFallsBackWhenPrefilterUnavailable() throws Exception {
+        // 预过滤不可用（如 Windows 的 arp 实现）时必须保留原候选集继续探测，
+        // 不能让「可选加速」变成可用性依赖。
+        Scatter scatter = ScatterBuilder.tcp()
+                .nodeId("pf-portal@127.0.0.1:19961")
+                .groupId("pf-portal")
+                .host("127.0.0.1")
+                .port(19961)
+                .servicePath("/pf-portal")
+                .subnet("10.99.99.0/30")
+                .scanPrefilter("arp")
+                .persistenceEnabled(false)
+                .timeoutMillis(500)
+                .build();
+        try {
+            scatter.start();
+            com.chua.common.support.scatter.discovery.AbstractScatterDiscovery d =
+                    (com.chua.common.support.scatter.discovery.AbstractScatterDiscovery)
+                            scatter.discovery();
+            // 只要能正常跑完一轮（内部会尝试 arp 预过滤并失败回退），不抛异常即通过
+            d.triggerDiscoveryRound();
+            assertNotNull(d.getServiceAll("/pf-portal"), "预过滤失败后仍应能读到服务表");
+        } finally {
+            scatter.discovery().leave();
+            scatter.close();
+        }
+    }
+
+    @Test
     void announceDefaultsKeepUdpPayloadSmall() {
         ScatterSetting setting = new ScatterSetting();
         // 默认只宣告自身：UDP 单数据报不应携带全量服务表（成员多时必超 MTU）

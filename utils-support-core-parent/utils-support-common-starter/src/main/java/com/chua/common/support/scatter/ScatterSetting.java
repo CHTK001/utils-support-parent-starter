@@ -232,6 +232,32 @@ public class ScatterSetting {
     private long scanProbeTimeoutMillis = 0L;
 
     /**
+     * 网段扫描预过滤实现名（route 模式）：进入逐台 TCP 探活之前，先按链路层信息
+     * 剔掉明显离线的地址，把候选集从 254 缩到几十台。
+     *
+     * <p>{@code none}（默认）= 不预过滤，行为与历史一致；{@code arp} = 由
+     * {@code utils-support-native-arp} 提供，制品缺失时自动跳过。</p>
+     *
+     * <p><b>只在同广播域生效</b>：ARP 跨不过路由器，所以实现只处理本机网段内的候选；
+     * seed 模式不启用本项（地址显式、数量少，且可能跨网段）。</p>
+     */
+    private String scanPrefilter = "none";
+
+    /**
+     * 是否只对「同广播域」的候选启用预过滤：默认 true。
+     *
+     * <p>置 false 时不校验候选与本机是否同网段——只在确认整段都在同一 L2 域
+     * （例如点对点专线、扁平大二层）时才应关闭该校验。</p>
+     */
+    private boolean scanPrefilterSameBroadcastOnly = true;
+
+    /**
+     * 预过滤等待预算毫秒：主动探测（如 UDP 触发 ARP）后等待邻居表回填的时间。
+     * 0（默认）= 由实现决定（通常 150~300ms）。
+     */
+    private long scanPrefilterTimeoutMillis = 0L;
+
+    /**
      * 是否 seed 引导模式（seeds 非空；与自动发现二选一，seeds 优先）。
      *
      * @return 是否成功（true 表示成功）
@@ -275,6 +301,37 @@ public class ScatterSetting {
             return scanProbeTimeoutMillis;
         }
         return Math.max(1L, Math.min(timeoutMillis > 0 ? timeoutMillis : 2000L, 300L));
+    }
+
+    /**
+     * 是否只对同广播域候选启用预过滤（{@code scanPrefilterSameBroadcastOnly}）。
+     *
+     * <p>显式命名与 {@code @Data} 的 {@code isScanPrefilterSameBroadcastOnly()} 并存，
+     * 让调用方不必依赖 Lombok 的生成规则。</p>
+     *
+     * @return true 表示校验候选与本机同网段
+     */
+    public boolean scanPrefilterSameBroadcastOnly() {
+        return scanPrefilterSameBroadcastOnly;
+    }
+
+    /**
+     * 生效的预过滤实现名：空值归一为 {@code none}（不过滤）。
+     *
+     * @return 实现名（小写）
+     */
+    public String effectiveScanPrefilter() {
+        String name = scanPrefilter == null ? "" : scanPrefilter.trim();
+        return name.isEmpty() ? "none" : name.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * 生效的预过滤等待预算毫秒：显式配置优先，0 时由实现自行决定。
+     *
+     * @return 预算毫秒；0 表示交给实现
+     */
+    public long effectiveScanPrefilterTimeoutMillis() {
+        return Math.max(0L, scanPrefilterTimeoutMillis);
     }
 
     /**
