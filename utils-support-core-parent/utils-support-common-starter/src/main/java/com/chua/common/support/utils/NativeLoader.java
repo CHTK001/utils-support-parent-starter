@@ -9,8 +9,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
@@ -265,9 +263,7 @@ public class NativeLoader {
             for (ResourceItem item : matched) {
                 Path staged = stagingDir.resolve(item.name);
                 Path target = targetDir.resolve(item.name);
-                if (!Files.isSameFile(staged, target)) {
-                    Files.copy(staged, target, StandardCopyOption.REPLACE_EXISTING);
-                }
+                Files.copy(staged, target, StandardCopyOption.REPLACE_EXISTING);
             }
 
             if (!extractOnly) {
@@ -281,6 +277,95 @@ public class NativeLoader {
         } catch (Exception e) {
             throw new RuntimeException("NativeLoader 加载失败: taskId=" + taskId, e);
         }
+    }
+
+    /**
+     * 取得当前有效类加载器。
+     *
+     * @return 当前类加载器
+     */
+    private ClassLoader effectiveClassLoader() {
+        return classLoader != null ? classLoader : NativeLoader.class.getClassLoader();
+    }
+
+    /**
+     * 按资源内容、加载参数和目标目录生成加载 key。
+     *
+     * @param loader 类加载器
+     * @param resourceBase 资源根路径
+     * @param fingerprint 资源内容指纹
+     * @return 加载 key
+     */
+    private String loadKey(ClassLoader loader, String resourceBase, String fingerprint) {
+        return System.identityHashCode(loader) + "|" + taskId + "|" + resourceBase + "|" + glob
+                + "|" + targetDir.toAbsolutePath().normalize() + "|" + extractOnly + "|" + fingerprint;
+    }
+
+    /**
+     * 获取带缓存的资源清单。缓存只保存枚举结果，真正的内容指纹在首次建立清单时计算。
+     *
+     * @param loader 类加载器
+     * @param resourceBase 资源根路径
+     * @param resourceGlob 文件 glob
+     * @return 资源清单
+     */
+    private ResourceManifest resourceManifest(ClassLoader loader, String resourceBase, String resourceGlob) {
+        ResourceCacheKey key = new ResourceCacheKey(loader, resourceBase, resourceGlob);
+        return RESOURCE_CACHE.computeIfAbsent(key, ignored -> {
+            try {
+                List<ResourceItem> items = listClasspathResources(loader, resourceBase, resourceGlob);
+                return new ResourceManifest(items, computeResourcesFingerprint(items));
+            } catch (Exception e) {
+                throw new NativeLoadException("枚举 native 资源失败: " + resourceBase + "/" + resourceGlob, e);
+            }
+        });
+    }
+
+    /**
+     * 把资源先写入按内容指纹隔离的目录。指纹目录天然避免不同版本/不同 jar 互相覆盖。
+     *
+     * @param items 精确匹配的资源
+     * @param stagingDir staging 目录
+     * @param fingerprint 内容指纹
+     * @throws Exception 抽取失败
+     */
+    private static void stageResources(List<ResourceItem> items, Path stagingDir, String fingerprint)
+            throws Exception {
+        Files.createDirectories(stagingDir);
+        Path marker = stagingDir.resolve(".native-loader-" + fingerprint);
+        if (Files.isRegularFile(marker)) {
+            return;
+        }
+        for (ResourceItem item : items) {
+            Path destination = stagingDir.resolve(item.name);
+            if (Files.isRegularFile(destination)) {
+                continue;
+            }
+            Path temp = destination.resolveSibling(destination.getFileName() + ".tmp");
+            try (InputStream in = item.open()) {
+                Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
+            }
+            try {
+                Files.move(temp, destination, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(temp, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        Files.writeString(marker, fingerprint, StandardCharsets.US_ASCII);
+    }
+
+    /**
+     * 资源 staging 目录。
+     *
+     * @param loadKey 加载 key
+     * @param fingerprint 内容指纹
+     * @return staging 目录
+     */
+    private Path stagingDir(String loadKey, String fingerprint) {
+        String safeTask = taskId == null || taskId.isBlank()
+                ? "anonymous" : taskId.replaceAll("[^A-Za-z0-9._-]", "_");
+        String safeKey = Integer.toHexString(loadKey.hashCode());
+        return NativeUtils.tempRoot().resolve(safeTask).resolve(safeKey).resolve(fingerprint);
     }
 
     /**

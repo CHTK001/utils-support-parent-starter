@@ -214,6 +214,24 @@ public class ScatterSetting {
     private boolean multicastPerInterface = true;
 
     /**
+     * 网段扫描并发数（route 模式）：单轮同时探测的候选主机数。
+     *
+     * <p>空网段单轮成本 ≈ 候选数 ÷ 并发 × 探测超时，这是 route 模式收敛慢的唯一主因
+     * （254 台 / 8 并发 / 1s 超时 ≈ 32s）。0（默认）= 按核数推导（{@code min(32, 4×核数)}，
+     * 下限 8），兼顾旧行为与吞吐。</p>
+     */
+    private int scanConcurrency = 0;
+
+    /**
+     * 网段扫描单台探测超时毫秒（route 模式）：只用于「判断这台主机是否可达」，
+     * 与 {@link #timeoutMillis}（REQ 同步超时）解耦。
+     *
+     * <p>同网段亚毫秒级可达，300ms 足以判定「不在线」；0（默认）= 取
+     * {@code min(timeoutMillis, 300)}。</p>
+     */
+    private long scanProbeTimeoutMillis = 0L;
+
+    /**
      * 是否 seed 引导模式（seeds 非空；与自动发现二选一，seeds 优先）。
      *
      * @return 是否成功（true 表示成功）
@@ -232,6 +250,31 @@ public class ScatterSetting {
      */
     public boolean isSelfOnlyAnnounce() {
         return !"table".equalsIgnoreCase(StringUtils.isBlank(announceMode) ? "self" : announceMode.trim());
+    }
+
+    /**
+     * 生效的网段扫描并发数：显式配置优先，0 时按核数推导（{@code min(32, 4×核数)}，下限 8）。
+     *
+     * @return 并发数（恒 &gt;= 1）
+     */
+    public int effectiveScanConcurrency() {
+        if (scanConcurrency > 0) {
+            return scanConcurrency;
+        }
+        int derived = Math.max(8, Math.min(32, Math.max(1, Runtime.getRuntime().availableProcessors()) * 4));
+        return Math.max(1, derived);
+    }
+
+    /**
+     * 生效的网段扫描单台探测超时毫秒：显式配置优先，0 时取 {@code min(timeoutMillis, 300)}。
+     *
+     * @return 超时毫秒（恒 &gt;= 1）
+     */
+    public long effectiveScanProbeTimeoutMillis() {
+        if (scanProbeTimeoutMillis > 0) {
+            return scanProbeTimeoutMillis;
+        }
+        return Math.max(1L, Math.min(timeoutMillis > 0 ? timeoutMillis : 2000L, 300L));
     }
 
     /**

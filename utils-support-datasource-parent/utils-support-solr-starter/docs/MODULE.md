@@ -37,7 +37,7 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- Solr GroupBy 条件与普通查询参数复用转换门户（2026-12-21 开始；下一步：修复 executeNewQuery 参数处理，GroupBy 条件经 Condition AST + SolrTransferConnector；JSON Facet 装配保留）
 
 ## 6. 任务：未完成
 

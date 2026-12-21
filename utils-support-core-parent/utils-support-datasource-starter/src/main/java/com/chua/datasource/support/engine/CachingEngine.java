@@ -1072,7 +1072,7 @@ public class CachingEngine extends AbstractEngine {
         }
         InMemoryEngine snapshot = new InMemoryEngine();
         snapshot.store(table, rows);
-        snapshot.index();
+        snapshot.buildIndexes();
         return new TableCache(rows.size(), false, entityClass, snapshot);
     }
 
@@ -1527,7 +1527,6 @@ public class CachingEngine extends AbstractEngine {
      * @deprecated 新代码请用 {@link #index()}（{@code MetaIndex}）
      */
     @Deprecated
-    @Override
     public IndexManager indexManager() {
         return delegate.indexManager();
     }
@@ -1540,7 +1539,6 @@ public class CachingEngine extends AbstractEngine {
      * @deprecated 新代码请用 {@link #index()}（{@code MetaIndex}）
      */
     @Deprecated
-    @Override
     public IndexManager indexManager(String dataSourceName) {
         return delegate.indexManager(dataSourceName);
     }
@@ -1552,7 +1550,6 @@ public class CachingEngine extends AbstractEngine {
      * @deprecated 新代码请用 {@link #permission()}（{@code MetaPermission}）
      */
     @Deprecated
-    @Override
     public PermissionManager permissionManager() {
         return delegate.permissionManager();
     }
@@ -1565,7 +1562,6 @@ public class CachingEngine extends AbstractEngine {
      * @deprecated 新代码请用 {@link #permission()}（{@code MetaPermission}）
      */
     @Deprecated
-    @Override
     public PermissionManager permissionManager(String dataSourceName) {
         return delegate.permissionManager(dataSourceName);
     }

@@ -66,7 +66,7 @@
 
 ## 5. 任务：进行中
 
-
+- RediSearch GroupBy 条件渲染复用 SQL 条件 AST 与转换器（2026-12-21 开始；下一步：将链式条件保存为 Condition，执行前经门户生成 FT.AGGREGATE，保留 Redis 命令参数装配）
 
 
 ## 6. 任务：未完成

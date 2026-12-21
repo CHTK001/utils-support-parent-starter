@@ -37,7 +37,7 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- Mongo 只读查询门户（2026-12-21 开始；下一步：把 MongoShell.Query/解析入口收敛为 Mongo 专属 SPI 门户，MongoManageProviderImpl 只消费解析结构并执行；保留 find/count/aggregate 白名单与 $out/$merge 拒绝）
 
 ## 6. 任务：未完成
 

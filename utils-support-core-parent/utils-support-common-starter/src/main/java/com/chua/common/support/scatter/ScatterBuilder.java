@@ -227,6 +227,28 @@ public abstract class ScatterBuilder<B extends ScatterBuilder<B>> {
     }
 
     /**
+     * 网段扫描并发数（route 模式；0 = 按核数推导，{@code min(32, 4×核数)} 且下限 8）。
+     *
+     * @param concurrency 并发数
+     * @return B 对象
+     */
+    public B scanConcurrency(int concurrency) {
+        setting.setScanConcurrency(concurrency);
+        return (B) this;
+    }
+
+    /**
+     * 网段扫描单台探测超时毫秒（route 模式；0 = 取 {@code min(timeoutMillis, 300)}）。
+     *
+     * @param millis 超时毫秒
+     * @return B 对象
+     */
+    public B scanProbeTimeoutMillis(long millis) {
+        setting.setScanProbeTimeoutMillis(millis);
+        return (B) this;
+    }
+
+    /**
      * seed 引导模式：设置 seed 地址列表。
      * @param addresses 方法入参 addresses
      * @return B 对象

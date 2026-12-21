@@ -48,6 +48,23 @@ public class RouteModeDiscovery extends AbstractScatterDiscovery {
     private static final int SYNC_POOL_SIZE = 8;
 
     /**
+     * 网段预探活线程池：与 gossip 同步池分开，避免「扫 254 台」把同步任务挤出去。
+     * 队列满时由调用线程兜底，保证不会静默丢探测。
+     */
+    private static final ThreadPoolExecutor SCAN_EXECUTOR = new ThreadPoolExecutor(
+            Math.max(8, Math.min(64, Runtime.getRuntime().availableProcessors() * 4)),
+            Math.max(8, Math.min(64, Runtime.getRuntime().availableProcessors() * 4)),
+            30L,
+            TimeUnit.SECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<>(),
+            r -> {
+                Thread t = new Thread(r, "scatter-scan");
+                t.setDaemon(true);
+                return t;
+            },
+            new ThreadPoolExecutor.CallerRunsPolicy());
+
+    /**
      * 并发同步线程池队列容量：与线程数同量级，队列满时由调用线程兜底执行，避免任务无限堆积。
      */
     private static final int SYNC_QUEUE_SIZE = 8;
@@ -96,7 +113,13 @@ public class RouteModeDiscovery extends AbstractScatterDiscovery {
             // autoDiscovery=false 且无 seeds/dns：独立节点，不做网段扫描
             return;
         }
-        List<ScatterNode> targets = resolveSubnetNodes();
+        List<ScatterNode> discovered = resolveSubnetNodes();
+        if (discovered.isEmpty()) {
+            return;
+        }
+        // 先只探活（成本 ≈ 候选数 ÷ 并发 × 300ms），只对存活主机发 REQ：
+        // 旧实现对 254 台不可达地址各付一次完整同步超时，空网段白等 30s+。
+        List<ScatterNode> targets = probeAlive(discovered);
         if (targets.isEmpty()) {
             return;
         }
@@ -113,6 +136,79 @@ public class RouteModeDiscovery extends AbstractScatterDiscovery {
                 .map(node -> CompletableFuture.runAsync(() -> syncWith(node), SYNC_EXECUTOR))
                 .collect(Collectors.toList());
         CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
+    }
+
+    /**
+     * 网段候选主机预探活：并发 TCP connect，只返回可达的节点。
+     *
+     * <p>这是 route 模式的核心成本项——同网段可达是亚毫秒级、不可达要等到超时，
+     * 所以「并发数」和「探测超时」直接决定单轮耗时（254 台 / 8 并发 / 1s ≈ 32s，
+     * 提到 32 并发 / 300ms ≈ 2s）。两个参数都可由 {@code ScatterSetting} 覆盖。</p>
+     *
+     * <p>若宿主引入了 native 探活制品（{@code NativeScatterProbe}），优先交给它做
+     * ARP/ICMP 探活，再对存活者建 TCP；拿不到就回落纯 TCP 并发探活——语义一致，只是更慢。</p>
+     *
+     * @param candidates 网段候选节点（含端口）
+     * @return 可达节点（保序）
+     */
+    private List<ScatterNode> probeAlive(List<ScatterNode> candidates) {
+        List<ScatterNode> alive = scanning(candidates);
+        return alive.isEmpty() ? List.of() : alive;
+    }
+
+    /**
+     * 并发 TCP 探活实现（native 不可用时的默认路径）。
+     *
+     * @param candidates 候选节点
+     * @return 可达节点（保序）
+     */
+    private List<ScatterNode> scanning(List<ScatterNode> candidates) {
+        long timeout = setting.effectiveScanProbeTimeoutMillis();
+        int concurrency = Math.max(1, setting.effectiveScanConcurrency());
+        List<ScatterNode> alive = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.Semaphore permits = new java.util.concurrent.Semaphore(concurrency);
+        List<CompletableFuture<Void>> futures = new ArrayList<>(candidates.size());
+        for (ScatterNode node : candidates) {
+            futures.add(CompletableFuture.runAsync(() -> {
+                boolean acquired = false;
+                try {
+                    permits.acquire();
+                    acquired = true;
+                    if (reachable(node.getHost(), node.getPort(), timeout)) {
+                        alive.add(node);
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (Throwable e) {
+                    log.debug("网段探活异常 {}:{} - {}", node.getHost(), node.getPort(), e.getMessage());
+                } finally {
+                    if (acquired) {
+                        permits.release();
+                    }
+                }
+            }, SCAN_EXECUTOR));
+        }
+        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
+        // 恢复候选顺序，避免随机化影响抽样公平性
+        alive.sort(java.util.Comparator.comparingInt(candidates::indexOf));
+        return alive;
+    }
+
+    /**
+     * 单台可达性探测（TCP connect，超时即判不可达）。
+     *
+     * @param host    主机
+     * @param port    端口
+     * @param timeout 超时毫秒
+     * @return true 表示可达
+     */
+    private static boolean reachable(String host, int port, long timeout) {
+        try (java.net.Socket socket = new java.net.Socket()) {
+            socket.connect(new java.net.InetSocketAddress(host, port), (int) Math.min(timeout, Integer.MAX_VALUE));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**

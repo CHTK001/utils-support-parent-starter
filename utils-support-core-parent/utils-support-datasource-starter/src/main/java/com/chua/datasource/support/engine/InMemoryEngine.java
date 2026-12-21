@@ -1018,9 +1018,15 @@ public class InMemoryEngine extends AbstractEngine {
     /**
      * 为当前全部已存表构建二级索引，加速后续等值条件查询。
      *
+     * <p><b>为什么改名</b>：{@code Engine#index()} 在契约上返回 {@code MetaIndex}
+     * （索引元数据管理入口），而本方法返回 {@code this} 以支持链式调用，
+     * 两者返回类型不可协变、语义也完全不同（本方法是「构建内存二级索引」，
+     * 契约那个是「管理数据库索引对象」）。同名会让 {@code InMemoryEngine}
+     * 无法同时满足契约，故本方法改名为 {@code buildIndexes()}。</p>
+     *
      * @return 当前引擎实例
      */
-    public InMemoryEngine index() {
+    public InMemoryEngine buildIndexes() {
         synchronized (indexMutationLock) {
             for (Map.Entry<String, List<?>> e : dataStores.entrySet()) {
                 buildIndex(e.getKey(), e.getValue());
