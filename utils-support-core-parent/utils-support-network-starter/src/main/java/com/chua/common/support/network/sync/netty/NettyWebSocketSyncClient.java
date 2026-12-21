@@ -89,9 +89,9 @@ public class NettyWebSocketSyncClient implements com.chua.common.support.network
      * 连接
     */
     @Override
-    public void connect() {
+    public NettyWebSocketSyncClient connect() {
         if (connected) {
-            return;
+            return this;
         }
         try {
             // 必须用构造时传入的地址：原实现把它丢掉、固定连 ws://localhost:8080，
@@ -127,6 +127,7 @@ public class NettyWebSocketSyncClient implements com.chua.common.support.network
             connected = true;
             startReceiveThread();
             notifyListeners(SyncFlowListener::onStart);
+            return this;
         } catch (Exception e) {
             throw new RuntimeException("WebSocket 连接失败", e);
         }
@@ -136,15 +137,16 @@ public class NettyWebSocketSyncClient implements com.chua.common.support.network
      * 断开
     */
     @Override
-    public void disconnect() {
+    public NettyWebSocketSyncClient disconnect() {
         if (!connected) {
-            return;
+            return this;
         }
         connected = false;
         stopReceiveThread();
         closeSilently(socket);
         subscriptions.clear();
         notifyListeners(SyncFlowListener::onStop);
+        return this;
     }
 
     /**

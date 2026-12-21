@@ -66,27 +66,29 @@ public class NettyHttpSyncClient implements com.chua.common.support.network.sync
      * 连接
     */
     @Override
-    public void connect() {
+    public NettyHttpSyncClient connect() {
         if (connected) {
-            return;
+            return this;
         }
         connected = true;
         startPull();
         notifyListeners(SyncFlowListener::onStart);
+        return this;
     }
 
     /**
      * 断开
     */
     @Override
-    public void disconnect() {
+    public NettyHttpSyncClient disconnect() {
         if (!connected) {
-            return;
+            return this;
         }
         connected = false;
         stopPull();
         subscriptions.clear();
         notifyListeners(SyncFlowListener::onStop);
+        return this;
     }
 
     /**
