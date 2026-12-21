@@ -300,8 +300,11 @@ public class SshClient implements AutoCloseable {
 
     /**
      * 断开
+     *
+     * @return 当前实例，支持链式调用
     */
-    public void disconnect() {
+    @Override
+    public SshClient disconnect() {
         try {
             if (appliedAuthProvider != null && session != null) {
                 try {
@@ -321,6 +324,7 @@ public class SshClient implements AutoCloseable {
         } catch (Exception e) {
             log.warn("SSH 断开异常: {}", e.getMessage(), e);
         }
+        return this;
     }
 
     /**

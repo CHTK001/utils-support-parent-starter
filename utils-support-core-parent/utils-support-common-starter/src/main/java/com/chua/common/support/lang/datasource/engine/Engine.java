@@ -539,6 +539,116 @@ public interface Engine extends Invoker, AutoCloseable {
         return true;
     }
 
+    // ==================== 元数据门户（契约级） ====================
+
+    /**
+     * 获取元数据门户，覆盖表 / 视图 / 索引 / 触发器 / 存储过程 / 外键 / 用户 / 权限 / 搜索索引。
+     *
+     * <p><b>为什么放在契约上</b>：{@link #meta()} 长期只存在于实现类可见的位置，
+     * 调用方持有 {@code Engine} 引用时拿不到这些能力，只能向下转型
+     * {@code instanceof JdbcEngine}，中间件引擎（Redis / ES / Mongo）更是完全不可达。
+     * 本方法是「按名字取元数据能力」的唯一入口，子类只需覆盖 {@link #meta()}
+     * 或本方法即可，不必逐个实现 9 个子入口。</p>
+     *
+     * <p><b>默认值</b>：返回不提供任何能力的 {@code EmptyMetaData}，
+     * 使「引擎不支持某项元数据」表现为调用时抛
+     * {@link UnsupportedOperationException}，而不是 NPE。
+     * 能力探测请用 {@link #supportsUser()} / {@link #supportsIndex()} /
+     * {@link #supportsTrigger()} 或 {@link #supportsMeta()}，不要靠捕获异常判断。</p>
+     *
+     * @return 元数据门户（非 null）
+     * @see #meta()
+     */
+    default com.chua.common.support.lang.datasource.meta.MetaData metadata() {
+        return com.chua.common.support.lang.datasource.meta.EmptyMetaData.INSTANCE;
+    }
+
+    /**
+     * 获取用户管理入口（按 MA 当前数据源的方言解析）。
+     *
+     * <p>等价的推荐写法是 {@code engine.metadata().user()}；本方法保留为便捷入口，
+     * 便于「只关心用户管理」的调用方不必穿过 metadata()。</p>
+     *
+     * @return 用户管理入口（非 null）
+     * @throws UnsupportedOperationException 当前引擎不支持用户管理
+     */
+    default com.chua.common.support.lang.datasource.meta.MetaUser user() {
+        return metadata().user();
+    }
+
+    /**
+     * 按数据源名称获取用户管理入口。
+     *
+     * <p>多数据源引擎应在注册了多个数据源时按名解析（不同数据源可能属于不同数据库产品）；
+     * 默认实现忽略名称、等价于 {@link #user()}，保证单数据源引擎零改动。</p>
+     *
+     * @param dataSourceName 数据源名称，{@code null} 表示默认数据源
+     * @return 用户管理入口（非 null）
+     * @throws UnsupportedOperationException 当前引擎不支持用户管理
+     */
+    default com.chua.common.support.lang.datasource.meta.MetaUser user(String dataSourceName) {
+        return user();
+    }
+
+    /**
+     * 获取索引管理入口。
+     *
+     * <p>等价于 {@code engine.metadata().index()}。</p>
+     *
+     * @return 索引管理入口（非 null）
+     * @throws UnsupportedOperationException 当前引擎不支持索引管理
+     */
+    default com.chua.common.support.lang.datasource.meta.MetaIndex index() {
+        return metadata().index();
+    }
+
+    /**
+     * 获取权限管理入口。
+     *
+     * <p>等价于 {@code engine.metadata().permission()}。</p>
+     *
+     * @return 权限管理入口（非 null）
+     * @throws UnsupportedOperationException 当前引擎不支持权限管理
+     */
+    default com.chua.common.support.lang.datasource.meta.MetaPermission permission() {
+        return metadata().permission();
+    }
+
+    /**
+     * 判断当前引擎是否支持用户管理。
+     *
+     * <p>默认 false：能力位必须由实现方显式声明，调用方据此决定是否渲染「用户」页签，
+     * 不要用 {@code try { user(); } catch (UnsupportedOperationException e) { ... }}
+     * 做流程判断。当前实现为 {@link #meta()} 返回真实元数据实现的引擎应覆盖本方法。</p>
+     *
+     * @return true 表示 {@link #user()} 可用
+     */
+    default boolean supportsUser() {
+        return false;
+    }
+
+    /**
+     * 判断当前引擎是否支持索引管理。
+     *
+     * <p>默认 false，理由同 {@link #supportsUser()}。</p>
+     *
+     * @return true 表示 {@link #index()} 可用
+     */
+    default boolean supportsIndex() {
+        return false;
+    }
+
+    /**
+     * 判断当前引擎是否支持触发器管理。
+     *
+     * <p>默认 false，理由同 {@link #supportsUser()}。</p>
+     *
+     * @return true 表示 {@code metadata().trigger()} 可用
+     */
+    default boolean supportsTrigger() {
+        return false;
+    }
+
     /**
      * 判断当前引擎是否支持游标（keyset）分页。
      *

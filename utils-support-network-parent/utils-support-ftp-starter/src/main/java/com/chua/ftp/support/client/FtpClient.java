@@ -200,8 +200,11 @@ public class FtpClient implements AutoCloseable {
 
     /**
      * 断开连接并释放资源。
+     *
+     * @return 当前实例，支持链式调用
      */
-    public void disconnect() {
+    @Override
+    public FtpClient disconnect() {
         try {
             if (ftpClient != null && ftpClient.isConnected()) {
                 ftpClient.logout();
@@ -211,6 +214,7 @@ public class FtpClient implements AutoCloseable {
         } catch (Exception e) {
             log.warn("FTP 断开异常: {}", e.getMessage(), e);
         }
+        return this;
     }
 
     /**

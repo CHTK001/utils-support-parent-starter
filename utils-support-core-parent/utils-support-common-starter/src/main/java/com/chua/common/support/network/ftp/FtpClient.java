@@ -258,8 +258,11 @@ public class FtpClient implements Client {
 
     /**
      * 断开连接并释放资源。
+     *
+     * @return 当前实例，支持链式调用
      */
-    public void disconnect() {
+    @Override
+    public FtpClient disconnect() {
         try {
             if (isControlAlive()) {
                 try {
@@ -274,6 +277,7 @@ public class FtpClient implements Client {
             closeQuietly();
             log.info("FTP 断开: {}@{}:{}", username, host, port);
         }
+        return this;
     }
 
     /**

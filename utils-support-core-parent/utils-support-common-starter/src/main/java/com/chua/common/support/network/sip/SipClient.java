@@ -760,10 +760,13 @@ public class SipClient implements Client {
 
     /**
      * 断开与服务器的连接。
+     *
+     * @return 当前实例，支持链式调用
      */
-    public void disconnect() {
+    @Override
+    public SipClient disconnect() {
         if (!connected && manualClosed) {
-            return;
+            return this;
         }
         manualClosed = true;
         connected = false;
@@ -788,11 +791,13 @@ public class SipClient implements Client {
             session.dispatchClose();
         }
         openTunnels.clear();
+        return this;
     }
 
     /**
      * 关闭客户端，释放资源。
      */
+    @Override
     public void close() {
         disconnect();
     }

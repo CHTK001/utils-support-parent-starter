@@ -180,8 +180,11 @@ public class WinRmExecClient implements AutoCloseable {
 
     /**
      * 断开
+     *
+     * @return 当前实例，支持链式调用
     */
-    public void disconnect() {
+    @Override
+    public WinRmExecClient disconnect() {
         try {
             if (winRmClient != null) {
                 winRmClient.disconnect();
@@ -192,6 +195,7 @@ public class WinRmExecClient implements AutoCloseable {
         } catch (Exception e) {
             log.warn("WinRM 断开异常: {}", e.getMessage(), e);
         }
+        return this;
     }
 
     /**

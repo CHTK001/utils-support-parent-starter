@@ -239,7 +239,13 @@ public class SftpClient implements AutoCloseable {
         provider.apply(session, auth);
     }
 
-    public void disconnect() {
+    /**
+     * 断开
+     *
+     * @return 当前实例，支持链式调用
+     */
+    @Override
+    public SftpClient disconnect() {
         try {
             if (appliedAuthProvider != null && session != null) {
                 try {
@@ -255,7 +261,7 @@ public class SftpClient implements AutoCloseable {
             if (sharedSession) {
                 // 复用外部会话：只关 SFTP 通道，会话/底层客户端由连接池管理，绝不在此关闭
                 log.info("SFTP 通道关闭（复用会话）: {}@{}:{}", username, host, port);
-                return;
+                return this;
             }
             if (session != null) {
                 session.close();
@@ -267,6 +273,7 @@ public class SftpClient implements AutoCloseable {
         } catch (Exception e) {
             log.warn("SFTP 断开异常: {}", e.getMessage(), e);
         }
+        return this;
     }
 
     /**
