@@ -190,7 +190,7 @@ public final class EngineThroughput {
         InMemoryEngine e = (InMemoryEngine) Engine.create("memory");
         emit("== 场景 B：InMemoryEngine 索引随写失效（Lambda 链式路径） ==");
         e.store("t_idx", List.of(new AccUser(1L, "alice", 30), new AccUser(2L, "bob", 25)));
-        e.index();
+        e.buildIndexes();
         check("B1.store+index 后 Lambda 等值查询命中", () -> {
             AccUser u = e.query(AccUser.class).eq(AccUser::getId, 1L).one();
             if (u == null || !"alice".equals(u.getName()) || u.getAge() != 30) {

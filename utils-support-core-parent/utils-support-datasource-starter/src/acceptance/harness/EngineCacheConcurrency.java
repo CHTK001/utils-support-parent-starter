@@ -99,16 +99,16 @@ public final class EngineCacheConcurrency {
         check("indexed insert batch update and delete remain visible", () -> {
             try (InMemoryEngine engine = new InMemoryEngine()) {
                 engine.store("cache_row", List.of(new Row(1, "one")));
-                engine.index();
+                engine.buildIndexes();
                 require(engine.insert(Row.class, new Row(2, "two")) == 1);
                 require(engine.query(Row.class).eq(Row::getId, 2).count() == 1);
-                engine.index();
+                engine.buildIndexes();
                 require(engine.insertBatch(Row.class, List.of(new Row(3, "three"), new Row(4, "four"))) == 2);
                 require(engine.query(Row.class).eq(Row::getId, 4).count() == 1);
-                engine.index();
+                engine.buildIndexes();
                 require(engine.delete(Row.class).eq(Row::getId, 2).remove() == 1);
                 require(engine.query(Row.class).eq(Row::getId, 2).count() == 0);
-                engine.index();
+                engine.buildIndexes();
                 require(engine.executeSql("DELETE FROM cache_row WHERE id = ?", 3) == 1);
                 require(engine.query(Row.class).eq(Row::getId, 3).count() == 0);
             }
@@ -124,7 +124,7 @@ public final class EngineCacheConcurrency {
                         try {
                             for (int i = 1; i <= 100; i++) {
                                 engine.insert(Row.class, new Row(offset + i, "row"));
-                                if (i % 20 == 0) { engine.index(); }
+                                if (i % 20 == 0) { engine.buildIndexes(); }
                             }
                         } catch (Throwable t) { error.set(t); }
                     }));
@@ -137,7 +137,7 @@ public final class EngineCacheConcurrency {
                     require(!thread.isAlive());
                 });
                 require(error.get() == null && engine.query(Row.class).count() == 401);
-                engine.index();
+                engine.buildIndexes();
                 for (int i = 0; i <= 400; i++) {
                     require(engine.query(Row.class).eq(Row::getId, i).count() == 1);
                 }
@@ -146,7 +146,7 @@ public final class EngineCacheConcurrency {
         check("indexed OR retains both branches", () -> {
             try (InMemoryEngine engine = new InMemoryEngine()) {
                 engine.store("cache_row", List.of(new Row(1, "one"), new Row(2, "two")));
-                engine.index();
+                engine.buildIndexes();
                 require(engine.query(Row.class).eq(Row::getId, 1)
                         .or(w -> w.eq(Row::getId, 2)).list().size() == 2);
             }
@@ -155,7 +155,7 @@ public final class EngineCacheConcurrency {
             try (InMemoryEngine engine = new InMemoryEngine()) {
                 engine.store("default", List.of(new Row(1, "default")));
                 engine.store("unrelated", List.of(new Row(1, "other")));
-                engine.index();
+                engine.buildIndexes();
                 engine.store("default", List.of(new Row(1, "replacement")));
                 require("replacement".equals(engine.query(Row.class).eq(Row::getId, 1).one().getName()));
             }
@@ -168,7 +168,7 @@ public final class EngineCacheConcurrency {
                 engine.store("default", List.of(new GatedRow(1, entered, release),
                         new GatedRow(2, entered, release), new GatedRow(3, entered, release)));
                 Thread builder = new Thread(() -> {
-                    try { engine.index(); } catch (Throwable t) { error.set(t); }
+                    try { engine.buildIndexes(); } catch (Throwable t) { error.set(t); }
                 }, "index-builder");
                 builder.start();
                 try {

@@ -374,17 +374,18 @@ public class NativeLoader {
      * @return 列表类路径resources的结果
      * @throws Exception 异常
     */
-    private List<ResourceItem> listClasspathResources(String resourceBase) throws Exception {
+    private List<ResourceItem> listClasspathResources(ClassLoader loader, String resourceBase,
+                                                      String resourceGlob) throws Exception {
         List<ResourceItem> result = Wraps.list();
         // 原生镜像内不存在目录资源条目，getResources(目录) 无法枚举，直接走精确路径探测
         if (!isNativeImageRuntime()) {
-            Enumeration<URL> urls = classLoader.getResources(resourceBase);
+            Enumeration<URL> urls = loader.getResources(resourceBase);
             while (urls.hasMoreElements()) {
                 URL url = urls.nextElement();
                 String protocol = url.getProtocol();
                 if ("file".equals(protocol)) {
                     java.io.File dirFile = new java.io.File(url.toURI());
-                    java.io.File[] files = dirFile.listFiles((d, name) -> match(name, glob));
+                    java.io.File[] files = dirFile.listFiles((d, name) -> match(name, resourceGlob));
                     if (files != null) {
                         for (java.io.File f : files) {
                             result.add(new ResourceItem(f.getName(), f.length(),
@@ -405,12 +406,12 @@ public class NativeLoader {
                             if (simpleName.contains("/")) {
                                 continue;
                             }
-                            if (!match(simpleName, glob)) {
+                            if (!match(simpleName, resourceGlob)) {
                                 continue;
                             }
                             long size = entry.getSize();
                             result.add(new ResourceItem(simpleName, size < 0 ? 0 : size,
-                                    () -> classLoader.getResourceAsStream(name)));
+                                    () -> loader.getResourceAsStream(name)));
                         }
                     }
                 } else {
@@ -419,7 +420,7 @@ public class NativeLoader {
             }
         }
         if (result.isEmpty()) {
-            probeClasspathResources(resourceBase, result);
+            probeClasspathResources(loader, resourceBase, resourceGlob, result);
         }
         return result;
     }
@@ -449,7 +450,8 @@ public class NativeLoader {
      * @param resourceBase 默认 类路径 基础路径（如 NAT/窗口-x86_64/）
      * @param result       输出集合
      */
-    private void probeClasspathResources(String resourceBase, List<ResourceItem> result) {
+    private void probeClasspathResources(ClassLoader loader, String resourceBase, String resourceGlob,
+                                         List<ResourceItem> result) {
         List<String> basePaths = Wraps.list();
         if (StringUtils.isNotEmpty(resourceBase)) {
             basePaths.add(resourceBase);
@@ -459,13 +461,13 @@ public class NativeLoader {
         }
         basePaths.add("native/");
 
-        for (String name : probeCandidateNames()) {
+        for (String name : probeCandidateNames(resourceGlob)) {
             for (String base : basePaths) {
                 String full = base + name;
-                try (InputStream in = classLoader.getResourceAsStream(full)) {
+                try (InputStream in = loader.getResourceAsStream(full)) {
                     if (in != null) {
                         String resolved = full;
-                        result.add(new ResourceItem(name, -1, () -> classLoader.getResourceAsStream(resolved)));
+                        result.add(new ResourceItem(name, -1, () -> loader.getResourceAsStream(resolved)));
                         return;
                     }
                 } catch (Exception ignored) {
@@ -480,21 +482,21 @@ public class NativeLoader {
      *
      * @return 候选文件名列表
      */
-    private List<String> probeCandidateNames() {
+    private List<String> probeCandidateNames(String resourceGlob) {
         Set<String> bases = Wraps.linkedSet();
-        if (!glob.contains("*") && !glob.contains("?")) {
-            bases.add(glob);
+        if (!resourceGlob.contains("*") && !resourceGlob.contains("?")) {
+            bases.add(resourceGlob);
         }
         if (StringUtils.isNotEmpty(taskId)) {
             bases.add(taskId);
             bases.add(taskId.replace('-', '_'));
             bases.add(taskId.replace('_', '-'));
         }
-        int star = glob.indexOf('*');
-        int q = glob.indexOf('?');
+        int star = resourceGlob.indexOf('*');
+        int q = resourceGlob.indexOf('?');
         int cut = star < 0 ? (q < 0 ? -1 : q) : (q < 0 ? star : Math.min(star, q));
         if (cut > 0) {
-            String prefix = glob.substring(0, cut);
+            String prefix = resourceGlob.substring(0, cut);
             while (!prefix.isEmpty() && (prefix.endsWith(".") || prefix.endsWith("*") || prefix.endsWith("?"))) {
                 prefix = prefix.substring(0, prefix.length() - 1);
             }

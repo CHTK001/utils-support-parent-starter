@@ -1515,7 +1515,6 @@ public class CachingEngine extends AbstractEngine {
      * @deprecated 新代码请用 {@link #user(String)}（{@code MetaUser}）
      */
     @Deprecated
-    @Override
     public UserManager userManager(String dataSourceName) {
         return delegate.userManager(dataSourceName);
     }

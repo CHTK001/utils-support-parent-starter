@@ -134,11 +134,11 @@ public final class EngineCachePerformance {
             List<Row> data = new ArrayList<>(size);
             for (int i = 0; i < size; i++) { data.add(new Row(i)); }
             memory.store("cache_perf", data);
-            memory.index();
+            memory.buildIndexes();
             memory.store("cache_perf", data);
             long before = retainedHeap();
             long start = System.nanoTime();
-            memory.index();
+            memory.buildIndexes();
             long elapsed = System.nanoTime() - start;
             long after = retainedHeap();
             require(memory.query(Row.class).eq(Row::getId, size - 1).one().getAmount() == (size - 1L) * 11L,
