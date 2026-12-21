@@ -33,7 +33,6 @@
         <module>utils-support-rsocket-starter</module>
         <module>utils-support-acme-starter</module>
         <module>utils-support-tshark-starter</module>
-        <module>utils-support-smb-starter</module>
         <module>utils-support-ngrok-starter</module>
         <module>utils-support-cloudflared-starter</module>
         <module>utils-support-tailscale-starter</module>
