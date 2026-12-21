@@ -146,9 +146,9 @@ public class WebSocketSyncClient implements com.chua.common.support.network.sync
      * 连接
      */
     @Override
-    public void connect() {
+    public WebSocketSyncClient connect() {
         if (connected) {
-            return;
+            return this;
         }
         try {
             doConnect();
@@ -157,6 +157,7 @@ public class WebSocketSyncClient implements com.chua.common.support.network.sync
             startReceiveThread();
             registerSelf();
             notifyListeners(SyncFlowListener::onStart);
+            return this;
         } catch (Exception e) {
             throw new RuntimeException("WebSocket 连接失败", e);
         }
@@ -184,17 +185,20 @@ public class WebSocketSyncClient implements com.chua.common.support.network.sync
 
     /**
      * 断开
+     *
+     * @return 当前实例，支持链式调用
      */
     @Override
-    public void disconnect() {
+    public WebSocketSyncClient disconnect() {
         if (!connected) {
-            return;
+            return this;
         }
         connected = false;
         stopReceiveThread();
         closeSilently(socket);
         subscriptions.clear();
         notifyListeners(SyncFlowListener::onStop);
+        return this;
     }
 
     /**

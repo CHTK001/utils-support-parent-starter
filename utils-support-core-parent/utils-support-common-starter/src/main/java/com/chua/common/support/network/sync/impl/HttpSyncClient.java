@@ -131,11 +131,13 @@ public class HttpSyncClient implements SyncClient {
 
     /**
      * 连接
+     *
+     * @return 当前实例，支持链式调用
      */
     @Override
-    public void connect() {
+    public HttpSyncClient connect() {
         if (connected) {
-            return;
+            return this;
         }
         connected = true;
         reconnectCount.set(0);
@@ -147,21 +149,25 @@ public class HttpSyncClient implements SyncClient {
             notifyListeners(l -> l.onError("register", e));
         }
         notifyListeners(SyncFlowListener::onStart);
+        return this;
     }
 
     /**
      * 断开
+     *
+     * @return 当前实例，支持链式调用
      */
     @Override
-    public void disconnect() {
+    public HttpSyncClient disconnect() {
         if (!connected) {
-            return;
+            return this;
         }
         connected = false;
         stopPull();
         stopHeartbeat();
         subscriptions.clear();
         notifyListeners(SyncFlowListener::onStop);
+        return this;
     }
 
     /**

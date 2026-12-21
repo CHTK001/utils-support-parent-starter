@@ -80,11 +80,13 @@ public class TcpSyncClient extends AbstractSyncClient {
 
     /**
      * 连接
+     *
+     * @return 当前实例，支持链式调用
      */
     @Override
-    public void connect() {
+    public TcpSyncClient connect() {
         if (isConnected()) {
-            return;
+            return this;
         }
         try {
             channel = SocketChannel.open();
@@ -96,6 +98,7 @@ public class TcpSyncClient extends AbstractSyncClient {
             sendLine(SyncFrameCodec.encode(SyncFrameCodec.TOPIC_REGISTER, clientId));
             waitRegistered();
             notifyListeners(SyncFlowListener::onStart);
+            return this;
         } catch (IOException e) {
             setConnected(false);
             throw new RuntimeException("TCP SyncClient 连接失败: " + serverUrl, e);
@@ -116,9 +119,9 @@ public class TcpSyncClient extends AbstractSyncClient {
      * 断开
      */
     @Override
-    public void disconnect() {
+    public TcpSyncClient disconnect() {
         if (!isConnected()) {
-            return;
+            return this;
         }
         setConnected(false);
         if (readThread != null) {
@@ -134,6 +137,7 @@ public class TcpSyncClient extends AbstractSyncClient {
             channel = null;
         }
         notifyListeners(SyncFlowListener::onStop);
+        return this;
     }
 
     /**

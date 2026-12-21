@@ -76,11 +76,13 @@ public class UdpSyncClient extends AbstractSyncClient {
 
     /**
      * 连接
+     *
+     * @return 当前实例，支持链式调用
      */
     @Override
-    public void connect() {
+    public UdpSyncClient connect() {
         if (isConnected()) {
-            return;
+            return this;
         }
         try {
             socket = new DatagramSocket();
@@ -89,6 +91,7 @@ public class UdpSyncClient extends AbstractSyncClient {
             sendData("register:" + clientId);
             startReceive();
             notifyListeners(SyncFlowListener::onStart);
+            return this;
         } catch (IOException e) {
             setConnected(false);
             throw new RuntimeException("UDP SyncClient 连接失败: " + serverUrl, e);
@@ -97,11 +100,13 @@ public class UdpSyncClient extends AbstractSyncClient {
 
     /**
      * 断开
+     *
+     * @return 当前实例，支持链式调用
      */
     @Override
-    public void disconnect() {
+    public UdpSyncClient disconnect() {
         if (!isConnected()) {
-            return;
+            return this;
         }
         setConnected(false);
         if (receiveThread != null) {
@@ -113,6 +118,7 @@ public class UdpSyncClient extends AbstractSyncClient {
             socket = null;
         }
         notifyListeners(SyncFlowListener::onStop);
+        return this;
     }
 
     /**

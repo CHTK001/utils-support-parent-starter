@@ -1011,7 +1011,35 @@ watcher.stop();
 
 同步返回 `ClientResponse`，异步返回 **Reactor `Mono`**（不是 `CompletableFuture`）。
 
-**池化二级契约**：`network.client.Client` 是与 `network.server.Server` 成对的顶层生命周期；`ConfigPoolClient<T extends Client>` 是它的池化二级接口，供「建连有成本、需要复用连接」的协议客户端使用（FTP / SSH / SFTP / SMB / DB 代理等）。配套 `AbstractConfigPoolClient<T>` 已实现借还、守卫与关池。
+**两级契约**：`network.client.Client` 是与 `network.server.Server` 成对的顶层生命周期；在此之上有两个并列的二级接口，按需实现，`Client` 本身保持最小。
+
+| 二级接口 | 面向 | 能力 |
+| --- | --- | --- |
+| `ConfigPoolClient<T extends Client>` | 建连有成本、需复用连接（FTP / SSH / SFTP / SMB / DB 代理） | `pool(Number)`、`borrow()`/`release()`、`guard()`、`borrowHealthy()` |
+| `AsyncClient<T>` | 需要流式与事件驱动 | `connectAsync()`/`disconnectAsync()` 返回 `Mono`；`onStart`/`onStarted`/`onClose`/`onClosed` 四段生命周期 + `onEvent` 业务数据帧；`events()` 暴露成 `Flux<T>` |
+
+**异步与事件**（`AsyncClient`）：四段生命周期区分「发起」与「已完成」——`connect() → onStart → onStarted`、`disconnect() → onClose → onClosed`。建连/关闭都可能耗时（握手、排空），只给一个回调会在握手未完成时就被当成已连接。`onEvent` 承载业务数据帧，与 `events()` 的 `Flux` 同源同序。
+
+```java
+import com.chua.common.support.network.client.AsyncClient;
+
+try (AsyncClient<byte[]> client = MyAsyncClient.create(setting)) {
+    client.onStart(() -> log.info("建连中"))
+          .onStarted(() -> log.info("已连接"))
+          .onEvent(frame -> handle(frame))
+          .onClose(() -> log.info("关闭中"))
+          .onClosed(() -> log.info("已关闭"));
+
+    client.connectAsync().block(Duration.ofSeconds(5));
+
+    // 帧也能当流用
+    client.events().filter(f -> f.length > 0).subscribe(this::write);
+}
+```
+
+既有的 `SyncFlowListener` 可直接挂上（`AsyncClient.listener(syncListener)`），sync 客户端也能 `asAsync()` 取异步视图，不必重写回调。
+
+**池化**（`ConfigPoolClient`）示例：
 
 ```java
 import com.chua.common.support.network.client.ConfigPoolClient;
