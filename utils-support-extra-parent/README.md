@@ -9,7 +9,7 @@
 | [asm](utils-support-asm-starter/README.md) | ASM/Javassist 代理与字节码操作 |
 | [ast](utils-support-ast-starter/README.md) | javac 编译期注解处理；需要配置处理器与 JDK exports |
 | [date](utils-support-date-starter/README.md) | 自然语言时间解析 |
-| [enhance](utils-support-enhance-starter/README.md) | Emoji 等增强工具 |
+| [enhance](utils-support-enhance-starter/README.md) | Emoji、Linux.do 与云效（yunxiao）客户端等增强工具 |
 | [fastjson](utils-support-fastjson-starter/README.md) | Fastjson JsonProvider 与统一注解适配 |
 | [fory](utils-support-fory-starter/README.md) | Apache Fory 序列化 |
 | [gson](utils-support-gson-starter/README.md) | Gson JsonProvider 与统一注解适配 |

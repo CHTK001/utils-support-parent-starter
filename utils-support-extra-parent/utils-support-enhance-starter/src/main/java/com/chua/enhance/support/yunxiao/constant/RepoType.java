@@ -1,4 +1,4 @@
-package com.chua.common.support.network.client.yunxiao.constant;
+package com.chua.enhance.support.yunxiao.constant;
 
 /**
  * 云效制品仓库类型枚举。

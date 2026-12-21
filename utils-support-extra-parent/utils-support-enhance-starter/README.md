@@ -1,6 +1,6 @@
 # utils-support-enhance-starter
 
-> utils 体系的**增强扩展模块**：emoji 工具集、HTTP Server 安全过滤器族、按天备份策略 SPI 实现。能力以「契约在 `utils-support-common-starter`、实现在本模块」的 SPI 方式提供。
+> utils 体系的**增强扩展模块**：emoji 工具集、HTTP Server 安全过滤器族、按天备份策略 SPI 实现、Linux.do 客户端与主题目录轮询。能力以「契约在 `utils-support-common-starter`、实现在本模块」的 SPI 方式提供。
 >
 > 版本：`4.0.0.51`｜JDK：`25`（`maven.compiler.release=25`，含 `--enable-preview`）｜包名：`com.chua.enhance.support`
 
@@ -13,11 +13,13 @@
 - [3. Emoji 增强（emoji 包）](#3-emoji-增强emoji-包)
 - [4. 请求安全过滤器（network.server.filter.security 包）](#4-请求安全过滤器networkserverfiltersecurity-包)
 - [5. 按天备份策略（backup 包）](#5-按天备份策略backup-包)
-- [6. 快速开始](#6-快速开始)
-- [7. 配置项](#7-配置项)
-- [8. SPI 扩展点](#8-spi-扩展点)
-- [9. 构建与依赖](#9-构建与依赖)
-- [10. 边界：这些能力不在本模块](#10-边界这些能力不在本模块)
+- [6. Linux.do 客户端与主题轮询（linuxdo 包）](#6-linuxdo-客户端与主题轮询linuxdo-包)
+- [7. 云效客户端（yunxiao 包）](#7-云效客户端yunxiao-包)
+- [8. 快速开始](#8-快速开始)
+- [9. 配置项](#9-配置项)
+- [10. SPI 扩展点](#10-spi-扩展点)
+- [11. 构建与依赖](#11-构建与依赖)
+- [12. 边界：这些能力不在本模块](#12-边界这些能力不在本模块)
 
 ---
 
@@ -37,15 +39,16 @@
 
 | 维度 | 是 | 不是 |
 | --- | --- | --- |
-| 定位 | common-starter 契约的增强实现集合：emoji 工具、安全过滤器、备份策略 | 不是 Spring Boot starter（源码中无自动配置类、无 `@ConfigurationProperties`） |
+| 定位 | common-starter 契约的增强实现集合：emoji 工具、安全过滤器、备份策略、Linux.do 客户端与轮询目录 | 不是 Spring Boot starter（源码中无自动配置类、无 `@ConfigurationProperties`） |
 | Emoji | 提供 emoji 的注册、查找、Trie 匹配、HTML/短码互转工具 | 不内置 emoji 词库数据（`EmojiManager` 初始为空，需自行注册） |
 | 过滤器 | `ServerFilter` 的 11 个安全/治理实现，按 SPI 名挂载到 common-starter 的 Server | 不提供 HTTP 服务端与请求/响应模型本身 |
+| Linux.do | Discourse JSON 只读客户端 + `PolledDirectory`（SPI 名 `linuxdo`）主题列表轮询 | 不实现发帖/回帖/点赞等写操作，不内置 Cloudflare 挑战求解器或浏览器登录 |
 | 依赖 | 直接依赖仅 `utils-support-common-starter` | 不依赖 Spring、Servlet、数据库驱动或第三方协议栈 |
 
 ### 1.3 规模
 
-- Java 源文件 **17** 个顶层类：`emoji` 包 5 个、`network.server.filter.security` 包 11 个、`backup` 包 1 个。
-- SPI 扩展声明文件 **2** 个（`META-INF/extensions/`）。
+- Java 源文件 **36** 个顶层类：`emoji` 包 5 个、`network.server.filter.security` 包 11 个、`backup` 包 1 个、`linuxdo` 包（含 `model`、`directory` 子包）19 个。
+- SPI 扩展声明文件 **3** 个（`META-INF/extensions/`）。
 - 内置 GraalVM `native-image` 配置：`resource-config.json` 打包 `META-INF/extensions/.*`；`reflect-config.json` 为占位文件。
 
 ---
@@ -58,11 +61,14 @@
 | emoji ↔ HTML/短码互转 | `EmojiUtils.htmlify` / `hexHtmlify` / `shortCodify` / `emojify` | 文本级转换与还原 |
 | 注册自定义 emoji | `EmojiManager.addEmoji(Emoji)` | 同步写入数据表、别名索引与前缀树 |
 | emoji 前缀匹配 | `EmojiTrie.isEmoji(chars, start, end)` | 返回 `Matches`：exact / prefix / impossible |
-| 按天备份 | `ServiceProvider.of(BackupProvider.class).getExtension("daily")` | 得到 `EnhanceBackupProvider` |
+| 按天备份 | `ServiceProvider.of(BackupStrategy.class).getExtension("daily")` | 得到 `EnhanceBackupStrategyProvider` |
 | 服务端认证/签名 | SPI 名 `auth` / `signature` | 请求头凭证校验 + HMAC-SHA256/MD5 防篡改 |
 | 服务端限流 | SPI 名 `qps-limit` / `ip-rate-limit` / `dos` | 全局滑动窗口 / 按 IP 令牌桶 / 按 IP 固定窗口 |
 | 服务端防护 | SPI 名 `xss` / `ssrf` / `path-traversal` / `crawler` | XSS 净化 / SSRF 校验 / 目录穿越 / 爬虫识别 |
 | 跨域与请求日志 | SPI 名 `cors-header` / `request-log` | CORS 响应头 + 请求耗时日志 |
+| 访问 linux.do | `LinuxDoClient.create(setting)` | 主题列表、主题详情、分类、标签、搜索、用户、通知（只读） |
+| 轮询 linux.do 主题目录 | `ServiceProvider.of(PolledDirectory.class).getNewExtension("linuxdo", listenPath, env)` | 增量对比主题列表并派发 CREATE / MODIFY / DELETE |
+| 访问云效（制品仓库） | `YunxiaoClient.create(setting)` | 仓库列表、制品列表/详情、删除制品与制品版本 |
 
 ---
 
@@ -132,19 +138,115 @@
 
 | 类 | 说明 |
 | --- | --- |
-| `EnhanceBackupProvider` | 以 `@Spi("daily")` 注册的 `BackupProvider` 实现，是本仓 `daily` 备份策略的唯一注册来源 |
+| `EnhanceBackupStrategyProvider` | 以 `@Spi("daily")` 注册的 `BackupStrategy` 实现，是本仓 `daily` 备份策略的唯一注册来源 |
 
 行为要点：
 
-- 实现 `BackupProvider` 的四个方法：`type()` 返回 `daily`；`execute(BackupConfig)`、`cleanExpired(BackupConfig)`、`listBackups(BackupConfig)` 当前**全部委托**给 common-starter 的 `DefaultDailyBackupProvider`。
+- 实现 `BackupStrategy` 的三个方法：`type()` 返回 `daily`；`execute(BackupConfig)`、`cleanExpired(BackupConfig)`、`listBackups(BackupConfig)` 当前**全部委托**给 common-starter 的 `DefaultDailyBackupStrategy`。
 - 类注释声明的增强点（日志记录、备份校验、`{backupDir}/{yyyy-MM-dd}/{sourceDirName}/` + `manifest.json` + `archive/{yyyy-MM-dd}.zip` 的目录结构）为设计目标；就当前实现而言，运行行为与默认按天策略一致。
 - 入参 `BackupConfig` 定义在 common-starter（`@Builder`）：`backupDir`、`sourceDir`、`retentionDays`（默认 30）、`compressArchives`（默认 `true`）、`includePattern`、`excludePattern`。
 
 ---
 
-## 6. 快速开始
+## 6. Linux.do 客户端与主题轮询（`linuxdo` 包）
 
-### 6.1 Emoji：注册、查询、互转
+包结构：`com.chua.enhance.support.linuxdo`（客户端、配置、异常）、`...linuxdo.model`（响应模型 record）、`...linuxdo.directory`（`PolledDirectory` SPI 实现）。
+
+| 类 | 职责 |
+| --- | --- |
+| `LinuxDoClient` | Discourse JSON 只读客户端：主题列表（latest / top / hot / new / unread / unseen / posted / category / tag / filter / search）、主题详情与楼层、单帖、最新帖子流、分类、标签、用户、当前用户、通知 |
+| `LinuxDoClientSetting` | 客户端不可变配置：站点地址、Cookie、User-Agent、User API Key / 站点 API Key、代理、超时、额外请求头 |
+| `LinuxDoException` | 客户端异常：携带 HTTP 状态码、响应体摘要与 Cloudflare 挑战标记 |
+| `LinuxDoPolledDirectory` | `PolledDirectory` 实现（SPI 名 `linuxdo`）：把主题列表当目录轮询，对比快照派发 CREATE / MODIFY / DELETE |
+
+行为要点（与源码一致）：
+
+- 所有请求经 `HttpClientFactory` 发送，统一带 `Accept: application/json`、`X-Requested-With: XMLHttpRequest`、配置的 `User-Agent`；按配置注入 `Cookie`、`User-Api-Key` / `User-Api-Client-Id`、`Api-Key` / `Api-Username` 与额外请求头。
+- **Cloudflare**：linux.do 位于 Cloudflare 之后，匿名或裸 HTTP 客户端常收到 `HTTP 403/429 + cf-mitigated: challenge`；响应会转换为 `LinuxDoException`（`isCloudflareChallenge() == true`），提示需要配置包含 `cf_clearance` 的浏览器 Cookie 并保持 User-Agent 与出口代理一致。
+- **只读**：Linux.do 目前仅开放只读 API，客户端不提供发帖、回复、点赞等写操作。
+- 标签过滤统一走 `GET /filter.json?q=tag:<标签>`（`client.tag(tag, page)`），不依赖站点不存在的独立 tag JSON 路由。
+- 主题详情支持 `page`、`post_number`、`include_raw=true` 参数；`LinuxDoTopicDetail#hasMorePosts()` 依据 `post_stream.stream` 与当前页帖子数判断是否还有后续楼层。
+- 轮询器快照以**主题 ID** 为键、`triggerFile` 为主题 ID 字符串，`EventObserver#getSource()` 为对应 `LinuxDoTopic`（DELETE 事件为被移除的主题）；`views`、`likeCount` 等高频噪声字段不参与变更判定，避免每次轮询都误报 MODIFY。
+- **基线静默**：`start` 时建立基线快照不派发事件；基线拉取失败时不阻断启动，首次成功的 `upgrade()` 只静默建立基线；后续单轮拉取失败不改快照，仅经 `PolledListener#onError` 上报，避免远端抖动被误报成批量 DELETE。
+- 数据源写法（`linuxdo.source` 或构造参数 `listenPath`）：`latest`（默认）、`top` / `top:weekly`、`hot`、`new`、`unread`、`unseen`、`posted`、`category:<id>` / `category:<slug>/<id>`、`tag:<标签>`、`filter:<表达式>`、`search:<关键字>`；`pages` 支持 1~10 页。支持的数据源配置键见第 8 节。
+
+```java
+// 只读客户端
+LinuxDoClientSetting setting = LinuxDoClientSetting.builder()
+        .cookie("cf_clearance=xxx; _forum_session=yyy")
+        .userAgent("Mozilla/5.0 ... Chrome/145.0.0.0 Safari/537.36")
+        .build();
+LinuxDoClient client = LinuxDoClient.create(setting);
+for (LinuxDoTopic topic : client.latest(0).topics()) {
+    System.out.println(topic.id() + " " + topic.title());
+}
+
+// PolledDirectory：最新主题增量轮询
+DirectoryPollerEnvironment env = new DirectoryPollerEnvironment(
+        Set.of(WatcherEvent.CREATE, WatcherEvent.MODIFY, WatcherEvent.DELETE), 60, TimeUnit.SECONDS);
+env.setProperty("linuxdo.source", "latest");
+env.setProperty("linuxdo.cookie", "cf_clearance=xxx; _forum_session=yyy");
+PolledDirectory directory = ServiceProvider.of(PolledDirectory.class)
+        .getNewExtension("linuxdo", "latest", env);
+directory.addListener(new PolledListener() {
+    @Override
+    public void onCreate(WatcherEvent event, EventObserver observer) {
+        System.out.println("新主题: " + observer.getSource());
+    }
+});
+directory.start(env);
+```
+
+---
+
+## 7. 云效客户端（`yunxiao` 包）
+
+包结构：`com.chua.enhance.support.yunxiao`（客户端、配置、模型）、`...yunxiao.constant`（仓库类型枚举）。
+
+<p>云效（Alibaba Cloud DevOps）OpenAPI 中**制品仓库模块**的链式客户端。基于 common-starter 的
+{@code HttpClientFactory} 与 {@code Json} 封装，鉴权用请求头 {@code x-yunxiao-token}（个人访问令牌）。</p>
+
+| 类 | 职责 |
+| --- | --- |
+| `YunxiaoClient` | 链式入口：`repositories()` 与 `artifacts(repoId)`；负责拼 URL（含中心版组织前缀）、注入令牌头、解析响应 |
+| `YunxiaoClientSetting` | 客户端配置：`domain`（接入点域名）、`token`（PAT）、`organizationId`（仅中心版）、`central`（中心版/Region 版） |
+| `YunxiaoRepository` / `YunxiaoArtifact` / `YunxiaoArtifactVersion` / `YunxiaoDeleteResult` | 云效 API 响应模型，字段名与上游 JSON 一致 |
+| `RepoType` | 仓库类型枚举：GENERIC / DOCKER / MAVEN / NPM / NUGET / PYPI |
+
+行为要点（与源码一致）：
+
+- **中心版与 Region 版**：`central=true` 时请求路径插入 `/organizations/{organizationId}`；Region 版不含该前缀。
+- **路径前缀**：`https://{domain}/oapi/v1/packages` + （中心版组织前缀）+ 相对路径。
+- **失败语义**：`list()` / `get()` / `delete()` 在请求失败或响应非 2xx 时分别返回空列表 / `null`，不抛异常；
+  `deleteVersion()` 读响应体是否为 `true` / `false`。需要区分「真的没有」与「请求失败」的调用方应直接看返回值是否为空。
+- **写操作**：`delete(artifactId)` 与 `deleteVersion(artifactId, versionId)` 会真实删除云效制品，属破坏性调用，
+  调用方需自行确认权限与影响范围。
+
+```java
+import com.chua.enhance.support.yunxiao.YunxiaoClient;
+import com.chua.enhance.support.yunxiao.YunxiaoClientSetting;
+import com.chua.enhance.support.yunxiao.constant.RepoType;
+
+YunxiaoClientSetting setting = YunxiaoClientSetting.builder()
+        .domain("devops.cn-hangzhou.aliyuncs.com")
+        .token("pt-xxxx")
+        .organizationId("60d54f3daccf2bbd6659f3ad")
+        .central(true)
+        .build();
+
+YunxiaoClient client = YunxiaoClient.create(setting);
+
+client.repositories().page(1).perPage(20).list();
+client.artifacts("my-repo").repoType(RepoType.MAVEN).search("junit").list();
+client.artifacts("my-repo").repoType(RepoType.MAVEN).get(123456L);
+client.artifacts("my-repo").repoType(RepoType.MAVEN).delete(123456L);
+```
+
+---
+
+## 8. 快速开始
+
+### 8.1 Emoji：注册、查询、互转
 
 ```java
 import com.chua.enhance.support.emoji.Emoji;
@@ -170,15 +272,15 @@ EmojiUtils.shortCodify("😀");      // ":grinning:"（取第一个别名）
 EmojiUtils.removeAllEmojis("ok😀"); // "ok"
 ```
 
-### 6.2 按天备份：通过 SPI 取用
+### 8.2 按天备份：通过 SPI 取用
 
 ```java
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.common.support.task.backup.BackupConfig;
-import com.chua.common.support.task.backup.BackupProvider;
+import com.chua.common.support.task.backup.BackupStrategy;
 import java.nio.file.Path;
 
-BackupProvider daily = ServiceProvider.of(BackupProvider.class).getExtension("daily");
+BackupStrategy daily = ServiceProvider.of(BackupStrategy.class).getExtension("daily");
 daily.type();            // "daily"
 
 BackupConfig config = BackupConfig.builder()
@@ -192,7 +294,7 @@ daily.listBackups(config);   // List<Path>
 daily.cleanExpired(config);  // 清理数量
 ```
 
-### 6.3 自定义安全过滤器
+### 8.3 自定义安全过滤器
 
 ```java
 import com.chua.common.support.network.server.filter.ServerFilter;
@@ -224,22 +326,44 @@ my-filter=com.example.MyServerFilter
 
 ---
 
-## 7. 配置项
+## 9. 配置项
 
 本模块**没有** Spring Boot 意义上的配置项：源码中无自动配置类、无 `@ConfigurationProperties` 属性类，引入依赖后也没有需要进 `application.yml` 的键。
 
-全部可配置内容是第 4 节列出的**过滤器初始化参数**，在过滤器 `init(ServerFilterConfig)` 阶段经 `getInitParameter(key)` 读取，生效与否见各过滤器「生效条件」。除此之外无其它配置键。
+全部可配置内容分两类：
+
+1. **过滤器初始化参数**（第 4 节各表）：在过滤器 `init(ServerFilterConfig)` 阶段经 `getInitParameter(key)` 读取，生效与否见各过滤器「生效条件」。
+2. **Linux.do `PolledDirectory` 环境属性**（`DirectoryPollerEnvironment`，同时兼容不带 `linuxdo.` 前缀的裸键）：
+
+| 键 | 说明 | 默认 |
+| --- | --- | --- |
+| `linuxdo.source` | 数据源：`latest` / `top[:period]` / `hot` / `new` / `unread` / `unseen` / `posted` / `category:<id>` 或 `category:<slug>/<id>` / `tag:<标签>` / `filter:<表达式>` / `search:<关键字>`；为空时解析 `listenPath`，再回落 `latest` | `latest` |
+| `linuxdo.period` | `top` 数据源时间范围（daily / weekly / monthly / quarterly / yearly / all） | `daily` |
+| `linuxdo.categoryId` / `linuxdo.categorySlug` | 分类数据源参数（会补齐 `category` 写法缺省项） | 空 |
+| `linuxdo.tag` | 标签数据源参数 | 空 |
+| `linuxdo.query` | `filter` / `search` 数据源内容 | 空 |
+| `linuxdo.pages` | 单轮扫描页数（1~10，达到页数、空页或不足一页即停） | `1` |
+| `linuxdo.baseUrl` | 站点地址 | `https://linux.do` |
+| `linuxdo.cookie` | 浏览器 Cookie（建议包含 `cf_clearance`、`_forum_session`、`_t`） | 空 |
+| `linuxdo.userAgent` | User-Agent，需与复制 Cookie 的浏览器一致 | 桌面 Chrome UA |
+| `linuxdo.userApiKey` / `linuxdo.userApiClientId` | Discourse User API Key 与 Client Id | 空 |
+| `linuxdo.apiKey` / `linuxdo.apiUsername` | 站点 API Key 与用户名 | 空 |
+| `linuxdo.proxyHost` / `linuxdo.proxyPort` | HTTP 代理（与浏览器一致时 Cloudflare clearance 才稳定） | 空 |
+| `linuxdo.connectTimeout` / `linuxdo.readTimeout` | 连接与读取超时（毫秒） | `30000` |
+
+其余无需配置，按默认值工作。
 
 ---
 
-## 8. SPI 扩展点
+## 10. SPI 扩展点
 
-本模块是 SPI **实现方**，消费 common-starter 的两个扩展点：
+本模块是 SPI **实现方**，消费 common-starter 的三个扩展点：
 
 | 扩展点接口（common-starter） | 本模块注册的实现 |
 | --- | --- |
-| `com.chua.common.support.task.backup.BackupProvider` | `daily` → `EnhanceBackupProvider` |
+| `com.chua.common.support.task.backup.BackupStrategy` | `daily` → `EnhanceBackupStrategyProvider` |
 | `com.chua.common.support.network.server.filter.ServerFilter` | `xss`、`path-traversal`、`request-log`、`auth`、`signature`、`crawler`、`dos`、`ip-rate-limit`、`qps-limit`、`ssrf`、`cors-header` |
+| `com.chua.common.support.lang.directory.PolledDirectory` | `linuxdo` → `com.chua.enhance.support.linuxdo.directory.LinuxDoPolledDirectory` |
 
 声明文件位于本模块 `src/main/resources/META-INF/extensions/<接口全限定名>`，格式 `名称=实现类全限定名`。
 
@@ -247,7 +371,7 @@ my-filter=com.example.MyServerFilter
 
 ---
 
-## 9. 构建与依赖
+## 11. 构建与依赖
 
 模块位置：`utils-support-parent-starter/utils-support-extra-parent/utils-support-enhance-starter`，父模块 `utils-support-extra-parent`（聚合于 `utils-support-parent-starter`，版本 `4.0.0.51`）。
 
@@ -266,11 +390,12 @@ GraalVM native-image：`META-INF/native-image/com.chua/utils-support-enhance-sta
 
 ---
 
-## 10. 边界：这些能力不在本模块
+## 12. 边界：这些能力不在本模块
 
 - **HTTP 服务端与请求/响应模型**：`Server`、`ServerBuilder`、`ServerRequest`、`ServerResponse`、`ServerFilter` 接口与内置过滤器都在 `utils-support-common-starter`；本模块只提供 `ServerFilter` 的增强实现。
 - **emoji 词库数据**：不内置任何 emoji 清单，`EmojiManager` 初始为空；需要完整词库请自行注册或引入数据源。
 - **Spring Boot 装配**：无自动配置、无配置属性、无 starter 自动装配逻辑。
 - **代理池 / 订阅解析等爬取能力**：历史文档中提及的此类条目已不在本模块源码中。
-- **备份的实际落盘逻辑**：当前 `EnhanceBackupProvider` 委托 `DefaultDailyBackupProvider` 完成，本模块未附加额外落盘行为。
+- **Linux.do 写操作与 Cloudflare 求解**：`linuxdo` 只做 Discourse JSON 只读接口与主题列表轮询；不实现发帖/回复/点赞，不内置浏览器或 Cloudflare 挑战求解，Cookie / User-Agent / 代理需由调用方按第 6、8 节配置。
+- **备份的实际落盘逻辑**：当前 `EnhanceBackupStrategyProvider` 委托 `DefaultDailyBackupStrategy` 完成，本模块未附加额外落盘行为。
 - **XSS 净化结果的消费**：`XssServerFilter` 只把净化后的请求体写入请求属性 `xss.sanitizedBody`，后续如何读取该属性由使用方决定。

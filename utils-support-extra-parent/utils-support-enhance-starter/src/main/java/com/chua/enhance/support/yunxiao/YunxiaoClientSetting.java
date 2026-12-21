@@ -1,4 +1,4 @@
-package com.chua.common.support.network.client.yunxiao;
+package com.chua.enhance.support.yunxiao;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;

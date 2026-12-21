@@ -1,10 +1,10 @@
-package com.chua.common.support.network.client.yunxiao;
+package com.chua.enhance.support.yunxiao;
 
 import com.chua.common.support.lang.json.Json;
 import com.chua.common.support.network.client.ClientResponse;
 import com.chua.common.support.network.client.HttpClientBuilder;
 import com.chua.common.support.network.client.HttpClientFactory;
-import com.chua.common.support.network.client.yunxiao.constant.RepoType;
+import com.chua.enhance.support.yunxiao.constant.RepoType;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Collections;
@@ -17,7 +17,7 @@ import java.util.List;
  * 提供流式（Fluent）API 依次设置参数，最后调用终端方法触发请求执行。
  * 鉴权统一使用请求头 {@code x-yunxiao-token}（个人访问令牌）。</p>
  *
- * <p><b>中心版与 Region 版：</b>构造时通过 {@link YunxiaoClientSetting#central} 区分。
+ * <p><b>中心版与 Region 版：</b>构造时通过 {@link YunxiaoClientSetting#isCentral()} 区分。
  * 中心版请求路径自动插入 {@code /organizations/{organizationId}} 前缀。</p>
  *
  * <p><b>典型用法：</b></p>
@@ -308,9 +308,9 @@ public class YunxiaoClient {
 
         /**
          * 构造制品查询构建器。
+         *
          * @param repoId 仓库 Id
-         * @return 返回值
-        */
+         */
         ArtifactQuery(String repoId) {
             this.repoId = repoId;
         }
@@ -481,9 +481,9 @@ public class YunxiaoClient {
     /**
      * 将响应体反序列化为对象列表。
      *
-     * @param response     HTTP 响应，不能为 null
-     * @param targetClass  目标元素类型
-     * @param <T>          目标元素泛型
+     * @param response    HTTP 响应，不能为 null
+     * @param targetClass 目标元素类型
+     * @param <T>         目标元素泛型
      * @return 反序列化后的对象列表；请求失败、响应异常或解析失败时返回空列表
      */
     private static <T> List<T> parseList(ClientResponse response, Class<T> targetClass) {
