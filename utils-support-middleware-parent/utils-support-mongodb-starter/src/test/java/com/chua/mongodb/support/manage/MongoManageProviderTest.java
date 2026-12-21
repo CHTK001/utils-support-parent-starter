@@ -80,11 +80,12 @@ class MongoManageProviderTest {
         var query = connector.parse("db.users.find({age: {$gte: 18}}, {name: 1}).sort({age: -1}).skip(2).limit(5)");
         assertEquals("users", query.collection());
         assertEquals("find", query.method());
-        assertTrue(query.filter().contains("$gte"));
-        assertTrue(query.projection().contains("name"));
+        assertTrue(query.filter().containsKey("age"));
+        assertEquals(18, ((org.bson.Document) query.filter().get("age")).getInteger("$gte"));
+        assertEquals(1, query.projection().getInteger("name"));
         assertEquals(2, query.skip());
         assertEquals(5, query.limit());
-        assertTrue(query.sort().contains("age"));
+        assertEquals(-1, query.sort().getInteger("age"));
     }
 
     @Test

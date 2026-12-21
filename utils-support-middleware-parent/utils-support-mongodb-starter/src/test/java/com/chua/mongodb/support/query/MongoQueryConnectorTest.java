@@ -6,7 +6,6 @@ import com.chua.datasource.support.middleware.mongodb.MongoManageTarget;
 import org.bson.Document;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -23,8 +22,7 @@ class MongoQueryConnectorTest {
     void mongoQueryConnectorIsAvailableThroughItsSpiPortal() {
         Set<String> names = ServiceProvider.of(MongoQueryConnector.class).getExtensions();
         assertTrue(names.contains("MONGODB"), "SPI 别名必须登记为 mongodb，实际: " + names);
-        assertEquals(MongoQueryConnector.SPI_NAME, MongoQueryConnectors.of("mongodb").getClass()
-                .getAnnotation(com.chua.common.support.spi.annotations.Spi.class).value());
+        assertEquals(DefaultMongoQueryConnector.class, MongoQueryConnectors.of("mongodb").getClass());
         assertThrows(IllegalArgumentException.class, () -> MongoQueryConnectors.of("missing"));
         assertThrows(IllegalArgumentException.class, () -> MongoQueryConnectors.of(" "));
     }
@@ -82,7 +80,7 @@ class MongoQueryConnectorTest {
     void invalidPipelineAndStatementInputsFailWithReadableReasons() {
         MongoQueryConnector connector = MongoQueryConnectors.of("mongodb");
         IllegalArgumentException syntax = assertThrows(IllegalArgumentException.class,
-                () -> connector.pipeline("[{$match: ")); 
+            () -> connector.pipeline("[{$match: "));
         assertTrue(syntax.getMessage().contains("aggregate"), syntax.getMessage());
         IllegalArgumentException stageShape = assertThrows(IllegalArgumentException.class,
                 () -> connector.pipeline("[{ $match: {}, $limit: 2 }]"));

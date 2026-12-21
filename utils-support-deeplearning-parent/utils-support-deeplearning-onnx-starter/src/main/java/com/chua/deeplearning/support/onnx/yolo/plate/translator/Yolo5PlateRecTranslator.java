@@ -112,6 +112,22 @@ public class Yolo5PlateRecTranslator implements ITranslator<byte[], PlateResult>
     }
 
     /**
+     * {@code ModelRegistry} 的模型路径注入约定。
+     *
+     * <p>注册表对 {@code ITranslator} 实现会反射调用 {@code setModelPath(String)} 注入模型绝对路径；
+     * 实现该方法后，外部权重（open-anpr 的 {@code plate_rec_color.onnx} 等）才能真正生效，
+     * 否则只会去 jar 内资源找、报「未找到匹配 *.onnx」。</p>
+     *
+     * @param path 模型文件绝对路径（空 / 不存在时回落到 jar 内资源）
+     */
+    public void setModelPath(String path) {
+        if (path != null && !path.isBlank() && Files.isRegularFile(Path.of(path))) {
+            this.configuredPath = path;
+            this.loaded = false;
+        }
+    }
+
+    /**
      * Prepare。
      * @return 返回值
      * @throws Exception 异常
@@ -194,10 +210,11 @@ public class Yolo5PlateRecTranslator implements ITranslator<byte[], PlateResult>
                 for (int x = 0; x < INPUT_W; x++) {
                     double[] bgr = resized.get(y, x);
                     int idx = y * INPUT_W + x;
-                    // (v/255 - mean) / std，NCHW RGB 顺序
-                    pixels[idx] = ((float) bgr[2] / 255.0f - MEAN) / STD;
+                    // (v/255 - mean) / std。**通道序是 BGR**：open-anpr 原版用 OpenCV 直接喂 Mat，
+                    // OpenCV Mat 就是 BGR；此前按 RGB 填会把蓝色车牌判成「黑色」。
+                    pixels[idx] = ((float) bgr[0] / 255.0f - MEAN) / STD;
                     pixels[idx + INPUT_H * INPUT_W] = ((float) bgr[1] / 255.0f - MEAN) / STD;
-                    pixels[idx + 2 * INPUT_H * INPUT_W] = ((float) bgr[0] / 255.0f - MEAN) / STD;
+                    pixels[idx + 2 * INPUT_H * INPUT_W] = ((float) bgr[2] / 255.0f - MEAN) / STD;
                 }
             }
             resized.release();

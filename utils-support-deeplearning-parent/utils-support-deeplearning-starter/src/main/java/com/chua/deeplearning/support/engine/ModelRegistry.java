@@ -1766,7 +1766,13 @@ public final class ModelRegistry {
                 Entry entry = REGISTRY.get(modelId);
                 if (entry != null && entry.relativePath() != null && !entry.relativePath().isBlank()) {
                     // 1) 优先解析 entry.relativePath() 为文件系统绝对路径（classpath URL 转为 file path）
-                    value = resolveToAbsolutePathString(entry.relativePath());
+                    String resolved = resolveToAbsolutePathString(entry.relativePath());
+                    // 只有真能落到存在的文件才采用：resolveToAbsolutePathString 在解析失败时会原样返回
+                    // 相对串，若直接用会把调用方传进来的真实权重路径（modelPath）覆盖成不存在的路径，
+                    // 外部模型随即报「未找到匹配 *.onnx」。
+                    if (resolved != null && java.nio.file.Files.isRegularFile(java.nio.file.Path.of(resolved))) {
+                        value = resolved;
+                    }
                 }
                 if (value == null && modelPath != null) {
                     value = modelPath.toString();
