@@ -837,7 +837,10 @@ public final class ModelRegistry {
 
         if (Files.isDirectory(root)) {
             try (Stream<Path> stream = Files.walk(root)) {
-                return stream
+                // 只返回真实存在的文件：此前 orElse 直接给了 root.resolve(modelId+".onnx")，
+                // 哪怕该文件不存在也会「解析成功」，于是下载分支永远走不到，
+                // 表现为「注册了 downloadUrl 却从不下载，最后报模型文件缺失」。
+                Path found = stream
                         .filter(path -> {
                             String name = path.getFileName().toString().toLowerCase();
                             for (String suffix : suffixes) {
@@ -848,9 +851,12 @@ public final class ModelRegistry {
                             return false;
                         })
                         .findFirst()
-                        .orElse(root.resolve(modelId + ".onnx"));
+                        .orElse(null);
+                if (found != null) {
+                    return found;
+                }
             } catch (Exception ex) {
-                return root.resolve(modelId + ".onnx");
+                log.debug("[deeplearning-engine] 模型根目录扫描失败: {} -> {}", root, ex.getMessage());
             }
         }
 
@@ -868,7 +874,11 @@ public final class ModelRegistry {
             return downloaded;
         }
 
-        return root.resolve(modelId + ".onnx");
+        // 到此本地、内嵌、下载全部落空：返回 null 而不是一个「看起来像模型文件」的路径。
+        // 该方法契约是「返回本地可读路径」，返回不存在的路径会让调用方/清单误判成已就绪
+        // （实测曾出现「清单显示已就绪、推理时报文件不存在」）。
+        log.debug("[deeplearning-engine] 模型未就绪（本地/内嵌/下载均未命中）: {}", modelId);
+        return null;
     }
 
     /**
