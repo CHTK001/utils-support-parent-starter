@@ -1,5 +1,6 @@
 package com.chua.ssh.support.client;
 
+import com.chua.common.support.network.client.Client;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.sshd.client.channel.ChannelShell;
@@ -45,7 +46,7 @@ import com.chua.common.support.utils.StringUtils;
  */
 @Getter
 @Slf4j
-public class SshClient implements AutoCloseable {
+public class SshClient implements Client {
 
     /**
      * 主机地址

@@ -1,6 +1,5 @@
 package com.chua.common.support.network.com;
 
-import com.chua.common.support.network.client.Client;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -45,7 +44,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * @author CH
  * @since 4.0.0.52
  */
-public final class ComClient implements Client {
+public final class ComClient implements AutoCloseable {
 
     /**
      * 连接地址（ws://host:port/client?...）。

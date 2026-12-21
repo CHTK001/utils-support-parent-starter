@@ -1526,8 +1526,12 @@ public abstract class JdbcEngine extends AbstractEngine {
      * 获取用户管理器入口，通过 SPI 按当前方言协议加载实现。
      *
      * @return 用户管理器实例，无可用实现时返回 null
+     * @deprecated 新代码请用 {@link #user()}（{@code MetaUser}）或
+     *         {@link #metadata()} 统一门户
      */
-    public UserManager user() {
+    @Deprecated
+    @Override
+    public UserManager userManager() {
         return resolveManager(UserManager.class);
     }
 
@@ -1535,8 +1539,11 @@ public abstract class JdbcEngine extends AbstractEngine {
      * 获取索引管理器入口，通过 SPI 按当前方言协议加载实现。
      *
      * @return 索引管理器实例，无可用实现时返回 null
+     * @deprecated 新代码请用 {@link #index()}（{@code MetaIndex}）或
+     *         {@link #metadata()} 统一门户
      */
-    public IndexManager index() {
+    @Deprecated
+    public IndexManager indexManager() {
         return resolveManager(IndexManager.class);
     }
 
@@ -1544,9 +1551,109 @@ public abstract class JdbcEngine extends AbstractEngine {
      * 获取权限管理器入口，通过 SPI 按当前方言协议加载实现。
      *
      * @return 权限管理器实例，无可用实现时返回 null
+     * @deprecated 新代码请用 {@link #permission()}（{@code MetaPermission}）或
+     *         {@link #metadata()} 统一门户
      */
-    public PermissionManager permission() {
+    @Deprecated
+    public PermissionManager permissionManager() {
         return resolveManager(PermissionManager.class);
+    }
+
+    /**
+     * 按指定数据源解析用户管理器（方言取自该数据源）。
+     *
+     * <p>多数据源下不同数据源可能属于不同数据库产品，按名解析才能拿到正确实现；
+     * 与 {@link #getExecutor(String)} 同口径。</p>
+     *
+     * @param dataSourceName 数据源名称，{@code null} 表示默认数据源
+     * @return 用户管理器实例，无可用实现时返回 null
+     * @deprecated 新代码请用 {@link #user(String)}（{@code MetaUser}）
+     */
+    @Deprecated
+    public UserManager userManager(String dataSourceName) {
+        return resolveManager(UserManager.class, dataSourceName);
+    }
+
+    /**
+     * 按指定数据源解析索引管理器（方言取自该数据源）。
+     *
+     * @param dataSourceName 数据源名称，{@code null} 表示默认数据源
+     * @return 索引管理器实例，无可用实现时返回 null
+     * @deprecated 新代码请用 {@code metadata()} 或 {@link #index()}
+     */
+    @Deprecated
+    public IndexManager indexManager(String dataSourceName) {
+        return resolveManager(IndexManager.class, dataSourceName);
+    }
+
+    /**
+     * 按指定数据源解析权限管理器（方言取自该数据源）。
+     *
+     * @param dataSourceName 数据源名称，{@code null} 表示默认数据源
+     * @return 权限管理器实例，无可用实现时返回 null
+     * @deprecated 新代码请用 {@code metadata()} 或 {@link #permission()}
+     */
+    @Deprecated
+    public PermissionManager permissionManager(String dataSourceName) {
+        return resolveManager(PermissionManager.class, dataSourceName);
+    }
+
+    /**
+     * 用户管理能力位：默认数据源的方言能解析到 {@code UserManager} 实现时为真。
+     *
+     * <p>与 {@code Engine#supportsUser()} 的区别：契约级能力位回答
+     * 「{@code metadata().user()} 是否可用」，本方法回答
+     * 「按方言的 {@code UserManager} SPI 是否可用」——后者是存量 SPI 通道，
+     * 供尚未迁移的门户页探测。</p>
+     *
+     * @return true 表示 {@link #userManager()} 可返回非 null 实现
+     */
+    @Override
+    public boolean supportsUser() {
+        return super.supportsUser() || hasDialectManager(UserManager.class);
+    }
+
+    /**
+     * 索引管理能力位：默认数据源的方言能解析到 {@code IndexManager} 实现时为真。
+     *
+     * @return true 表示 {@link #indexManager()} 可返回非 null 实现
+     */
+    @Override
+    public boolean supportsIndex() {
+        return super.supportsIndex() || hasDialectManager(IndexManager.class);
+    }
+
+    /**
+     * 触发器能力位：以 {@code metadata().trigger()} 是否可用为准。
+     *
+     * <p>触发器没有独立的方言 SPI（走 {@code MetaData#trigger()}），
+     * 因此不叠加方言探测。</p>
+     *
+     * @return true 表示 {@code metadata().trigger()} 可用
+     */
+    @Override
+    public boolean supportsTrigger() {
+        return super.supportsTrigger();
+    }
+
+    /**
+     * 判断某个管理器 SPI 在当前方言下是否有实现（只探测存在性，不注入数据源）。
+     *
+     * @param clazz SPI 接口类型
+     * @return true 表示该接口在当前方言名下登记了实现
+     */
+    private boolean hasDialectManager(Class<?> clazz) {
+        try {
+            String type = currentDialectProtocol();
+            if (type == null || "unknown".equals(type)) {
+                return false;
+            }
+            Object ext = ServiceProvider.of(clazz).getExtension(type);
+            return ext != null;
+        } catch (Exception e) {
+            log.debug("探测 SPI 管理器 {} 失败: {}", clazz.getSimpleName(), e.getMessage());
+            return false;
+        }
     }
 
     /**
@@ -1563,24 +1670,45 @@ public abstract class JdbcEngine extends AbstractEngine {
     }
 
     /**
-     * 解析Manager。
+     * 解析 Manager。
      *
      * @param clazz 类，不允许为 null
      * @return T 对象
      */
     @SuppressWarnings("unchecked")
     private <T> T resolveManager(Class<T> clazz) {
+        return resolveManager(clazz, null);
+    }
+
+    /**
+     * 按指定数据源解析 Manager（方言与数据源均取自该数据源）。
+     *
+     * @param clazz          SPI 接口类型
+     * @param dataSourceName 数据源名称，{@code null} 表示默认数据源
+     * @param <T>            SPI 类型
+     * @return 实现实例，无可用实现或解析失败时返回 null
+     */
+    @SuppressWarnings("unchecked")
+    private <T> T resolveManager(Class<T> clazz, String dataSourceName) {
         try {
-            String type = currentDialectProtocol();
+            EngineDataSource<?> ds = getDataSource(dataSourceName != null ? dataSourceName : getDefaultDataSourceName());
+            if (ds == null) {
+                return null;
+            }
+            Dialect dialect = ds.getDialect();
+            String type = dialect != null ? dialect.protocol() : null;
+            if (type == null || type.isBlank()) {
+                return null;
+            }
             ServiceProvider<T> provider = ServiceProvider.of(clazz);
             T ext = provider.getExtension(type);
             if (ext == null) {
                 return null;
             }
             if (ext instanceof DataSourceAware aware) {
-                javax.sql.DataSource ds = getJdbcDataSource();
-                if (ds != null) {
-                    aware.setDataSource(ds);
+                Object source = ds.getSource();
+                if (source instanceof javax.sql.DataSource jdbc) {
+                    aware.setDataSource(jdbc);
                 }
             }
             return ext;

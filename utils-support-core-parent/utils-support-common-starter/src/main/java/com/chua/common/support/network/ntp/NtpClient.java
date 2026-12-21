@@ -2,7 +2,6 @@ package com.chua.common.support.network.ntp;
 
 import com.chua.common.support.network.client.Client;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 import lombok.ToString;
 
 import java.io.IOException;
@@ -22,11 +21,19 @@ import java.net.SocketTimeoutException;
  * delay  = (t3 - t0) - (t2 - t1)         —— 网络往返时延
  * </pre>
  *
+ * <p>带守卫的校准：按 {@link NtpConfig#getMaxOffsetMillis()}（默认 1000ms，≤0 表示不限制）
+ * 判定偏移是否可接受——超出阈值时结果 {@link NtpResult#isRefused()} 为 true（拒绝校准，
+ * 只随结果返回实际偏移供诊断）；调用方用 {@link #sync(String)} 统一走这道门禁。</p>
+ *
  * <p>使用示例：</p>
  * <pre>{@code
  * try (NtpClient client = new NtpClient()) {
- *     NtpClient.NtpResult result = client.query("ntp.aliyun.com");
- *     System.out.println("offset=" + result.getOffsetMillis() + "ms, rtt=" + result.getDelayMillis() + "ms");
+ *     NtpClient.NtpResult result = client.sync("ntp.aliyun.com");
+ *     if (result.isRefused()) {
+ *         System.out.println("拒绝校准：" + result.getReason());
+ *     } else {
+ *         System.out.println("offset=" + result.getOffsetMillis() + "ms, rtt=" + result.getDelayMillis() + "ms");
+ *     }
  * }
  * }</pre>
  *
@@ -107,8 +114,60 @@ public class NtpClient implements Client {
             long t2 = NtpMessage.toEpochMillis(response.getTransmitTimestamp());
             long offset = ((t1 - t0) + (t2 - t3)) / 2L;
             long delay = (t3 - t0) - (t2 - t1);
-            return new NtpResult(offset, delay, t3 + offset, response);
+            NtpVerdict verdict = config.isOffsetAcceptable(offset) ? NtpVerdict.OK : NtpVerdict.OFFSET_EXCEEDED;
+            return new NtpResult(offset, delay, t3 + offset, response, verdict, config.getMaxOffsetMillis());
         }
+    }
+
+    /**
+     * 查询并返回带守卫判定的结果，默认端口 123。
+     *
+     * <p>语义等同 {@link #query(String)}：真实查询 + 偏移判定，超出阈值时
+     * {@link NtpResult#isRefused()} 为 true（拒绝校准），不修改系统时钟。</p>
+     *
+     * @param host 服务器地址，不允许为 null
+     * @return 带阈值判定与可读原因的查询结果
+     * @throws IOException 网络异常或响应超时
+     */
+    public NtpResult sync(String host) throws IOException {
+        return query(host);
+    }
+
+    /**
+     * 查询并返回带守卫判定的结果，指定端口。
+     *
+     * <p>语义等同 {@link #query(String, int)}，见 {@link #sync(String)}。</p>
+     *
+     * @param host 服务器地址，不允许为 null
+     * @param port 服务器端口
+     * @return 带阈值判定与可读原因的查询结果
+     * @throws IOException 网络异常或响应超时
+     */
+    public NtpResult sync(String host, int port) throws IOException {
+        return query(host, port);
+    }
+
+    /**
+     * 便捷判定：指定 NTP 服务器的偏移是否在可校准阈值内。
+     *
+     * @param host 服务器地址，不允许为 null
+     * @return true = 阈值内（允许校准）；false = 超出阈值（拒绝校准）
+     * @throws IOException 网络异常或响应超时
+     */
+    public boolean isSyncAllowed(String host) throws IOException {
+        return sync(host).isSyncAllowed();
+    }
+
+    /**
+     * 便捷判定：指定 NTP 服务器与端口的偏移是否在可校准阈值内。
+     *
+     * @param host 服务器地址，不允许为 null
+     * @param port 服务器端口
+     * @return true = 阈值内（允许校准）；false = 超出阈值（拒绝校准）
+     * @throws IOException 网络异常或响应超时
+     */
+    public boolean isSyncAllowed(String host, int port) throws IOException {
+        return sync(host, port).isSyncAllowed();
     }
 
     /**
@@ -128,11 +187,10 @@ public class NtpClient implements Client {
     }
 
     /**
-     * NTP 查询结果。
+     * NTP 查询结果（带校准阈值判定）。
      */
     @Getter
     @ToString
-    @RequiredArgsConstructor
     public static final class NtpResult {
 
         /**
@@ -146,7 +204,8 @@ public class NtpClient implements Client {
         private final long delayMillis;
 
         /**
-         * 校准后的当前时间（服务端时间轴，毫秒）
+         * 校准后的当前时间（服务端时间轴，毫秒）；
+         * 仅当 {@link #isSyncAllowed()} 为 true 时可以作为已校准时间采用
          */
         private final long serverTimeMillis;
 
@@ -154,6 +213,77 @@ public class NtpClient implements Client {
          * 原始响应报文
          */
         private final NtpMessage message;
+
+        /**
+         * 校准判定（OK = 允许；OFFSET_EXCEEDED = 超出阈值拒绝校准）
+         */
+        private final NtpVerdict verdict;
+
+        /**
+         * 本次生效的偏移阈值（毫秒，≤0 表示不限制）
+         */
+        private final long maxOffsetMillis;
+
+        /**
+         * 传统无阈值判定的结果（等价于阈值不限制，verdict 恒为 OK）。
+         *
+         * @param offsetMillis    时钟偏移（毫秒）
+         * @param delayMillis     网络往返时延（毫秒）
+         * @param serverTimeMillis 服务端时间轴（毫秒）
+         * @param message         原始响应报文
+         */
+        public NtpResult(long offsetMillis, long delayMillis, long serverTimeMillis, NtpMessage message) {
+            this(offsetMillis, delayMillis, serverTimeMillis, message, NtpVerdict.OK, 0L);
+        }
+
+        /**
+         * 带偏移阈值判定的结果。
+         *
+         * @param offsetMillis     时钟偏移（毫秒）
+         * @param delayMillis      网络往返时延（毫秒）
+         * @param serverTimeMillis 服务端时间轴（毫秒）
+         * @param message          原始响应报文
+         * @param verdict          校准判定
+         * @param maxOffsetMillis  本次生效的偏移阈值（≤0 表示不限制）
+         */
+        public NtpResult(long offsetMillis, long delayMillis, long serverTimeMillis, NtpMessage message,
+                         NtpVerdict verdict, long maxOffsetMillis) {
+            this.offsetMillis = offsetMillis;
+            this.delayMillis = delayMillis;
+            this.serverTimeMillis = serverTimeMillis;
+            this.message = message;
+            this.verdict = verdict == null ? NtpVerdict.OK : verdict;
+            this.maxOffsetMillis = maxOffsetMillis;
+        }
+
+        /**
+         * 是否拒绝校准（|offset| 超过阈值）。
+         *
+         * @return true = 拒绝校准，不得把 {@link #getServerTimeMillis()} 当作已采用值
+         */
+        public boolean isRefused() {
+            return verdict != NtpVerdict.OK;
+        }
+
+        /**
+         * 是否允许校准（偏移在阈值内或未配置阈值）。
+         *
+         * @return true = 允许采用服务端时间作为校准
+         */
+        public boolean isSyncAllowed() {
+            return verdict == NtpVerdict.OK;
+        }
+
+        /**
+         * 拒绝校准时的可读原因；允许校准为空串。
+         *
+         * @return 原因文本（含实际偏移与阈值，供诊断）
+         */
+        public String getReason() {
+            return isRefused()
+                    ? "NTP 偏移 " + offsetMillis + "ms 超过校准阈值 " + maxOffsetMillis + "ms，拒绝校准"
+                    : "";
+        }
 
         /**
          * 服务端层级。

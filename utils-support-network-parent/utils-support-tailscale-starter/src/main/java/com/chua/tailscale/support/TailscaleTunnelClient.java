@@ -2,6 +2,7 @@
 package com.chua.tailscale.support;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.network.client.Client;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.annotation.Nonnull;
@@ -54,7 +55,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.53
  */
 @Slf4j
-public class TailscaleTunnelClient implements AutoCloseable {
+public class TailscaleTunnelClient implements Client {
 
     /**
      * 公网 URL 正则：{@code https://<machine>.<tailnet>.ts.net} 或 {@code tcp://<machine>.<tailnet>.ts.net:443}。

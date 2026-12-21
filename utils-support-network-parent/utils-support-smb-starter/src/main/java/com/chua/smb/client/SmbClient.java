@@ -1,6 +1,7 @@
 package com.chua.smb.client;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.network.client.Client;
 import com.hierynomus.mssmb2.SMB2CreateDisposition;
 import com.hierynomus.mssmb2.SMB2CreateOptions;
 import com.hierynomus.mssmb2.SMB2ShareAccess;
@@ -44,7 +45,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.42
  */
 @Slf4j
-public class SmbClient implements AutoCloseable {
+public class SmbClient implements Client {
 
     /**
      * URI 地址

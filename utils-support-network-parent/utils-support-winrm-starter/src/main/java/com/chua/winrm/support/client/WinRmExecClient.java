@@ -3,6 +3,7 @@ package com.chua.winrm.support.client;
 import io.cloudsoft.winrm4j.client.ShellCommand;
 import io.cloudsoft.winrm4j.client.WinRmClient;
 import io.cloudsoft.winrm4j.client.WinRmClientBuilder;
+import com.chua.common.support.network.client.Client;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -37,7 +38,7 @@ import com.chua.common.support.utils.StringUtils;
  */
 @Getter
 @Slf4j
-public class WinRmExecClient implements AutoCloseable {
+public class WinRmExecClient implements Client {
 
     /**
      * 主机地址

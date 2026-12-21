@@ -158,4 +158,37 @@ public interface MetaData {
      * @return 搜索引擎索引操作接口
      */
     MetaSearch search(String indexName);
+
+    // ==================== 能力位 ====================
+
+    /**
+     * 当前元数据实现是否支持用户管理。
+     *
+     * <p>默认 false：能力位必须由实现方显式声明，调用方据此决定是否渲染
+     * 「用户」页签或发起相关调用，不要用 try-catch {@link UnsupportedOperationException}
+     * 做流程判断。声明支持却仍抛异常属于实现缺陷。</p>
+     *
+     * @return true 表示 {@link #user()} 可用
+     */
+    default boolean supportsUser() {
+        return false;
+    }
+
+    /**
+     * 当前元数据实现是否支持索引管理。
+     *
+     * @return true 表示 {@link #index()} 可用
+     */
+    default boolean supportsIndex() {
+        return false;
+    }
+
+    /**
+     * 当前元数据实现是否支持触发器管理。
+     *
+     * @return true 表示 {@link #trigger()} 可用
+     */
+    default boolean supportsTrigger() {
+        return false;
+    }
 }

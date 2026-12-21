@@ -1,5 +1,6 @@
 package com.chua.git.support;
 
+import com.chua.common.support.network.client.Client;
 import com.chua.git.support.exception.GitClientException;
 import com.chua.git.support.listener.GitFileEvent;
 import com.chua.git.support.listener.GitFileListener;
@@ -95,7 +96,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * @since 4.0.0.42
  */
 @Slf4j
-public class GitClient implements AutoCloseable {
+public class GitClient implements Client {
 
     // ==================== 字段 ====================
 

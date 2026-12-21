@@ -1,6 +1,7 @@
 package com.chua.cloudflared.support;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.network.client.Client;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.annotation.Nonnull;
@@ -66,7 +67,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.42
  */
 @Slf4j
-public class CloudflareTunnelClient implements AutoCloseable {
+public class CloudflareTunnelClient implements Client {
 
     /**
      * Quick Tunnel 公网 URL 正则：{@code https://xxx-xxx-xxx.trycloudflare.com}

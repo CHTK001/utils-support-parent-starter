@@ -1412,14 +1412,69 @@ public abstract class AbstractEngine implements Engine {
     }
 
     /**
-     * 获取用户管理器入口（与 meta() 同模式）。
-     * <p>默认实现抛出 UnsupportedOperationException，由具备
-     * 用户管理能力的引擎子类或 SPI 环境覆盖。</p>
+     * 元数据门户：默认委托 {@link #meta()}。
      *
-     * @return UserManager 实例
+     * <p>子类覆盖 {@link #meta()} 返回真实实现后，本方法自动跟随，
+     * 因此 {@code engine.metadata().user()} 与 {@code engine.meta().user()}
+     * 永远指向同一份实现，不会出现两条通道结论不一致。</p>
+     *
+     * @return 元数据门户（非 null）
      */
-    public UserManager user() {
-        throw new UnsupportedOperationException("当前引擎不支持用户管理");
+    @Override
+    public com.chua.common.support.lang.datasource.meta.MetaData metadata() {
+        return meta();
+    }
+
+    /**
+     * 用户管理能力位：以 {@link #meta()} 是否报告支持为准。
+     *
+     * @return true 表示 {@code metadata().user()} 可用
+     */
+    @Override
+    public boolean supportsUser() {
+        return meta().supportsUser();
+    }
+
+    /**
+     * 索引管理能力位：以 {@link #meta()} 是否报告支持为准。
+     *
+     * @return true 表示 {@code metadata().index()} 可用
+     */
+    @Override
+    public boolean supportsIndex() {
+        return meta().supportsIndex();
+    }
+
+    /**
+     * 触发器能力位：以 {@link #meta()} 是否报告支持为准。
+     *
+     * @return true 表示 {@code metadata().trigger()} 可用
+     */
+    @Override
+    public boolean supportsTrigger() {
+        return meta().supportsTrigger();
+    }
+
+    /**
+     * 按当前方言解析的用户管理器入口（SPI，非元数据门户）。
+     *
+     * <p><b>与 {@link #user()} 的分工</b>：本方法返回的是 datasource 模块自己的
+     * {@link UserManager} SPI 实现（按方言协议名解析、需要注入 {@code DataSource}）；
+     * {@link #user()} 是 common 契约级的 {@code MetaUser}，两套类型不通用，
+     * 因此各自保留独立名字，避免同名不同返回类型。</p>
+     *
+     * <p>默认实现抛出 {@link UnsupportedOperationException}，
+     * 由 {@code JdbcEngine} 覆写为按方言解析。调用方应先判
+     * {@link #supportsUser()}。</p>
+     *
+     * @return 用户管理器实例
+     * @throws UnsupportedOperationException 当前引擎不支持按方言解析用户管理器
+     * @deprecated 新代码请用 {@link #user()}（{@code MetaUser}）或
+     *         {@link #metadata()} 统一门户；本方法保留给需要方言级 SPI 的存量调用方
+     */
+    @Deprecated
+    public UserManager userManager() {
+        throw new UnsupportedOperationException("当前引擎不支持按方言解析用户管理器");
     }
 
     /**

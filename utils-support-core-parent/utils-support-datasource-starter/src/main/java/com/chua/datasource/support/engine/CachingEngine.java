@@ -17,6 +17,8 @@ import com.chua.common.support.network.tunnel.Tunnel;
 import com.chua.common.support.task.timer.Timer;
 import com.chua.common.support.task.timer.TimerTask;
 import com.chua.datasource.support.user.UserManager;
+import com.chua.datasource.support.index.IndexManager;
+import com.chua.datasource.support.permission.PermissionManager;
 import com.chua.datasource.support.wrapper.EngineQueryWrapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -1494,13 +1496,78 @@ public class CachingEngine extends AbstractEngine {
     }
 
     /**
-     * 委托 delegate 获取用户管理器。
+     * 委托 delegate 获取用户管理器（方言级 SPI）。
      *
      * @return 用户管理器
+     * @deprecated 新代码请用 {@link #user()}（{@code MetaUser}）
      */
+    @Deprecated
     @Override
-    public UserManager user() {
-        return delegate.user();
+    public UserManager userManager() {
+        return delegate.userManager();
+    }
+
+    /**
+     * 委托 delegate 按数据源获取用户管理器（方言级 SPI）。
+     *
+     * @param dataSourceName 数据源名称
+     * @return 用户管理器
+     * @deprecated 新代码请用 {@link #user(String)}（{@code MetaUser}）
+     */
+    @Deprecated
+    @Override
+    public UserManager userManager(String dataSourceName) {
+        return delegate.userManager(dataSourceName);
+    }
+
+    /**
+     * 委托 delegate 获取索引管理器（方言级 SPI）。
+     *
+     * @return 索引管理器
+     * @deprecated 新代码请用 {@link #index()}（{@code MetaIndex}）
+     */
+    @Deprecated
+    @Override
+    public IndexManager indexManager() {
+        return delegate.indexManager();
+    }
+
+    /**
+     * 委托 delegate 按数据源获取索引管理器（方言级 SPI）。
+     *
+     * @param dataSourceName 数据源名称
+     * @return 索引管理器
+     * @deprecated 新代码请用 {@link #index()}（{@code MetaIndex}）
+     */
+    @Deprecated
+    @Override
+    public IndexManager indexManager(String dataSourceName) {
+        return delegate.indexManager(dataSourceName);
+    }
+
+    /**
+     * 委托 delegate 获取权限管理器（方言级 SPI）。
+     *
+     * @return 权限管理器
+     * @deprecated 新代码请用 {@link #permission()}（{@code MetaPermission}）
+     */
+    @Deprecated
+    @Override
+    public PermissionManager permissionManager() {
+        return delegate.permissionManager();
+    }
+
+    /**
+     * 委托 delegate 按数据源获取权限管理器（方言级 SPI）。
+     *
+     * @param dataSourceName 数据源名称
+     * @return 权限管理器
+     * @deprecated 新代码请用 {@link #permission()}（{@code MetaPermission}）
+     */
+    @Deprecated
+    @Override
+    public PermissionManager permissionManager(String dataSourceName) {
+        return delegate.permissionManager(dataSourceName);
     }
 
     /**

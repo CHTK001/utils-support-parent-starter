@@ -8,7 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +65,12 @@ public class NativeLoader {
      * 加载
      */
     private static final Map<String, Boolean> LOADED = new ConcurrentHashMap<>();
+
+    /** 按加载 key 细粒度加锁；不同库、不同目标目录可以并行加载。 */
+    private static final Map<String, Object> LOAD_LOCKS = new ConcurrentHashMap<>();
+
+    /** classpath 资源清单缓存；ResourceItem 只持有弱 classloader 引用，不阻止插件卸载。 */
+    private static final Map<ResourceCacheKey, ResourceManifest> RESOURCE_CACHE = new ConcurrentHashMap<>();
 
     /**
      * 任务标识
@@ -219,16 +227,20 @@ public class NativeLoader {
      * 同一 任务id 只会执行一次，后续直接返回。
      */
     public void load() {
-        if (useCache && LOADED.containsKey(taskId)) {
-            return;
-        }
-        synchronized (NativeLoader.class) {
-            if (useCache && LOADED.containsKey(taskId)) {
+        String resourceBase = basePath != null
+                ? basePath
+                : ("native/" + NativeUtils.getPlatformDir() + "/");
+        ClassLoader effectiveClassLoader = effectiveClassLoader();
+        ResourceManifest manifest = resourceManifest(effectiveClassLoader, resourceBase, glob);
+        String loadKey = loadKey(effectiveClassLoader, resourceBase, manifest.fingerprint());
+        Object lock = LOAD_LOCKS.computeIfAbsent(loadKey, ignored -> new Object());
+        synchronized (lock) {
+            if (useCache && LOADED.containsKey(loadKey)) {
                 return;
             }
-            doLoad();
+            doLoad(manifest, loadKey);
             if (useCache) {
-                LOADED.put(taskId, Boolean.TRUE);
+                LOADED.put(loadKey, Boolean.TRUE);
             }
         }
     }
@@ -237,42 +249,32 @@ public class NativeLoader {
     /**
      * 执行加载
      */
-    private void doLoad() {
+    private void doLoad(ResourceManifest manifest, String loadKey) {
         if (targetDir == null) {
             throw new IllegalStateException("targetDir 未设置，请先调用 toTarget()");
         }
         try {
             Files.createDirectories(targetDir);
- // 基础路径 优先：支持任意 类路径 路径（如模型目录）；否则使用默认的 NAT/{platformdir}/
-            String resourceBase = basePath != null
-                    ? basePath
-                    : ("native/" + NativeUtils.getPlatformDir() + "/");
-            List<ResourceItem> matched = listClasspathResources(resourceBase);
+            List<ResourceItem> matched = manifest.items();
             if (matched.isEmpty()) {
-                throw new UnsatisfiedLinkError("未在 classpath 找到匹配 " + glob + " 的文件: " + resourceBase);
+                throw new UnsatisfiedLinkError("未在 classpath 找到匹配 " + glob + " 的文件: " + basePath);
             }
 
-            String md5Hex = computeResourcesMd5(matched);
-            Path marker = targetDir.resolve(".md5_" + md5Hex);
-            boolean skipCopy = md5 && Files.exists(marker);
-            if (!skipCopy) {
-                for (ResourceItem item : matched) {
-                    Path dest = targetDir.resolve(item.name);
-                    if (Files.notExists(dest) || Files.size(dest) != item.size) {
-                        try (InputStream in = item.open()) {
-                            Files.copy(in, dest, StandardCopyOption.REPLACE_EXISTING);
-                        }
-                    }
+            Path stagingDir = stagingDir(loadKey, manifest.fingerprint());
+            stageResources(matched, stagingDir, manifest.fingerprint());
+            for (ResourceItem item : matched) {
+                Path staged = stagingDir.resolve(item.name);
+                Path target = targetDir.resolve(item.name);
+                if (!Files.isSameFile(staged, target)) {
+                    Files.copy(staged, target, StandardCopyOption.REPLACE_EXISTING);
                 }
-                Files.writeString(marker, md5Hex);
             }
 
             if (!extractOnly) {
-                java.io.File[] toLoad = targetDir.toFile().listFiles((d, name) -> match(name, glob));
-                if (ArrayUtils.isNotEmpty(toLoad)) {
-                    Arrays.sort(toLoad, (a, b) -> a.getName().compareTo(b.getName()));
-                    for (java.io.File f : toLoad) {
-                        NativeUtils.loadFromPathInternal(null, f.getAbsolutePath());
+                Set<String> loadedNames = Wraps.linkedSet();
+                for (ResourceItem item : matched) {
+                    if (loadedNames.add(item.name)) {
+                        NativeUtils.loadFromPathInternal(null, stagingDir.resolve(item.name).toString());
                     }
                 }
             }

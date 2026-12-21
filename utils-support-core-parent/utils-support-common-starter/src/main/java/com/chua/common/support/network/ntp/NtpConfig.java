@@ -46,6 +46,19 @@ public class NtpConfig {
     private int version = 4;
 
     /**
+     * 客户端校准的偏移阈值（毫秒）。
+     *
+     * <p>当 |offset| &gt; 该阈值时，{@link NtpClient} 判定为「拒绝校准」
+     * （{@code verdict = OFFSET_EXCEEDED}，见 {@link NtpResult#isRefused()}），
+     * 调用方不得把该结果的校准时间当作已采用值；实时偏移仍随结果返回供诊断。
+     * 对齐 ntpd/chrony 与云端时间同步「时钟偏差过大就不做校准」的口径。</p>
+     *
+     * <p>{@code <= 0} 表示不限制（任何偏移都允许校准）。</p>
+     */
+    @Builder.Default
+    private long maxOffsetMillis = 1_000L;
+
+    /**
      * 服务端层级（stratum）：1 = 主时钟（如 GPS/原子钟），2 起为次级同步源
      */
     @Builder.Default
@@ -57,4 +70,14 @@ public class NtpConfig {
      */
     @Builder.Default
     private String referenceId = "LOCL";
+
+    /**
+     * 判定一次偏移是否在可校准阈值内（客户端守卫）。
+     *
+     * @param offsetMillis 本机相对服务端的时钟偏移（毫秒，可为负）
+     * @return true 表示偏移可接受（或未配置阈值）；false 表示超出 {@link #getMaxOffsetMillis()}
+     */
+    public boolean isOffsetAcceptable(long offsetMillis) {
+        return maxOffsetMillis <= 0 || Math.abs(offsetMillis) <= maxOffsetMillis;
+    }
 }

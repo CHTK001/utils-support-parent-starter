@@ -1,6 +1,7 @@
 package com.chua.ngrok.support;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.network.client.Client;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.ngrok.Forwarder;
 import com.ngrok.HttpBuilder;
@@ -56,7 +57,7 @@ import com.chua.common.support.utils.StringUtils;
  * @since 4.0.0.42
  */
 @Slf4j
-public class NgrokClient implements AutoCloseable {
+public class NgrokClient implements Client {
 
     /**
      * 默认心跳间隔（秒）

@@ -1,6 +1,7 @@
 package com.chua.ssh.support.client;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.network.client.Client;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.sshd.client.SshClient;
@@ -23,7 +24,7 @@ import com.chua.common.support.utils.StringUtils;
  */
 @Slf4j
 @Getter
-public class SftpClient implements AutoCloseable {
+public class SftpClient implements Client {
 
     /**
      * 主机地址
