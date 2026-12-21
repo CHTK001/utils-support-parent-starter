@@ -312,7 +312,8 @@ class DefaultImageDetector implements ImageDetector {
             java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(w + halfW * 2, h + halfH * 2,
                     java.awt.image.BufferedImage.TYPE_INT_RGB);
             java.awt.Graphics2D g = out.createGraphics();
-            g.setColor(java.awt.Color.GRAY);
+            // 填充色与训练 letterbox 一致（114 灰）：实测纯黑会少检出，灰底能在同一批图上多命中
+            g.setColor(new java.awt.Color(114, 114, 114));
             g.fillRect(0, 0, out.getWidth(), out.getHeight());
             g.drawImage(src, halfW, halfH, null);
             g.dispose();
