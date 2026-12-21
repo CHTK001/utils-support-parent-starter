@@ -1,6 +1,7 @@
 package com.chua.ftp.support.client;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.network.client.Client;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.net.ftp.FTP;
@@ -56,7 +57,7 @@ import com.chua.common.support.utils.ArrayUtils;
  */
 @Slf4j
 @Getter
-public class FtpClient implements AutoCloseable {
+public class FtpClient implements Client {
 
     /**
      * 默认 FTP 端口
@@ -177,6 +178,7 @@ public class FtpClient implements AutoCloseable {
      *
      * @return 当前实例，支持链式调用
      */
+    @Override
     public FtpClient connect() {
         try {
             if (ssl) {

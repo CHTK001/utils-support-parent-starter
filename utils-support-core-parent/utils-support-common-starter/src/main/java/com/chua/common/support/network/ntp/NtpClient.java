@@ -9,6 +9,8 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * NTP/SNTP 客户端（RFC 2030）。
@@ -58,6 +60,52 @@ public class NtpClient implements Client {
      */
     public NtpClient(NtpConfig config) {
         this.config = config == null ? NtpConfig.builder().build() : config;
+    }
+
+    /**
+     * 查询默认 NTP 服务端（使用 {@link NtpConfig#getPossibleServers()} 依次尝试，默认端口 123）。
+     *
+     * <p>内置默认列表见 {@link NtpConfig#DEFAULT_SERVERS}；某台不可达或响应非法时自动换下一台，
+     * 全部失败才抛异常（异常信息里列出每台的失败原因，便于定位网络出口问题）。</p>
+     *
+     * @return 查询结果
+     * @throws IOException 全部候选都失败
+     */
+    public NtpResult query() throws IOException {
+        int port = config.getPort() > 0 ? config.getPort() : 123;
+        List<String> candidates = config.getPossibleServers();
+        List<String> failures = new ArrayList<>(candidates.size());
+        IOException last = null;
+        for (String host : candidates) {
+            try {
+                return query(host, port);
+            } catch (IOException e) {
+                last = e;
+                failures.add(host + " → " + e.getMessage());
+            }
+        }
+        throw new IOException("NTP 查询失败，已尝试 " + candidates.size() + " 个服务端: "
+                + String.join("; ", failures), last);
+    }
+
+    /**
+     * 查询默认 NTP 服务端并返回带守卫判定的结果。
+     *
+     * @return 带阈值判定与可读原因的查询结果
+     * @throws IOException 全部候选都失败
+     */
+    public NtpResult sync() throws IOException {
+        return query();
+    }
+
+    /**
+     * 查询并仅返回本机时钟偏移（毫秒），服务端走默认候选列表。
+     *
+     * @return 时钟偏移毫秒（正数表示本机快于服务端）
+     * @throws IOException 全部候选都失败
+     */
+    public long queryOffset() throws IOException {
+        return query().getOffsetMillis();
     }
 
     /**

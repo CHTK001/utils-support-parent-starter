@@ -323,7 +323,8 @@ public class WinRmExecClient implements Client {
      *
      * @return 是否成功（true 表示成功）
      */
-    boolean isConnected() {
+    @Override
+    public boolean isConnected() {
         return connected;
     }
 
