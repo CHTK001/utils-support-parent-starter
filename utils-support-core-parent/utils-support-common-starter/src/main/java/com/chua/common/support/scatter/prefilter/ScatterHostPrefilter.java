@@ -18,7 +18,8 @@ import java.util.List;
  *
  * <p>实现按名取用（{@code ServiceProvider.of(ScatterHostPrefilter.class).getExtension(name)}）：
  * 内置/默认实现是 {@code none}（不过滤）；{@code arp} 由
- * {@code utils-support-native-arp} 提供，制品缺失时按名取不到即自动跳过。</p>
+ * {@code utils-support-native-link} 的 {@code LinkSocket}（AF_PACKET 原始帧）提供，
+ * 制品缺失或平台不支持时按名取不到即自动跳过。</p>
  *
  * @author CH
  * @since 4.0.0.51
