@@ -246,6 +246,88 @@ class DefaultImageDetector implements ImageDetector {
             throw new IllegalStateException("模型未注册: " + modelName);
         }
         Object result = t.translate(imageData);
+        List<DetectionInfo> boxes = toDetections(result);
+        if (!boxes.isEmpty()) {
+            return boxes;
+        }
+        // 车牌可能占满画面导致检测失败：open-anpr 原版对空结果会把图扩成 2 倍（四边各补半幅）
+        // 再检测一次，命中后再把坐标还原回原图。只对车牌模型生效，避免影响人脸等其它检测器。
+        if (!supportsPadRetry()) {
+            return boxes;
+        }
+        byte[] padded = padForRetry(imageData);
+        if (padded == null) {
+            return boxes;
+        }
+        Object retried = t.translate(padded);
+        List<DetectionInfo> restored = Wraps.list();
+        for (DetectionInfo info : toDetections(retried)) {
+            float x = info.x() - padLeft;
+            float y = info.y() - padTop;
+            if (x < -padLeft || y < -padTop) {
+                continue;
+            }
+            restored.add(new DetectionInfo(info.label(), info.confidence(),
+                    Math.max(0, x), Math.max(0, y), info.width(), info.height()));
+        }
+        return restored;
+    }
+
+    /**
+     * 该检测器是否启用「空结果扩边重试」（车牌专用）。
+     *
+     * @return true 表示启用
+     */
+    private boolean supportsPadRetry() {
+        return modelName != null && modelName.toLowerCase().contains("plate");
+    }
+
+    /**
+     * 扩边重试的填充量（原版是四边各补半幅，即画布扩成 2 倍）。
+     */
+    private int padLeft;
+    private int padTop;
+
+    /**
+     * 把图像扩成 2 倍（四边各补半幅），记录填充偏移供坐标还原。
+     *
+     * @param imageData 原图字节
+     * @return 扩边后的 PNG 字节；解码失败返回 {@code null}
+     */
+    private byte[] padForRetry(byte[] imageData) {
+        try {
+            java.awt.image.BufferedImage src = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(imageData));
+            if (src == null) {
+                return null;
+            }
+            int w = src.getWidth();
+            int h = src.getHeight();
+            int halfW = Math.max(1, w / 2);
+            int halfH = Math.max(1, h / 2);
+            java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(w + halfW * 2, h + halfH * 2,
+                    java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.awt.Graphics2D g = out.createGraphics();
+            g.setColor(java.awt.Color.GRAY);
+            g.fillRect(0, 0, out.getWidth(), out.getHeight());
+            g.drawImage(src, halfW, halfH, null);
+            g.dispose();
+            padLeft = halfW;
+            padTop = halfH;
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(out, "png", bos);
+            return bos.toByteArray();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 把引擎输出统一转成检测结果列表。
+     *
+     * @param result 引擎输出
+     * @return 检测结果列表（非检测输出返回空 列表）
+     */
+    private List<DetectionInfo> toDetections(Object result) {
         if (result == null) {
             return List.of();
         }

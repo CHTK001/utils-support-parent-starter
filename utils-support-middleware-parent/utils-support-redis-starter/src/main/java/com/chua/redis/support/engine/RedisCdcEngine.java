@@ -13,14 +13,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Redis 键空间 CDC 引擎（{@link CdcEngine} 实现，SPI 别名 {@code redis}）。
  *
- * <p>订阅 {@code __keyevent@*} 的 set/del/expire 等键事件后回查当前值，
- * 归一为 {@link CdcEvent}。前置条件：服务端需开启 {@code notify-keyspace-events}（至少含 {@code gK}），
+ * <p>订阅 {@code __keyevent@0__*} 的 set/del/expire 等键事件后回查当前值，
+ * 归一为 {@link CdcEvent}。前置条件：服务端需开启 {@code notify-keyspace-events}（至少含 {@code E} 与所需事件类别；例如 GET/SET/DEL/EXPIRE 需 {@code Egx}），
  * 未开启时探针返回不可用并给出配置建议，不默默订阅不到事件假装就绪。</p>
+ * <p>键空间 Pub/Sub 不保留历史事件，因此不支持 CDC 位点恢复：非空 {@code fromPosition} 会明确拒绝，
+ * {@link #position()} 返回 null。它是尽力实时事件源，不提供数据库 CDC 的断线补读保证。</p>
  *
  * <p>Valkey 协议同源：{@code ValkeyCdcEngine} 只换 SPI 名与 kind，整类复用本实现。</p>
  */
@@ -29,8 +30,6 @@ public class RedisCdcEngine implements CdcEngine {
 
     private volatile JedisPubSub pubSub;
     private volatile Thread worker;
-    private final AtomicReference<String> position = new AtomicReference<>();
-
     /**
      * 构造（无参，供 SPI 按名取用；订阅时经 subscribe 的连接参数或 {@link #setPool} 注入池）。
      */
@@ -54,17 +53,18 @@ public class RedisCdcEngine implements CdcEngine {
         JedisPool pool = poolFrom(jdbcUrl, username, password);
         try (Jedis jedis = pool.getResource()) {
             String conf = jedis.configGet("notify-keyspace-events").getOrDefault("notify-keyspace-events", "");
-            boolean hasK = conf.contains("K") || conf.contains("A") || conf.contains("g");
-            boolean hasE = conf.contains("E") || conf.contains("A") || conf.contains("g");
+            boolean hasKeyEvents = conf.contains("E") || conf.contains("A");
+            boolean hasRequiredEventTypes = conf.contains("g") || conf.contains("A");
             List<CdcCapability.Check> checks = List.of(
-                    new CdcCapability.Check("notify-keyspace-events(K)", hasK, conf, "含 K 或 A"),
-                    new CdcCapability.Check("notify-keyspace-events(E)", hasE, conf, "含 E 或 A"));
-            if (hasK && hasE) {
+                    new CdcCapability.Check("notify-keyspace-events(E)", hasKeyEvents, conf, "含 E 或 A"),
+                    new CdcCapability.Check("notify-keyspace-events(g)", hasRequiredEventTypes, conf,
+                            "含 g 或 A（通用写事件）"));
+            if (hasKeyEvents && hasRequiredEventTypes) {
                 return CdcCapability.available(kind(), "Redis 键空间通知已开启", checks);
             }
-            return CdcCapability.unavailable("Redis 键空间通知未开启",
-                    List.of("notify-keyspace-events=" + conf),
-                    List.of("执行 CONFIG SET notify-keyspace-events KEA 后重试"),
+            return CdcCapability.unavailable("Redis 键空间通知未覆盖键事件",
+                     List.of("notify-keyspace-events=" + conf),
+                    List.of("至少配置 notify-keyspace-events Egx；若需其他命令类别，按 Redis notify-keyspace-events 文档补齐"),
                     checks);
         } catch (RuntimeException e) {
             return CdcCapability.unavailable("无法建立连接，CDC 可用性未知",
@@ -80,6 +80,9 @@ public class RedisCdcEngine implements CdcEngine {
                                        Set<String> tables, String fromPosition, CdcHandler handler) throws Exception {
         if (handler == null) {
             throw new IllegalArgumentException("事件回调不能为空");
+        }
+        if (fromPosition != null && !fromPosition.isBlank()) {
+            throw new IllegalArgumentException("Redis 键空间 Pub/Sub 不支持位点续读；事件不持久化，无法恢复 fromPosition");
         }
         stop();
         JedisPool pool = poolFrom(jdbcUrl, username, password);
@@ -117,7 +120,6 @@ public class RedisCdcEngine implements CdcEngine {
                     int colon = channel.indexOf(':', at);
                     db = colon > at + 1 ? channel.substring(at + 1, colon) : channel.substring(at + 1);
                 }
-                position.set(channel + ":" + key);
                 try {
                     handler.handle(new CdcEvent(op, db, key, Map.of(), after, System.currentTimeMillis(), channel + "=" + key));
                 } catch (Exception e) {
@@ -160,7 +162,8 @@ public class RedisCdcEngine implements CdcEngine {
 
     @Override
     public String position() {
-        return position.get();
+        // Pub/Sub 通知无服务器端游标；channel/key 仅是事件标识，不可用于续读。
+        return null;
     }
 
     private String[] keyspaceChannels() {

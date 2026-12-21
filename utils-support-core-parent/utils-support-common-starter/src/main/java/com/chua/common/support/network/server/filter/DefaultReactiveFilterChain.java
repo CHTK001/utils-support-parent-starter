@@ -17,17 +17,22 @@ import java.util.concurrent.CompletionStage;
 import com.chua.common.support.utils.CollectionUtils;
 
 /**
- * 榛樿鍝嶅簲寮忚繃婊ゅ櫒閾惧疄鐜般€? *
- * <p>鎸夐『搴忓紓姝ユ墽琛屾墍鏈夊尮閰嶇殑杩囨护鍣紝鏈€缁堣皟鐢ㄧ洰鏍囧鐞嗗櫒銆? * 姣忎釜 {@link ReactiveServerFilter} 閫氳繃璋冪敤 {@link ReactiveFilterChain#doFilter} 鏀捐銆?/p>
+ * 默认响应式过滤器链实现。
  *
- * <p>杩囨护鍣ㄦ墽琛岄€昏緫锛? * <ol>
- *   <li>璺緞鍖归厤妫€鏌ワ細{@link ReactiveServerFilter#supportPath()} 涓嶄负绌烘椂锛? *       浠呭綋璇锋眰璺緞鍖归厤鏃舵墠鎵ц璇ヨ繃婊ゅ櫒</li>
- *   <li>鎵ц杩囨护鍣?{@link ReactiveServerFilter#doFilter} 骞剁瓑寰呭叾瀹屾垚</li>
- *   <li>鍏ㄩ儴杩囨护鍣ㄦ墽琛屽畬姣曞悗锛岃皟鐢ㄧ洰鏍囧鐞嗗櫒 {@link ServerHandler#handle}</li>
+ * <p>按顺序异步执行所有匹配的过滤器，最终调用目标处理器。
+ * 每个 {@link ReactiveServerFilter} 通过调用 {@link ReactiveFilterChain#doFilter} 放行。</p>
+ *
+ * <p>过滤器执行逻辑：
+ * <ol>
+ *   <li>路径匹配检查：{@link ReactiveServerFilter#supportPath()} 不为空时，
+ *       仅当请求路径匹配时才执行该过滤器</li>
+ *   <li>执行过滤器 {@link ReactiveServerFilter#doFilter} 并等待其完成</li>
+ *   <li>全部过滤器执行完毕后，调用目标处理器 {@link ServerHandler#handle}</li>
  * </ol></p>
  *
- * <p>閾捐矾鐩戝惉鍣細鑻ヨ姹備笂鎸傝浇浜?{@code _chainListeners}锛堢敱 {@link TracingServerFilter}
- * 鍐欏叆锛夛紝姣忎釜杩囨护鍣ㄦ墽琛屽墠鍚庝細鍥炶皟 {@link FilterChainListener}锛涙湭鎸傝浇鏃跺彧澶氫竴娆¤姹? * 灞炴€ц鍙栵紝涓嶄骇鐢熷洖璋冨紑閿€銆?/p>
+ * <p>链路监听器：若请求上挂载了 {@code _chainListeners}（由 {@link TracingServerFilter}
+ * 写入），每个过滤器执行前后会回调 {@link FilterChainListener}；未挂载时只多一次请求
+ * 属性读取，不产生回调开销。</p>
  *
  * @author CH
  * @since 2026/07/16
@@ -36,72 +41,94 @@ import com.chua.common.support.utils.CollectionUtils;
 public class DefaultReactiveFilterChain implements ReactiveFilterChain {
 
     /**
-     * 杩囨护鍣ㄩ摼鐩戝惉鍣ㄥ湪璇锋眰涓婄殑灞炴€ч敭锛堢敱 {@link TracingServerFilter} 鍐欏叆锛夈€?     */
+     * 过滤器链监听器在请求上的属性键（由 {@link TracingServerFilter} 写入）。
+     */
     private static final String LISTENERS_KEY = "_chainListeners";
 
     /**
-     * 鍏变韩鐨勩€屽凡瀹屾垚銆嶄俊鍙枫€?     *
-     * <p>鍚屾杩囨护鍣ㄤ笌鍚屾 handler 鏄父鎬侊紝姣忎釜璇锋眰銆佹瘡涓€姝ユ斁琛岄兘浼氳繑鍥炰竴涓畬鎴愭€侊紱
-     * 姣忔 {@code CompletableFuture.completedFuture(null)} 閮借鏂板垎閰嶄竴涓璞★紝
-     * 瀹炴祴鍗犲叏閮ㄧ敵璇风殑 8.5%锛堢櫨涓囩骇 QPS 涓嬫槸绾?GC 璐熸媴锛夈€傚畬鎴愭€佷笉鍙啀鍙橈紝
-     * 鍥犳鍏ㄨ繘绋嬪叡浜竴涓疄渚嬪嵆鍙細璋冪敤鏂瑰彧鍋?{@code whenComplete}/{@code join}锛?     * 涓よ€呴兘涓嶄細淇敼璇ュ疄渚嬨€?/p>
+     * 共享的「已完成」信号。
+     *
+     * <p>同步过滤器与同步 handler 是常态，每个请求、每一步放行都会返回一个完成态；
+     * 每次 {@code CompletableFuture.completedFuture(null)} 都要新分配一个对象，
+     * 实测占全部申请的 8.5%（百万级 QPS 下是纯 GC 负担）。完成态不可再变，
+     * 因此全进程共享一个实例即可：调用方只做 {@code whenComplete}/{@code join}，
+     * 两者都不会修改该实例。</p>
      */
     private static final CompletableFuture<Void> COMPLETED = CompletableFuture.completedFuture(null);
 
     /**
-     * 鍝嶅簲寮忚繃婊ゅ櫒鍒楄〃
+     * 响应式过滤器列表
      */
     private final List<ReactiveServerFilter> filters;
 
     /**
-     * 鐩爣澶勭悊鍣紙杩囨护鍣ㄩ摼鏈锛?     */
+     * 目标处理器（过滤器链末端）
+     */
     private final ServerHandler handler;
 
     /**
-     * 褰撳墠鎵ц绱㈠紩
+     * 当前执行索引
      */
     private int index;
 
     /**
-     * 褰撳墠璇锋眰鐨勯摼璺洃鍚櫒锛堟儼鎬цВ鏋愪竴娆★級銆?     *
-     * <p>閾惧璞℃湰韬瘡璇锋眰鏂板缓锛堟父鏍囨槸璇锋眰绾х姸鎬侊級锛屽洜姝ゅ湪閾惧疄渚嬪唴缂撳瓨鐩戝惉鍣?     * 涓嶄細璺ㄨ姹備覆鎵帮紱鏃у疄鐜板湪姣忎釜杩囨护鍣ㄦ閲嶅璇讳竴娆¤姹傚睘鎬э紝閾句笂鏈?N 涓?     * 杩囨护鍣ㄥ氨澶氬仛 N-1 娆″搱甯屾煡鎵俱€?/p>
+     * 当前请求的链路监听器（惰性解析一次）。
+     *
+     * <p>链对象本身每请求新建（游标是请求级状态），因此在链实例内缓存监听器
+     * 不会跨请求串扰；旧实现在每个过滤器步重复读一次请求属性，链上有 N 个
+     * 过滤器就多做 N-1 次哈希查找。</p>
      */
     private List<FilterChainListener> resolvedListeners;
 
     /**
-     * 鏄惁宸茶В鏋愯繃閾捐矾鐩戝惉鍣ㄣ€?     */
+     * 是否已解析过链路监听器。
+     */
     private boolean listenersResolved;
 
     /**
-     * 鍚屾杩囨护鍣ㄦ斁琛屾椂鐨勪笅娓稿畬鎴愪俊鍙锋殏瀛樻Ы锛堟瘡璇锋眰鏂板缓閾惧璞★紝鏃犺法璇锋眰涓叉壈锛夈€?     *
-     * <p>{@link ServerFilterManager.StaticReactiveFilterAdapter} 鎶婂悓姝ヨ繃婊ゅ櫒鐨?     * {@code chain.doFilter(...)} 杩斿洖鐨勪笅娓?stage 鏆傚瓨鍦ㄨ繖閲岋紝浠ｆ浛姣忚繃婊ゅ櫒姝ュ垎閰嶄竴涓?     * {@code AtomicReference}銆倂olatile 鍐欒淇濊瘉銆屽悓姝ヨ繃婊ゅ櫒鎶婃斁琛岃皟鐢ㄦ尓鍒板叾瀹冪嚎绋嬫墽琛屻€?     * 杩欑被灏戣鍐欐硶涓嬬殑鍙鎬э紱宓屽鍚屾杩囨护鍣ㄦ寜銆屽唴灞傚厛璇汇€佸灞傚悗鍐欍€嶇殑椤哄簭浜掍笉韪╄笍銆?/p>
+     * 同步过滤器放行时的下游完成信号暂存槽（每请求新建链对象，无跨请求串扰）。
+     *
+     * <p>{@link ServerFilterManager.StaticReactiveFilterAdapter} 把同步过滤器的
+     * {@code chain.doFilter(...)} 返回的下游 stage 暂存在这里，代替每过滤器步分配一个
+     * {@code AtomicReference}。volatile 写读保证「同步过滤器把放行调用挪到其它线程执行」
+     * 这类少见写法下的可见性；嵌套同步过滤器按「内层先读、外层后写」的顺序互不踩踏。</p>
      */
     volatile CompletionStage<Void> downstreamStage;
 
     /**
-     * 鍚屾杩囨护鍣ㄦ斁琛岀敤鐨勯摼瑙嗗浘锛堟瘡璇锋眰浠呭垱寤轰竴娆★級銆?     *
-     * <p>{@link ServerFilterManager.StaticReactiveFilterAdapter} 鍘熸湰鍦ㄦ瘡涓繃婊ゅ櫒姝ラ兘
-     * 鏂板缓涓€涓?lambda 鎹曡幏鏈摼鏉ユ壙鎺ヤ笅娓?stage锛堝唴缃繃婊ゅ櫒 7~8 涓?璇锋眰锛孞FR 鍒嗛厤閲囨牱
-     * 鍗?~16%锛屾槸鍓╀綑鏈€澶х殑搴旂敤渚у垎閰嶆簮锛夈€傛湰閾剧殑
-     * {@link #doFilter(ServerRequest, ServerResponse)} 涓?     * {@link ServerFilterChain#doFilter(ServerRequest, ServerResponse)} 鍚岀鍚嶆摝闄ゅ啿绐侊紝
-     * 鏃犳硶鐩存帴瀹炵幇璇ユ帴鍙ｏ紝鏁呬互鏂规硶寮曠敤棰勫缓涓€涓瘡璇锋眰澶嶇敤鐨勬斁琛岃鍥撅紝
-     * 璇箟涓庡師 lambda 瀹屽叏涓€鑷达細鎶婁笅娓稿畬鎴愪俊鍙峰啓鍥?{@link #downstreamStage} 妲戒綅銆?/p>
+     * 同步过滤器放行用的链视图（每请求仅创建一次）。
+     *
+     * <p>{@link ServerFilterManager.StaticReactiveFilterAdapter} 原本在每个过滤器步都
+     * 新建一个 lambda 捕获本链来承接下游 stage（内置过滤器 7~8 个/请求，JFR 分配采样
+     * 占 ~16%，是剩余最大的应用侧分配源）。本链的
+     * {@link #doFilter(ServerRequest, ServerResponse)} 与
+     * {@link ServerFilterChain#doFilter(ServerRequest, ServerResponse)} 同签名擦除冲突，
+     * 无法直接实现该接口，故以方法引用预建一个每请求复用的放行视图，
+     * 语义与原 lambda 完全一致：把下游完成信号写回 {@link #downstreamStage} 槽位。</p>
      */
     final ServerFilterChain syncChain;
 
     /**
-     * 鏋勯€犲搷搴斿紡杩囨护鍣ㄩ摼銆?     *
-     * @param filters 杩囨护鍣ㄥ垪琛?     * @param handler 鐩爣澶勭悊鍣?     */
+     * 构造响应式过滤器链。
+     *
+     * @param filters 过滤器列表
+     * @param handler 目标处理器
+     */
     public DefaultReactiveFilterChain(List<ReactiveServerFilter> filters, ServerHandler handler) {
         this(filters, handler, false);
     }
 
     /**
-     * 鐢ㄣ€屽凡瀹屾垚鍘婚噸銆嶇殑杩囨护鍣ㄥ垪琛ㄦ瀯閫犻摼锛屼笉鍐嶉噸澶嶆墽琛?{@link #dedupe}銆?     *
-     * <p>渚?{@link ServerFilterManager#buildReactiveChain(ServerHandler)} 浣跨敤锛?     * 鍘婚噸缁撴灉鍙緷璧栬繃婊ゅ櫒鍒楄〃鏈韩锛岀敱绠＄悊鍣ㄦ寜浠ｇ紦瀛橈紱閾惧璞″洜娓告爣 {@code index}
-     * 鏄姹傜骇鐘舵€佷粛闇€姣忚姹傛柊寤猴紝浣嗗彲闆舵垚鏈鐢ㄦ寜浠ｇ紦瀛樼殑鍘婚噸缁撴灉锛?     * 鐪佸幓姣忚姹備竴娆＄殑 {@code IdentityHashMap} + {@code ArrayList} 鍒嗛厤涓?N 娆℃彃鍏ャ€?/p>
+     * 用「已完成去重」的过滤器列表构造链，不再重复执行 {@link #dedupe}。
      *
-     * @param preDedupedFilters 宸插幓閲嶇殑杩囨护鍣ㄥ垪琛?     * @param handler           鐩爣澶勭悊鍣?     * @return 杩囨护鍣ㄩ摼
+     * <p>供 {@link ServerFilterManager#buildReactiveChain(ServerHandler)} 使用：
+     * 去重结果只依赖过滤器列表本身，由管理器按代缓存；链对象因游标 {@code index}
+     * 是请求级状态仍需每请求新建，但可零成本复用按代缓存的去重结果，
+     * 省去每请求一次的 {@code IdentityHashMap} + {@code ArrayList} 分配与 N 次插入。</p>
+     *
+     * @param preDedupedFilters 已去重的过滤器列表
+     * @param handler           目标处理器
+     * @return 过滤器链
      */
     static DefaultReactiveFilterChain ofPrecomputed(List<ReactiveServerFilter> preDedupedFilters,
                                                     ServerHandler handler) {
@@ -109,8 +136,11 @@ public class DefaultReactiveFilterChain implements ReactiveFilterChain {
     }
 
     /**
-     * 鍐呴儴缁熶竴鏋勯€犲叆鍙ｃ€?     *
-     * @param filters    杩囨护鍣ㄥ垪琛?     * @param handler    鐩爣澶勭悊鍣?     * @param preDeduped true 琛ㄧず {@code filters} 宸插幓閲嶏紝鐩存帴鎸佹湁寮曠敤
+     * 内部统一构造入口。
+     *
+     * @param filters    过滤器列表
+     * @param handler    目标处理器
+     * @param preDeduped true 表示 {@code filters} 已去重，直接持有引用
      */
     private DefaultReactiveFilterChain(List<ReactiveServerFilter> filters, ServerHandler handler,
                                        boolean preDeduped) {
@@ -121,21 +151,28 @@ public class DefaultReactiveFilterChain implements ReactiveFilterChain {
     }
 
     /**
-     * 鍚屾杩囨护鍣ㄧ殑鏀捐鍏ュ彛锛氭帹杩涢摼娓告爣骞舵妸涓嬫父瀹屾垚淇″彿鍐欏洖妲戒綅銆?     *
-     * <p>涓庨€傞厤鍣ㄥ師鍏堟瘡杩囨护鍣ㄦ鏂板缓鐨?lambda 閫愯涔変竴鑷达細鍚屾杩囨护鍣ㄤ笉鏀捐鏃舵湰鏂规硶
-     * 涓嶄細琚皟鐢紝{@link #downstreamStage} 淇濇寔 null锛岄€傞厤鍣ㄦ嵁姝よ繑鍥炲叡浜畬鎴愪俊鍙凤紱
-     * 宓屽鍚屾杩囨护鍣ㄤ粛鎸夈€屽唴灞傚厛鍐欍€佸灞傝鐩栥€嶇殑椤哄簭浜掍笉韪╄笍銆?/p>
+     * 同步过滤器的放行入口：推进链游标并把下游完成信号写回槽位。
+     *
+     * <p>与适配器原先每过滤器步新建的 lambda 逐语义一致：同步过滤器不放行时本方法
+     * 不会被调用，{@link #downstreamStage} 保持 null，适配器据此返回共享完成信号；
+     * 嵌套同步过滤器仍按「内层先写、外层覆盖」的顺序互不踩踏。</p>
      */
     private void passToDownstream(ServerRequest request, ServerResponse response) {
         this.downstreamStage = this.doFilter(request, response);
     }
 
     /**
-     * 鎸夊簳灞傝繃婊ゅ櫒瀹炰緥鍘婚噸锛屼繚璇佷竴娆¤姹傞噷鍚屼竴杩囨护鍣ㄥ彧鎵ц涓€娆°€?     *
-     * <p>{@link ServerFilterManager#getMergedReactiveFilters()} 涓轰簡璁╅潤鎬侀摼涓庡搷搴斿紡閾?     * 鍚勮嚜鍙敤锛屼細璁╁弻鎺ュ彛杩囨护鍣ㄥ悓鏃跺嚭鐜般€岄潤鎬佸寘瑁呴潰銆嶄笌銆屽師濮嬪搷搴斿紡闈€嶃€傚悓涓€鏉￠摼閲?     * 鎵ц涓ら亶鏄湁瀹崇殑锛氭湁鐘舵€佽繃婊ゅ櫒锛堝苟鍙戦绠椼€侀檺娴侊級浼氱畻閿欍€傚幓閲嶄繚鐣欏厛鍑虹幇鐨勯偅浠?     * 锛堝悎骞跺垪琛ㄥ厛鏀鹃潤鎬佸寘瑁呴潰锛夛紝杩欐牱 handler 浠嶅湪璋冪敤绾跨▼鍐呭悓姝ュ畬鎴愶紝NIO 鍐呰仈蹇矾寰?     * 涓嶄細鍑虹幇銆屽搷搴斿厛浠?200 绌轰綋鍐欏嚭銆乭andler 涔嬪悗鎵嶈窇銆嶃€傚寘鍐呭叡浜細
-     * {@link ServerFilterManager} 鎸変唬缂撳瓨鍘婚噸缁撴灉鏃跺鐢ㄥ悓涓€绠楁硶銆?/p>
+     * 按底层过滤器实例去重，保证一次请求里同一过滤器只执行一次。
      *
-     * @param filters 鍘熷杩囨护鍣ㄥ垪琛?     * @return 鍘婚噸鍚庣殑鍒楄〃
+     * <p>{@link ServerFilterManager#getMergedReactiveFilters()} 为了让静态链与响应式链
+     * 各自可用，会让双接口过滤器同时出现「静态包装面」与「原始响应式面」。同一条链里
+     * 执行两遍是有害的：有状态过滤器（并发预算、限流）会算错。去重保留先出现的那份
+     * （合并列表先放静态包装面），这样 handler 仍在调用线程内同步完成，NIO 内联快路径
+     * 不会出现「响应先以 200 空体写出、handler 之后才跑」。包内共享：
+     * {@link ServerFilterManager} 按代缓存去重结果时复用同一算法。</p>
+     *
+     * @param filters 原始过滤器列表
+     * @return 去重后的列表
      */
     static List<ReactiveServerFilter> dedupe(List<ReactiveServerFilter> filters) {
         if (CollectionUtils.isEmpty(filters)) {
@@ -154,25 +191,27 @@ public class DefaultReactiveFilterChain implements ReactiveFilterChain {
     }
 
     /**
-     * Do杩囨护
+     * Do过滤
      */
     @Override
     public CompletionStage<Void> doFilter(ServerRequest request, ServerResponse response) {
-        // 鍏ㄩ儴杩囨护鍣ㄥ凡鎵ц瀹岋紝璋冪敤鐩爣澶勭悊鍣?        if (index >= filters.size()) {
+        // 全部过滤器已执行完，调用目标处理器
+        if (index >= filters.size()) {
             if (handler != null && !response.isEnded()) {
                 try {
                     if (handler instanceof ReactiveServerHandler reactive) {
                         return reactive.handleReactive(request, response);
                     }
-                    // 鍚屾鎵ц锛氶伩鍏嶄笌 whenComplete 绔炰簤瀵艰嚧 404 鐘舵€佷涪澶?                    handler.handle(request, response);
+                    // 同步执行：避免与 whenComplete 竞争导致 404 状态丢失
+                    handler.handle(request, response);
                     return COMPLETED;
                 } catch (Exception e) {
-                    log.warn("鍝嶅簲寮忓鐞嗗櫒鎵ц寮傚父: {}", e.getMessage(), e);
+                    log.warn("响应式处理器执行异常: {}", e.getMessage(), e);
                     if (!response.isEnded()) {
                         try {
                             response.sendError(500, "Internal Server Error");
                         } catch (Exception ex) {
-                            log.warn("鍙戦€?500 閿欒澶辫触: {}", ex.getMessage(), ex);
+                            log.warn("发送 500 错误失败: {}", ex.getMessage(), ex);
                         }
                     }
                 }
@@ -182,18 +221,22 @@ public class DefaultReactiveFilterChain implements ReactiveFilterChain {
 
         ReactiveServerFilter filter = filters.get(index++);
 
-        // 濂戠害锛氳繃婊ゅ櫒鍋滅敤鍚庡繀椤昏璺宠繃銆傚悓姝?{@link ServerFilter} 鐩存帴鍒ゅ畾 isEnabled()锛?        // 杩囨护閾惧垪琛ㄨ ServerFilterManager 缂撳瓨锛岃€屻€岃繃婊ゅ櫒鐑惎鍋溿€嶅彧鏀瑰疄渚嬫爣蹇椼€佷笉閲嶅缓
-        // 鍒楄〃锛屽洜姝ゅ繀椤婚€愯姹傚垽瀹氾紝鍚﹀垯鐑垏鎹㈠舰鍚岃櫄璁俱€傚搷搴斿紡鍘熺敓杩囨护鍣ㄤ笉鍙備笌璇ュ紑鍏筹紝
-        // 瑙嗕负鎭掑惎鐢紙浠呭寘瑁呯殑鍚屾杩囨护鍣ㄤ笌 DelegatingServerFilter 鏀寔鐑惎鍋滐級銆?        if (filter instanceof ServerFilter syncFilter && !syncFilter.isEnabled()) {
+        // 契约：过滤器停用后必须被跳过。同步 {@link ServerFilter} 直接判定 isEnabled()；
+        // 过滤链列表被 ServerFilterManager 缓存，而「过滤器热启停」只改实例标志、不重建
+        // 列表，因此必须逐请求判定，否则热切换形同虚设。响应式原生过滤器不参与该开关，
+        // 视为恒启用（仅包装的同步过滤器与 DelegatingServerFilter 支持热启停）。
+        if (filter instanceof ServerFilter syncFilter && !syncFilter.isEnabled()) {
             if (response.isEnded()) {
                 return COMPLETED;
             }
             return doFilter(request, response);
         }
 
-        // 璺緞鍖归厤妫€鏌ワ細Endpoint Filter 浠呭湪璺緞鍖归厤鏃舵墽琛?        String path = filter.supportPath();
+        // 路径匹配检查：Endpoint Filter 仅在路径匹配时执行
+        String path = filter.supportPath();
         if (path != null && !matchPath(path, request.getPath())) {
-            // 璺緞涓嶅尮閰嶏紝璺宠繃姝?filter 缁х画涓嬩竴涓?            if (response.isEnded()) {
+            // 路径不匹配，跳过此 filter 继续下一个
+            if (response.isEnded()) {
                 return COMPLETED;
             }
             return doFilter(request, response);
@@ -217,12 +260,12 @@ public class DefaultReactiveFilterChain implements ReactiveFilterChain {
                 }
             }
         } catch (Exception e) {
-            log.warn("鍝嶅簲寮忚繃婊ゅ櫒鎵ц寮傚父: {}", filter.getClass().getSimpleName(), e);
+            log.warn("响应式过滤器执行异常: {}", filter.getClass().getSimpleName(), e);
             if (!response.isEnded()) {
                 try {
                     response.sendError(500, "Internal Server Error");
                 } catch (Exception ex) {
-                    log.warn("鍙戦€?500 閿欒澶辫触: {}", ex.getMessage(), ex);
+                    log.warn("发送 500 错误失败: {}", ex.getMessage(), ex);
                 }
             }
             return COMPLETED;
@@ -230,11 +273,13 @@ public class DefaultReactiveFilterChain implements ReactiveFilterChain {
     }
 
     /**
-     * 璇诲彇褰撳墠璇锋眰鎸傝浇鐨勯摼璺洃鍚櫒锛堟瘡鏉￠摼鍙В鏋愪竴娆★級銆?     *
-     * <p>鏃犵洃鍚櫒鏃惰繑鍥?null锛氭湭寮€鍚摼璺拷韪殑璇锋眰鍦ㄤ笅娓镐笉浼氫骇鐢熶换浣曢澶栧洖璋冨紑閿€锛?     * 鍙涓€娆¤姹傚睘鎬ц鍙栥€?/p>
+     * 读取当前请求挂载的链路监听器（每条链只解析一次）。
      *
-     * @param request 褰撳墠璇锋眰
-     * @return 鐩戝惉鍣ㄥ垪琛紝鏈寕杞芥椂杩斿洖 null
+     * <p>无监听器时返回 null：未开启链路追踪的请求在下游不会产生任何额外回调开销，
+     * 只多一次请求属性读取。</p>
+     *
+     * @param request 当前请求
+     * @return 监听器列表，未挂载时返回 null
      */
     private List<FilterChainListener> listeners(ServerRequest request) {
         if (!listenersResolved) {
@@ -245,9 +290,10 @@ public class DefaultReactiveFilterChain implements ReactiveFilterChain {
     }
 
     /**
-     * 浠庤姹傚睘鎬цВ鏋愰摼璺洃鍚櫒銆?     *
-     * @param request 褰撳墠璇锋眰
-     * @return 鐩戝惉鍣ㄥ垪琛紝鏈寕杞芥椂杩斿洖 null
+     * 从请求属性解析链路监听器。
+     *
+     * @param request 当前请求
+     * @return 监听器列表，未挂载时返回 null
      */
     @SuppressWarnings("unchecked")
     private static List<FilterChainListener> listenersOf(ServerRequest request) {
@@ -259,31 +305,37 @@ public class DefaultReactiveFilterChain implements ReactiveFilterChain {
     }
 
     /**
-     * 閫氱煡 filter 鎵ц鍓嶃€?     *
-     * @param listeners 鐩戝惉鍣ㄥ垪琛?     * @param filter    灏嗚鎵ц鐨?filter
-     * @param request   褰撳墠璇锋眰
-     * @param response  褰撳墠鍝嶅簲
+     * 通知 filter 执行前。
+     *
+     * @param listeners 监听器列表
+     * @param filter    将要执行的 filter
+     * @param request   当前请求
+     * @param response  当前响应
      */
     private static void notifyBefore(List<FilterChainListener> listeners, ReactiveServerFilter filter,
                                      ServerRequest request, ServerResponse response) {
-        // 閾句笂鐨勯潤鎬佽繃婊ゅ櫒閮借 ServerFilterManager 鍖呮垚 StaticReactiveFilterAdapter(鍚屾椂瀹炵幇
-        // ServerFilter)锛屽師鐢熷搷搴斿紡杩囨护鍣ㄤ笉鍙備笌鍥炶皟锛氱洃鍚櫒濂戠害浠?ServerFilter 涓烘爣璇嗐€?        if (!(filter instanceof ServerFilter syncFilter)) {
+        // 链上的静态过滤器都被 ServerFilterManager 包成 StaticReactiveFilterAdapter(同时实现
+        // ServerFilter)，原生响应式过滤器不参与回调：监听器契约以 ServerFilter 为标识。
+        if (!(filter instanceof ServerFilter syncFilter)) {
             return;
         }
         for (FilterChainListener listener : listeners) {
             try {
                 listener.beforeFilter(syncFilter, request, response);
             } catch (Exception ignored) {
-                // 鐩戝惉鍣ㄥ紓甯镐笌璇锋眰澶勭悊鏃犲叧锛屽拷鐣?            }
+                // 监听器异常与请求处理无关，忽略
+            }
         }
     }
 
     /**
-     * 閫氱煡 filter 鎵ц鍚庛€?     *
-     * @param listeners 鐩戝惉鍣ㄥ垪琛?     * @param filter    宸叉墽琛岀殑 filter
-     * @param elapsed   鎵ц鑰楁椂锛堢撼绉掞級
-     * @param request   褰撳墠璇锋眰
-     * @param response  褰撳墠鍝嶅簲
+     * 通知 filter 执行后。
+     *
+     * @param listeners 监听器列表
+     * @param filter    已执行的 filter
+     * @param elapsed   执行耗时（纳秒）
+     * @param request   当前请求
+     * @param response  当前响应
      */
     private static void notifyAfter(List<FilterChainListener> listeners, ReactiveServerFilter filter, long elapsed,
                                     ServerRequest request, ServerResponse response) {
@@ -294,18 +346,19 @@ public class DefaultReactiveFilterChain implements ReactiveFilterChain {
             try {
                 listener.afterFilter(syncFilter, elapsed, request, response);
             } catch (Exception ignored) {
-                // 鍚屼笂
+                // 同上
             }
         }
     }
 
     /**
-     * 璺緞鍖归厤銆?     *
-     * <p>鏀寔绮剧‘鍖归厤銆佸墠缂€鍖归厤鍜屽崟绾у尮閰嶃€?/p>
+     * 路径匹配。
      *
-     * @param pattern     杩囨护鍣ㄧ粦瀹氱殑璺緞妯″紡
-     * @param requestPath 璇锋眰璺緞
-     * @return 鍖归厤杩斿洖 true
+     * <p>支持精确匹配、前缀匹配和单级匹配。</p>
+     *
+     * @param pattern     过滤器绑定的路径模式
+     * @param requestPath 请求路径
+     * @return 匹配返回 true
      */
     private boolean matchPath(String pattern, String requestPath) {
         if (requestPath == null) {
