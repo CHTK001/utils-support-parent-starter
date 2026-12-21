@@ -90,9 +90,9 @@ public class RSocketSyncClient implements SyncClient {
      * 连接到 rSocket 服务端并启动所有已订阅 topic。
      */
     @Override
-    public void connect() {
+    public RSocketSyncClient connect() {
         if (connected) {
-            return;
+            return this;
         }
         try {
             doConnect();
@@ -102,15 +102,16 @@ public class RSocketSyncClient implements SyncClient {
         } catch (Exception e) {
             throw new RuntimeException("RSocket 连接失败", e);
         }
+        return this;
     }
 
     /**
      * 断开连接：释放所有流订阅、关闭 Socket。
      */
     @Override
-    public void disconnect() {
+    public RSocketSyncClient disconnect() {
         if (!connected) {
-            return;
+            return this;
         }
         connected = false;
         for (Disposable disposable : streamDisposables.values()) {
@@ -123,6 +124,7 @@ public class RSocketSyncClient implements SyncClient {
         }
         subscriptions.clear();
         notifyListeners(SyncFlowListener::onStop);
+        return this;
     }
 
     /**
