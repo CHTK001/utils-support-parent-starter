@@ -1725,6 +1725,7 @@ tcpProxy.start();
 | `network.ip` | `IpLocation`、`IpPosition`、`GeoCity`、`GeoSetting`（IP 归属地）；`ip.pool`：`IpPool`、`IpEntry`、`IpCollector`（SPI 采集器，默认 `none` 空采集器）+ `IpPoolHttpInterceptor`（HTTP 轮换拦截器），见 7.1.1 |
 | `network.ssl` | `JdkCertificateProvider`、`TlsKeyLogDecoder`（TLS 解密调试） |
 | `network.syslog` | Syslog 服务端/客户端：UDP/TCP 传输、RFC 5424 / RFC 3164 双格式（见 7.8） |
+| `network.nlip` | NLIP（ECMA-430 / ECMA-431 HTTP 绑定）客户端：`NlipClient`、`NlipMessage`、`NlipSubMessage`、`NlipFormat`、`NlipReserved`；报文小写字段、空字段省略、字段名大小写无关解析；覆盖官方 `add_*` / `extract_*` 方法面，会话令牌自动续传，非 2xx 抛 `NlipException`（含状态码与对端正文） |
 | `network.sip` | `SipServer`、SIP 压缩器 |
 | `network.rpc` | `RpcClient` / `RpcServer`（`native`）、`RpcInvoker` |
 | `network.invoker` | HTTP / IPC / RPC 统一调用器 |
@@ -1854,6 +1855,36 @@ try (NtpClient client = new NtpClient(NtpConfig.builder().timeoutMillis(3000).bu
 ```
 
 偏移/时延按 RFC 2030 四时刻计算：`offset = ((t1-t0)+(t2-t3))/2`，`delay = (t3-t0)-(t2-t1)`。服务端只做应答（originate=请求 transmit，receive/transmit 用服务端时钟），不主动向上游同步。
+
+### 7.14 NLIP 客户端（`network.nlip`）
+
+NLIP（ECMA-430 报文 / ECMA-431 HTTP 绑定）：一次 `POST` 收发一个报文信封，顶层由 `format` + `subformat` + `content` 定位主内容，`submessages` 承载附加片段（文本、令牌、结构化数据、二进制、位置、错误、泛化）。会话无状态续接：客户端会把对端返回的会话令牌（`format=token`、`subformat=conversation`）记住，后续报文未自带时自动补上。
+
+```java
+import com.chua.common.support.network.nlip.NlipClient;
+import com.chua.common.support.network.nlip.NlipMessage;
+
+// 完整端点（含 /nlip），或 host+port 自动拼 http://host:port/nlip
+try (NlipClient client = NlipClient.create("http://127.0.0.1:8000/nlip")) {
+    NlipMessage request = NlipMessage.createText("你好");
+    request.addJson(Map.of("locale", "zh-CN"));   // subformat=JSON
+    request.addAuthenticationToken(apiKey);        // 首轮鉴权，重复添加会被忽略
+
+    NlipMessage reply = client.send(request);
+    System.out.println(reply.extractText(null));   // 所有 text 片段按空格拼接
+    System.out.println(reply.extractToken("conversation"));
+}
+```
+
+| 类型 | 职责 |
+| --- | --- |
+| `NlipClient` | `create(url)` / `create(host, port)` / `builder()`；`send` 走 `HttpClientFactory` 建造器，默认连接 10s、读取 120s（对齐参考实现），非 2xx 抛 `NlipException`（带状态码与对端正文）；`close()` 不释放共享执行器 |
+| `NlipMessage` | 信封本体与 `create*` 工厂；`addText` / `addJson` / `addToken` / `addBinary` / `addImage` / `addLocation*` / `addErrorCode` / `addErrorText` / `addGeneric`；`extractField*` / `extractText` / `extractToken` / `extractConversationToken` / `extractAuthenticationToken` / `findLabeledSubmessage`；`toJson` / `toDict` / `fromJson` |
+| `NlipSubMessage` | 单个附加片段；`extractField` 的 `subformat` / `label` 传 null 表示任意，`format` 必须相等 |
+| `NlipFormat` | schema 六个取值 + 参考实现扩展的 `error`；`from` / `normalize` 大小写无关 |
+| `NlipReserved` | `conversation` / `authentication`（前缀判定）与 `control`（等值判定）、`suffixOf` 取保留后缀 |
+
+三条口径与参考实现一致但已修正其缺陷：错误码（`subformat=code`）与错误描述（`subformat=text`）是两个方法；`findLabeledSubmessage(null)` 返回 null 而不抛空指针；`extractConversationToken(label)` 保留 label 参数。报文序列化省略空字段（对齐 `exclude_none`），解析大小写无关。
 
 ---
 
