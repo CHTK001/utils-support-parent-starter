@@ -40,7 +40,7 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- P0：ElasticsearchEngine 条件查询复用 ElasticsearchTransferConnector（2026-12-21 开始；下一步：补门户级 Query 适配测试，删除 Engine 内重复的 Condition→Query 分支，跑模块测试与编码检查）
 
 ## 6. 任务：未完成
 

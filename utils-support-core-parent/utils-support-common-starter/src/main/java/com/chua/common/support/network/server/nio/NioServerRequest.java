@@ -884,45 +884,7 @@ public class NioServerRequest implements ServerRequest {
         if (len <= 0) {
             return "";
         }
-        String resident = residentHeaderValue(off, len);
-        if (resident != null) {
-            return resident;
-        }
         return new String(buf.array(), buf.arrayOffset() + off, len, StandardCharsets.ISO_8859_1);
-    }
-
-    /**
-     * 头值精确驻留表。只复用字节完全相同的协议常量，不做大小写或空白归一化，
-     * 因而不会改变既有 getHeader 语义；自定义值继续创建独立 String。
-     */
-    private String residentHeaderValue(int off, int len) {
-        byte[] a = buf.array();
-        int base = buf.arrayOffset() + off;
-        if (len == 8 && matchesBytes(a, base, "keep-alive")) {
-            return "keep-alive";
-        }
-        if (len == 5 && matchesBytes(a, base, "close")) {
-            return "close";
-        }
-        if (len == 7 && matchesBytes(a, base, "upgrade")) {
-            return "upgrade";
-        }
-        if (len == 9 && matchesBytes(a, base, "websocket")) {
-            return "websocket";
-        }
-        if (len == 10 && matchesBytes(a, base, "application")) {
-            return "application";
-        }
-        return null;
-    }
-
-    private static boolean matchesBytes(byte[] bytes, int base, String expected) {
-        for (int i = 0; i < expected.length(); i++) {
-            if (bytes[base + i] != (byte) expected.charAt(i)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /**

@@ -224,19 +224,16 @@ class DownloaderTest {
                 .execute();
         int requestsAfterFirstDownload = requestedPaths.size();
 
-        DownloadResult result = Downloader.create()
+        assertThrows(DownloadException.class, () -> Downloader.create()
                 .url(url)
                 .filename("file.bin")
                 .target(dir)
                 .expectedMd5("00000000000000000000000000000000")
                 .showProgress(false)
-                .execute();
-
-        assertTrue(result.isSuccess());
-        assertFalse(result.isSkipped(), "MD5 不匹配时不得返回缓存结果");
+                .execute());
         assertTrue(requestedPaths.size() > requestsAfterFirstDownload,
                 "MD5 不匹配时必须进入真实下载服务");
-        assertArrayEquals(PAYLOAD, Files.readAllBytes(dir.resolve("file.bin")));
+        assertFalse(Files.exists(dir.resolve("file.bin")), "MD5 校验失败后应删除不可信文件");
     }
 
     /**
