@@ -1864,15 +1864,17 @@ NLIP（ECMA-430 报文 / ECMA-431 HTTP 绑定）：一次 `POST` 收发一个报
 import com.chua.common.support.network.nlip.NlipClient;
 import com.chua.common.support.network.nlip.NlipMessage;
 
+import java.util.Map;
+
 // 完整端点（含 /nlip），或 host+port 自动拼 http://host:port/nlip
 try (NlipClient client = NlipClient.create("http://127.0.0.1:8000/nlip")) {
     NlipMessage request = NlipMessage.createText("你好");
-    request.addJson(Map.of("locale", "zh-CN"));   // subformat=JSON
-    request.addAuthenticationToken(apiKey);        // 首轮鉴权，重复添加会被忽略
+    request.addJson(Map.of("locale", "zh-CN"));        // subformat=JSON
+    request.addAuthenticationToken("sk-...");          // 首轮鉴权，重复添加会被忽略
 
     NlipMessage reply = client.send(request);
-    System.out.println(reply.extractText(null));   // 所有 text 片段按空格拼接
-    System.out.println(reply.extractToken("conversation"));
+    System.out.println(reply.extractText(null));       // 所有 text 片段按空格拼接
+    System.out.println(reply.extractConversationToken());
 }
 ```
 
