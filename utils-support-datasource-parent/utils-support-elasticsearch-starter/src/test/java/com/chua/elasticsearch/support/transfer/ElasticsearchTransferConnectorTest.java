@@ -6,6 +6,7 @@ import com.chua.common.support.lang.datasource.transfer.SqlTransferConnector;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferConnectors;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferResult;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferStatement;
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -85,6 +86,14 @@ class ElasticsearchTransferConnectorTest {
         String dsl = result.statement();
         assertTrue(dsl.contains("\"wildcard\""));
         assertTrue(dsl.contains("\"terms\""));
+    }
+
+    @Test
+    void conditionTreeBuildsSdkQueryThroughThePortal() {
+        SqlTransferStatement statement = SqlStatements.parse(
+                "select * from user where age >= 18 and id in (1, 2)");
+        Query query = ((ElasticsearchTransferConnector) CONNECTOR).toQuery(statement.where());
+        assertEquals("Bool", query._kind().name());
     }
 
     @Test

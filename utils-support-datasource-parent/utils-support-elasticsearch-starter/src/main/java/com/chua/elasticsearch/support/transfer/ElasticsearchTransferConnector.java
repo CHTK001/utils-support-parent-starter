@@ -8,6 +8,10 @@ import com.chua.common.support.lang.datasource.transfer.SqlTransferConnector;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferResult;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferStatement;
 import com.chua.common.support.spi.annotations.Spi;
+import co.elastic.clients.elasticsearch._types.FieldValue;
+import co.elastic.clients.elasticsearch._types.query_dsl.Query;
+import co.elastic.clients.elasticsearch._types.query_dsl.TermsQueryField;
+import co.elastic.clients.json.JsonData;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -354,6 +358,203 @@ public class ElasticsearchTransferConnector implements SqlTransferConnector {
             case COLUMN -> Map.of("exists", Map.of("field", node.getOperator()));
             default -> throw new UnsupportedOperationException("ES 不支持的条件节点: " + node.getType());
         };
+    }
+
+    /**
+     * 把同一份条件树转换成 Elasticsearch Java Client 的强类型 Query。
+     *
+     * <p>DSL 语义唯一保留在 {@link #treeToDsl(BTreeNode)}；本方法只负责把已经确定的
+     * DSL 结构装配为 SDK 类型，供 {@code ElasticsearchEngine} 使用，避免 Engine 再维护
+     * 一套操作符到 Query 的映射。</p>
+     *
+     * @param node 条件树
+     * @return ES 强类型查询
+     */
+    @SuppressWarnings("unchecked")
+    public Query toQuery(BTreeNode node) {
+        return dslToQuery(treeToDsl(node));
+    }
+
+    /**
+     * 把 DSL 映射递归装配为 SDK Query。
+     *
+     * @param dsl DSL 节点
+     * @return Query
+     */
+    @SuppressWarnings("unchecked")
+    private Query dslToQuery(Map<String, Object> dsl) {
+        if (dsl.containsKey("match_all")) {
+            return Query.of(query -> query.matchAll(matchAll -> matchAll));
+        }
+        if (dsl.containsKey("match_none")) {
+            return Query.of(query -> query.matchNone(matchNone -> matchNone));
+        }
+        if (dsl.containsKey("bool")) {
+            Map<String, Object> bool = (Map<String, Object>) dsl.get("bool");
+            return Query.of(query -> query.bool(builder -> {
+                addQueries(builder, "must", bool.get("must"), false);
+                addQueries(builder, "should", bool.get("should"), false);
+                addQueries(builder, "must_not", bool.get("must_not"), true);
+                Object minimum = bool.get("minimum_should_match");
+                if (minimum != null) {
+                    builder.minimumShouldMatch(String.valueOf(minimum));
+                }
+                return builder;
+            }));
+        }
+        if (dsl.containsKey("term")) {
+            return termQuery((Map<String, Object>) dsl.get("term"));
+        }
+        if (dsl.containsKey("terms")) {
+            return termsQuery((Map<String, Object>) dsl.get("terms"));
+        }
+        if (dsl.containsKey("range")) {
+            return rangeQuery((Map<String, Object>) dsl.get("range"));
+        }
+        if (dsl.containsKey("wildcard")) {
+            return wildcardQuery((Map<String, Object>) dsl.get("wildcard"));
+        }
+        if (dsl.containsKey("exists")) {
+            Map<String, Object> exists = (Map<String, Object>) dsl.get("exists");
+            return Query.of(query -> query.exists(builder -> builder.field(String.valueOf(exists.get("field")))));
+        }
+        throw new UnsupportedOperationException("无法装配 ES Query 节点: " + dsl.keySet());
+    }
+
+    /**
+     * 添加 bool 子查询。
+     *
+     * @param builder  bool builder
+     * @param key      must/should/must_not
+     * @param value    子查询列表
+     * @param negated  是否添加到 must_not
+     */
+    @SuppressWarnings("unchecked")
+    private void addQueries(co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery.Builder builder,
+                            String key, Object value, boolean negated) {
+        if (!(value instanceof List<?> list)) {
+            return;
+        }
+        for (Object item : list) {
+            Query child = dslToQuery((Map<String, Object>) item);
+            if (negated) {
+                builder.mustNot(child);
+            } else if ("should".equals(key)) {
+                builder.should(child);
+            } else {
+                builder.must(child);
+            }
+        }
+    }
+
+    /**
+     * 装配 term 查询。
+     *
+     * @param term term 映射
+     * @return Query
+     */
+    private Query termQuery(Map<String, Object> term) {
+        Map.Entry<String, Object> entry = term.entrySet().iterator().next();
+        return Query.of(query -> query.term(builder -> builder.field(entry.getKey())
+                .value(fieldValue(entry.getValue()))));
+    }
+
+    /**
+     * 装配 terms 查询。
+     *
+     * @param terms terms 映射
+     * @return Query
+     */
+    @SuppressWarnings("unchecked")
+    private Query termsQuery(Map<String, Object> terms) {
+        Map.Entry<String, Object> entry = terms.entrySet().iterator().next();
+        List<?> values = entry.getValue() instanceof List<?> list ? list : List.of(entry.getValue());
+        List<FieldValue> fieldValues = new ArrayList<>(values.size());
+        for (Object value : values) {
+            fieldValues.add(fieldValue(value));
+        }
+        return Query.of(query -> query.terms(builder -> builder.field(entry.getKey())
+                .terms(TermsQueryField.of(fields -> fields.value(fieldValues)))));
+    }
+
+    /**
+     * 装配 range 查询。
+     *
+     * @param range range 映射
+     * @return Query
+     */
+    @SuppressWarnings("unchecked")
+    private Query rangeQuery(Map<String, Object> range) {
+        Map.Entry<String, Object> entry = range.entrySet().iterator().next();
+        Map<String, Object> bounds = (Map<String, Object>) entry.getValue();
+        return Query.of(query -> query.range(builder -> builder.untyped(value -> {
+            value.field(entry.getKey());
+            if (bounds.containsKey("gt")) {
+                value.gt(JsonData.of(bounds.get("gt")));
+            }
+            if (bounds.containsKey("gte")) {
+                value.gte(JsonData.of(bounds.get("gte")));
+            }
+            if (bounds.containsKey("lt")) {
+                value.lt(JsonData.of(bounds.get("lt")));
+            }
+            if (bounds.containsKey("lte")) {
+                value.lte(JsonData.of(bounds.get("lte")));
+            }
+            return value;
+        })));
+    }
+
+    /**
+     * 装配 wildcard 查询。
+     *
+     * @param wildcard wildcard 映射
+     * @return Query
+     */
+    @SuppressWarnings("unchecked")
+    private Query wildcardQuery(Map<String, Object> wildcard) {
+        Map.Entry<String, Object> entry = wildcard.entrySet().iterator().next();
+        Object value = entry.getValue() instanceof Map<?, ?> map
+                ? map.get("value") : entry.getValue();
+        return Query.of(query -> query.wildcard(builder -> builder.field(entry.getKey())
+                .wildcard(String.valueOf(value))));
+    }
+
+    /**
+     * 把 DSL 标量值转成官方 SDK 的 FieldValue。
+     *
+     * @param value 值
+     * @return SDK 字段值
+     */
+    private FieldValue fieldValue(Object value) {
+        if (value == null) {
+            return FieldValue.NULL;
+        }
+        if (value instanceof String text) {
+            return FieldValue.of(text);
+        }
+        if (value instanceof Boolean bool) {
+            return FieldValue.of(bool);
+        }
+        if (value instanceof Integer number) {
+            return FieldValue.of(number.longValue());
+        }
+        if (value instanceof Short number) {
+            return FieldValue.of(number.longValue());
+        }
+        if (value instanceof Byte number) {
+            return FieldValue.of(number.longValue());
+        }
+        if (value instanceof Long number) {
+            return FieldValue.of(number);
+        }
+        if (value instanceof Float number) {
+            return FieldValue.of(number.doubleValue());
+        }
+        if (value instanceof Double number) {
+            return FieldValue.of(number);
+        }
+        return FieldValue.of(String.valueOf(value));
     }
 
     /**

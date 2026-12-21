@@ -2,10 +2,7 @@ package com.chua.elasticsearch.support.engine;
 
 import com.chua.common.support.collection.wrap.Wraps;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
-import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
-import co.elastic.clients.elasticsearch._types.query_dsl.TermsQueryField;
-import co.elastic.clients.json.JsonData;
 import co.elastic.clients.json.jackson.JacksonJsonpMapper;
 import co.elastic.clients.transport.rest_client.RestClientTransport;
 import com.chua.common.support.lang.datasource.dialect.Dialect;
@@ -18,6 +15,8 @@ import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.lang.datasource.engine.executor.SqlExecutor;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.lang.datasource.engine.wrapper.Condition;
+import com.chua.common.support.lang.datasource.transfer.SqlConditions;
+import com.chua.common.support.lang.datasource.transfer.SqlTransferConnectors;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.lang.datasource.engine.wrapper.LambdaDeleteWrapper;
 import com.chua.common.support.reflection.ReflectUtils;
@@ -41,7 +40,6 @@ import org.elasticsearch.client.RestClient;
 
 import com.chua.common.support.utils.CollectionUtils;
 import com.chua.common.support.reflection.ReflectUtils;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -547,8 +545,8 @@ public class ElasticsearchEngine implements Engine {
             throw new IllegalStateException("请先 addDataSource 配置 Elasticsearch 客户端");
         }
         String indexName = indexName(entityClass);
-        Query query = CollectionUtils.isEmpty(conditions)
-                ? Query.of(q -> q.matchAll(m -> m)) : buildQuery(conditions);
+        Query query = new com.chua.elasticsearch.support.transfer.ElasticsearchTransferConnector()
+                .toQuery(SqlConditions.toTree(conditions));
         try {
             return client.search(s -> {
                 s.index(indexName).query(query);
@@ -590,210 +588,6 @@ public class ElasticsearchEngine implements Engine {
                             : co.elastic.clients.elasticsearch._types.SortOrder.Asc;
             builder.sort(s -> s.field(f -> f.field(field).order(sort)));
         }
-    }
-
-    // ---------------------------------------------------------------
- // 条件 → ES 查询 翻译
-    // ---------------------------------------------------------------
-
-    /**
-     * 将条件列表（和 连接）翻译为 ES 查询。
-     *
-     * @param conditions 条件列表
-     * @return ES 查询
-     */
-    static Query buildQuery(List<Condition> conditions) {
-        if (CollectionUtils.isEmpty(conditions)) {
-            return Query.of(q -> q.matchAll(m -> m));
-        }
-        if (conditions.size() == 1) {
-            return buildConditionQuery(conditions.getFirst());
-        }
-        List<Query> mustQueries = Wraps.list(conditions.size());
-        for (Condition c : conditions) {
-            mustQueries.add(buildConditionQuery(c));
-        }
-        return Query.of(q -> q.bool(b -> b.must(mustQueries)));
-    }
-
-    /**
-     * 翻译单个 条件 为 ES 查询。
-     *
-     * @param c 条件
-     * @return ES 查询
-     */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    static Query buildConditionQuery(Condition c) {
-        if (c.isNested()) {
-            List<Condition> nested = c.getNested();
-            if (CollectionUtils.isEmpty(nested)) {
-                return Query.of(q -> q.matchAll(m -> m));
-            }
-            List<Query> subQueries = Wraps.list(nested.size());
-            for (Condition sub : nested) {
-                subQueries.add(buildConditionQuery(sub));
-            }
-            if ("OR".equalsIgnoreCase(c.getNestedOperator())) {
-                return Query.of(q -> q.bool(b -> b.should(subQueries).minimumShouldMatch("1")));
-            }
-            return Query.of(q -> q.bool(b -> b.must(subQueries)));
-        }
-
-        String col = c.getColumnName();
-        String op = c.getOperator();
-        Object val = c.getValue();
-
-        if (col == null) {
-            throw new IllegalArgumentException("查询条件缺少列名: op=" + op);
-        }
-
-        switch (op) {
-            case "=":
-                return Query.of(q -> q.term(t -> t.field(col).value(toFieldValue(val))));
-            case "!=":
-                return Query.of(q -> q.bool(b -> b.mustNot(
-                        mn -> mn.term(t -> t.field(col).value(toFieldValue(val))))));
-            case ">":
-                return Query.of(q -> q.range(r -> r.untyped(
-                        u -> u.field(col).gt(JsonData.of(val)))));
-            case ">=":
-                return Query.of(q -> q.range(r -> r.untyped(
-                        u -> u.field(col).gte(JsonData.of(val)))));
-            case "<":
-                return Query.of(q -> q.range(r -> r.untyped(
-                        u -> u.field(col).lt(JsonData.of(val)))));
-            case "<=":
-                return Query.of(q -> q.range(r -> r.untyped(
-                        u -> u.field(col).lte(JsonData.of(val)))));
-            case "LIKE":
-                return Query.of(q -> q.wildcard(w -> w.field(col).wildcard(likeToWildcard(val))));
-            case "NOT LIKE":
-                return Query.of(q -> q.bool(b -> b.mustNot(
-                        mn -> mn.wildcard(w -> w.field(col).wildcard(likeToWildcard(val))))));
-            case "IN":
-                return buildInQuery(col, (Collection<?>) val);
-            case "NOT IN":
-                return buildNotInQuery(col, (Collection<?>) val);
-            case "IS NULL":
-                return Query.of(q -> q.bool(b -> b.mustNot(mn -> mn.exists(e -> e.field(col)))));
-            case "IS NOT NULL":
-                return Query.of(q -> q.exists(e -> e.field(col)));
-            case "BETWEEN": {
-                Object[] range = (Object[]) val;
-                return Query.of(q -> q.range(r -> r.untyped(
-                        u -> u.field(col)
-                                .gte(JsonData.of(range[0]))
-                                .lte(JsonData.of(range[1])))));
-            }
-            default:
-                throw new UnsupportedOperationException("Elasticsearch 不支持操作符: " + op);
-        }
-    }
-
-    /**
-     * 构建 入 查询（terms）。
-     *
-     * @param field  字段名
-     * @param values 值集合
-     * @return ES 查询
-     */
-    static Query buildInQuery(String field, Collection<?> values) {
-        if (CollectionUtils.isEmpty(values)) {
-            return Query.of(q -> q.matchNone(m -> m));
-        }
-        List<FieldValue> fieldValues = Wraps.list(values.size());
-        for (Object v : values) {
-            fieldValues.add(toFieldValue(v));
-        }
-        return Query.of(q -> q.terms(t -> t.field(field)
-                .terms(TermsQueryField.of(tf -> tf.value(fieldValues)))));
-    }
-
-    /**
-     * 构建 NOT 入 查询。
-     *
-     * @param field  字段名
-     * @param values 值集合
-     * @return ES 查询
-     */
-    static Query buildNotInQuery(String field, Collection<?> values) {
-        if (CollectionUtils.isEmpty(values)) {
-            return Query.of(q -> q.matchAll(m -> m));
-        }
-        List<FieldValue> fieldValues = Wraps.list(values.size());
-        for (Object v : values) {
-            fieldValues.add(toFieldValue(v));
-        }
-        Query termsQuery = Query.of(q -> q.terms(t -> t.field(field)
-                .terms(TermsQueryField.of(tf -> tf.value(fieldValues)))));
-        return Query.of(q -> q.bool(b -> b.mustNot(termsQuery)));
-    }
-
-    // ---------------------------------------------------------------
-    // 值转换工具
-    // ---------------------------------------------------------------
-
-    /**
-     * 将任意值转为 ES 字段值。
-     *
-     * @param value 值
-     * @return FieldValue
-     */
-    static FieldValue toFieldValue(Object value) {
-        if (value == null) {
-            return FieldValue.NULL;
-        }
-        if (value instanceof String s) {
-            return FieldValue.of(s);
-        }
-        if (value instanceof Long l) {
-            return FieldValue.of(l);
-        }
-        if (value instanceof Integer i) {
-            return FieldValue.of(i.longValue());
-        }
-        if (value instanceof Short s) {
-            return FieldValue.of(s.longValue());
-        }
-        if (value instanceof Byte b) {
-            return FieldValue.of(b.longValue());
-        }
-        if (value instanceof Double d) {
-            return FieldValue.of(d);
-        }
-        if (value instanceof Float f) {
-            return FieldValue.of(f.doubleValue());
-        }
-        if (value instanceof Boolean b) {
-            return FieldValue.of(b);
-        }
-        return FieldValue.of(value.toString());
-    }
-
-    /**
-     * 将 SQL LIKE 模式转为 ES wildcard 模式。
-     * <p>{@code %} → {@code *}，{@code _} → {@code ?}；值中出现的 ES 元字符
-     * （{@code *}/{@code ?}/{@code \}）先反斜杠转义，防止字面量被当作通配符。</p>
-     *
-     * @param value LIKE 模式或普通值
-     * @return ES 通配符字符串
-     */
-    static String likeToWildcard(Object value) {
-        if (value == null) {
-            return "*";
-        }
-        String pattern = value.toString();
-        StringBuilder sb = new StringBuilder(pattern.length() + 2);
-        for (int i = 0; i < pattern.length(); i++) {
-            char ch = pattern.charAt(i);
-            switch (ch) {
-                case '%' -> sb.append('*');
-                case '_' -> sb.append('?');
-                case '*', '?', '\\' -> sb.append('\\').append(ch);
-                default -> sb.append(ch);
-            }
-        }
-        return sb.toString();
     }
 
     // ---------------------------------------------------------------
