@@ -71,9 +71,9 @@ public class KcpSyncClient implements SyncClient {
      * 连接
     */
     @Override
-    public synchronized void connect() {
+    public synchronized KcpSyncClient connect() {
         if (connected) {
-            return;
+            return this;
         }
         kcpClient = new KcpClient(clientId, serverUrl);
         kcpClient.connect();
@@ -83,15 +83,16 @@ public class KcpSyncClient implements SyncClient {
             kcpClient.subscribe(entry.getKey(), (t, p) -> entry.getValue().handle(t, p));
         }
         pendingSubscriptions.clear();
+        return this;
     }
 
     /**
      * 断开
     */
     @Override
-    public synchronized void disconnect() {
+    public synchronized KcpSyncClient disconnect() {
         if (!connected) {
-            return;
+            return this;
         }
         try {
             kcpClient.disconnect();
@@ -100,6 +101,7 @@ public class KcpSyncClient implements SyncClient {
         }
         connected = false;
         kcpClient = null;
+        return this;
     }
 
     /**
