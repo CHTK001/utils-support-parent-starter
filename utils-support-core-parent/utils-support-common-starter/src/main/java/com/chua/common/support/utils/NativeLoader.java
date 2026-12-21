@@ -225,6 +225,9 @@ public class NativeLoader {
      * 同一 任务id 只会执行一次，后续直接返回。
      */
     public void load() {
+        if (targetDir == null) {
+            throw new IllegalStateException("targetDir 未设置，请先调用 toTarget()");
+        }
         String resourceBase = basePath != null
                 ? basePath
                 : ("native/" + NativeUtils.getPlatformDir() + "/");
@@ -333,7 +336,16 @@ public class NativeLoader {
             throws Exception {
         Files.createDirectories(stagingDir);
         Path marker = stagingDir.resolve(".native-loader-" + fingerprint);
-        if (Files.isRegularFile(marker)) {
+        boolean complete = Files.isRegularFile(marker);
+        if (complete) {
+            for (ResourceItem item : items) {
+                if (!Files.isRegularFile(stagingDir.resolve(item.name))) {
+                    complete = false;
+                    break;
+                }
+            }
+        }
+        if (complete) {
             return;
         }
         for (ResourceItem item : items) {
@@ -532,16 +544,22 @@ public class NativeLoader {
     /**
      * computeresourcesmd
      * @param items items
-     * @return computeResourcesMd5的结果
+     * @return 资源真实内容指纹
      * @throws Exception 异常
     */
-    private static String computeResourcesMd5(List<ResourceItem> items) throws Exception {
-        MessageDigest md = MessageDigest.getInstance("MD5");
+    private static String computeResourcesFingerprint(List<ResourceItem> items) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
         List<ResourceItem> sorted = Wraps.list(items);
         sorted.sort((a, b) -> a.name.compareTo(b.name));
         for (ResourceItem item : sorted) {
-            md.update(item.name.getBytes());
-            md.update(String.valueOf(item.size).getBytes());
+            md.update(item.name.getBytes(StandardCharsets.UTF_8));
+            try (InputStream in = item.open()) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    md.update(buffer, 0, read);
+                }
+            }
         }
         return bytesToHex(md.digest());
     }
@@ -560,6 +578,24 @@ public class NativeLoader {
             sb.append(String.format("%02x", b));
         }
         return sb.toString();
+    }
+
+    /** 资源清单缓存 key。 */
+    private record ResourceCacheKey(ClassLoader loader, String basePath, String glob) {
+    }
+
+    /** 已枚举资源及真实内容指纹。 */
+    private record ResourceManifest(List<ResourceItem> items, String fingerprint) {
+        private ResourceManifest {
+            items = List.copyOf(items);
+        }
+    }
+
+    /** NativeLoader 内部异常，便于从 computeIfAbsent 中保留可读原因。 */
+    private static final class NativeLoadException extends RuntimeException {
+        private NativeLoadException(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 
     @FunctionalInterface
