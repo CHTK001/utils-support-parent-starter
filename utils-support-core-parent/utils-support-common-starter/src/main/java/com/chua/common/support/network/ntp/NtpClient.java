@@ -1,5 +1,6 @@
 package com.chua.common.support.network.ntp;
 
+import com.chua.common.support.network.client.Client;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.ToString;
@@ -32,7 +33,7 @@ import java.net.SocketTimeoutException;
  * @author CH
  * @since 4.0.0.51
  */
-public class NtpClient implements AutoCloseable {
+public class NtpClient implements Client {
 
     private final NtpConfig config;
 
