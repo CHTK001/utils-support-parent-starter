@@ -99,9 +99,9 @@ public class WebTransportClient implements Client {
      * 建立连接：起桥 → 拉起 `client` 模式引擎 → 等就绪。
      */
     @Override
-    public void connect() {
+    public WebTransportClient connect() {
         if (connected) {
-            return;
+            return this;
         }
         WebTransportSettings config = WebTransportSettings.from(null);
         config.validateClient();
@@ -127,6 +127,7 @@ public class WebTransportClient implements Client {
         listeners.forEach(localBridge::addListener);
         this.connected = true;
         log.info("WebTransport 客户端已连接: {}（桥=127.0.0.1:{}）", config.getRemoteUrl(), localBridge.getPort());
+        return this;
     }
 
     /**
@@ -194,8 +195,9 @@ public class WebTransportClient implements Client {
      * 断开连接（与 {@link #close()} 同义）。
      */
     @Override
-    public void disconnect() {
+    public WebTransportClient disconnect() {
         close();
+        return this;
     }
 
     /**
