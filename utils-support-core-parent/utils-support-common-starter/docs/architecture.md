@@ -177,6 +177,33 @@ graph LR
 | services | `com.chua.common.support.service.ServiceProcessTracker` | 1 | utils-support-core-parent/utils-support-common-starter/src/main/resources/META-INF/services/com.chua.common.support.service.ServiceProcessTracker |
 | services | `com.chua.common.support.task.script.ScriptProvider` | 2 | utils-support-core-parent/utils-support-common-starter/src/main/resources/META-INF/services/com.chua.common.support.task.script.ScriptProvider |
 
+## 3A. 网络 Server 公共能力架构图
+
+```mermaid
+flowchart LR
+  S["Server SPI / ServerBuilder"] --> A["AbstractServer\n生命周期 / ServerSetting / 连接配额"]
+  A --> R["ServerRequest / ServerResponse\n共享 HTTP 请求响应契约"]
+  R --> F["ServerFilterManager / ReactiveFilterChain\n过滤器、路径、限流、CORS"]
+  R --> N["NIO / AIO / JDK HTTP\n本模块直接实现"]
+  R --> X["Netty / Vert.x / Quarkus / Armeria\n外部传输适配"]
+  A --> T["TCP / UDP / WebSocket / SyncServer\n帧与协议族"]
+  A --> P["Proxy / CONNECT / 双向中继\n代理公共状态与安全边界"]
+  N --> WIN["Windows IOCP / JDK NIO"]
+  N --> LIN["Linux NIO / epoll"]
+  X --> LOOP["Netty / Vert.x event loop"]
+```
+
+| 公共能力 | 证据状态 | 说明 |
+|---|---|---|
+| 请求方法/头/keep-alive 判定 | 支持 | NIO/AIO 共用请求契约；方法与头名已有缓存/ASCII 快路径 |
+| 过滤器链 | 支持 | `ServerFilterManager` + `DefaultReactiveFilterChain`；静态适配器路径优化已做，后续 A/B 以 CPU/请求为主 |
+| 请求体 | 支持 | 全量与流式两套契约；NIO/JDK/Netty/Vert.x 流式路径已完成分阶段收口 |
+| 原生 OS 传输 | 支持 | Windows AIO/IOCP、Linux NIO/epoll；io_uring 在当前 Netty 栈不可用 |
+| 代理双向中继 | 支持 | AIO HTTP 响应统一 `RespPump`，第二读者 `ReadPendingException` 缺陷已修并上线 |
+| 统一默认 Bean 覆盖 | 适用 | 网络模块主要使用 SPI/构造器；宿主自定义 transport/filter 应通过配置或容器优先级，不回改 starter |
+
+> **性能结论**：TCP 帧路径实测可到约 7~8 µs/请求，Java 本身不是瓶颈；HTTP 多出的成本集中在请求头/响应包装与过滤器链。Vert.x raw vs 适配层放宽门禁的结果因系统负载漂移过大，只留作未定论记录，不能引用为性能结论。
+
 ## 4. 使用方式
 
 1. 在消费方 `pom.xml` 引入本模块（部署壳或业务模块，按 R7 归属判断）。

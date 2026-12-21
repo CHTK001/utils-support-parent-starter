@@ -41,6 +41,36 @@ graph LR
 | extensions | `com.chua.common.support.network.sync.SyncClient` | 0 | utils-support-core-parent/utils-support-network-starter/src/main/resources/META-INF/extensions/com.chua.common.support.network.sync.SyncClient |
 | services | `com.chua.common.support.network.server.Server` | 4 | utils-support-core-parent/utils-support-network-starter/src/main/resources/META-INF/services/com.chua.common.support.network.server.Server |
 
+## 3A. Server 能力架构图（源码族与实测边界）
+
+```mermaid
+flowchart TD
+  SPI["Server SPI / ServerBuilder"] --> CORE["AbstractServer\n生命周期 / 连接配额 / ServerSetting / Filter链"]
+  CORE --> HTTP["HTTP/1.1适配族\nNIO / AIO / Netty / Vert.x / JDK / Quarkus / Armeria"]
+  CORE --> TCP["TCP/UDP帧族\nJdkTcp / AioTcp / VertxTcp / JdkUdp / ProtocolSniffing"]
+  CORE --> WS["WebSocket族\nJDK原生 / Vert.x / Socket.IO / WebRTC"]
+  CORE --> PROXY["代理族\nHTTP / AIO HTTP / Vert.x HTTP / TCP / AIO TCP / SOCKS5"]
+  CORE --> SPECIAL["协议专用族\nFTP / SIP / FRP / Syslog / IPC / WebDAV / Modbus / KCP"]
+  SYNC["AbstractSyncServer / SyncServer"] --> SYHTTP["HttpSync / WebSocketSync / NettySync / KCP / RSocket / SocketIO"]
+  HTTP --> REQ["共享请求/响应契约\nServerRequest / ServerResponse / 请求头 / Body / keep-alive"]
+  TCP --> FRAME["帧与背压\n连接级缓冲 / 批量读写 / TCP_NODELAY"]
+  PROXY --> RELAY["中继状态机\n双向 socket / CONNECT / 目标解析 / 错误收口"]
+  REQ --> FILTER["ServerFilterManager\n静态过滤器适配 / 路径匹配 / 限流 / CORS"]
+  FILTER --> OS["OS传输\nWindows IOCP / Linux NIO+epoll / Vert.x event loop / Netty event loop"]
+```
+
+### 当前能力结论
+
+| 层 | 已确认 | 仍需复测 |
+|---|---|---|
+| 共享请求/响应层 | NIO/AIO 共用请求体、方法、头、keep-alive 契约；JFR 已定位头部字符串与静态过滤器适配成本 | 头部纯字节路径的配对 ABBA |
+| HTTP 传输 | NIO/AIO/Netty/Vert.x/JDK 均能真实启动；`plugin.vertx.http.fast-path` 正确性通过但干净窗口判 WORSE，默认关闭 | raw Vert.x vs Vert.x 适配层当前树的低负载配对基线 |
+| TCP/UDP 传输 | JdkTcp d4 339K、AioTcp 48K~118K、UDP/UDP-multi 功能与窗口吞吐已留证 | AioTcp 稳定窗口、多协议专用吞吐 |
+| 代理层 | AIO HTTP 第二读者已删除并上线 194；响应 `RespPump` 唯一读者 | 194 线上真实业务流量回归 |
+| OS 原生传输 | Linux epoll 已实测收益；Windows IOCP/AIO 已接入；UDP `SO_REUSEPORT` 已接入 | TCP `SO_REUSEPORT` 仅 Linux 可做，尚未实测 |
+
+> **性能口径**：绝对 QPS 只能在同一低负载窗口引用；CPU/请求必须按「计量窗口」计算，不能把预热 CPU 除以计量期请求。放宽门禁的 raw/适配层 ABBA 已完成但结果仅作记录：单样本漂移过大，不能判定 raw 更快。
+
 ## 4. 使用方式
 
 1. 在消费方 `pom.xml` 引入本模块（部署壳或业务模块，按 R7 归属判断）。
