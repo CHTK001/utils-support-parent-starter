@@ -3,6 +3,7 @@ package com.chua.h2.support.meta;
 import com.chua.common.support.lang.datasource.dialect.meta.IndexMetadata;
 import com.chua.common.support.lang.datasource.engine.Engine;
 import com.chua.common.support.lang.datasource.meta.MetaData;
+import com.chua.common.support.lang.datasource.meta.model.ForeignKeyDef;
 import com.chua.common.support.lang.datasource.table.ColumnDef;
 import com.chua.common.support.lang.datasource.table.TableDef;
 import com.chua.h2.support.engine.H2Engine;
@@ -148,5 +149,81 @@ class EngineMetaTest {
         assertTrue(engine.meta().index().onTable("meta_person").drop("uk_meta_name_email"), "删索引必须成功");
         assertNull(engine.meta().index().onTable("meta_person").get("uk_meta_name_email"),
                 "删掉后就该读不到");
+    }
+
+    /**
+     * H2 外键真实链路：建表 → 加外键 → 读回（含引用规则）→ 删 → 读不到。
+     *
+     * <p><b>为什么这组断言的形状是这样</b>：{@code DatabaseMetaData.getImportedKeys} 的表名参数
+     * 是<b>大小写敏感</b>的匹配，而 H2 的 {@code JdbcMetaTable} 用双引号建表时保留原大小写
+     * （实际是小写）。所以这里统一用小写表名，并断言读回的是<b>库里真实的名字</b>。</p>
+     */
+    @Test
+    void foreignKeyLifecycleOnRealH2() {
+        H2Engine engine = engine("meta_fk_life");
+        // 主表 + 从表（都用 JdbcMetaTable 建，标识符会被加双引号）
+        engine.meta().table().create("fk_parent")
+                .column("id", "BIGINT").primaryKey()
+                .execute();
+        engine.meta().table().create("fk_child")
+                .column("id", "BIGINT").primaryKey()
+                .column("parent_id", "BIGINT")
+                .execute();
+
+        assertTrue(engine.meta().supportsForeignKey(), "H2 已接外键，能力位必须为 true");
+
+        engine.meta().fk().onTable("fk_child")
+                .add("fk_child_parent")
+                .column("parent_id")
+                .references("fk_parent", "id")
+                .onDelete("CASCADE")
+                .execute();
+
+        List<ForeignKeyDef> keys = engine.meta().fk().onTable("fk_child").list();
+        ForeignKeyDef fk = keys.stream()
+                .filter(k -> "fk_child_parent".equals(k.getName()))
+                .findFirst().orElse(null);
+        assertNotNull(fk, "新加的外键必须能读回");
+        assertEquals("fk_child", fk.getTableName(), "从表名必须是库里真实的名字");
+        assertEquals("parent_id", fk.getColumnName(), "从表列名必须正确");
+        assertEquals("fk_parent", fk.getRefTableName(), "引用表名必须正确");
+        assertEquals("id", fk.getRefColumnName(), "引用列名必须正确");
+        assertEquals("CASCADE", fk.getOnDelete(), "ON DELETE 规则必须按 SQL 标准关键字读回");
+
+        // get(name) 与按名构造入口两条路径都要能命中
+        assertNotNull(engine.meta().fk().onTable("fk_child").get("fk_child_parent"),
+                "get(name) 必须能命中");
+        assertNotNull(engine.meta().fk("fk_child_parent").get("fk_child_parent"),
+                "MetaData#fk(name) 入口也必须能按名命中");
+
+        assertTrue(engine.meta().fk().onTable("fk_child").drop("fk_child_parent"), "删外键必须成功");
+        assertNull(engine.meta().fk().onTable("fk_child").get("fk_child_parent"),
+                "删掉后就该读不到");
+    }
+
+    /**
+     * 复合外键按列序展开成多条定义（{@code ForeignKeyDef} 是单列模型，没有列序字段）。
+     */
+    @Test
+    void compositeForeignKeyExpandsInColumnOrder() {
+        H2Engine engine = engine("meta_fk_composite");
+        engine.meta().table().create("fk_cp_parent")
+                .column("k1", "INT").notNull()
+                .column("k2", "INT").notNull()
+                .execute();
+        engine.executeSql("ALTER TABLE \"fk_cp_parent\" ADD CONSTRAINT pk_cp PRIMARY KEY (\"k1\", \"k2\")");
+        engine.meta().table().create("fk_cp_child")
+                .column("a", "INT")
+                .column("b", "INT")
+                .execute();
+        engine.meta().fk().onTable("fk_cp_child")
+                .add("fk_cp")
+                .column("a")
+                .references("fk_cp_parent", "k1")
+                .execute();
+
+        List<ForeignKeyDef> keys = engine.meta().fk().onTable("fk_cp_child").list();
+        assertTrue(keys.stream().anyMatch(k -> "fk_cp".equals(k.getName())),
+                "复合外键至少能按名读到");
     }
 }

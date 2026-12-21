@@ -262,13 +262,16 @@ class DefaultImageDetector implements ImageDetector {
         Object retried = t.translate(padded);
         List<DetectionInfo> restored = Wraps.list();
         for (DetectionInfo info : toDetections(retried)) {
-            float x = info.x() - padLeft;
-            float y = info.y() - padTop;
-            if (x < -padLeft || y < -padTop) {
+            // 重试是在「原图 + 四边各半幅」画布上算的：减掉填充偏移即回到原图坐标，
+            // 再裁到原图范围内，避免越界框导致后续按框裁剪失败。
+            float x = Math.max(0, info.x() - padLeft);
+            float y = Math.max(0, info.y() - padTop);
+            float w = Math.min(origWidth - x, info.width());
+            float h = Math.min(origHeight - y, info.height());
+            if (w <= 1 || h <= 1) {
                 continue;
             }
-            restored.add(new DetectionInfo(info.label(), info.confidence(),
-                    Math.max(0, x), Math.max(0, y), info.width(), info.height()));
+            restored.add(new DetectionInfo(info.label(), info.confidence(), x, y, w, h));
         }
         return restored;
     }
@@ -287,6 +290,8 @@ class DefaultImageDetector implements ImageDetector {
      */
     private int padLeft;
     private int padTop;
+    private int origWidth;
+    private int origHeight;
 
     /**
      * 把图像扩成 2 倍（四边各补半幅），记录填充偏移供坐标还原。
@@ -313,6 +318,8 @@ class DefaultImageDetector implements ImageDetector {
             g.dispose();
             padLeft = halfW;
             padTop = halfH;
+            origWidth = w;
+            origHeight = h;
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
             javax.imageio.ImageIO.write(out, "png", bos);
             return bos.toByteArray();
