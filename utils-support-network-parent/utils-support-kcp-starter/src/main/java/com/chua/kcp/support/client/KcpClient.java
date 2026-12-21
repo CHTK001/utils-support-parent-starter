@@ -218,9 +218,9 @@ public class KcpClient implements Client {
     /**
      * 连接
     */
-    public synchronized void connect() {
+    public synchronized KcpClient connect() {
         if (session != null) {
-            return;
+            return this;
         }
         try {
             InetSocketAddress remote = parseRemote(serverUrl);
@@ -242,12 +242,13 @@ public class KcpClient implements Client {
             log.error("KCP 连接失败: {}", e.getMessage(), e);
             throw new RuntimeException("KCP 连接失败", e);
         }
+        return this;
     }
 
     /**
      * 断开
     */
-    public synchronized void disconnect() {
+    public synchronized KcpClient disconnect() {
         if (session != null) {
             try {
                 session.close();
@@ -260,6 +261,7 @@ public class KcpClient implements Client {
             eventLoopGroup.shutdownGracefully().syncUninterruptibly();
             eventLoopGroup = null;
         }
+        return this;
     }
 
     /**
