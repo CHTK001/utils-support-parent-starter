@@ -23,21 +23,20 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - 通用工具、HTTP、SPI、并发、任务、AI 公共门面：[common](utils-support-core-parent/utils-support-common-starter/README.md)。
 - ORM、多数据源与查询包装器：[datasource 核心](utils-support-core-parent/utils-support-datasource-starter/README.md)，配合具体数据库模块。
 - 文件读写与格式转换：[filesystem 核心](utils-support-core-parent/utils-support-filesystem-starter/README.md)，配合具体格式模块。
-- 本地推理与模型注册：[deeplearning 核心](utils-support-core-parent/utils-support-deeplearning-starter/README.md)，配合具体引擎和所需模型文件。
+- 本地推理与模型注册：[deeplearning 核心](utils-support-deeplearning-parent/utils-support-deeplearning-starter/README.md)，配合具体引擎和所需模型文件。
 - Spring 环境桥接：[spring](utils-support-core-parent/utils-support-spring-starter/README.md) / [springboot](utils-support-core-parent/utils-support-springboot-starter/README.md)。其它模块是否包含 Spring 适配，以各自 POM 与文档为准。
 
 ## 完整模块目录
 
 标记 **未登记** 的叶子目录有独立 POM，但没有登记在所属父 POM 的 `<modules>` 中，因此根目录默认 reactor 不构建它们。索引收录不改变构建登记。
 
-### 核心工具（12）
+### 核心工具（11）
 
 父模块：[utils-support-core-parent](utils-support-core-parent/README.md)。
 
 - [utils-support-common-starter](utils-support-core-parent/utils-support-common-starter/README.md)：SPI、工具、HTTP、并发、任务、AI、存储与公共契约。
 - [utils-support-crawler-starter](utils-support-core-parent/utils-support-crawler-starter/README.md)：可插拔抓取、解析与抓取数据模型。
 - [utils-support-datasource-starter](utils-support-core-parent/utils-support-datasource-starter/README.md)：Engine、多数据源、ORM 包装器与查询执行。
-- [utils-support-deeplearning-starter](utils-support-core-parent/utils-support-deeplearning-starter/README.md)：模型注册、下载、翻译器与推理门面。
 - [utils-support-filesystem-starter](utils-support-core-parent/utils-support-filesystem-starter/README.md)：文件系统、文本格式读写、归档与搜索。
 - [utils-support-flyway-starter](utils-support-core-parent/utils-support-flyway-starter/README.md)：DataSource 脚本迁移、版本和校验和管理。
 - [utils-support-maven-starter](utils-support-core-parent/utils-support-maven-starter/README.md)：Maven 同步/异步构建、进度回调与 JDK 选择。
@@ -175,7 +174,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-webview-jcef-starter](utils-support-browser-parent/utils-support-webview-jcef-starter/README.md)：JCEF WebView 与 IPC。
 - [utils-support-webview-starter](utils-support-browser-parent/utils-support-webview-starter/README.md)：WebView2/WKWebView/WebKitGTK 原生窗口。
 
-### 深度学习与本地推理（17）
+### 深度学习与本地推理（18）
 
 父模块：[utils-support-deeplearning-parent](utils-support-deeplearning-parent/README.md)。
 
@@ -193,6 +192,7 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-deeplearning-pytorch-starter](utils-support-deeplearning-parent/utils-support-deeplearning-pytorch-starter/README.md)：DJL/PyTorch 视觉、嵌入、生成与翻译。
 - [utils-support-deeplearning-safetensors-starter](utils-support-deeplearning-parent/utils-support-deeplearning-safetensors-starter/README.md)：Python 推理服务与 Java HTTP 客户端。
 - [utils-support-deeplearning-sherpa-starter](utils-support-deeplearning-parent/utils-support-deeplearning-sherpa-starter/README.md)：sherpa-onnx 离线/流式 ASR、TTS 与 VAD。
+- [utils-support-deeplearning-starter](utils-support-deeplearning-parent/utils-support-deeplearning-starter/README.md)：模型注册、下载、翻译器与推理门面。
 - [utils-support-deeplearning-tensorflow-starter](utils-support-deeplearning-parent/utils-support-deeplearning-tensorflow-starter/README.md)：DJL/TensorFlow 检测、分类与超分辨率。
 - [utils-support-deeplearning-weka-starter](utils-support-deeplearning-parent/utils-support-deeplearning-weka-starter/README.md)：Weka 随机森林分类、回归与评估。
 - [utils-support-deeplearning-wevisone-starter](utils-support-deeplearning-parent/utils-support-deeplearning-wevisone-starter/README.md)：WeVisOne-VL HTTP 视觉任务客户端。

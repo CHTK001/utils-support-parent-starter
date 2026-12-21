@@ -54,7 +54,7 @@ if (client instanceof WevisoneVlClient wevisone) {
 
 ## 能力和结果
 
-`infer(VlmRequest)` 支持 [VlmTask](../../utils-support-core-parent/utils-support-deeplearning-starter/src/main/java/com/chua/deeplearning/support/image/VlmTask.java) 定义的 11 类指令任务：
+`infer(VlmRequest)` 支持 [VlmTask](../utils-support-deeplearning-starter/src/main/java/com/chua/deeplearning/support/image/VlmTask.java) 定义的 11 类指令任务：
 
 | 枚举 | 任务键 | `query` 含义 | 结构化输出 |
 | --- | --- | --- | --- |

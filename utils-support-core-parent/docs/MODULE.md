@@ -2,7 +2,7 @@
 
 ## 1. 模块说明
 
-- 一句话定位：utils-support-core-parent 聚合模块（utils-support-parent-starter/utils-support-core-parent），聚合 12 个子模块
+- 一句话定位：utils-support-core-parent 聚合模块（utils-support-parent-starter/utils-support-core-parent），聚合 11 个子模块
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
 - 装配入口：无 Spring 装配入口（纯库；依据：无 AutoConfiguration.imports、无 @SpringBootApplication）
@@ -21,7 +21,6 @@
 | 聚合子模块 utils-support-springboot-starter | 支持 | 构建清单 modules/workspaces：utils-support-springboot-starter |
 | 聚合子模块 utils-support-osgi-starter | 支持 | 构建清单 modules/workspaces：utils-support-osgi-starter |
 | 聚合子模块 utils-support-crawler-starter | 支持 | 构建清单 modules/workspaces：utils-support-crawler-starter |
-| 聚合子模块 utils-support-deeplearning-starter | 支持 | 构建清单 modules/workspaces：utils-support-deeplearning-starter |
 | 聚合子模块 utils-support-filesystem-starter | 支持 | 构建清单 modules/workspaces：utils-support-filesystem-starter |
 | 聚合子模块 utils-support-maven-starter | 支持 | 构建清单 modules/workspaces：utils-support-maven-starter |
 | 聚合子模块 utils-support-support-starter | 支持 | 构建清单 modules/workspaces：utils-support-support-starter |

@@ -1,11 +1,12 @@
 # utils-support-deeplearning-parent
 
-推理引擎、远程推理客户端、Agent 与训练适配的集合。模型注册/下载和通用能力接口见 [核心 deeplearning](../utils-support-core-parent/utils-support-deeplearning-starter/README.md)。版本 `4.0.0.51`、JDK 25；父 POM 是构建聚合器，应用只引入所需引擎。
+推理引擎、远程推理客户端、Agent 与训练适配的集合。模型注册/下载和通用能力接口见 [核心 deeplearning](utils-support-deeplearning-starter/README.md)。版本 `4.0.0.51`、JDK 25；父 POM 是构建聚合器，应用只引入所需引擎。
 
 ## 模块目录
 
 | 模块 README | 主要能力 |
 |---|---|
+| [核心 deeplearning](utils-support-deeplearning-starter/README.md) | 模型注册/下载、翻译器与推理门面 |
 | [onnx](utils-support-deeplearning-onnx-starter/README.md) | 检测、OCR、人脸、分割、语音、嵌入、图像生成/修复与文本模型 |
 | [sherpa](utils-support-deeplearning-sherpa-starter/README.md) | sherpa-onnx JNI 离线/流式 ASR、TTS、VAD |
 | [pytorch](utils-support-deeplearning-pytorch-starter/README.md) | DJL TorchScript 注册、图像/文本/特征推理 |

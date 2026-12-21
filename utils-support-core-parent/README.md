@@ -10,7 +10,6 @@
 | [datasource](utils-support-datasource-starter/README.md) | JDBC/内存引擎、查询包装器、分页、方言与元数据 |
 | [network](utils-support-network-starter/README.md) | Vert.x HTTP/WebSocket 实现与网络过滤器 |
 | [filesystem](utils-support-filesystem-starter/README.md) | CSV、JSON、XML、文本、YAML、ZIP 读写和文件搜索 |
-| [deeplearning](utils-support-deeplearning-starter/README.md) | 模型注册/下载/加载、推理能力接口、OCR 等管线 |
 | [crawler](utils-support-crawler-starter/README.md) | 可插拔 Fetcher/Parser、请求/响应与抓取数据模型 |
 | [flyway](utils-support-flyway-starter/README.md) | 基于 DataSource 的版本化脚本迁移、checksum 与历史记录 |
 | [maven](utils-support-maven-starter/README.md) | Maven 构建客户端、同步/异步构建、目标/Profile/JDK 配置 |
