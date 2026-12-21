@@ -45,18 +45,16 @@ graph LR
 
 ```mermaid
 flowchart TD
-  SPI["Server SPI / ServerBuilder"] --> CORE["AbstractServer\n生命周期 / 连接配额 / ServerSetting / Filter链"]
-  CORE --> HTTP["HTTP/1.1适配族\nNIO / AIO / Netty / Vert.x / JDK / Quarkus / Armeria"]
-  CORE --> TCP["TCP/UDP帧族\nJdkTcp / AioTcp / VertxTcp / JdkUdp / ProtocolSniffing"]
-  CORE --> WS["WebSocket族\nJDK原生 / Vert.x / Socket.IO / WebRTC"]
-  CORE --> PROXY["代理族\nHTTP / AIO HTTP / Vert.x HTTP / TCP / AIO TCP / SOCKS5"]
-  CORE --> SPECIAL["协议专用族\nFTP / SIP / FRP / Syslog / IPC / WebDAV / Modbus / KCP"]
-  SYNC["AbstractSyncServer / SyncServer"] --> SYHTTP["HttpSync / WebSocketSync / NettySync / KCP / RSocket / SocketIO"]
-  HTTP --> REQ["共享请求/响应契约\nServerRequest / ServerResponse / 请求头 / Body / keep-alive"]
-  TCP --> FRAME["帧与背压\n连接级缓冲 / 批量读写 / TCP_NODELAY"]
-  PROXY --> RELAY["中继状态机\n双向 socket / CONNECT / 目标解析 / 错误收口"]
-  REQ --> FILTER["ServerFilterManager\n静态过滤器适配 / 路径匹配 / 限流 / CORS"]
-  FILTER --> OS["OS传输\nWindows IOCP / Linux NIO+epoll / Vert.x event loop / Netty event loop"]
+  SPI["L1 · Server SPI / ServerBuilder"] --> IMPL["L2 · Server 实现族\nHTTP / TCP-UDP帧 / WebSocket / Proxy / Sync / 协议专用"]
+  IMPL --> COMMON["L3 · 公共协议能力\nAbstractServer / ServerSetting / Request / Response / FilterChain / Body / 背压"]
+  COMMON --> IO["L4 · IoTransportProvider / IoBackendResolver"]
+  IO --> JDKNIO["JDK_NIO\nJDK Selector\nLinux epoll / macOS kqueue / Windows select"]
+  IO --> JKDAIO["JDK_AIO\nWindows IOCP / Linux epoll"]
+  IO --> JDKHTTP["JDK_HTTP\ncom.sun.net.httpserver 内部传输"]
+  IO --> NETTY["NETTY family\nNetty NIO / epoll / kqueue / io_uring 可用性判定"]
+  COMMON --> HTTP["HTTP 共享路径\n请求头 / keep-alive / 流式 body / 响应写回"]
+  COMMON --> FRAME["TCP/UDP 帧路径\n连接级缓冲 / 批量读写 / TCP_NODELAY"]
+  COMMON --> RELAY["代理中继路径\n双向 socket / CONNECT / 目标解析 / RespPump"]
 ```
 
 ### 当前能力结论
@@ -67,9 +65,11 @@ flowchart TD
 | HTTP 传输 | NIO/AIO/Netty/Vert.x/JDK 均能真实启动；`plugin.vertx.http.fast-path` 正确性通过但干净窗口判 WORSE，默认关闭 | raw Vert.x vs Vert.x 适配层当前树的低负载配对基线 |
 | TCP/UDP 传输 | JdkTcp d4 339K、AioTcp 48K~118K、UDP/UDP-multi 功能与窗口吞吐已留证 | AioTcp 稳定窗口、多协议专用吞吐 |
 | 代理层 | AIO HTTP 第二读者已删除并上线 194；响应 `RespPump` 唯一读者 | 194 线上真实业务流量回归 |
-| OS 原生传输 | Linux epoll 已实测收益；Windows IOCP/AIO 已接入；UDP `SO_REUSEPORT` 已接入 | TCP `SO_REUSEPORT` 仅 Linux 可做，尚未实测 |
+| OS 原生传输 | 位于 L4 `IoTransportProvider` 后端选择层；Linux epoll 已实测收益；Windows IOCP/AIO 已接入；UDP `SO_REUSEPORT` 已接入 | TCP `SO_REUSEPORT` 仅 Linux 可做，尚未实测 |
 
 > **性能口径**：绝对 QPS 只能在同一低负载窗口引用；CPU/请求必须按「计量窗口」计算，不能把预热 CPU 除以计量期请求。放宽门禁的 raw/适配层 ABBA 已完成但结果仅作记录：单样本漂移过大，不能判定 raw 更快。
+>
+> **层级辨析**：`Server` SPI（L1）按 `ServerBuilder.type(...)` 选的是具体服务实现；`IoTransportProvider`（L4）只在支持的实现内部选择底层 I/O provider。IOCP、epoll、kqueue、io_uring 不是 Server SPI，也不属于 L1 服务实现名。JDK_NIO/JDK_AIO/JDK_HTTP 由 JVM 固定后端；NETTY family（含 Vert.x 的 NETTY transport family）才走 Netty provider 选择。
 
 ## 4. 使用方式
 
