@@ -536,7 +536,9 @@
 
 ## 5. 任务：进行中
 
-- NIO 请求头热路径缓存（2026-12-21 开始）：针对 JFR 中 `HashMap.getNode` 仍来自请求头查找的证据，缓存常用头值并保留通用 Map 语义；下一步影子编译、功能回归与同窗口 ABBA（连接数/depth/体大小/核数/服务端 CPU/请求）验证，若无稳定收益则回退。
+- NIO 请求头热路径缓存（2026-12-21，已回退）：针对 JFR 中 `HashMap.getNode` 仍来自请求头查找的证据，试做常用头值缓存并保留通用 Map 语义；影子编译与 17 组功能回归 `BAD_GROUPS=0`，但同口径 ABBA（64 连接、depth=1、1 KiB body、服务端 4 核、客户端 2 核、两 JVM、预热 2 s + 计量 8 s）基线中位 **131,210.88 QPS / 22.12 µs/请求**，改动侧 **119,146.25 QPS / 23.56 µs/请求**，QPS 下降约 9.2%、CPU/请求上升约 6.5%，故回退，不保留该改动。
+
+- NLIP（ECMA-430）协议客户端 `network/nlip`（2026-12-21 开始）：新增 `NlipClient` + `NlipMessage`/`NlipSubMessage`/`NlipFormat`，覆盖官方 Python SDK 的 `add_*`/`extract_*` 方法面，conversation token 自动续传；下一步影子编译 + 本地 echo 真实往返验证，并在 README §7.11 补行。
 
 - 流式请求体遗留取舍（S2~S4 均已完成，见 §4；**S4 multipart 流式落盘已于 2026-12-19 完成**）：`bodyDrainLimit` 的「排空后复用」未实现（未读完一律 `Connection: close`）；`BodyChannel` 的段上限是「8 段 × 读缓冲剩余」，读缓冲被 `resizeReadBuffer` 放大后单段可远大于 8 KB（实测 c5 首段 8064 字节），常驻上界为 8 × `maxReadBufferSize`，若要严格 8×8KB 需要给 `offer` 单独限长。**Vert.x 侧额外取舍**：Buffer 按 64 KB 切片入 FIFO（`MAX_PENDING_BYTES=64MB`），`streamRoute` 只在 `streamBody` 开启时注册。**JDK 侧额外取舍**：底层 `HttpExchange#getRequestBody()` 本身即阻塞增量流，无需 `BodyChannel`/背压；`TrackingInputStream` 只做超限校验与 EOF 标记。
 
