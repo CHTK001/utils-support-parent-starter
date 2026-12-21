@@ -1456,6 +1456,26 @@ public abstract class AbstractEngine implements Engine {
     }
 
     /**
+     * 权限管理能力位：以 {@link #meta()} 是否报告支持为准。
+     *
+     * @return true 表示 {@code metadata().permission()} 可用
+     */
+    @Override
+    public boolean supportsPermission() {
+        return meta().supportsPermission();
+    }
+
+    /**
+     * 外键管理能力位：以 {@link #meta()} 是否报告支持为准。
+     *
+     * @return true 表示 {@code metadata().fk()} 可用
+     */
+    @Override
+    public boolean supportsForeignKey() {
+        return meta().supportsForeignKey();
+    }
+
+    /**
      * 按当前方言解析的用户管理器入口（SPI，非元数据门户）。
      *
      * <p><b>与 {@link #user()} 的分工</b>：本方法返回的是 datasource 模块自己的

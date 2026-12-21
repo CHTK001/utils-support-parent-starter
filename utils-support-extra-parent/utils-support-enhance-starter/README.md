@@ -47,7 +47,7 @@
 
 ### 1.3 规模
 
-- Java 源文件 **36** 个顶层类：`emoji` 包 5 个、`network.server.filter.security` 包 11 个、`backup` 包 1 个、`linuxdo` 包（含 `model`、`directory` 子包）19 个。
+- Java 源文件 **44** 个顶层类：`emoji` 包 5 个、`network.server.filter.security` 包 11 个、`backup` 包 1 个、`yunxiao` 包 7 个、`linuxdo` 包（含 `model`、`directory` 子包）20 个。
 - SPI 扩展声明文件 **3** 个（`META-INF/extensions/`）。
 - 内置 GraalVM `native-image` 配置：`resource-config.json` 打包 `META-INF/extensions/.*`；`reflect-config.json` 为占位文件。
 
@@ -165,6 +165,7 @@
 - **Cloudflare**：linux.do 位于 Cloudflare 之后，匿名或裸 HTTP 客户端常收到 `HTTP 403/429 + cf-mitigated: challenge`；响应会转换为 `LinuxDoException`（`isCloudflareChallenge() == true`），提示需要配置包含 `cf_clearance` 的浏览器 Cookie 并保持 User-Agent 与出口代理一致。
 - **只读**：Linux.do 目前仅开放只读 API，客户端不提供发帖、回复、点赞等写操作。
 - 标签过滤统一走 `GET /filter.json?q=tag:<标签>`（`client.tag(tag, page)`），不依赖站点不存在的独立 tag JSON 路由。
+- **真实响应差异**：Linux.do 的 `topic_list.top_tags` 是 `[{id,name,slug}]` 对象数组，主题 `tags` 可能是对象数组也可能是单个对象（标准 Discourse 是字符串数组），统一由 `LinuxDoTagListDeserializer` 归一为 `List<LinuxDoTag>`；`/tags.json` 的计数键为 `count`，兼容映射到 `topicCount`。
 - 主题详情支持 `page`、`post_number`、`include_raw=true` 参数；`LinuxDoTopicDetail#hasMorePosts()` 依据 `post_stream.stream` 与当前页帖子数判断是否还有后续楼层。
 - 轮询器快照以**主题 ID** 为键、`triggerFile` 为主题 ID 字符串，`EventObserver#getSource()` 为对应 `LinuxDoTopic`（DELETE 事件为被移除的主题）；`views`、`likeCount` 等高频噪声字段不参与变更判定，避免每次轮询都误报 MODIFY。
 - **基线静默**：`start` 时建立基线快照不派发事件；基线拉取失败时不阻断启动，首次成功的 `upgrade()` 只静默建立基线；后续单轮拉取失败不改快照，仅经 `PolledListener#onError` 上报，避免远端抖动被误报成批量 DELETE。

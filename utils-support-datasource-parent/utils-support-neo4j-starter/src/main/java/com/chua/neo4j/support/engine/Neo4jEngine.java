@@ -12,8 +12,8 @@ import com.chua.common.support.lang.datasource.engine.wrapper.LambdaQueryWrapper
 import com.chua.common.support.lang.datasource.engine.wrapper.LambdaUpdateWrapper;
 import com.chua.common.support.lang.datasource.page.Page;
 import com.chua.common.support.lang.datasource.transfer.SqlConditions;
+import com.chua.common.support.lang.datasource.transfer.SqlTransferConnectors;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferResult;
-import com.chua.neo4j.support.transfer.CypherTransferConnector;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.converter.Converter;
@@ -85,9 +85,10 @@ public class Neo4jEngine implements Engine {
     private final java.util.Properties dialectProps;
 
     /**
-     * 条件渲染统一走 SQL ↔ Cypher 转换器（引擎不再自带一套 WHERE 拼装）。
+     * 条件渲染统一走 SQL ↔ Cypher 公共转换门户（引擎不再自带一套 WHERE 拼装）。
      */
-    private final CypherTransferConnector transferConnector = new CypherTransferConnector();
+    private final com.chua.common.support.lang.datasource.transfer.SqlTransferConnector transferConnector =
+            SqlTransferConnectors.of("cypher");
 
     /**
      * Neo4jengine。
@@ -728,7 +729,7 @@ public class Neo4jEngine implements Engine {
     /**
      * 将结构化条件列表构建为 Cypher WHERE 子句。
      *
-     * <p>渲染规则统一在 {@link CypherTransferConnector#filter} 里（SQL ↔ Cypher 只有一个实现），
+     * <p>渲染规则统一在 SQL 转换门户里（SQL ↔ Cypher 只有一个实现），
      * 引擎只负责把参数映射成驱动需要的 {@code $pN} 命名参数。</p>
      *
      * @param conditions 条件列表
@@ -740,7 +741,7 @@ public class Neo4jEngine implements Engine {
             List<Condition> conditions,
             Map<String, Object> params,
             String alias) {
-        SqlTransferResult result = transferConnector.filter(SqlConditions.toTree(conditions));
+        SqlTransferResult result = transferConnector.translatePredicate(SqlConditions.toTree(conditions));
         for (int i = 0; i < result.parameters().size(); i++) {
             params.put("p" + i, result.parameters().get(i));
         }

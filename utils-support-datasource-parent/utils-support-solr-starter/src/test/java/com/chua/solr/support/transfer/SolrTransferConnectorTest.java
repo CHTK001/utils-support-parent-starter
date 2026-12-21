@@ -1,6 +1,7 @@
 package com.chua.solr.support.transfer;
 
 import com.chua.common.support.lang.datasource.transfer.SqlStatements;
+import com.chua.common.support.lang.ast.BTreeNode;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferConnector;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferConnectors;
 import com.chua.common.support.lang.datasource.transfer.SqlTransferResult;
@@ -71,5 +72,11 @@ class SolrTransferConnectorTest {
         SqlTransferResult result = CONNECTOR.translateSql("delete from user where id = 1");
         assertEquals("{\"delete\":{\"query\":\"id:1\"}}", result.statement());
         assertEquals("DELETE FROM _ WHERE id = 1", CONNECTOR.toSql(result));
+    }
+
+    @Test
+    void predicateTranslationIsAvailableThroughTheSpiContract() {
+        assertEquals("age:[18 TO *]", CONNECTOR.translatePredicate(
+                BTreeNode.compare(">=", BTreeNode.column("age"), BTreeNode.value(18))).statement());
     }
 }

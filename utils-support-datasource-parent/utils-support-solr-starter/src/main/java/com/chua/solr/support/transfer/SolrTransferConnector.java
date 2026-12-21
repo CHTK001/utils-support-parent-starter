@@ -189,6 +189,11 @@ public class SolrTransferConnector implements SqlTransferConnector {
         return render(where);
     }
 
+    @Override
+    public SqlTransferResult translatePredicate(BTreeNode predicate) {
+        return SqlTransferResult.of(LANGUAGE, filter(predicate));
+    }
+
     /**
      * 渲染节点。
      *

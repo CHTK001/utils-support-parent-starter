@@ -4,6 +4,7 @@ import com.chua.common.support.spi.ServiceProvider;
 import com.chua.datasource.support.middleware.mongodb.MongoManageProvider;
 import com.chua.datasource.support.middleware.mongodb.MongoManageTarget;
 import com.chua.datasource.support.middleware.mongodb.MongoTestResult;
+import com.chua.mongodb.support.query.MongoQueryConnectors;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
@@ -71,5 +72,40 @@ class MongoManageProviderTest {
         assertThrows(IllegalArgumentException.class,
                 () -> provider.query(emptyTarget(), "", "db.users.drop()"),
                 "写语句必须经只读白名单显式拒绝");
+    }
+
+    @Test
+    void mongoQueryPortalParsesReadOnlyShellShape() {
+        var connector = MongoQueryConnectors.of("mongodb");
+        var query = connector.parse("db.users.find({age: {$gte: 18}}, {name: 1}).sort({age: -1}).skip(2).limit(5)");
+        assertEquals("users", query.collection());
+        assertEquals("find", query.method());
+        assertTrue(query.filter().contains("$gte"));
+        assertTrue(query.projection().contains("name"));
+        assertEquals(2, query.skip());
+        assertEquals(5, query.limit());
+        assertTrue(query.sort().contains("age"));
+    }
+
+    @Test
+    void mongoQueryPortalRejectsWritesAndLeavesAggregatePipelineStructured() {
+        var connector = MongoQueryConnectors.of("mongodb");
+        assertThrows(IllegalArgumentException.class, () -> connector.parse("db.users.drop()"));
+        var aggregate = connector.parse("db.users.aggregate([{$match: {active: true}}, {$group: {_id: '$team'}}])");
+        assertEquals("aggregate", aggregate.method());
+        assertEquals("$group", aggregate.pipeline().get(1).keySet().iterator().next());
+        assertThrows(IllegalArgumentException.class,
+                () -> connector.validatePipeline("[{$out: 'archive'}]"));
+        assertThrows(IllegalArgumentException.class,
+                () -> connector.validatePipeline("[{$merge: 'archive'}]"));
+    }
+
+    @Test
+    void mongoQueryPortalIsRegisteredByItsOwnSpiIndex() {
+        assertTrue(ServiceProvider.of(com.chua.mongodb.support.query.MongoQueryConnector.class)
+                .getExtensions().contains("MONGODB"));
+        assertNotNull(MongoQueryConnectors.of("mongodb"));
+        assertThrows(IllegalArgumentException.class,
+                () -> MongoQueryConnectors.of("not-mongodb"));
     }
 }

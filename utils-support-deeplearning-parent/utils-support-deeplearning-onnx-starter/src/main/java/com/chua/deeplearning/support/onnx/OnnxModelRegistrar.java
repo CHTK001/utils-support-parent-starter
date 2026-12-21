@@ -1461,6 +1461,24 @@ public class OnnxModelRegistrar implements ModelRegistrar {
             List.of("https://hf-mirror.com/chtk/chua-dl-models/resolve/main/vision/detection/yolov5_plate/" +
                     "yolov5_plate_rec_color.onnx"),
             false, null);
+        // open-anpr 车牌检测：640×640 letterbox YOLO，单类车牌，输出 cx/cy/w/h/obj + 类分数 + 8 关键点
+        reg("open-anpr-plate-detect",
+            "com.chua.deeplearning.support.onnx.yolo.plate.translator.Yolo5PlateDetectTranslator", Image.class,
+            DetectedObjects.class, ImageDetector.class, "vision/detection/open_anpr/plate_detect.onnx",
+            "https://gitee.com/open-visual/open-anpr/raw/master/open-anpr-core/src/main/resources/models/plate_detect.onnx",
+            List.of("https://gitee.com/open-visual/open-anpr/raw/master/open-anpr-core/src/main/resources/models/" +
+                    "plate_detect.onnx"),
+            false, null);
+        // open-anpr 车牌识别：168×48 CRNN（CTC）+ 5 类颜色，字符表与 yolov5 识别一致
+        reg("open-anpr-plate-recognize",
+            "com.chua.deeplearning.support.onnx.yolo.plate.translator.Yolo5PlateRecTranslator", byte[].class,
+            PlateResult.class, LicensePlateRecognizer.class,
+            "vision/detection/open_anpr/plate_rec_color.onnx",
+            "https://gitee.com/open-visual/open-anpr/raw/master/open-anpr-core/src/main/resources/models/" +
+                    "plate_rec_color.onnx",
+            List.of("https://gitee.com/open-visual/open-anpr/raw/master/open-anpr-core/src/main/resources/models/" +
+                    "plate_rec_color.onnx"),
+            false, null);
         // OCR检测(PP-OCRv6-tiny)：PaddleOCR v6 超轻量文字检测；适用移动端 OCR
         reg("paddleocrv6-det", "com.chua.deeplearning.support.onnx.ocr.extractor.PpOcrDetTranslator", byte[].class,
             List.class, ImageDetector.class, "ocr/PP-OCRv6/tiny/det_infer/inference.onnx",

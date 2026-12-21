@@ -7,6 +7,8 @@ import com.chua.datasource.support.middleware.mongodb.MongoDatabaseInfo;
 import com.chua.datasource.support.middleware.mongodb.MongoManageProvider;
 import com.chua.datasource.support.middleware.mongodb.MongoManageTarget;
 import com.chua.datasource.support.middleware.mongodb.MongoQueryResult;
+import com.chua.mongodb.support.query.MongoQueryConnectors;
+import com.chua.mongodb.support.query.MongoQueryStatement;
 import com.chua.datasource.support.middleware.mongodb.MongoTestResult;
 import com.mongodb.ConnectionString;
 import com.mongodb.MongoClientSettings;
@@ -158,15 +160,15 @@ public class MongoManageProviderImpl implements MongoManageProvider {
      */
     @Override
     public MongoQueryResult query(MongoManageTarget target, String database, String expression) {
-        MongoShell.Query query = MongoShell.parse(expression);
+        var connector = MongoQueryConnectors.of("mongodb");
+        MongoQueryStatement query = connector.parse(expression);
         MongoCollection<Document> collection = client(target)
                 .getDatabase(database(target, database))
                 .getCollection(query.collection());
-        Document filter = Document.parse(MongoShell.normalizeJson(query.filter()));
         try {
             return switch (query.method()) {
-                case "find", "findone" -> find(collection, query, filter);
-                case "count", "countdocuments" -> count(collection, filter);
+                case "find", "findone" -> find(collection, query);
+                case "count", "countdocuments" -> count(collection, query.filter());
                 default -> aggregate(collection, query);
             };
         } catch (MongoException e) {
@@ -198,10 +200,9 @@ public class MongoManageProviderImpl implements MongoManageProvider {
      *
      * @param collection 集合
      * @param query      解析结果
-     * @param filter     条件
      * @return 查询结果
      */
-    private MongoQueryResult find(MongoCollection<Document> collection, MongoShell.Query query, Document filter) {
+    private MongoQueryResult find(MongoCollection<Document> collection, MongoQueryStatement query) {
         boolean explicit = query.limit() != null;
         int limit = explicit ? Math.min(query.limit(), MAX_ROW_LIMIT) : DEFAULT_ROW_LIMIT;
         if ("findone".equals(query.method())) {
@@ -209,9 +210,9 @@ public class MongoManageProviderImpl implements MongoManageProvider {
         }
         List<Map<String, Object>> rows = new ArrayList<>();
         try (MongoCursor<Document> cursor = collection
-                .find(filter)
-                .projection(Document.parse(MongoShell.normalizeJson(query.projection())))
-                .sort(query.sort().isEmpty() ? new Document() : Document.parse(MongoShell.normalizeJson(query.sort())))
+                .find(query.filter())
+                .projection(query.projection())
+                .sort(query.sort())
                 .skip(query.skip())
                 .limit(limit)
                 .cursor()) {
@@ -227,7 +228,7 @@ public class MongoManageProviderImpl implements MongoManageProvider {
         }
         // 未显式 limit：命中默认上限说明可能还有更多，补计数给出总行数
         if (rows.size() >= DEFAULT_ROW_LIMIT) {
-            return new MongoQueryResult(rows, true, (int) Math.min(countQuietly(collection, filter),
+            return new MongoQueryResult(rows, true, (int) Math.min(countQuietly(collection, query.filter()),
                     Integer.MAX_VALUE));
         }
         return new MongoQueryResult(rows, false, rows.size());
@@ -254,8 +255,10 @@ public class MongoManageProviderImpl implements MongoManageProvider {
      * @param query      解析结果
      * @return 查询结果
      */
-    private MongoQueryResult aggregate(MongoCollection<Document> collection, MongoShell.Query query) {
-        List<Document> pipeline = parsePipeline(query.pipeline());
+    private MongoQueryResult aggregate(MongoCollection<Document> collection, MongoQueryStatement query) {
+        List<Document> pipeline = query.pipeline();
+        pipeline = new ArrayList<>(pipeline);
+        pipeline.add(new Document("$limit", MAX_ROW_LIMIT));
         List<Map<String, Object>> rows = new ArrayList<>();
         try (MongoCursor<Document> cursor = collection.aggregate(pipeline).allowDiskUse(true).cursor()) {
             while (cursor.hasNext()) {
@@ -264,38 +267,6 @@ public class MongoManageProviderImpl implements MongoManageProvider {
         }
         // 聚合无法预知总数，截断时总行数口径即为下发行数
         return new MongoQueryResult(rows, rows.size() >= MAX_ROW_LIMIT, rows.size());
-    }
-
-    /**
-     * 解析聚合管道数组。
-     *
-     * <p>{@code Document.parse} 只认对象，顶层数组需包一层壳再取回。
-     * {@code $out}/{@code $merge} 会把聚合结果写进其它集合，与「只读管理面」的承诺冲突，
-     * 在此直接拒绝；末尾统一追加 {@code $limit} 封顶（AggregateIterable 没有 limit 方法）。</p>
-     *
-     * @param pipeline 管道 JSON 文本
-     * @return 阶段文档列表
-     */
-    private List<Document> parsePipeline(String pipeline) {
-        Document wrapper = Document.parse("{\"pipeline\":" + MongoShell.normalizeJson(pipeline) + "}");
-        Object raw = wrapper.get("pipeline");
-        if (!(raw instanceof List<?> list)) {
-            throw new IllegalArgumentException("aggregate 参数需为阶段数组，如 [{$match:{...}}]");
-        }
-        List<Document> stages = new ArrayList<>();
-        for (Object stage : list) {
-            if (!(stage instanceof Document doc)) {
-                throw new IllegalArgumentException("aggregate 阶段需为对象: " + stage);
-            }
-            for (String key : doc.keySet()) {
-                if ("$out".equals(key) || "$merge".equals(key)) {
-                    throw new IllegalArgumentException("aggregate 不支持写阶段 " + key + "：管理面只读");
-                }
-            }
-            stages.add(doc);
-        }
-        stages.add(new Document("$limit", MAX_ROW_LIMIT));
-        return stages;
     }
 
     /**

@@ -6,6 +6,7 @@ import com.chua.deeplearning.support.model.DetectionInfo;
 import com.chua.deeplearning.support.plate.LicensePlateRecognizer;
 import com.chua.deeplearning.support.plate.PlateResult;
 import com.chua.deeplearning.support.translator.ITranslator;
+import com.chua.deeplearning.support.onnx.yolo.plate.translator.Yolo5PlateRecTranslator;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 /**
@@ -159,6 +160,11 @@ public class OnnxLicensePlateRecognizer implements LicensePlateRecognizer {
                         .get(plateRecModel(), ITranslator.class);
         if (t == null) {
             throw new IllegalStateException("模型未注册: " + plateRecModel());
+        }
+        // 显式给的权重路径必须透传到 Translator：识别实现此前只认 jar 内资源，
+        // 外部模型（open-anpr 等）会被当成「找不到 *.onnx」。
+        if (modelPath != null && !modelPath.isBlank() && t instanceof Yolo5PlateRecTranslator rec) {
+            rec.configuredPath(modelPath);
         }
         return t.translate(imageData);
     }

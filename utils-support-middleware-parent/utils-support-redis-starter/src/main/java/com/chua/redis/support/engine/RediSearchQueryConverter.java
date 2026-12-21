@@ -3,7 +3,8 @@ package com.chua.redis.support.engine;
 import com.chua.common.support.lang.ast.BTreeNode;
 import com.chua.common.support.lang.ast.parser.SqlExpressionParser;
 import com.chua.common.support.lang.datasource.transfer.SqlStatements;
-import com.chua.redis.support.transfer.RediSearchTransferConnector;
+import com.chua.common.support.lang.datasource.transfer.SqlTransferConnector;
+import com.chua.common.support.lang.datasource.transfer.SqlTransferConnectors;
 
 import java.util.List;
 
@@ -29,7 +30,7 @@ public class RediSearchQueryConverter {
     /**
      * RediSearch 转换器。
      */
-    private final RediSearchTransferConnector connector = new RediSearchTransferConnector();
+    private final SqlTransferConnector connector = SqlTransferConnectors.of("redisearch");
 
     /**
      * 将 SQL WHERE 子句转换为 RediSearch 查询语法。
@@ -50,7 +51,7 @@ public class RediSearchQueryConverter {
             return "*";
         }
         BTreeNode tree = PARSER.parse(bind(where, params));
-        return connector.filter(tree);
+        return connector.translatePredicate(tree).statement();
     }
 
     /**

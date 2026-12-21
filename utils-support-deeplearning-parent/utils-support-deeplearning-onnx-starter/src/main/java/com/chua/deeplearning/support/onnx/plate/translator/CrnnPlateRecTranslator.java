@@ -28,17 +28,21 @@ import com.chua.common.support.utils.StringUtils;
 public class CrnnPlateRecTranslator implements Translator<Image, PlateResult> {
 
     /**
-     * 车牌名称
-    */
+     * 车牌字符表（与 open-anpr CRNN 输出一一对应）。
+     *
+     * <p>下标 0 = CTC blank；1..31 为省级简称；32..41 为特种车牌字符；
+     * 42..51 为数字 0-9；52..75 为字母（跳过 I、O，避免与 1、0 混淆）；
+     * 76..77 为「险」「品」（新能源/警用等扩展字符）。顺序与模型 softmax 下标绑定，
+     * 改动即错位，必须与权重导出一致。</p>
+     */
     private static final String PLATE_NAME =
-            "#                                                                                          " +
-            "" +
-            "" +
-            "                                 0123456789ABCDEFGHJKLMNPQRSTUVWXYZ      ";
+            "#京沪津渝冀晋蒙辽吉黑苏浙皖闽赣鲁豫鄂湘粤桂琼川贵云藏陕甘青宁新" +
+            "学警港澳挂使领民航危0123456789ABCDEFGHJKLMNPQRSTUVWXYZ险品";
+
     /**
-     * 车牌颜色数组
-    */
-    private static final String[] PLATE_COLORS = {"      ", "      ", "      ", "      ", "      "};
+     * 车牌颜色数组（模型输出 5 类）。
+     */
+    private static final String[] PLATE_COLORS = {"黑色", "蓝色", "绿色", "白色", "黄色"};
     /**
      * 均值数组
     */
@@ -56,13 +60,10 @@ public class CrnnPlateRecTranslator implements Translator<Image, PlateResult> {
     */
     private static final int INPUT_H = 48;
     /**
-     * 省份名称
+     * 省级简称
     */
     private static final String PROVINCES =
-            "                                                                                           " +
-            "" +
-            "" +
-            "  ";
+            "京沪津渝冀晋蒙辽吉黑苏浙皖闽赣鲁豫鄂湘粤桂琼川贵云藏陕甘青宁新";
 
     /**
      * 处理输入
@@ -163,24 +164,16 @@ public class CrnnPlateRecTranslator implements Translator<Image, PlateResult> {
             cleaned = cleaned.substring(provinceIndex);
         }
 
-        if (cleaned.length() >= 2 && isProvince(cleaned.charAt(0)) && isProvince(cleaned.charAt(1))) {
+        // 去掉重复的省级简称（模型偶发连续两次命中同一省）
+        if (cleaned.length() >= 2 && cleaned.charAt(0) == cleaned.charAt(1) && isProvince(cleaned.charAt(0))) {
             cleaned = cleaned.substring(1);
         }
 
+        // 车牌以省级简称开头时，保留首位（曾误删使/领/警/学等特种车牌的首字）
         if (!cleaned.isEmpty() && !isProvince(cleaned.charAt(0))) {
-            int firstLatinOrDigit = -1;
-            for (int i = 0; i < cleaned.length(); i++) {
-                char c = cleaned.charAt(i);
-                if (isProvince(c)) {
-                    cleaned = cleaned.substring(i);
-                    break;
-                }
-                if (firstLatinOrDigit < 0 && (Character.isUpperCase(c) || Character.isDigit(c))) {
-                    firstLatinOrDigit = i;
-                }
-            }
-            if (!cleaned.isEmpty() && !isProvince(cleaned.charAt(0)) && firstLatinOrDigit > 0) {
-                cleaned = cleaned.substring(firstLatinOrDigit);
+            int firstProvince = findProvinceIndex(cleaned);
+            if (firstProvince >= 0) {
+                cleaned = cleaned.substring(firstProvince);
             }
         }
 

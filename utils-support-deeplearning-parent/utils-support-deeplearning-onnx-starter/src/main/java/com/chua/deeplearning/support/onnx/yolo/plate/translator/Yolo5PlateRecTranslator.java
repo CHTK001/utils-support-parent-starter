@@ -90,6 +90,28 @@ public class Yolo5PlateRecTranslator implements ITranslator<byte[], PlateResult>
     private volatile boolean loaded;
 
     /**
+     * 显式指定的模型文件（可空）：由 {@link #configuredPath(String)} 注入。
+     *
+     * <p>此前 {@code prepare()} 只认 jar 内资源 {@code vision/detection/yolov5_plate/}，
+     * 忽略调用方给的 {@code ModelSetting.modelPath}，导致外部权重（如 open-anpr 的
+     * {@code plate_rec_color.onnx}）虽然注册表登记了绝对路径，运行时仍去 jar 里找、
+     * 直接抛「未找到匹配 *.onnx」。定版顺序：显式路径优先，jar 资源兜底。</p>
+     */
+    private volatile String configuredPath;
+
+    /**
+     * 由外部指定模型文件路径（null 表示回到 jar 内资源）。
+     *
+     * @param path 模型文件绝对路径
+     * @return this
+     */
+    public Yolo5PlateRecTranslator configuredPath(String path) {
+        this.configuredPath = path;
+        this.loaded = false;
+        return this;
+    }
+
+    /**
      * Prepare。
      * @return 返回值
      * @throws Exception 异常
@@ -97,6 +119,29 @@ public class Yolo5PlateRecTranslator implements ITranslator<byte[], PlateResult>
     private synchronized void prepare() throws Exception {
         if (loaded) {
             return;
+        }
+        Path modelPath = resolveModelPath();
+        if (!Files.isRegularFile(modelPath)) {
+            throw new IllegalArgumentException("车牌识别模型缺失: " + modelPath);
+        }
+        this.ortEnv = OrtEnvironment.getEnvironment();
+        OrtSession.SessionOptions opts = new OrtSession.SessionOptions();
+        opts.setIntraOpNumThreads(Math.min(8, Runtime.getRuntime().availableProcessors()));
+        this.session = ortEnv.createSession(modelPath.toString(), opts);
+        this.loaded = true;
+        log.info("[Yolo5PlateRec] ONNX loaded: {}", modelPath.getFileName());
+    }
+
+    /**
+     * 解析权重路径：显式路径优先，其次是 jar 内资源解包缓存。
+     *
+     * @return 模型文件路径（调用方需自行校验存在性）
+     * @throws Exception 解包失败
+     */
+    private Path resolveModelPath() throws Exception {
+        String configured = configuredPath;
+        if (configured != null && !configured.isBlank()) {
+            return Path.of(configured);
         }
         Path cache = Path.of(System.getProperty("java.io.tmpdir")).resolve("chua-models").resolve("yolov5-plate-rec");
         if (!Files.isRegularFile(cache.resolve(MODEL_FILE))) {
@@ -110,16 +155,7 @@ public class Yolo5PlateRecTranslator implements ITranslator<byte[], PlateResult>
                     .extractOnly(true)
                     .load();
         }
-        Path modelPath = cache.resolve(MODEL_FILE);
-        if (!Files.isRegularFile(modelPath)) {
-            throw new IllegalArgumentException("车牌识别模型缺失: " + modelPath);
-        }
-        this.ortEnv = OrtEnvironment.getEnvironment();
-        OrtSession.SessionOptions opts = new OrtSession.SessionOptions();
-        opts.setIntraOpNumThreads(Math.min(8, Runtime.getRuntime().availableProcessors()));
-        this.session = ortEnv.createSession(modelPath.toString(), opts);
-        this.loaded = true;
-        log.info("[Yolo5PlateRec] ONNX loaded: {}", modelPath.getFileName());
+        return cache.resolve(MODEL_FILE);
     }
 
     @Override

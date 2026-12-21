@@ -67,7 +67,7 @@ public class NativeLoader {
     /** 按加载 key 细粒度加锁；不同库、不同目标目录可以并行加载。 */
     private static final Map<String, Object> LOAD_LOCKS = new ConcurrentHashMap<>();
 
-    /** classpath 资源清单缓存；ResourceItem 只持有弱 classloader 引用，不阻止插件卸载。 */
+    /** classpath 资源清单缓存；应用级 classloader 数量有限时复用枚举结果。 */
     private static final Map<ResourceCacheKey, ResourceManifest> RESOURCE_CACHE = new ConcurrentHashMap<>();
 
     /**
@@ -236,10 +236,11 @@ public class NativeLoader {
         String loadKey = loadKey(effectiveClassLoader, resourceBase, manifest.fingerprint());
         Object lock = LOAD_LOCKS.computeIfAbsent(loadKey, ignored -> new Object());
         synchronized (lock) {
-            if (useCache && LOADED.containsKey(loadKey)) {
+            boolean alreadyLoaded = useCache && LOADED.containsKey(loadKey);
+            if (alreadyLoaded && targetFilesPresent(manifest)) {
                 return;
             }
-            doLoad(manifest, loadKey);
+            doLoad(manifest, loadKey, !alreadyLoaded);
             if (useCache) {
                 LOADED.put(loadKey, Boolean.TRUE);
             }
@@ -250,7 +251,7 @@ public class NativeLoader {
     /**
      * 执行加载
      */
-    private void doLoad(ResourceManifest manifest, String loadKey) {
+    private void doLoad(ResourceManifest manifest, String loadKey, boolean loadLibraries) {
         if (targetDir == null) {
             throw new IllegalStateException("targetDir 未设置，请先调用 toTarget()");
         }
@@ -262,14 +263,14 @@ public class NativeLoader {
             }
 
             Path stagingDir = stagingDir(loadKey, manifest.fingerprint());
-            stageResources(matched, stagingDir, manifest.fingerprint());
+            stageResources(matched, stagingDir, manifest.fingerprint(), md5);
             for (ResourceItem item : matched) {
                 Path staged = stagingDir.resolve(item.name);
                 Path target = targetDir.resolve(item.name);
                 Files.copy(staged, target, StandardCopyOption.REPLACE_EXISTING);
             }
 
-            if (!extractOnly) {
+            if (!extractOnly && loadLibraries) {
                 Set<String> loadedNames = Wraps.linkedSet();
                 for (ResourceItem item : matched) {
                     if (loadedNames.add(item.name)) {
@@ -280,6 +281,21 @@ public class NativeLoader {
         } catch (Exception e) {
             throw new RuntimeException("NativeLoader 加载失败: taskId=" + taskId, e);
         }
+    }
+
+    /**
+     * 检查本次精确匹配的文件是否都已落在目标目录。
+     *
+     * @param manifest 本次资源清单
+     * @return true 表示缓存结果仍可直接使用
+     */
+    private boolean targetFilesPresent(ResourceManifest manifest) {
+        for (ResourceItem item : manifest.items()) {
+            if (!Files.isRegularFile(targetDir.resolve(item.name))) {
+                return false;
+            }
+        }
+        return !manifest.items().isEmpty();
     }
 
     /**
@@ -301,7 +317,7 @@ public class NativeLoader {
      */
     private String loadKey(ClassLoader loader, String resourceBase, String fingerprint) {
         return System.identityHashCode(loader) + "|" + taskId + "|" + resourceBase + "|" + glob
-                + "|" + targetDir.toAbsolutePath().normalize() + "|" + extractOnly + "|" + fingerprint;
+                + "|" + targetDir.toAbsolutePath().normalize() + "|" + extractOnly + "|" + md5 + "|" + fingerprint;
     }
 
     /**
@@ -332,11 +348,12 @@ public class NativeLoader {
      * @param fingerprint 内容指纹
      * @throws Exception 抽取失败
      */
-    private static void stageResources(List<ResourceItem> items, Path stagingDir, String fingerprint)
+    private static void stageResources(List<ResourceItem> items, Path stagingDir, String fingerprint,
+                                       boolean verifyCache)
             throws Exception {
         Files.createDirectories(stagingDir);
         Path marker = stagingDir.resolve(".native-loader-" + fingerprint);
-        boolean complete = Files.isRegularFile(marker);
+        boolean complete = verifyCache && Files.isRegularFile(marker);
         if (complete) {
             for (ResourceItem item : items) {
                 if (!Files.isRegularFile(stagingDir.resolve(item.name))) {
@@ -350,7 +367,7 @@ public class NativeLoader {
         }
         for (ResourceItem item : items) {
             Path destination = stagingDir.resolve(item.name);
-            if (Files.isRegularFile(destination)) {
+            if (verifyCache && Files.isRegularFile(destination)) {
                 continue;
             }
             Path temp = destination.resolveSibling(destination.getFileName() + ".tmp");

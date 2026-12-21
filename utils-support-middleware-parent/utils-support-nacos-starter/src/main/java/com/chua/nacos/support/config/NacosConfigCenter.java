@@ -21,7 +21,9 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 import com.chua.common.support.utils.CollectionUtils;
 
 /**
@@ -63,6 +65,12 @@ public class NacosConfigCenter extends AbstractConfigCenter {
      * 配置内容缓存，键 为 "数据id:群体"
      */
     private final Map<String, Map<String, Object>> configContentCache = new ConcurrentHashMap<>();
+
+    /** 原始配置监听器注册表，用于需要保留完整内容/dataId 的目录适配器。 */
+    private final Map<String, Map<BiConsumer<String, String>, Listener>> rawListeners = new ConcurrentHashMap<>();
+
+    /** 原始配置监听器的最近内容，用于向目录适配器传递正确的 create/modify/delete。 */
+    private final Map<String, String> rawContents = new ConcurrentHashMap<>();
 
     /**
      * 构造 Nacos 配置中心。
@@ -150,6 +158,96 @@ public class NacosConfigCenter extends AbstractConfigCenter {
     }
 
     /**
+     * 监听指定 dataId/group 的原始完整配置内容。
+     *
+     * @param dataId 配置 ID
+     * @param group 配置分组；空值使用 DEFAULT_GROUP
+     * @param consumer 配置内容回调，参数依次为新内容与旧内容；删除时新内容为 null
+     * @return 当前配置内容（不存在时为 null）
+     */
+    public String listenRaw(String dataId, String group, BiConsumer<String, String> consumer) {
+        if (configService == null) {
+            throw new IllegalStateException("Nacos 未初始化，请先调用 start() 方法启动配置中心");
+        }
+        String actualGroup = StringUtils.isNotBlank(group) ? group : DEFAULT_GROUP;
+        AtomicBoolean callbackReceived = new AtomicBoolean();
+        Listener listener = new Listener() {
+            @Override
+            public void receiveConfigInfo(String configInfo) {
+                String key = rawContentKey(dataId, actualGroup);
+                String old;
+                if (configInfo == null) {
+                    old = rawContents.remove(key);
+                } else {
+                    old = rawContents.put(key, configInfo);
+                }
+                callbackReceived.set(true);
+                consumer.accept(configInfo, old);
+            }
+
+            @Override
+            public Executor getExecutor() {
+                return null;
+            }
+        };
+        try {
+            String current = configService.getConfigAndSignListener(dataId, actualGroup,
+                    configCenterSetting.getReadTimeout(), listener);
+            String key = rawContentKey(dataId, actualGroup);
+            if (!callbackReceived.get()) {
+                if (current == null) {
+                    rawContents.remove(key);
+                } else {
+                    rawContents.put(key, current);
+                }
+            }
+            rawListeners.computeIfAbsent(rawListenerKey(dataId, actualGroup), ignored -> new ConcurrentHashMap<>())
+                    .put(consumer, listener);
+            // 若注册 listener 后配置立即更新，以 listener 最新值为初始化基线，避免启动竞态漏报。
+            return callbackReceived.get() ? rawContents.get(key) : current;
+        } catch (NacosException e) {
+            throw new IllegalStateException("订阅 Nacos 配置失败: " + dataId, e);
+        }
+    }
+
+    /**
+     * 取消由 listenRaw 注册的监听器。
+     *
+     * @param dataId 配置 ID
+     * @param group 配置分组；空值使用 DEFAULT_GROUP
+     * @param consumer 原回调对象
+     */
+    public void removeRawListener(String dataId, String group, BiConsumer<String, String> consumer) {
+        String actualGroup = StringUtils.isNotBlank(group) ? group : DEFAULT_GROUP;
+        Map<BiConsumer<String, String>, Listener> byConsumer = rawListeners.get(rawListenerKey(dataId, actualGroup));
+        if (byConsumer == null) {
+            return;
+        }
+        Listener listener = byConsumer.remove(consumer);
+        if (listener == null) {
+            return;
+        }
+        try {
+            configService.removeListener(dataId, actualGroup, listener);
+        } catch (RuntimeException e) {
+            log.warn("移除 Nacos 原始配置监听器失败: dataId={}, group={}", dataId, actualGroup, e);
+        }
+        if (byConsumer.isEmpty()) {
+            rawListeners.remove(rawListenerKey(dataId, actualGroup), byConsumer);
+        }
+    }
+
+    /** 生成无碰撞的监听器索引键。 */
+    private static String rawListenerKey(String dataId, String group) {
+        return dataId.length() + ":" + dataId + group;
+    }
+
+    /** 生成原始配置快照键。 */
+    private static String rawContentKey(String dataId, String group) {
+        return dataId.length() + ":" + dataId + group;
+    }
+
+    /**
      * 关闭
     */
     @Override
@@ -158,6 +256,8 @@ public class NacosConfigCenter extends AbstractConfigCenter {
             try {
                 configService.shutDown();
                 configService = null;
+                rawListeners.clear();
+                rawContents.clear();
                 configContentCache.clear();
                 logShutdown();
             } catch (Exception e) {

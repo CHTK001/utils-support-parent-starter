@@ -191,4 +191,35 @@ public interface MetaData {
     default boolean supportsTrigger() {
         return false;
     }
+
+    /**
+     * 当前元数据实现是否支持权限管理。
+     *
+     * <p>与 {@link #supportsUser()} 分开表达：不少数据库能管用户却不能安全地管授权
+     * （例如 H2/SQLite 没有权限模型，PostgreSQL 的授权涉及 role 继承与默认权限），
+     * 合用一个能力位会让调用方被迫接受「有用户就一定有权限」的错误假设。</p>
+     *
+     * <p>默认 false。声明 true 的实现必须保证 {@link #permission()} 返回的对象
+     * 在 {@code list/onTable/onColumn/grant/revoke} 上都能真正工作；只实现了查询、
+     * 写操作会抛异常的实现不得声明 true。</p>
+     *
+     * @return true 表示 {@link #permission()} 可用
+     */
+    default boolean supportsPermission() {
+        return false;
+    }
+
+    /**
+     * 当前元数据实现是否支持外键管理。
+     *
+     * <p>默认 false。声明 true 时 {@link #fk()} 必须可用，但读与写的能力可以不对称——
+     * 例如 SQLite 能读外键、却无法 {@code ALTER TABLE ... DROP CONSTRAINT}。
+     * 这种情形由实现按具体调用抛 {@link UnsupportedOperationException} 说明原因，
+     * 能力位只回答「{@code fk()} 这个入口能不能拿到对象」。</p>
+     *
+     * @return true 表示 {@link #fk()} 可用
+     */
+    default boolean supportsForeignKey() {
+        return false;
+    }
 }

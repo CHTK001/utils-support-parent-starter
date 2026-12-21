@@ -11,7 +11,10 @@ import com.chua.common.support.lang.datasource.meta.MetaTrigger;
 import com.chua.common.support.lang.datasource.meta.MetaUser;
 import com.chua.common.support.lang.datasource.meta.MetaView;
 import com.chua.datasource.support.meta.AbstractMetaData;
+import com.chua.datasource.support.meta.JdbcMetaForeignKey;
+import com.chua.datasource.support.meta.JdbcMetaIndex;
 import com.chua.datasource.support.meta.JdbcMetaTable;
+import com.chua.datasource.support.meta.JdbcMetaView;
 
 /**
  * sqlite 元数据入口，提供对象化 DDL（建表/删表/重命名）。
@@ -44,22 +47,47 @@ public class SqliteMetaData extends AbstractMetaData {
 
     @Override
     public MetaView view() {
-        throw new UnsupportedOperationException("SQLite 暂不支持视图元数据操作");
+        return new JdbcMetaView(this, engine);
     }
 
     @Override
     public MetaView view(String viewName) {
-        throw new UnsupportedOperationException("SQLite 暂不支持视图元数据操作");
+        return new JdbcMetaView(this, engine, viewName);
     }
 
     @Override
     public MetaIndex index() {
-        throw new UnsupportedOperationException("SQLite 暂不支持索引入口操作");
+        return new JdbcMetaIndex(this, engine);
     }
 
     @Override
     public MetaIndex index(String indexName) {
-        throw new UnsupportedOperationException("SQLite 暂不支持索引入口操作");
+        return new JdbcMetaIndex(this, engine, indexName);
+    }
+
+    /**
+     * SQLite 支持索引管理（标准 {@code CREATE INDEX} / {@code DROP INDEX}）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsIndex() {
+        return true;
+    }
+
+    /**
+     * SQLite 支持外键读（{@code getImportedKeys}），写能力不对称：能 {@code ADD CONSTRAINT}，
+     * 但<strong>不能</strong> {@code DROP CONSTRAINT}（SQLite 必须重建整表）。
+     *
+     * <p>能力位这里返回 true，只表示 {@link #fk()} 入口可用；{@code drop(...)} 在
+     * SQLite 上会显式抛 {@link UnsupportedOperationException} 并说明原因，
+     * 不生成一条必然失败的 SQL。</p>
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsForeignKey() {
+        return true;
     }
 
     @Override
@@ -84,12 +112,12 @@ public class SqliteMetaData extends AbstractMetaData {
 
     @Override
     public MetaForeignKey fk() {
-        throw new UnsupportedOperationException("SQLite 暂不支持外键元数据操作");
+        return new JdbcMetaForeignKey(this, engine);
     }
 
     @Override
     public MetaForeignKey fk(String fkName) {
-        throw new UnsupportedOperationException("SQLite 暂不支持外键元数据操作");
+        return new JdbcMetaForeignKey(this, engine, fkName, true);
     }
 
     @Override

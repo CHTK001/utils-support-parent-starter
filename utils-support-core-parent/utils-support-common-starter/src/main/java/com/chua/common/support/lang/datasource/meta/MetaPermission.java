@@ -10,10 +10,17 @@ import java.util.List;
  * 提供数据库用户权限的查询、授予、撤销等链式操作。
  * </p>
  * <p>
+ * <b>作用域由 {@link #onTable}/{@link #onColumn} 决定，不是可选装饰</b>：
+ * 不调用任何一个 = 全局权限（等价 MySQL 的 {@code ON *.*}）；{@code onTable("t")} =
+ * 该表；{@code onColumn("t","c")} = 该表的该列。实现<strong>必须</strong>按调用方指定的作用域下发，
+ * 把表级授权静默升级成全局授权属于安全缺陷——授权范围变大而调用方看不出来。
+ * 不支持的作用域必须显式抛 {@link UnsupportedOperationException}，不能默默忽略。
+ * </p>
+ * <p>
  * 使用示例：
  * <pre>{@code
- * // 列出指定用户的所有权限
- * List<PermissionDef> perms = engine.meta().permission().onUser("app_user").list();
+ * // 列出指定用户的权限
+ * List<PermissionDef> perms = engine.meta().permission().listByUser("app_user");
  *
  * // 授予表级权限
  * engine.meta().permission()
@@ -29,9 +36,20 @@ import java.util.List;
  *     .fromUser("app_user")
  *     .execute();
  *
- * // 列出所有用户的权限
+ * // 授予全局权限（不调用 onTable/onColumn）
+ * engine.meta().permission()
+ *     .grant("SELECT")
+ *     .toUser("report_user")
+ *     .execute();
+ *
+ * // 列出当前库的全部权限
  * List<PermissionDef> all = engine.meta().permission().list();
  * }</pre>
+ * </p>
+ * <p>
+ * <b>链式入口是有状态的</b>：{@code onTable/toUser} 修改的是本实例的字段，
+ * 同一个 {@code MetaPermission} 实例不宜在多线程间共享，也不宜在一次作用域用完后
+ * 直接复用于另一种作用域（先显式重设，或重新取 {@code engine.meta().permission()}）。
  * </p>
  *
  * @author CH

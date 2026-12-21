@@ -29,15 +29,17 @@
 | com.chua.common.support.lang.directory.PolledDirectory | mongodb | com.chua.mongodb.support.directory.MongoPolledDirectory | utils-support-mongodb-starter | 支持（注册；需 getNewExtension 带 listenPath + environment） | META-INF/extensions/...PolledDirectory 索引；构造参数与 DebeziumPolledDirectory 同口径 |
 | com.chua.datasource.support.user.UserManager | mongodb | com.chua.mongodb.support.user.MongoUserManager | utils-support-mongodb-starter | 支持（注册；需 getNewExtension 带 MongoManageTarget） | META-INF/extensions/com.chua.datasource.support.user.UserManager 索引；MongoPortalTest 断言空用户名拒绝 |
 | com.chua.datasource.support.cluster.ClusterManager | mongodb | com.chua.mongodb.support.cluster.MongoClusterManager | utils-support-mongodb-starter | 支持（注册；需 getNewExtension 带 MongoManageTarget） | META-INF/extensions/com.chua.datasource.support.cluster.ClusterManager 索引；MongoPortalTest 断言未知动作拒绝、tasks() 为空表 |
+| com.chua.mongodb.support.query.MongoQueryConnector | mongodb | com.chua.mongodb.support.query.DefaultMongoQueryConnector | utils-support-mongodb-starter | 支持 | META-INF/extensions/com.chua.mongodb.support.query.MongoQueryConnector；`MongoManageProviderTest` 门户解析/写阶段拒绝/聚合管道 7/7 |
 
 ## 4. 任务：已完成
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~补 MongoDB 的 CDC / 目录轮询 / 用户 / 集群四个能力（SPI 别名均为 mongodb）~~（2026-12-19，证据：`mvn -o compile` EXIT=0；`MongoPortalTest` 4/4；索引 4 个文件已登记；真实服务端链路未实测）
+- ~~MongoDB 独立只读查询门户~~（2026-12-21，证据：`MongoQueryConnector`/`MongoQueryConnectors`/`MongoQueryStatement` + SPI index；`MongoManageProviderImpl` 改为消费门户；`MongoManageProviderTest` 7/7；aggregate `$out/$merge` 由门户 fail closed）
 
 ## 5. 任务：进行中
 
-- Mongo 只读查询门户（2026-12-21 开始；下一步：把 MongoShell.Query/解析入口收敛为 Mongo 专属 SPI 门户，MongoManageProviderImpl 只消费解析结构并执行；保留 find/count/aggregate 白名单与 $out/$merge 拒绝）
+- 完善 Mongo 只读查询门户与门户级测试（2026-12-21，先核查 MongoQueryStatement 的空值/不可变/重复解析语义；补齐只读 pipeline 验证入口、SPI/find/aggregate/异常测试，完成后回写 §4/§5/§6/§7）
 
 ## 6. 任务：未完成
 

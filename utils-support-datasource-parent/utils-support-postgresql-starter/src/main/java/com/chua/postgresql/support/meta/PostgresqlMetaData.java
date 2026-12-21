@@ -33,8 +33,8 @@ import com.chua.common.support.utils.CollectionUtils;
 /**
  * PostgreSQL 元数据入口。
  * <p>
- * 提供表、视图、索引、外键、存储过程/函数、触发器的元数据操作能力；
- * 用户与权限、搜索索引在 PostgreSQL 侧尚未实现，保持显式
+ * 提供表、视图、索引、外键、存储过程/函数、触发器、用户（角色）、权限的元数据操作能力；
+ * 仅搜索索引在 PostgreSQL 侧尚未实现，保持显式
  * {@link UnsupportedOperationException}（不伪造能力）。
  * </p>
  * <p>
@@ -154,12 +154,32 @@ public class PostgresqlMetaData extends JdbcMetaData {
 
     @Override
     public MetaUser user() {
-        throw new UnsupportedOperationException("PostgreSQL 用户管理暂不支持");
+        return new PostgresqlMetaUser(this);
+    }
+
+    /**
+     * PostgreSQL 支持用户（角色）管理：{@code CREATE/ALTER/DROP ROLE} 与 {@code pg_roles}。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsUser() {
+        return true;
     }
 
     @Override
     public MetaPermission permission() {
-        throw new UnsupportedOperationException("PostgreSQL 权限管理暂不支持");
+        return new PostgresqlMetaPermission(this);
+    }
+
+    /**
+     * PostgreSQL 支持权限管理：{@code GRANT/REVOKE} 与 {@code information_schema} 三张授权视图。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsPermission() {
+        return true;
     }
 
     @Override
@@ -176,6 +196,26 @@ public class PostgresqlMetaData extends JdbcMetaData {
     @Override
     public MetaSearch search(String indexName) {
         return search();
+    }
+
+    /**
+     * PostgreSQL 支持索引管理（独立 {@code CREATE INDEX} / {@code DROP INDEX}）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsIndex() {
+        return true;
+    }
+
+    /**
+     * PostgreSQL 支持触发器管理。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsTrigger() {
+        return true;
     }
 
     // ==================== 元数据族公共 JDBC 门面 ====================

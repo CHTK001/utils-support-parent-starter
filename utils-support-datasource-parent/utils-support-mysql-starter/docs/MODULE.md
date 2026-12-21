@@ -46,6 +46,8 @@
 
 ## 4. 任务：已完成
 
+- ~~修 `MetaPermission` 作用域的静默过度授权~~（2026-12-21，证据：`MysqlMetaPermission` 原先 `onTable()` 记录 `table` 却从不使用、`onColumn()` 直接 `return this`、`grant()/revoke()` 恒发 `ON *.*`——调用方以为授了表级权限，实际授的是**全局权限**（过度授权，且本能力此前既无测试也无调用方，长期无人发现）。现改为：`onClause(db, table)` 按作用域拼 `` `db`.`table` ``（table 为 null 才走 `*.*`）、`privilegeWithColumns(...)` 给列级补列清单、`currentDatabase(ds)` 读当前库兜底、标识符反引号加倍防逃逸。两个 Step 改为快照 table/column（构建后改链式状态不影响已构建步骤）。新增 `MysqlMetaPermissionScopeTest` 6/6（全局仅限 null 表、表级必须限定、反引号转义、列清单附加、列级拒绝 ALL、注入尾巴整体包进标识符）；`MysqlMetaData` 补 `supportsPermission()=true`；`clean compile` + 6/6 BUILD SUCCESS）
+
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~给 TiDB 复用 MySQL 的 UserManager（索引追加 tidb 别名，不复制实现）~~（2026-12-19，证据：`mvn -o compile` EXIT=0；索引文件已含两行；真实 TiDB 未实测）
 
@@ -59,8 +61,9 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：MysqlDdlProvider、MysqlEngine、MysqlMetaData、MysqlScriptConverter、MysqlSearchEngineImpl、MysqlVectorStorageProvider
+- 关键类/入口：MysqlDdlProvider、MysqlEngine、MysqlMetaData（`user()`/`permission()`）、MysqlScriptConverter、MysqlSearchEngineImpl、MysqlVectorStorageProvider
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 2 个内部模块
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 权限作用域口径（2026-12-21）：`onTable/onColumn` 必须真的决定 `ON` 子句——**不调才是全局 `*.*`**。历史实现在这里只是把值记下来却从不使用，执行时恒发 `ON *.*`，把表级授权静默升级成全局，属安全缺陷。改法：`onClause()` 拼 `` `db`.`table` ``，`privilegeWithColumns()` 给每个权限名补列清单（`ALL` + 列级显式拒绝），标识符反引号加倍。门禁 `MysqlMetaPermissionScopeTest` 6/6 锁住。
+- 易踩坑：同模块 `DdlProviderTest` 有 3 例失败属**既有跨模块类路径问题**（它断言能经 SPI 取到 `postgresql` 的 `DdlProvider`，但 `utils-support-mysql-starter` 的 pom 并不声明 postgresql 依赖，SPI 目录里只有 `[DDL-PROVIDER, MYSQL]`），与本模块权限改动无关；要修应在测试侧显式引入实现模块或改为按本模块自有的 `mysql` 断言。
+- 最近一次大任务结论：2026-12-21 修 `MetaPermission` 作用域静默过度授权（6/6 门禁）
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

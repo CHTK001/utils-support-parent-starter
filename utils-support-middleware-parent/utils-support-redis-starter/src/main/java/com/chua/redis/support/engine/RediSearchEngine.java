@@ -10,7 +10,11 @@ import com.chua.common.support.lang.datasource.engine.wrapper.LambdaQueryWrapper
 import com.chua.common.support.lang.datasource.engine.wrapper.LambdaUpdateWrapper;
 import com.chua.common.support.lang.datasource.engine.wrapper.QuerySql;
 import com.chua.common.support.lang.datasource.engine.wrapper.SFunction;
+import com.chua.common.support.lang.datasource.engine.wrapper.Condition;
 import com.chua.common.support.lang.datasource.meta.MetaData;
+import com.chua.common.support.lang.datasource.transfer.SqlConditions;
+import com.chua.common.support.lang.datasource.transfer.SqlTransferConnectors;
+import com.chua.common.support.lang.datasource.transfer.SqlTransferConnector;
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.lang.datasource.page.Page;
 import com.chua.datasource.support.wrapper.toolkit.LambdaUtils;
@@ -38,7 +42,12 @@ import com.chua.common.support.utils.CollectionUtils;
  */
 @Slf4j
 @Spi("redis")
-  public class RediSearchEngine extends RedisEngine implements Engine {
+public class RediSearchEngine extends RedisEngine implements Engine {
+
+    /**
+     * SQL WHERE 到 RediSearch 的适配器，无状态，整个引擎复用同一实例。
+     */
+    private static final RediSearchQueryConverter QUERY_CONVERTER = new RediSearchQueryConverter();
 
 
     /**
@@ -351,7 +360,7 @@ import com.chua.common.support.utils.CollectionUtils;
         /**
          * Where
         */
-        private final List<String> where = Wraps.list();
+        private final List<Condition> conditions = Wraps.list();
         /**
          * 排序col
         */
@@ -396,7 +405,7 @@ import com.chua.common.support.utils.CollectionUtils;
          * @return eq的结果
          */
         public GroupByQueryWrapper<T> eq(String col, Object val) {
-            where.add("@" + escape(col) + ":[" + escapeValue(val) + " " + escapeValue(val) + "]");
+            conditions.add(Condition.of(col, "=", val));
             return this;
         }
 
@@ -408,7 +417,7 @@ import com.chua.common.support.utils.CollectionUtils;
          * @return ne的结果
          */
         public GroupByQueryWrapper<T> ne(String col, Object val) {
-            where.add("-@" + escape(col) + ":[" + escapeValue(val) + " " + escapeValue(val) + "]");
+            conditions.add(Condition.of(col, "!=", val));
             return this;
         }
 
@@ -420,7 +429,7 @@ import com.chua.common.support.utils.CollectionUtils;
          * @return gt的结果
          */
         public GroupByQueryWrapper<T> gt(String col, Object val) {
-            where.add("@" + escape(col) + ":[(" + escapeValue(val) + " +inf]");
+            conditions.add(Condition.of(col, ">", val));
             return this;
         }
 
@@ -432,7 +441,7 @@ import com.chua.common.support.utils.CollectionUtils;
          * @return ge的结果
          */
         public GroupByQueryWrapper<T> ge(String col, Object val) {
-            where.add("@" + escape(col) + ":[" + escapeValue(val) + " +inf]");
+            conditions.add(Condition.of(col, ">=", val));
             return this;
         }
 
@@ -444,7 +453,7 @@ import com.chua.common.support.utils.CollectionUtils;
          * @return lt的结果
          */
         public GroupByQueryWrapper<T> lt(String col, Object val) {
-            where.add("@" + escape(col) + ":[-inf (" + escapeValue(val) + "]");
+            conditions.add(Condition.of(col, "<", val));
             return this;
         }
 
@@ -456,7 +465,7 @@ import com.chua.common.support.utils.CollectionUtils;
          * @return le的结果
          */
         public GroupByQueryWrapper<T> le(String col, Object val) {
-            where.add("@" + escape(col) + ":[-inf " + escapeValue(val) + "]");
+            conditions.add(Condition.of(col, "<=", val));
             return this;
         }
 
@@ -468,17 +477,7 @@ import com.chua.common.support.utils.CollectionUtils;
          * @return like的结果
          */
         public GroupByQueryWrapper<T> like(String col, String pattern) {
-            String p = pattern;
-            if (p.contains("%")) {
-                p = p.replace("%", "*");
-            }
-            if (!p.startsWith("*")) {
-                p = "*" + p;
-            }
-            if (!p.endsWith("*")) {
-                p = p + "*";
-            }
-            where.add("@" + escape(col) + ":" + escapeValue(p));
+            conditions.add(Condition.of(col, "LIKE", pattern));
             return this;
         }
 
@@ -490,17 +489,7 @@ import com.chua.common.support.utils.CollectionUtils;
          * @return 入的结果
          */
         public GroupByQueryWrapper<T> in(String col, Collection<?> vals) {
-            var sb = new StringBuilder();
-            sb.append("@").append(escape(col)).append(":(");
-            Iterator<?> it = vals.iterator();
-            while (it.hasNext()) {
-                sb.append(escapeValue(it.next()));
-                if (it.hasNext()) {
-                    sb.append("|");
-                }
-            }
-            sb.append(")");
-            where.add(sb.toString());
+            conditions.add(Condition.of(col, "IN", vals));
             return this;
         }
 
@@ -574,10 +563,8 @@ import com.chua.common.support.utils.CollectionUtils;
         private List<Map<String, Object>> executeGroupBy() {
             try (Jedis jedis = engine.getPool(engine.getDefaultDataSourceName()).getResource()) {
                 String indexName = "idx:" + engine.getKeyPrefix(entityClass);
-                String query = "*:*";
-                if (!where.isEmpty()) {
-                    query = String.join(" ", where);
-                }
+                String query = SqlTransferConnectors.of("redisearch")
+                        .translatePredicate(SqlConditions.toTree(conditions)).statement();
 
                 byte[][] args = buildFtAggregateArgs(indexName, query, groupByCols, sortCol, sortAsc, offset, limit);
                 Object response = jedis.sendCommand(FT_AGGREGATE, args);
@@ -732,7 +719,7 @@ import com.chua.common.support.utils.CollectionUtils;
         try (Jedis jedis = getPool(defaultDataSourceName).getResource()) {
             String indexName = "idx:" + keyPrefix;
             List<Object> paramList = params != null ? Arrays.asList(params) : Collections.emptyList();
-            String query = new RediSearchQueryConverter().convertToQuery(whereClause, paramList);
+            String query = QUERY_CONVERTER.convertToQuery(whereClause, paramList);
             try {
                 byte[][] rawArgs = buildFtSearchArgs(indexName, query);
                 Object response = jedis.sendCommand(FT_SEARCH, rawArgs);
@@ -987,37 +974,4 @@ import com.chua.common.support.utils.CollectionUtils;
         return result;
     }
 
-    /**
-     * Escape
-     *
-     * @param value 值
-     * @return escape的结果
-     */
-    private static String escape(String value) {
-        if (value == null) {
-            return "";
-        }
-        return value.replace("\\", "\\\\")
-                .replace(",", "\\,")
-                .replace(".", "\\.")
-                .replace("-", "\\-")
-                .replace(" ", "\\ ");
-    }
-
-    /**
-     * escape值
-     *
-     * @param value 值
-     * @return escape值的结果
-     */
-    private static String escapeValue(Object value) {
-        if (value == null) {
-            return "";
-        }
-        String str = value.toString();
-        if (str.contains(" ") || str.contains("|") || str.contains("-") || str.contains("(") || str.contains(")")) {
-            return "\"" + str.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
-        }
-        return escape(str);
-    }
 }

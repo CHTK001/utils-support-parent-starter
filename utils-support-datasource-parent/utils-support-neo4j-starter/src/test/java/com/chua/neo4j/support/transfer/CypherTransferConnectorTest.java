@@ -117,6 +117,16 @@ class CypherTransferConnectorTest {
     }
 
     @Test
+    void predicateTranslationIsAvailableThroughTheSpiContract() {
+        SqlTransferResult result = com.chua.common.support.lang.datasource.transfer.SqlTransferConnectors
+                .of("cypher").translatePredicate(
+                        com.chua.common.support.lang.datasource.transfer.SqlConditions.toTree(List.of(
+                                com.chua.common.support.lang.datasource.engine.wrapper.Condition.of("age", ">=", 18))));
+        assertEquals("n.age >= $p0", result.statement());
+        assertEquals(List.of(18), result.parameters());
+    }
+
+    @Test
     void aggregateProjectionGroupByHavingRender() {
         SqlTransferResult result = CONNECTOR.translateSql(
                 "select lower(name) as n, count(*) as c from user "

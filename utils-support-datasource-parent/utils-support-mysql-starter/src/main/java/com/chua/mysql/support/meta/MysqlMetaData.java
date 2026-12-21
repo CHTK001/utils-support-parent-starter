@@ -149,6 +149,16 @@ public class MysqlMetaData extends JdbcMetaData {
         return new MysqlMetaPermission(getDataSource());
     }
 
+    /**
+     * MySQL 支持权限管理（{@code GRANT/REVOKE} + {@code information_schema} 授权视图）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsPermission() {
+        return true;
+    }
+
     @Override
     public MetaSearch search() {
         return new MysqlMetaSearch(this, engine, getDataSource());
@@ -157,6 +167,36 @@ public class MysqlMetaData extends JdbcMetaData {
     @Override
     public MetaSearch search(String indexName) {
         return new MysqlMetaSearch(this, engine, getDataSource());
+    }
+
+    /**
+     * MySQL 支持索引管理（{@code ALTER TABLE ... ADD/DROP INDEX}）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsIndex() {
+        return true;
+    }
+
+    /**
+     * MySQL 支持触发器管理。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsTrigger() {
+        return true;
+    }
+
+    /**
+     * MySQL 支持用户管理（{@code CREATE/ALTER/DROP USER}）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsUser() {
+        return true;
     }
 
     // ==================== 元数据族公共 JDBC 门面 ====================

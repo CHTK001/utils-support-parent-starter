@@ -55,6 +55,20 @@ public interface SqlTransferConnector {
     SqlTransferResult translate(SqlTransferStatement statement);
 
     /**
+     * 只转换 WHERE 条件树为目标语言过滤片段。
+     *
+     * <p>该能力是可选扩展：只支持完整语句转换的实现保留默认拒绝；支持 Engine
+     * 条件列表直接渲染的实现应覆写本方法并返回同一目标语言的过滤表达式。</p>
+     *
+     * @param predicate 条件树；null 表示无条件
+     * @return 目标语言过滤片段与参数
+     * @throws UnsupportedOperationException 该转换器不提供独立过滤片段
+     */
+    default SqlTransferResult translatePredicate(com.chua.common.support.lang.ast.BTreeNode predicate) {
+        throw new UnsupportedOperationException("转换器 " + language() + " 不支持独立 WHERE 条件转换");
+    }
+
+    /**
      * 反向转换：目标语言结果（文本 + 参数）→ 可移植语句。
      *
      * <p>参数化目标语言（如 Cypher 的 {@code $p0}）必须把参数一起传进来，

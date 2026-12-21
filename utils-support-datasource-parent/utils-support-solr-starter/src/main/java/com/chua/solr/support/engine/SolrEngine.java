@@ -10,6 +10,11 @@ import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.lang.datasource.engine.executor.SqlExecutor;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.lang.datasource.engine.wrapper.Condition;
+import com.chua.common.support.lang.ast.BTreeNode;
+import com.chua.common.support.lang.ast.parser.SqlExpressionParser;
+import com.chua.common.support.lang.datasource.transfer.SqlConditions;
+import com.chua.common.support.lang.datasource.transfer.SqlStatements;
+import com.chua.common.support.lang.datasource.transfer.SqlTransferConnectors;
 import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.lang.datasource.engine.wrapper.LambdaDeleteWrapper;
 import com.chua.common.support.reflection.ReflectUtils;
@@ -224,12 +229,7 @@ public class SolrEngine extends AbstractEngine {
             if (StringUtils.isEmpty(where)) {
                 query.setQuery("*:*");
             } else {
-                query.setQuery(where);
-            }
-            if (ArrayUtils.isNotEmpty(params)) {
-                for (Object param : params) {
-                    query.addFilterQuery(String.valueOf(param));
-                }
+                query.setQuery(solrPredicate(where, params));
             }
             query.setStart(Math.max(0, offset));
             query.setRows(limit > 0 ? limit : 1000);
@@ -374,11 +374,7 @@ public class SolrEngine extends AbstractEngine {
         /**
          * Where
         */
-        private final List<String> where = Wraps.list();
-        /**
-         * 参数
-        */
-        private final List<Object> params = Wraps.list();
+        private final List<Condition> conditions = Wraps.list();
         /**
          * Selectcols
         */
@@ -438,7 +434,7 @@ public class SolrEngine extends AbstractEngine {
          * @return eq的结果
          */
         public GroupByQueryWrapper<T> eq(String col, Object val) {
-            where.add(escape(col) + ":" + escapeValue(val));
+            conditions.add(Condition.of(col, "=", val));
             return this;
         }
 
@@ -450,7 +446,7 @@ public class SolrEngine extends AbstractEngine {
          * @return ne的结果
          */
         public GroupByQueryWrapper<T> ne(String col, Object val) {
-            where.add("-" + escape(col) + ":" + escapeValue(val));
+            conditions.add(Condition.of(col, "!=", val));
             return this;
         }
 
@@ -462,7 +458,7 @@ public class SolrEngine extends AbstractEngine {
          * @return gt的结果
          */
         public GroupByQueryWrapper<T> gt(String col, Object val) {
-            where.add(escape(col) + ":{" + escapeValue(val) + " TO *}");
+            conditions.add(Condition.of(col, ">", val));
             return this;
         }
 
@@ -474,7 +470,7 @@ public class SolrEngine extends AbstractEngine {
          * @return ge的结果
          */
         public GroupByQueryWrapper<T> ge(String col, Object val) {
-            where.add(escape(col) + ":[" + escapeValue(val) + " TO *]");
+            conditions.add(Condition.of(col, ">=", val));
             return this;
         }
 
@@ -486,7 +482,7 @@ public class SolrEngine extends AbstractEngine {
          * @return lt的结果
          */
         public GroupByQueryWrapper<T> lt(String col, Object val) {
-            where.add(escape(col) + ":{* TO " + escapeValue(val) + "}");
+            conditions.add(Condition.of(col, "<", val));
             return this;
         }
 
@@ -498,7 +494,7 @@ public class SolrEngine extends AbstractEngine {
          * @return le的结果
          */
         public GroupByQueryWrapper<T> le(String col, Object val) {
-            where.add(escape(col) + ":[* TO " + escapeValue(val) + "]");
+            conditions.add(Condition.of(col, "<=", val));
             return this;
         }
 
@@ -510,7 +506,7 @@ public class SolrEngine extends AbstractEngine {
          * @return like的结果
          */
         public GroupByQueryWrapper<T> like(String col, String pattern) {
-            where.add(escape(col) + ":" + likePattern(pattern));
+            conditions.add(Condition.of(col, "LIKE", pattern));
             return this;
         }
 
@@ -523,20 +519,10 @@ public class SolrEngine extends AbstractEngine {
          */
         public GroupByQueryWrapper<T> in(String col, Collection<?> vals) {
             if (CollectionUtils.isEmpty(vals)) {
-                where.add("-*:*");
+                conditions.add(Condition.of(col, "IN", List.of()));
                 return this;
             }
-            StringBuilder sb = new StringBuilder();
-            sb.append(escape(col)).append(":(");
-            Iterator<?> it = vals.iterator();
-            while (it.hasNext()) {
-                sb.append(escapeValue(it.next()));
-                if (it.hasNext()) {
-                    sb.append(" ");
-                }
-            }
-            sb.append(")");
-            where.add(sb.toString());
+            conditions.add(Condition.of(col, "IN", vals));
             return this;
         }
 
@@ -622,10 +608,8 @@ public class SolrEngine extends AbstractEngine {
             // 无法调用实例方法 getTableName，改用等价的 public static resolveTableName。
             String collectionName = AbstractEngine.resolveTableName(entityClass);
             try {
-                String query = "*:*";
-                if (!where.isEmpty()) {
-                    query = String.join(" AND ", where);
-                }
+                String query = SqlTransferConnectors.of("solr")
+                        .translatePredicate(SqlConditions.toTree(conditions)).statement();
                 String jsonFacet = buildJsonFacet(groupByCols, 0, offset, limit);
                 org.apache.solr.client.solrj.SolrQuery sq = new org.apache.solr.client.solrj.SolrQuery();
                 sq.setQuery(query);
@@ -1049,96 +1033,63 @@ public class SolrEngine extends AbstractEngine {
      * @return q 文本
      */
     static String buildSolrQuery(List<Condition> conditions) {
-        return new com.chua.solr.support.transfer.SolrTransferConnector()
-                .filter(com.chua.common.support.lang.datasource.transfer.SqlConditions.toTree(conditions));
+        return SqlTransferConnectors.of("solr")
+                .translatePredicate(SqlConditions.toTree(conditions)).statement();
     }
 
     /**
-     * Escape
+     * 把带问号绑定参数的 SQL WHERE 片段转换为 Solr q。
      *
-     * @param value 值
-     * @return escape的结果
+     * @param where  WHERE 片段
+     * @param params 顺序参数
+     * @return Solr q
      */
-    private static String escape(String value) {
-        if (value == null) {
-            return "";
+    private static String solrPredicate(String where, Object[] params) {
+        String expression = where.trim();
+        if (expression.regionMatches(true, 0, "WHERE ", 0, 6)) {
+            expression = expression.substring(6).trim();
         }
-        StringBuilder sb = new StringBuilder();
-        for (char c : value.toCharArray()) {
-            switch (c) {
-                case '\\':
-                case '+':
-                case '-':
-                case '!':
-                case '(':
-                case ')':
-                case ':':
-                case '^':
-                case '[':
-                case ']':
-                case '\"':
-                case '{':
-                case '}':
-                case '~':
-                case '*':
-                case '?':
-                case '|':
-                case '&':
-                    sb.append('\\');
- // 下降 through
-                default:
-                    sb.append(c);
+        StringBuilder bound = new StringBuilder(expression.length() + 16);
+        int parameter = 0;
+        char quote = 0;
+        for (int i = 0; i < expression.length(); i++) {
+            char current = expression.charAt(i);
+            if (quote != 0) {
+                bound.append(current);
+                if (current == quote && (i == 0 || expression.charAt(i - 1) != '\\')) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (current == '\'' || current == '"') {
+                quote = current;
+                bound.append(current);
+            } else if (current == '?') {
+                if (params == null || parameter >= params.length) {
+                    throw new IllegalArgumentException("Solr WHERE 参数不足: " + where);
+                }
+                bound.append(SqlStatements.literal(params[parameter++]));
+            } else {
+                bound.append(current);
             }
         }
-        return sb.toString();
+        if (params != null && parameter != params.length) {
+            throw new IllegalArgumentException("Solr WHERE 参数过多: placeholders=" + parameter
+                    + ", params=" + params.length);
+        }
+        BTreeNode tree = new SqlExpressionParser().parse(bound.toString());
+        return SqlTransferConnectors.of("solr").translatePredicate(tree).statement();
     }
 
     /**
-     * escape值
+     * 把 SQL 条件文本中的问号按字面量安全绑定，再委托 SQL 条件解析器和转换门户。
      *
-     * @param value 值
-     * @return escape值的结果
+     * @param where  SQL WHERE 片段
+     * @param params 顺序参数
+     * @return Solr q 查询
      */
-    private static String escapeValue(Object value) {
-        if (value == null) {
-            return "\\*";
-        }
-        String str = value.toString();
-        if (str.contains(" ")) {
-            return "\"" + str.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
-        }
-        return escape(str);
-    }
-
-    /**
-     * 将 SQL LIKE 模式转换为 Solr 通配符查询值。
-     * <p>'%' → '*'，'_' → '?'，模式中出现的字面量 '*'/?'/'\' 及 Solr 特殊字符（含空格）
-     * 均以反斜杠转义，保持通配符生效且不做隐式前后补 '*'。</p>
-     *
-     * @param pattern SQL LIKE 模式
-     * @return Solr 通配符值（不含字段名）
-     */
-    static String likePattern(String pattern) {
-        if (pattern == null) {
-            return "\\*";
-        }
-        StringBuilder sb = new StringBuilder();
-        for (char ch : pattern.toCharArray()) {
-            switch (ch) {
-                case '%':
-                    sb.append('*');
-                    break;
-                case '_':
-                    sb.append('?');
-                    break;
-                default:
-                    if ("\\*?+-!(){}[]^\"~:&|;,#@/'. ".indexOf(ch) >= 0) {
-                        sb.append('\\');
-                    }
-                    sb.append(ch);
-            }
-        }
-        return sb.toString();
+    static String translateSolrPredicate(String where, Object[] params) {
+        return solrPredicate(where, params);
     }
 
     /**

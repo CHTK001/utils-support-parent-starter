@@ -49,6 +49,10 @@ public class MysqlMetaPermission implements MetaPermission {
      * 目标表
      */
     private String table;
+    /**
+     * 目标列
+     */
+    private String column;
 
     /**
      * 构造方法，创建 MySQL 权限元数据操作实例。
@@ -126,12 +130,17 @@ public class MysqlMetaPermission implements MetaPermission {
     /**
      * 指定授权的目标列。
      *
+     * <p>列级授权在 MySQL 里写作 {@code GRANT SELECT (col) ON db.t TO u}。列表为空
+     * （= 未限定列）时与 {@link #onTable(String)} 等价。</p>
+     *
      * @param tableName  表名
      * @param columnName 列名
      * @return this
      */
     @Override
     public MetaPermission onColumn(String tableName, String columnName) {
+        this.table = tableName;
+        this.column = columnName;
         return this;
     }
 
@@ -143,7 +152,7 @@ public class MysqlMetaPermission implements MetaPermission {
      */
     @Override
     public GrantBuilder grant(String privileges) {
-        return new GrantStep(dataSource, privileges, user);
+        return new GrantStep(dataSource, privileges, user, table, column);
     }
 
     /**
@@ -154,7 +163,81 @@ public class MysqlMetaPermission implements MetaPermission {
      */
     @Override
     public RevokeBuilder revoke(String privileges) {
-        return new RevokeStep(dataSource, privileges, user);
+        return new RevokeStep(dataSource, privileges, user, table, column);
+    }
+
+    /**
+     * 按作用域生成完整的 {@code ON ...} 子句。
+     *
+     * <p><b>作用域必须真的生效</b>（这是本类此前的缺陷：{@code onTable}/{@code onColumn}
+     * 只会被记住却从不使用，{@code execute()} 恒发 {@code ON *.*}，等于把表级授权
+     * 静默升级成全局授权）：</p>
+     * <ul>
+     *   <li>表为 null → 全局 {@code *.*}；</li>
+     *   <li>指定表、无列 → {@code `db`.`table`}；</li>
+     *   <li>指定列 → {@code `db`.`table`}，且<b>权限列表要带列清单</b>（由
+     *       {@link #privilegeWithColumns} 拼）。</li>
+     * </ul>
+     *
+     * @param schema 库名
+     * @param table  表名（可为 null）
+     * @return {@code ON} 之后的子句
+     */
+    static String onClause(String schema, String table) {
+        if (table == null) {
+            return "*.*";
+        }
+        return quoteIdentifier(schema) + "." + quoteIdentifier(table);
+    }
+
+    /**
+     * 列级授权时给每个权限名补列清单（{@code SELECT, UPDATE} → {@code SELECT (`c`), UPDATE (`c`)}）。
+     *
+     * <p>{@code ALL} 不能带列清单，显式拒绝而不是拼出非法语句。</p>
+     *
+     * @param checked 已规范化的权限列表
+     * @param column  列名
+     * @return 带列清单的权限列表
+     * @throws UnsupportedOperationException 权限列表含 {@code ALL}
+     */
+    static String privilegeWithColumns(String checked, String column) {
+        String cols = "(" + quoteIdentifier(column) + ")";
+        List<String> items = Wraps.list();
+        for (String raw : checked.split(",")) {
+            String item = raw.trim();
+            if ("ALL".equalsIgnoreCase(item)) {
+                throw new UnsupportedOperationException(
+                        "MySQL 不允许对 ALL 做列级授权，请显式列出权限名（如 SELECT, UPDATE）");
+            }
+            items.add(item + " " + cols);
+        }
+        return String.join(", ", items);
+    }
+
+    /**
+     * 生成 MySQL 标识符引用（反引号，内部反引号加倍）。
+     *
+     * @param name 标识符
+     * @return 引用后的标识符
+     */
+    private static String quoteIdentifier(String name) {
+        return "`" + name.replace("`", "``") + "`";
+    }
+
+    /**
+     * 读当前库名（{@code SELECT DATABASE()}）。
+     *
+     * @param ds 数据源
+     * @return 库名；读不到时返回 null
+     */
+    private static String currentDatabase(DataSource ds) {
+        try (Connection conn = ds.getConnection();
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT DATABASE()")) {
+            return rs.next() ? rs.getString(1) : null;
+        } catch (SQLException e) {
+            throw new IllegalStateException("读取 MySQL 当前库名失败", e);
+        }
     }
 
     /**
@@ -277,18 +360,29 @@ public class MysqlMetaPermission implements MetaPermission {
          * 目标账号
          */
         private String user;
+        /**
+         * 目标表（null = 全局）
+         */
+        private final String table;
+        /**
+         * 目标列（null = 表级）
+         */
+        private final String column;
 
         /**
          * Grant Step
          * @param dataSource 数据源
-         * @param privileges 字符串
-         * @param user 字符串
-         * @return 返回值
-        */
-        GrantStep(DataSource dataSource, String privileges, String user) {
+         * @param privileges 权限列表
+         * @param user 目标账号
+         * @param table 目标表（可为 null）
+         * @param column 目标列（可为 null）
+         */
+        GrantStep(DataSource dataSource, String privileges, String user, String table, String column) {
             this.dataSource = dataSource;
             this.privileges = checkPrivileges(privileges);
             this.user = user == null ? null : MysqlSqlNames.checkUserName(user);
+            this.table = table;
+            this.column = column;
         }
 
         /**
@@ -314,7 +408,9 @@ public class MysqlMetaPermission implements MetaPermission {
                 throw new IllegalStateException("必须指定 toUser()");
             }
             String account = quoteLiteral(MysqlSqlNames.checkUserName(user)) + "@'%'";
-            String sql = "GRANT " + checkPrivileges(privileges) + " ON *.* TO " + account;
+            String scope = onClause(currentDatabase(dataSource), table);
+            String list = column == null ? checkPrivileges(privileges) : privilegeWithColumns(privileges, column);
+            String sql = "GRANT " + list + " ON " + scope + " TO " + account;
             execSql(dataSource, sql, sql);
             return true;
         }
@@ -340,18 +436,29 @@ public class MysqlMetaPermission implements MetaPermission {
          * 目标账号
          */
         private String user;
+        /**
+         * 目标表（null = 全局）
+         */
+        private final String table;
+        /**
+         * 目标列（null = 表级）
+         */
+        private final String column;
 
         /**
          * Revoke Step
          * @param dataSource 数据源
-         * @param privileges 字符串
-         * @param user 字符串
-         * @return 返回值
-        */
-        RevokeStep(DataSource dataSource, String privileges, String user) {
+         * @param privileges 权限列表
+         * @param user 目标账号
+         * @param table 目标表（可为 null）
+         * @param column 目标列（可为 null）
+         */
+        RevokeStep(DataSource dataSource, String privileges, String user, String table, String column) {
             this.dataSource = dataSource;
             this.privileges = checkPrivileges(privileges);
             this.user = user == null ? null : MysqlSqlNames.checkUserName(user);
+            this.table = table;
+            this.column = column;
         }
 
         /**
@@ -377,7 +484,9 @@ public class MysqlMetaPermission implements MetaPermission {
                 throw new IllegalStateException("未指定 fromUser()");
             }
             String account = quoteLiteral(MysqlSqlNames.checkUserName(user)) + "@'%'";
-            String sql = "REVOKE " + checkPrivileges(privileges) + " ON *.* FROM " + account;
+            String scope = onClause(currentDatabase(dataSource), table);
+            String list = column == null ? checkPrivileges(privileges) : privilegeWithColumns(privileges, column);
+            String sql = "REVOKE " + list + " ON " + scope + " FROM " + account;
             execSql(dataSource, sql, sql);
             return true;
         }

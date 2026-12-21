@@ -1,0 +1,2 @@
+sqlserver=com.chua.sqlserver.support.meta.SqlServerMetaData
+sqlserver-legacy=com.chua.sqlserver.support.meta.SqlServerMetaData

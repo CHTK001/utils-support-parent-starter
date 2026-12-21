@@ -11,7 +11,10 @@ import com.chua.common.support.lang.datasource.meta.MetaTrigger;
 import com.chua.common.support.lang.datasource.meta.MetaUser;
 import com.chua.common.support.lang.datasource.meta.MetaView;
 import com.chua.datasource.support.meta.AbstractMetaData;
+import com.chua.datasource.support.meta.JdbcMetaForeignKey;
+import com.chua.datasource.support.meta.JdbcMetaIndex;
 import com.chua.datasource.support.meta.JdbcMetaTable;
+import com.chua.datasource.support.meta.JdbcMetaView;
 
 /**
  * H2 元数据入口，提供对象化 DDL（建表/删表/重命名）。
@@ -44,22 +47,42 @@ public class H2MetaData extends AbstractMetaData {
 
     @Override
     public MetaView view() {
-        throw new UnsupportedOperationException("H2 暂不支持视图元数据操作");
+        return new JdbcMetaView(this, engine);
     }
 
     @Override
     public MetaView view(String viewName) {
-        throw new UnsupportedOperationException("H2 暂不支持视图元数据操作");
+        return new JdbcMetaView(this, engine, viewName);
     }
 
     @Override
     public MetaIndex index() {
-        throw new UnsupportedOperationException("H2 暂不支持索引入口操作");
+        return new JdbcMetaIndex(this, engine);
     }
 
     @Override
     public MetaIndex index(String indexName) {
-        throw new UnsupportedOperationException("H2 暂不支持索引入口操作");
+        return new JdbcMetaIndex(this, engine, indexName);
+    }
+
+    /**
+     * H2 支持索引管理（标准 {@code CREATE INDEX} / {@code DROP INDEX}）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsIndex() {
+        return true;
+    }
+
+    /**
+     * H2 支持外键管理（{@code getImportedKeys} 读 + {@code ALTER TABLE ... ADD/DROP CONSTRAINT} 写）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsForeignKey() {
+        return true;
     }
 
     @Override
@@ -84,12 +107,12 @@ public class H2MetaData extends AbstractMetaData {
 
     @Override
     public MetaForeignKey fk() {
-        throw new UnsupportedOperationException("H2 暂不支持外键元数据操作");
+        return new JdbcMetaForeignKey(this, engine);
     }
 
     @Override
     public MetaForeignKey fk(String fkName) {
-        throw new UnsupportedOperationException("H2 暂不支持外键元数据操作");
+        return new JdbcMetaForeignKey(this, engine, fkName, true);
     }
 
     @Override

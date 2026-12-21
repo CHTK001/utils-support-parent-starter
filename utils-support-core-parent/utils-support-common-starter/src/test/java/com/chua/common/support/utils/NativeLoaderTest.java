@@ -22,32 +22,32 @@ class NativeLoaderTest {
 
         NativeLoader.of("native-loader-cache-test")
                 .basePath("native-loader-test/v1/")
-                .glob("lib-cache.txt")
+                .glob("lib-cache.resource")
                 .toTarget(first)
                 .extractOnly(true)
                 .load();
         NativeLoader.of("native-loader-cache-test")
                 .basePath("native-loader-test/v2/")
-                .glob("lib-cache.txt")
+                .glob("lib-cache.resource")
                 .toTarget(second)
                 .extractOnly(true)
                 .load();
 
-        assertEquals("version-one", Files.readString(first.resolve("lib-cache.txt")));
-        assertEquals("version-two", Files.readString(second.resolve("lib-cache.txt")));
+        assertEquals("version-one\n", Files.readString(first.resolve("lib-cache.resource")));
+        assertEquals("version-two\n", Files.readString(second.resolve("lib-cache.resource")));
     }
 
     @Test
     void onlyMatchedResourcesArePublished(@TempDir Path target) throws Exception {
         NativeLoader.of("native-loader-exact-match-test")
                 .basePath("native-loader-test/exact/")
-                .glob("lib-only-a.txt")
+                .glob("lib-only-a.resource")
                 .toTarget(target)
                 .extractOnly(true)
                 .load();
 
-        assertTrue(Files.isRegularFile(target.resolve("lib-only-a.txt")));
-        assertFalse(Files.exists(target.resolve("lib-only-b.txt")));
+        assertTrue(Files.isRegularFile(target.resolve("lib-only-a.resource")));
+        assertFalse(Files.exists(target.resolve("lib-only-b.resource")));
         assertFalse(Files.exists(target.resolve(".native-loader")));
     }
 }

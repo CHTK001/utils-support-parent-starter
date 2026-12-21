@@ -650,6 +650,32 @@ public interface Engine extends Invoker, AutoCloseable {
     }
 
     /**
+     * 判断当前引擎是否支持权限管理。
+     *
+     * <p>默认 false，理由同 {@link #supportsUser()}。与 {@link #supportsUser()} 分开表达：
+     * 能管用户不等于能安全地管授权（H2/SQLite 无权限模型，PostgreSQL 授权涉及
+     * role 继承与默认权限），合用一个能力位会诱导调用方做错误假设。</p>
+     *
+     * @return true 表示 {@link #permission()} 可用
+     */
+    default boolean supportsPermission() {
+        return false;
+    }
+
+    /**
+     * 判断当前引擎是否支持外键管理。
+     *
+     * <p>默认 false，理由同 {@link #supportsUser()}。注意读/写能力可以不对称：
+     * SQLite 能读外键却无法 {@code ALTER TABLE ... DROP CONSTRAINT}，
+     * 由具体调用抛异常说明原因，能力位只回答 {@link #fk()} 入口是否可用。</p>
+     *
+     * @return true 表示 {@link #fk()} 可用
+     */
+    default boolean supportsForeignKey() {
+        return false;
+    }
+
+    /**
      * 判断当前引擎是否支持游标（keyset）分页。
      *
      * <p>游标分页用「上一页末行排序键」构造 {@code WHERE} 谓词替代 {@code OFFSET}

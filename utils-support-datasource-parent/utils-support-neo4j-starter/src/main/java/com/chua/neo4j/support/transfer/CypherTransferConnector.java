@@ -109,6 +109,11 @@ public class CypherTransferConnector implements SqlTransferConnector {
     }
 
     @Override
+    public SqlTransferResult translatePredicate(BTreeNode predicate) {
+        return filter(predicate);
+    }
+
+    @Override
     public SqlTransferStatement reverse(SqlTransferResult result) {
         String text = result.statement().trim();
         List<Object> params = result.parameters();

@@ -1,4 +1,4 @@
-模块：utils-support-s3-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-filesystem-parent/utils-support-s3-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-s3-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-filesystem-parent/utils-support-s3-starter｜构建：pom.xml｜最后更新：2026-12-21
 
 ## 1. 模块说明
 
@@ -13,14 +13,18 @@
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | S3 对象存储（Put/Get/List/Exist/Delete） | 支持 | `com.chua.s3.support.storage.S3FileStorage`（本模块唯一实现类）；`mvn -o compile` 通过（2026-12-14） |
+| 对象变化监听（FileStorage 快照轮询） | 支持（真实 S3 兼容服务未实测；漏掉两次轮询间短命对象） | `S3ObjectChangeSource` 复用 common 快照差异实现；真实端点未测 |
 
 ## 3. SPI 支持矩阵
 
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
-| com.chua.common.support.storage.FileStorage | s3 | com.chua.s3.support.storage.S3FileStorage | utils-support-s3-starter | 支持 | `@Spi("s3")` 注解（S3FileStorage.java:56）；自身 SPI 索引缺失、同包扫描发现，待补索引并复跑探针后确认可达 |
+| com.chua.common.support.storage.FileStorage | s3 | com.chua.s3.support.storage.S3FileStorage | utils-support-s3-starter | 支持 | `META-INF/extensions/com.chua.common.support.storage.FileStorage` 登记实现类全名；真实 S3 端点读写未实测 |
+| com.chua.common.support.storage.change.ObjectChangeSource | s3 | com.chua.s3.support.storage.S3ObjectChangeSource | utils-support-s3-starter | 支持（轮询；S3 真实服务未实测） | `META-INF/extensions/com.chua.common.support.storage.change.ObjectChangeSource`；继承 common 快照轮询器，构造时创建并拥有 S3FileStorage |
 
 ## 4. 任务：已完成
+
+- ~~接入 S3 ObjectChangeSource~~（2026-12-21，证据：`S3ObjectChangeSource` + SPI 索引；`S3ObjectChangeSourcePortalTest` 1/1；真实 S3 兼容服务未实测）
 
 - ~~按能力族归位父模块：middleware → filesystem（对象存储归 FileStorage 族）~~（2026-12-17，证据：`mvn -o compile` EXIT=0、父 POM validate EXIT=0）
 
@@ -34,11 +38,12 @@
 
 ## 6. 任务：未完成
 
-- 补 `META-INF/extensions` SPI 索引并探针验证 `getExtension("s3")` 可取（原因：现仅靠同包扫描发现；前置：补索引文件后真连 S3 兼容端点冒烟）
+- S3 `FileStorage` SPI 真实端点读写未实测（FileStorage 与 ObjectChangeSource 的 SPI 索引均已登记；需可连接 S3 兼容服务后实测）
 
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：`S3FileStorage`（`@Spi("s3")`）
+- 对象变更是通用 FileStorage 分页快照差异；无 S3 原生通知队列、版本位点或服务端续读，本轮真实兼容端点未验证。
 - 当前有效口径：版本单源（aws-java-sdk-s3 由根 POM DM 托管，当前 1.12.797）；与 minio 实现完全独立不混用
 - 易踩坑：SPI 索引缺失时注册不保证可达，需补索引后以 `ServiceProvider.of(FileStorage.class).getExtension("s3")` 真实取用作判据，不能只看编译绿
 - 最近一次大任务结论：2026-12-14 恢复 POM（此前仅源码入库、无 pom 致 reactor 解析失败），编译与安装通过；真连端点未实测
