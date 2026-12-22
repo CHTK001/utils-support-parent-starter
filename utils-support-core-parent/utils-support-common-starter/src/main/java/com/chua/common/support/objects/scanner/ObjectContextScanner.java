@@ -186,7 +186,7 @@ public final class ObjectContextScanner {
      */
     private static boolean hasPublicNoArgConstructor(Class<?> clazz) {
         try {
-            return Modifier.isPublic(clazz.getDeclaredConstructor().getModifiers());
+            return Modifier.isPublic(ReflectUtils.getDeclaredConstructorChecked(clazz).getModifiers());
         } catch (NoSuchMethodException e) {
             return false;
         }

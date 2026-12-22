@@ -362,7 +362,7 @@ public final class ModelParams {
         Class<?> type = target.getClass();
         while (type != null && type != Object.class) {
             try {
-                var field = type.getDeclaredField(name);
+                var field = ReflectUtils.getDeclaredField(type, name);
                 if (field.isSynthetic() || java.lang.reflect.Modifier.isStatic(field.getModifiers())) {
                     return false;
                 }

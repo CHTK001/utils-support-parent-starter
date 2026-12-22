@@ -494,7 +494,7 @@ public class EntitySchemaDriver implements SchemaDriver {
             return false;
         }
         try {
-            Object exist = tableFieldClass.getMethod("exist").invoke(tableField);
+            Object exist = com.chua.common.support.reflection.ReflectUtils.getMethod(tableFieldClass, "exist").invoke(tableField);
             return exist instanceof Boolean present && !present;
         } catch (Exception e) {
             return false;

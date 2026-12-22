@@ -582,7 +582,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
      * @throws Exception 构造失败
      */
     private static java.lang.reflect.Constructor<?> findConstructor(Class<?> type) throws Exception {
-        java.lang.reflect.Constructor<?> constructor = type.getDeclaredConstructor();
+        java.lang.reflect.Constructor<?> constructor = com.chua.common.support.reflection.ReflectUtils.getDeclaredConstructorChecked(type);
         com.chua.common.support.reflection.ReflectUtils.setAccessibleAccessible(constructor);
         return constructor;
     }
@@ -744,7 +744,7 @@ public final class ScriptBeanBuilder implements BeanDefinition {
      */
     private static Method findMethod(Class<?> type, Method method) {
         try {
-            Method impl = type.getMethod(method.getName(), method.getParameterTypes());
+            Method impl = com.chua.common.support.reflection.ReflectUtils.getMethod(type, method.getName(), method.getParameterTypes());
             com.chua.common.support.reflection.ReflectUtils.setAccessibleAccessible(impl);
             return impl;
         } catch (NoSuchMethodException ignored) {

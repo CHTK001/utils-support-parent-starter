@@ -199,7 +199,7 @@ public final class CryptoLauncher {
             Thread.currentThread().setContextClassLoader(appLoader);
             Class<?> mainClass = com.chua.common.support.reflection.ReflectUtils.loadClass(originalMain, false, appLoader);
             try {
-                mainClass.getMethod("main", String[].class).invoke(null, (Object) args);
+                com.chua.common.support.reflection.ReflectUtils.getMethod(mainClass, "main", String[].class).invoke(null, (Object) args);
             } catch (InvocationTargetException e) {
                 throw e.getCause() == null ? e : e.getCause();
             } finally {

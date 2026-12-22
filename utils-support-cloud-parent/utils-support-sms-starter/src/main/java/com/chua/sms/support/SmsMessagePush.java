@@ -298,7 +298,7 @@ public class SmsMessagePush implements MessagePush {
             throw new IllegalStateException("短信厂商未声明配置类型: " + factory.getSupplier());
         }
         try {
-            Constructor<?> constructor = configClass.getDeclaredConstructor();
+            Constructor<?> constructor = ReflectUtils.getDeclaredConstructorChecked(configClass);
             return (BaseConfig) ReflectUtils.newInstance(constructor);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("短信配置初始化失败: " + configClass.getName(), e);

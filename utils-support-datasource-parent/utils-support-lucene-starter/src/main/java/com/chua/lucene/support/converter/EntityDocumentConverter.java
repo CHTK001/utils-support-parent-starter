@@ -173,7 +173,7 @@ public final class EntityDocumentConverter {
                     : Converter.convertIfNecessary(valueStr, rc.getType());
         }
         try {
-            java.lang.reflect.Constructor<T> ctor = recordClass.getDeclaredConstructor(paramTypes);
+            java.lang.reflect.Constructor<T> ctor = ReflectUtils.getDeclaredConstructorChecked(recordClass, paramTypes);
             ReflectUtils.setAccessibleAccessible(ctor);
             return ReflectUtils.newInstance(ctor, args);
         } catch (ReflectiveOperationException e) {

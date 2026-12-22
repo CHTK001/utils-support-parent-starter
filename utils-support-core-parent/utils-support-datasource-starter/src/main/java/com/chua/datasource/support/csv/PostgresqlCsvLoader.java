@@ -61,8 +61,8 @@ public class PostgresqlCsvLoader implements JdbcCsvLoader {
             throws Exception {
         Class<?> baseConnectionType = driverType(BASE_CONNECTION);
         Class<?> copyManagerType = driverType(COPY_MANAGER);
-        Constructor<?> copyManagerConstructor = copyManagerType.getConstructor(baseConnectionType);
-        Method copyIn = copyManagerType.getMethod("copyIn", String.class, Reader.class);
+        Constructor<?> copyManagerConstructor = ReflectUtils.getConstructorChecked(copyManagerType, baseConnectionType);
+        Method copyIn = ReflectUtils.getMethod(copyManagerType, "copyIn", String.class, Reader.class);
 
         Properties props = new Properties();
         props.setProperty("user", target.username());

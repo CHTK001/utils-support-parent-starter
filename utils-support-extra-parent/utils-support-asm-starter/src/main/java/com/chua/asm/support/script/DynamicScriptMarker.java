@@ -175,7 +175,7 @@ public class DynamicScriptMarker extends AbstractScriptMarker {
         }
         Constructor<?> constructor = null;
         try {
-            constructor = type.getDeclaredConstructor(paramTypes);
+            constructor = ReflectUtils.getDeclaredConstructorChecked(type, paramTypes);
         } catch (NoSuchMethodException ignored) {
             // 按兼容类型（基本类型装箱等）找候选构造器
             for (Constructor<?> candidate : type.getDeclaredConstructors()) {
