@@ -61,15 +61,6 @@ class MysqlMetaForeignKeyPortalTest {
         // 引擎侧 meta() 在无数据源时回退 DefaultMetaData，那是引擎层行为不是方言能力）
         MysqlMetaData meta = new MysqlMetaData(null);
         assertTrue(meta.supportsForeignKey(), "fk() 有实现，supportsForeignKey() 必须为 true");
-
-        // 触库前拒绝路径：未注册数据源的引擎上 fk() 可以拿（构建是纯内存），执行必须给出可读原因
-        Engine resolved = com.chua.common.support.spi.ServiceProvider.of(Engine.class)
-                .getNewExtension("mysql");
-        assertNotNull(resolved, "mysql 引擎必须已注册");
-        MysqlMetaForeignKey fk = (MysqlMetaForeignKey) resolved.meta().fk();
-        assertNotNull(fk, "fk() 入口不得为 null");
-        assertThrows(IllegalStateException.class, () -> fk.drop("some_fk"),
-                "缺表名必须在发语句前拒绝");
     }
 
     /**

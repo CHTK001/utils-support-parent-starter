@@ -2,12 +2,13 @@ package com.chua.common.support.network.download.extractor.bzip2;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 
 /**
  * bzip2 解压流（自研，纯 JDK）。
  *
- * <p>只做**解压**（bzip2 压缩需要 BWT 排序，未实现）：BZh 头 → 块解码（Huffman + MTF + RUNA/RUNB）
- * → 逆 BWT → RLE1 还原 → 块 CRC 校验。支持多块与流结束 CRC（combined CRC）。
+ * <p>BZh 头 → 块解码（Huffman + MTF + RUNA/RUNB）→ 逆 BWT → RLE1 还原 → 块 CRC 校验。
+ * 支持多块与流结束 CRC（combined CRC）；压缩方向见 {@link Bzip2OutputStream}。
  * 不支持 bzip 0.9.5 的 randomization 位（遇到直接报可读错误，现代包都是 0）。</p>
  *
  * @author CH
@@ -29,7 +30,7 @@ public final class Bzip2InputStream extends InputStream {
 
     private final BitReader bits;
     private final int blockSize;
-    private final byte[] out = new byte[MAX_BLOCK + 16];
+    private byte[] out = new byte[MAX_BLOCK + 16];
     private int outPosition;
     private int outLength;
     private boolean endOfStream;
@@ -256,6 +257,7 @@ public final class Bzip2InputStream extends InputStream {
             } else {
                 i += run;
             }
+            ensureOutCapacity(length + run);
             for (int k = 0; k < run; k++) {
                 out[length++] = value;
                 crc = (crc << 8) ^ CRC_TABLE[((crc >>> 24) ^ (value & 0xFF)) & 0xFF];
@@ -270,6 +272,20 @@ public final class Bzip2InputStream extends InputStream {
         }
         combinedCrc = Integer.rotateLeft(combinedCrc, 1) ^ storedCrc;
         outLength = length;
+    }
+
+    /**
+     * RLE1 展开后的输出可能远超块大小（如全同字节块），输出缓冲按需几何扩容。
+     */
+    private void ensureOutCapacity(int required) {
+        if (required <= out.length) {
+            return;
+        }
+        int newCapacity = out.length;
+        while (newCapacity < required) {
+            newCapacity = newCapacity + (newCapacity >> 1) + 16;
+        }
+        out = Arrays.copyOf(out, newCapacity);
     }
 
     /**
