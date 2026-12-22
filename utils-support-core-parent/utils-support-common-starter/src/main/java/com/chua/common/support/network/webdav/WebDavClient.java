@@ -50,6 +50,10 @@ import com.chua.common.support.utils.StringUtils;
 @Slf4j
 public class WebDavClient implements Client {
 
+    private static final Pattern LOCK_HREF_PATTERN = Pattern.compile("<D:href>([^<]+)</D:href>");
+    private static final Pattern RESPONSE_PATTERN = Pattern.compile("<[a-zA-Z0-9]*:?response[\\s\\S]*?</[a-zA-Z0-9]*:?response>");
+    private static final Pattern DIRECTORY_PATTERN = Pattern.compile("(?s).*<[a-zA-Z0-9]*:?resourcetype>\\s*<[a-zA-Z0-9]*:?collection\\s*/>.*");
+
     /**
      * 基础地址（如 http://127.0.0.1:8080）
      */
@@ -304,8 +308,7 @@ public class WebDavClient implements Client {
             if (result.getStatus() >= 400) {
                 return null;
             }
-            Matcher matcher = Pattern.compile("<D:href>([^<]+)</D:href>")
-                    .matcher(result.getBodyString());
+            Matcher matcher = LOCK_HREF_PATTERN.matcher(result.getBodyString());
             return matcher.find() ? matcher.group(1) : null;
         } catch (IOException e) {
             log.warn("WebDAV LOCK 失败: {} - {}", path, e.getMessage());
@@ -336,8 +339,7 @@ public class WebDavClient implements Client {
         if (StringUtils.isEmpty(xml)) {
             return resources;
         }
-        Matcher responses = Pattern.compile("<[a-zA-Z0-9]*:?response[\\s\\S]*?</[a-zA-Z0-9]*:?response>")
-                .matcher(xml);
+        Matcher responses = RESPONSE_PATTERN.matcher(xml);
         while (responses.find()) {
             String block = responses.group();
             String href = firstTag(block, "href");
@@ -353,8 +355,7 @@ public class WebDavClient implements Client {
             if (name.isEmpty()) {
                 name = "/";
             }
-            boolean directory = block.matches("(?s).*<[a-zA-Z0-9]*:?resourcetype>\\s*"
-                    + "<[a-zA-Z0-9]*:?collection\\s*/>.*") || decoded.endsWith("/");
+            boolean directory = DIRECTORY_PATTERN.matcher(block).matches() || decoded.endsWith("/");
             String lengthText = firstTag(block, "getcontentlength");
             String modifiedText = firstTag(block, "getlastmodified");
             String contentType = firstTag(block, "getcontenttype");

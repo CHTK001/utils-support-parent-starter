@@ -19,6 +19,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -30,6 +31,9 @@ import java.util.Map;
  */
 @Spi({"unionpay", "union"})
 public class UnionPayPaymentChannel implements PaymentChannel {
+
+    /** 银联交易时间格式（不可变且线程安全，类级复用避免每次请求重解析） */
+    private static final DateTimeFormatter TRADE_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     @Override
     public boolean supports(String channelType, String channelSubType) {
@@ -314,11 +318,12 @@ public class UnionPayPaymentChannel implements PaymentChannel {
     }
 
     private static String nowText() {
-        return LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        return LocalDateTime.now().format(TRADE_TIME_FORMAT.withLocale(Locale.getDefault(Locale.Category.FORMAT)));
     }
 
     private static String expireText(LocalDateTime expireTime) {
-        return expireTime == null ? null : expireTime.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        return expireTime == null ? null
+                : expireTime.format(TRADE_TIME_FORMAT.withLocale(Locale.getDefault(Locale.Category.FORMAT)));
     }
 
     private static String firstText(String... values) {

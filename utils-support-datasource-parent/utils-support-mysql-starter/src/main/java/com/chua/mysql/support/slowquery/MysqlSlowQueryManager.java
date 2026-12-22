@@ -18,6 +18,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import com.chua.common.support.utils.StringUtils;
 
 /**
@@ -72,6 +73,9 @@ public class MysqlSlowQueryManager implements SlowQueryManager, DataSourceAware 
      * 系统库不参与排名，否则全是 performance_schema 自己的语句。
      */
     private static final String SYSTEM_SCHEMAS = "'performance_schema','information_schema','mysql','sys'";
+
+    /** 慢查询时间戳格式（不可变且线程安全，类级复用避免逐行重解析） */
+    private static final DateTimeFormatter STAMP_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     /**
      * 数据来源。
@@ -416,8 +420,7 @@ public class MysqlSlowQueryManager implements SlowQueryManager, DataSourceAware 
             return null;
         }
         Date date = new Date(timestamp.getTime());
-        DateTimeFormatter sdf = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-        return sdf.format(date.toInstant().atZone(ZoneId.systemDefault()));
+        return STAMP_FORMAT.withLocale(Locale.getDefault(Locale.Category.FORMAT)).format(date.toInstant().atZone(ZoneId.systemDefault()));
     }
 
     /**

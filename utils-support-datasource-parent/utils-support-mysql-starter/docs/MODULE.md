@@ -46,6 +46,8 @@
 
 ## 4. 任务：已完成
 
+- ~~八文件限定效率与默认 Locale 语义复核：MysqlSlowQueryManager~~（2026-12-22，证据：全文 1–438 行五维审阅；保留 STAMP_FORMAT 缓存，1 个使用点读取当前 FORMAT Locale，调用时默认时区、null 与 SQL 降级语义不变；模块离线 `compile -DskipTests -Dmaven.test.skip=true` BUILD SUCCESS、真实 EXIT=0；核心 Java 双 Locale 对照 30 项通过、EXIT=0；源码及文档 BOM/NOT_UTF8/FFFD=0。未测真实数据库链路与性能 A/B。）
+
 - ~~MySQL 补 `supportsForeignKey()` 能力位并建外键门户测试（能力位与实现脱节收口）~~（2026-12-22，证据：`MysqlMetaData` 补 `supportsForeignKey()=true`（方言实现 `MysqlMetaForeignKey` 一直存在——读 `KEY_COLUMN_USAGE` 联 `REFERENTIAL_CONSTRAINTS`、写 `ALTER ... ADD/DROP FOREIGN KEY`——但既无能力位声明也无任何测试）。新增 `MysqlMetaForeignKeyPortalTest` 3/3、Skipped=0：真实 MariaDB 11 容器上「加外键 → 读回（列映射 + ON DELETE CASCADE / ON UPDATE RESTRICT）→ `get(name)` 与 `fk(name)` 两入口命中 → 删 → 读不到」全链路 + 复合外键按列序展开 + 类级能力位。模块全量 33 例中仅 `DdlProviderTest` 3 例既有失败（跨模块类路径，§7 已录，与本改动无关）。**过程中踩到的既有行为**：引擎无数据源时 `meta()` 回退 `DefaultMetaData`，因此离线能力位断言必须直接落在 `MysqlMetaData` 类上，不能经 `engine.supportsForeignKey()`）
 - ~~修 `MetaPermission` 作用域的静默过度授权~~（2026-12-21，证据：`MysqlMetaPermission` 原先 `onTable()` 记录 `table` 却从不使用、`onColumn()` 直接 `return this`、`grant()/revoke()` 恒发 `ON *.*`——调用方以为授了表级权限，实际授的是**全局权限**（过度授权，且本能力此前既无测试也无调用方，长期无人发现）。现改为：`onClause(db, table)` 按作用域拼 `` `db`.`table` ``（table 为 null 才走 `*.*`）、`privilegeWithColumns(...)` 给列级补列清单、`currentDatabase(ds)` 读当前库兜底、标识符反引号加倍防逃逸。两个 Step 改为快照 table/column（构建后改链式状态不影响已构建步骤）。新增 `MysqlMetaPermissionScopeTest` 6/6（全局仅限 null 表、表级必须限定、反引号转义、列清单附加、列级拒绝 ALL、注入尾巴整体包进标识符）；`MysqlMetaData` 补 `supportsPermission()=true`；`clean compile` + 6/6 BUILD SUCCESS）
 

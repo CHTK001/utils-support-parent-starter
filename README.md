@@ -2,7 +2,7 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **242 个 reactor 模块：本根模块、17 个分组父模块、224 个叶子模块**（2026-12-22 新增 `utils-support-javacv-parent` 分组，`utils-support-ffmpeg-javacv-starter` 迁入并更名 `utils-support-javacv-ffmpeg-starter`（GAV 变更，消费方需同步坐标）；2026-12-18 `mvn -o validate` 实测 [1/241]~[241/241]；2026-12-18 删除 `utils-support-collapse-starter`，其默认折叠执行器并入 `utils-support-common-starter` 的 `concurrent.collapse.provider`；此前按能力归位：`minio`/`s3` 迁入 filesystem，`ip2region`/`geoip2` 迁入 network（`qqwry`/`syslog` 随迁、保持未登记），`s7`/`bacnet`/`opcua`/`dnp3`/`rfid` 迁入 datalake 并更名为 `utils-support-datalake-sink-*`；2026-12-17 又删除 16 个可由 OpenAI 兼容客户端替代或已无实现的模块（doubao/bilibili/amazon/huggingface/kimi/liblib/microsoft/modelscope/mosi/sinch/zhipu/zai/kitesurf/jrebel/playwright-osgi-bundle/agnes）、`duckduckgo`（前后端一并删除）、`hunyuan`（飞书推送迁入 feishu）、`webhook`（实现并入 common）与合并后的 `captcha-verify`。分组含 `utils-support-trace-parent` 链路追踪与 `utils-support-pay-parent` 支付渠道。
+当前源码目录包含 **243 个 reactor 模块：本根模块、17 个分组父模块、225 个叶子模块**（2026-12-22 新增 `utils-support-etcd-starter`，提供 etcd v3 revision watch；此前新增 `utils-support-javacv-parent` 分组，`utils-support-ffmpeg-javacv-starter` 迁入并更名 `utils-support-javacv-ffmpeg-starter`（GAV 变更，消费方需同步坐标）；2026-12-18 `mvn -o validate` 实测 [1/241]~[241/241]；2026-12-18 删除 `utils-support-collapse-starter`，其默认折叠执行器并入 `utils-support-common-starter` 的 `concurrent.collapse.provider`；此前按能力归位：`minio`/`s3` 迁入 filesystem，`ip2region`/`geoip2` 迁入 network（`qqwry`/`syslog` 随迁、保持未登记），`s7`/`bacnet`/`opcua`/`dnp3`/`rfid` 迁入 datalake 并更名为 `utils-support-datalake-sink-*`；2026-12-17 又删除 16 个可由 OpenAI 兼容客户端替代或已无实现的模块（doubao/bilibili/amazon/huggingface/kimi/liblib/microsoft/modelscope/mosi/sinch/zhipu/zai/kitesurf/jrebel/playwright-osgi-bundle/agnes）、`duckduckgo`（前后端一并删除）、`hunyuan`（飞书推送迁入 feishu）、`webhook`（实现并入 common）与合并后的 `captcha-verify`。分组含 `utils-support-trace-parent` 链路追踪与 `utils-support-pay-parent` 支付渠道。
 
 另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注）。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
@@ -240,13 +240,14 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 
 - [utils-support-travel-starter](utils-support-travel-parent/utils-support-travel-starter/README.md)：原始行记录门户（memory / jdbc / file）、变更捕获（`cdc` / `jdbc-diff`）、逐列差异、回滚计划、策略清理与数据湖回溯 Sink。Redis 存储实现随 `utils-support-redis-starter` 发布（SPI 名 `redis`）。
 
-### 中间件与可观测性（21）
+### 中间件与可观测性（23）
 
 父模块：[utils-support-middleware-parent](utils-support-middleware-parent/README.md)。
 
 - [utils-support-apollo-starter](utils-support-middleware-parent/utils-support-apollo-starter/README.md)：Apollo 配置中心适配。
 - [utils-support-chronicle-starter](utils-support-middleware-parent/utils-support-chronicle-starter/README.md)：Chronicle Queue 分发与订阅。
 - [utils-support-docker-starter](utils-support-middleware-parent/utils-support-docker-starter/README.md)：docker-java 容器管理客户端。
+- [utils-support-etcd-starter](utils-support-middleware-parent/utils-support-etcd-starter/README.md)：etcd v3 revision watch 适配。
 - [utils-support-guacamole-starter](utils-support-middleware-parent/utils-support-guacamole-starter/README.md)：guacd 远程会话参数与 URL 构造。
 - [utils-support-kafka-starter](utils-support-middleware-parent/utils-support-kafka-starter/README.md)：Kafka 分发与订阅。
 - [utils-support-minio-starter](utils-support-filesystem-parent/utils-support-minio-starter/README.md)：MinIO/S3 文件存储实现。

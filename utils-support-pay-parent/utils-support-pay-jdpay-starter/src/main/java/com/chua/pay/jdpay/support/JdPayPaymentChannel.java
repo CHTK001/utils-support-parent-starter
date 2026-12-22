@@ -17,6 +17,7 @@ import com.ijpay.jdpay.model.UniOrderModel;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 /**
  * 京东支付 IJPay 实现：下单、查单、撤销与退款。
@@ -27,6 +28,9 @@ import java.time.format.DateTimeFormatter;
  */
 @Spi({"jd", "jdpay"})
 public class JdPayPaymentChannel implements PaymentChannel {
+
+    /** 京东支付交易时间格式（不可变且线程安全，类级复用避免每次下单重解析） */
+    private static final DateTimeFormatter TRADE_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     @Override
     public boolean supports(String channelType, String channelSubType) {
@@ -256,7 +260,7 @@ public class JdPayPaymentChannel implements PaymentChannel {
     }
 
     private static String nowText() {
-        return LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        return LocalDateTime.now().format(TRADE_TIME_FORMAT.withLocale(Locale.getDefault(Locale.Category.FORMAT)));
     }
 
     private static String truncate(String text, int max) {

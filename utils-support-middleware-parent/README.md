@@ -15,6 +15,7 @@
 | [mongodb](utils-support-mongodb-starter/README.md) | 官方同步驱动、连接探测、库/集合浏览与只读查询 |
 | [nacos](utils-support-nacos-starter/README.md) | Nacos 注册与配置 |
 | [zookeeper](utils-support-zookeeper-starter/README.md) | ZooKeeper 服务发现 |
+| [etcd](utils-support-etcd-starter/README.md) | etcd v3 revision watch 与 PolledDirectory |
 | [apollo](utils-support-apollo-starter/README.md) | Apollo 配置接入 |
 | [opentelemetry](utils-support-opentelemetry-starter/README.md) | OpenTelemetry 客户端、Engine 与装配 |
 | [prometheus](utils-support-prometheus-starter/README.md) | PromQL 客户端、Engine 与装配 |

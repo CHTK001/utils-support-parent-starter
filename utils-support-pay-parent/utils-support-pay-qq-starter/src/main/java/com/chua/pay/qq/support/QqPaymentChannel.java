@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -28,6 +29,9 @@ import java.util.Set;
 public class QqPaymentChannel implements PaymentChannel {
 
     private static final Set<String> SUB_TYPES = Set.of("NATIVE", "JSAPI", "APP", "H5", "MINI_PROGRAM");
+
+    /** QQ 支付时间格式（不可变且线程安全，类级复用避免每次请求重解析） */
+    private static final DateTimeFormatter TRADE_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     @Override
     public boolean supports(String channelType, String channelSubType) {
@@ -234,11 +238,11 @@ public class QqPaymentChannel implements PaymentChannel {
     }
 
     private static String nowText() {
-        return LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        return LocalDateTime.now().format(TRADE_TIME_FORMAT.withLocale(Locale.getDefault(Locale.Category.FORMAT)));
     }
 
     private static String expireText(LocalDateTime expireTime) {
-        return expireTime.format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        return expireTime.format(TRADE_TIME_FORMAT.withLocale(Locale.getDefault(Locale.Category.FORMAT)));
     }
 
     private static String firstText(String... values) {

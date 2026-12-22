@@ -32,6 +32,21 @@ public class SinkManager {
     }
 
     /**
+     * 注册或覆盖一个 Sink（同一 type 后写覆盖先写）。
+     *
+     * <p>供宿主装配层使用：当同一 {@code type} 存在新旧两代实现（如 travel 的
+     * {@code TravelHistorySink} 与旧 delta 的 {@code HistorySink} 同为 {@code history}）
+     * 时，由宿主显式注册当前实现，避免 SPI 索引顺序决定实际写入目标。</p>
+     *
+     * @param sink 待注册 Sink
+     */
+    public void register(DataSink sink) {
+        if (sink != null && sink.type() != null && !sink.type().isBlank()) {
+            sinkMap.put(sink.type(), sink);
+        }
+    }
+
+    /**
      * 启动所有已注册 sink
      */
     public void start() {

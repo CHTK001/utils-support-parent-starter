@@ -608,11 +608,12 @@ public class NioServerRequest implements ServerRequest {
         }
         if (avail == bodyRemaining && body == null) {
             // 请求体恰好是解析缓冲的全部剩余内容（无 pipeline 后续字节）时，
-            // 直接物化为请求的 byte[]。常规 handler 会调用 getBody()，先建
-            // bodyView 再复制会让同一请求付两次分配/拷贝；getBodyView() 只在
-            // 明确需要零拷贝视图时按需从 body 创建。
-            body = new byte[bodyRemaining];
-            buf.get(body);
+            // 切片成只读视图，省掉一次 byte[] 分配与拷贝。若有后续字节，
+            // compact() 会把它们搬到缓冲头部覆盖 body 区域，必须走复制路径。
+            ByteBuffer view = buf.slice();
+            view.limit(bodyRemaining);
+            buf.position(buf.position() + bodyRemaining);
+            bodyView = view.asReadOnlyBuffer();
             bodyRemaining = 0;
             parseState = ParseState.COMPLETE;
             return 1;
@@ -1507,12 +1508,7 @@ public class NioServerRequest implements ServerRequest {
         }
         return EMPTY_BODY;
     }
-    @Override public ByteBuffer getBodyView() {
-        if (bodyView == null && body != null) {
-            bodyView = ByteBuffer.wrap(body).asReadOnlyBuffer();
-        }
-        return bodyView;
-    }
+    @Override public ByteBuffer getBodyView() { return bodyView; }
     @Override public String getBodyString() {
         byte[] bytes = getBody();
         return bytes.length == 0 ? "" : new String(bytes, resolveCharset());

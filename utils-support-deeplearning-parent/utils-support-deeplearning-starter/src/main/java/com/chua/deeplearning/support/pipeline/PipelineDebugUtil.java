@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 /**
  * 管线调试工具：将管线各阶段中间数据落盘。
@@ -23,6 +24,9 @@ import java.time.format.DateTimeFormatter;
 public class PipelineDebugUtil {
 
     private static final String DEBUG_ROOT = "G:/images/output/debug"; // 调试根
+
+    /** 快照时间戳格式（不可变且线程安全，类级复用避免每次落盘重解析） */
+    private static final DateTimeFormatter SNAPSHOT_TS = DateTimeFormatter.ofPattern("HHmmssSSS");
 
     private final String pipelineName; // pipeline名称
     private final boolean enabled; // 已启用
@@ -61,7 +65,7 @@ public class PipelineDebugUtil {
             if (imageBytes == null) {
                 return;
             }
-            String ts = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HHmmssSSS"));
+            String ts = LocalDateTime.now().format(SNAPSHOT_TS.withLocale(Locale.getDefault(Locale.Category.FORMAT)));
             Path dir = Path.of(DEBUG_ROOT, pipelineName);
             Files.createDirectories(dir);
             Path file = dir.resolve(stepName + "_" + ts + ".png");

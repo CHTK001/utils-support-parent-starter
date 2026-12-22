@@ -1,4 +1,4 @@
-模块：utils-support-datasearch-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datatask-parent/utils-support-datasearch-starter｜构建：pom.xml｜最后更新：2026-12-17
+模块：utils-support-datasearch-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datatask-parent/utils-support-datasearch-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -72,11 +72,15 @@
 
 ## 4. 任务：已完成
 
+- ~~八文件限定效率与默认 Locale 语义复核：LmStudioUsageParser~~（2026-12-22，证据：全文 1–411 行五维审阅；保留 LOG_TIME_FORMAT 缓存，1 个解析点读取当前 FORMAT Locale，默认时区与 mtime 兜底不变；模块离线 `compile -DskipTests -Dmaven.test.skip=true` BUILD SUCCESS、真实 EXIT=0；核心 Java 双 Locale 对照 30 项通过、EXIT=0；源码及文档 BOM/NOT_UTF8/FFFD=0。未测真实日志目录链路与性能 A/B。）
+
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~MCP 提供商组补进 §2/§3 并做真实链路验证（`fastsh` 等 22 个 `McpProvider` 实现）~~（2026-12-17，证据：`mvn -o test -Dtest=FastshMcpProviderTest,McpProviderTest` → Tests run: 11, Failures: 0, Errors: 0, Skipped: 0（含真实 `fastsh.exe mcp` 握手与 `run`/`run_batch`/`session` 调用）；`mvn -o -q compile` EXIT=0；README「技能、插件与 MCP 编辑器配置」已含 fastsh 解析口径；`docs/capability-matrix.md` 已补 FastshMcpProvider 与 22 实现计数）
 - ~~依赖瘦身：spring-boot-autoconfigure optional→provided~~（2026-12-14，证据：DatabaseUsageParser 源码直接引用 @Component/@ConditionalOnProperty/ObjectProvider，转 provided 不传递；`mvn -o -llr clean compile` EXIT=0）
 
 ## 5. 任务：进行中
+
+- 三仓全生产源码逐文件效率复核（2026-12-22）：usage parser 改为迭代读取、MacCMS 日期格式器提至类级；下一步完成文件台账与编码/模块编译证据，未做性能 A/B。
 
 - 暂无
 

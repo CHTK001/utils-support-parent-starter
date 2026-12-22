@@ -1,4 +1,4 @@
-模块：utils-support-pay-qq-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-qq-starter｜构建：pom.xml｜最后更新：2026-12-16
+模块：utils-support-pay-qq-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-qq-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -27,6 +27,8 @@
 | `com.chua.payment.spi.PaymentChannel` | `qq` / `qqpay` | `com.chua.pay.qq.support.QqPaymentChannel` | utils-support-pay-qq-starter | 支持 | 索引 + 探针 `EXTENSIONS` 含 `QQ`/`QQPAY`，`QQ/NATIVE = true`，`IMPL_OK` |
 
 ## 4. 任务：已完成
+
+- ~~限定文件全文效率复核与默认 Locale 语义保留~~（2026-12-22，证据：QqPaymentChannel 全文五维审阅；保留 TRADE_TIME_FORMAT，2 个使用点按当前 FORMAT Locale 调整；`mvn -o -f <本模块>/pom.xml compile -DskipTests -Dmaven.test.skip=true` BUILD SUCCESS、真实 EXIT=0；核心 Java 双 Locale 格式化/解析对照 30 项通过、EXIT=0；编码 BOM/NOT_UTF8/FFFD 均为 0。未测性能 A/B 与真实支付链路。）
 
 - ~~QQ 钱包 SPI 实现与坐标校正~~（2026-12-15，证据：`mvn -o install` SUCCESS；探针 16/16、`IMPL_LOADED=7/7`；坐标经中央仓核实为 `IJPay-QQ`）
 

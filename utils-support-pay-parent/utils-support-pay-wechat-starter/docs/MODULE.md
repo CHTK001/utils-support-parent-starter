@@ -1,4 +1,4 @@
-模块：utils-support-pay-wechat-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-wechat-starter｜构建：pom.xml｜最后更新：2026-12-16
+模块：utils-support-pay-wechat-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-pay-parent/utils-support-pay-wechat-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -30,6 +30,8 @@
 | `com.chua.payment.spi.PaymentChannel` | `wx` / `wechat` | `com.chua.pay.wechat.support.WechatPaymentChannel` | utils-support-pay-wechat-starter | 支持 | 索引 `META-INF/extensions/com.chua.payment.spi.PaymentChannel`；探针 `EXTENSIONS` 含 `WX`/`WECHAT`，`IMPL_OK` |
 
 ## 4. 任务：已完成
+
+- ~~八文件限定效率与默认 Locale 语义复核：WechatPaymentChannel~~（2026-12-22，证据：全文 1–543 行五维审阅；仅在 EXPIRE_FORMAT 的 1 个使用点读取当前 FORMAT Locale，null 返回与并发新增内容保留；模块离线 `compile -DskipTests -Dmaven.test.skip=true` BUILD SUCCESS、真实 EXIT=0；核心 Java 双 Locale 对照 30 项通过、EXIT=0；源码及文档 BOM/NOT_UTF8/FFFD=0；最终源码 git diff 仅 1 行替换。未测真实资金链路与性能 A/B。）
 
 - ~~微信 v2/v3 双协议实现与 SPI 注册~~（2026-12-15，证据：`mvn -o install` SUCCESS；`temp/payment-ui-accept/spi-probe-result.txt` 五个子类型均 true、实现可加载）
 

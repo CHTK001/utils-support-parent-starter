@@ -2,6 +2,7 @@ package com.chua.debezium.support.collector;
 
 import com.chua.common.support.spi.annotations.Spi;
 import com.chua.datalake.support.model.DataEnvelope;
+import com.chua.datalake.support.spi.collection.ConfigurableCollector;
 import com.chua.datalake.support.spi.collection.DataHandler;
 import com.chua.datalake.support.spi.collection.PassiveCollector;
 import com.chua.debezium.support.environment.DebeziumConnectorDefaults;
@@ -12,7 +13,10 @@ import io.debezium.engine.DebeziumEngine;
 import io.debezium.engine.format.Json;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -62,7 +66,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 @Slf4j
 @Spi("debezium")
-public class DebeziumPassiveCollector implements PassiveCollector {
+public class DebeziumPassiveCollector implements PassiveCollector, ConfigurableCollector {
 
     /**
      * 默认连接器（MySQL）。
@@ -82,17 +86,17 @@ public class DebeziumPassiveCollector implements PassiveCollector {
     /**
      * Debezium 引擎属性。
      */
-    private final Properties properties;
+    private volatile Properties properties;
 
     /**
      * 监听路径（Debezium 的 {@code database.server.name} / {@code topic.prefix}）。
      */
-    private final String listenPath;
+    private volatile String listenPath;
 
     /**
      * 续读起点（Debezium offset JSON），可为空。
      */
-    private final String resumePosition;
+    private volatile String resumePosition;
 
     /**
      * 引擎。
@@ -172,6 +176,170 @@ public class DebeziumPassiveCollector implements PassiveCollector {
     }
 
     /**
+     * 无参构造（SPI 反射实例化用）：连接器与连接参数由 {@link #configure(Map)} 注入。
+     */
+    public DebeziumPassiveCollector() {
+        this("debezium", "debezium-passive", new Properties(), null, null);
+    }
+
+    /**
+     * 服务配置里的实现参数：支持直接写 Debezium 连接器属性（如 {@code database.hostname}、
+     * {@code database.include.list}、{@code table.include.list}、{@code topic.prefix}），
+     * 也支持 {@code host / port / user / password / database / tables / connector} 等便捷键。
+     *
+     * <p>直接属性优先于便捷键；{@code properties} 子对象里的键按同样规则展开。
+     * 最终统一经 {@link #withDefaults(Properties)} 归一（连接器缺省 MySQL、snapshot 旧值归一、
+     * MySQL server id 与 schema history 落点补齐）。</p>
+     *
+     * @param values 实现参数，可为 null
+     */
+    @Override
+    public synchronized void configure(Map<String, Object> values) {
+        if (values == null || values.isEmpty()) {
+            return;
+        }
+        Properties merged = new Properties();
+        Object nested = values.get("properties");
+        if (nested instanceof Map<?, ?> map) {
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                if (entry.getKey() != null) {
+                    putProperty(merged, String.valueOf(entry.getKey()), entry.getValue());
+                }
+            }
+        }
+        for (Map.Entry<String, Object> entry : values.entrySet()) {
+            String key = entry.getKey();
+            if (key == null || key.isBlank() || CONVENIENCE_KEYS.contains(key)) {
+                continue;
+            }
+            putProperty(merged, key, entry.getValue());
+        }
+        String connector = firstText(values, "connector", "connectorClass");
+        if (connector != null && isBlank(merged.getProperty(DebeziumConnectorDefaults.CONNECTOR_CLASS))) {
+            String mapped = DebeziumConnectorDefaults.connectorClassFor(connector);
+            merged.setProperty(DebeziumConnectorDefaults.CONNECTOR_CLASS, mapped == null ? connector : mapped);
+        }
+        copyIfAbsent(merged, "database.hostname", firstText(values, "host", "hostname"));
+        copyIfAbsent(merged, "database.port", firstText(values, "port"));
+        copyIfAbsent(merged, "database.user", firstText(values, "user", "username"));
+        copyIfAbsent(merged, "database.password", firstText(values, "password"));
+        String database = firstText(values, "database", "dbname", "db");
+        if (database != null) {
+            String type = DebeziumConnectorDefaults.typeOfConnectorClass(
+                    merged.getProperty(DebeziumConnectorDefaults.CONNECTOR_CLASS));
+            String dbKey = switch (type == null ? "" : type.toLowerCase(Locale.ROOT)) {
+                case "sqlserver" -> "database.names";
+                case "postgres", "postgresql", "oracle" -> "database.dbname";
+                default -> "database.include.list";
+            };
+            copyIfAbsent(merged, dbKey, database);
+        }
+        Object rawTables = values.get("table.include.list");
+        if (rawTables == null) {
+            rawTables = values.get("tables");
+        }
+        String tables = joinValue(rawTables);
+        if (tables != null) {
+            merged.setProperty("table.include.list", tables);
+        }
+        copyIfAbsent(merged, "topic.prefix", firstText(values, "topicPrefix", "topic-prefix", "serverName", "listenPath"));
+        String resolvedListen = firstText(values, "listenPath");
+        if (resolvedListen == null) {
+            resolvedListen = merged.getProperty("topic.prefix");
+        }
+        if (!isBlank(resolvedListen)) {
+            this.listenPath = resolvedListen;
+        }
+        String resume = firstText(values, "fromPosition", "resumePosition");
+        if (resume != null) {
+            this.resumePosition = resume;
+        }
+        this.properties = withDefaults(merged);
+    }
+
+    /**
+     * 便捷键与采集器自身参数（不直接下发为 Debezium 属性）。
+     */
+    private static final Set<String> CONVENIENCE_KEYS = Set.of(
+            "properties", "host", "hostname", "port", "user", "username", "password",
+            "database", "dbname", "db", "tables", "topicPrefix", "topic-prefix", "serverName",
+            "connector", "connectorClass", "fromPosition", "resumePosition", "listenPath",
+            "pk-columns", "pkColumns", "source-id", "actor", "trace-id");
+
+    /**
+     * 写入单条属性：集合以逗号连接，Map/null 跳过。
+     */
+    private static void putProperty(Properties props, String key, Object value) {
+        if (value == null || value instanceof Map<?, ?>) {
+            return;
+        }
+        String text = joinValue(value);
+        if (text != null) {
+            props.setProperty(key, text);
+        }
+    }
+
+    /**
+     * 目标键缺失（或空白）时补齐。
+     */
+    private static void copyIfAbsent(Properties props, String key, String value) {
+        if (!isBlank(value) && isBlank(props.getProperty(key))) {
+            props.setProperty(key, value);
+        }
+    }
+
+    /**
+     * 取第一个非空白文本参数。
+     */
+    private static String firstText(Map<String, Object> values, String... keys) {
+        for (String key : keys) {
+            Object value = values.get(key);
+            if (value instanceof Map<?, ?> || value instanceof Collection<?>) {
+                continue;
+            }
+            if (value != null) {
+                String text = String.valueOf(value).trim();
+                if (!text.isEmpty()) {
+                    return text;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 标量转文本；集合按逗号连接（用于 table.include.list 等）。
+     */
+    private static String joinValue(Object value) {
+        if (value == null || value instanceof Map<?, ?>) {
+            return null;
+        }
+        if (value instanceof Collection<?> collection) {
+            StringBuilder out = new StringBuilder();
+            for (Object item : collection) {
+                if (item == null) {
+                    continue;
+                }
+                String text = String.valueOf(item).trim();
+                if (text.isEmpty()) {
+                    continue;
+                }
+                if (out.length() > 0) {
+                    out.append(',');
+                }
+                out.append(text);
+            }
+            return out.length() == 0 ? null : out.toString();
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    /**
      * 补齐 Debezium Engine 必需属性：
      *
      * <ul>
@@ -199,6 +367,8 @@ public class DebeziumPassiveCollector implements PassiveCollector {
         props.putIfAbsent("name", "debezium-passive");
         props.putIfAbsent("offset.flush.interval.ms", "1000");
         props.putIfAbsent("snapshot.mode", "no_data");
+        // 数值列默认按字符串输出（精确且可读）；显式配置的 decimal.handling.mode 优先
+        props.putIfAbsent("decimal.handling.mode", "string");
         // Debezium 3.x：旧 snapshot.mode 名字会被校验拒绝，MySQL 还要求显式 server id
         DebeziumConnectorDefaults.apply(props, null,
                 props.getProperty("database.include.list", props.getProperty("topic.prefix", "debezium-passive")));
@@ -337,6 +507,11 @@ public class DebeziumPassiveCollector implements PassiveCollector {
         try {
             JsonNode root = MAPPER.readTree(value);
             Map<String, Object> data = toRow(root);
+            attachKey(data, record.key());
+            String position = offsetStore.currentPosition();
+            if (position != null && !position.isBlank()) {
+                data.put("_cdc_position", position);
+            }
             String table = String.valueOf(data.get("_cdc_table"));
             String pipelineId = resolvePipeline(table);
             if (pipelineId == null) {
@@ -354,6 +529,30 @@ public class DebeziumPassiveCollector implements PassiveCollector {
         } catch (Exception e) {
             failureCount.incrementAndGet();
             log.error("[debezium-collector] 事件处理失败: {}", e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 附加 Debezium 键（主键列 → 值），供回溯 Sink 生成稳定的主键指纹与行版本链。
+     *
+     * @param data    事件数据
+     * @param keyJson Debezium 变更键 JSON，可为空
+     */
+    private static void attachKey(Map<String, Object> data, String keyJson) {
+        if (keyJson == null || keyJson.isBlank()) {
+            return;
+        }
+        try {
+            JsonNode root = MAPPER.readTree(keyJson);
+            JsonNode node = root.has("payload") && root.get("payload").isObject() ? root.get("payload") : root;
+            if (node == null || !node.isObject() || node.size() == 0) {
+                return;
+            }
+            Map<String, Object> key = MAPPER.convertValue(node, Map.class);
+            data.put("_cdc_key", key);
+            data.put("_cdc_pk", new ArrayList<>(key.keySet()));
+        } catch (Exception ignored) {
+            // 无主键表或非对象键不影响事件投递
         }
     }
 
@@ -507,6 +706,11 @@ public class DebeziumPassiveCollector implements PassiveCollector {
         status.put("sources", sources);
         status.put("eventCount", eventCount.get());
         status.put("failureCount", failureCount.get());
+        status.put("received", eventCount.get());
+        status.put("delivered", deliveredCount.get());
+        status.put("failed", failureCount.get());
+        status.put("dropped", 0L);
+        status.put("queueDepth", 0L);
         // 契约要求 CDC 状态带 position（宿主按位点续读/落库）
         status.put("position", offsetStore.currentPosition());
         status.put("offset", offsetStore.currentOffset());

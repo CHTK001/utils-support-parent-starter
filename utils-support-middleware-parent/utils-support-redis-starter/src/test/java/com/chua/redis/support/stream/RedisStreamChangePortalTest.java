@@ -55,6 +55,7 @@ class RedisStreamChangePortalTest {
         String uri = redisUri();
         String stream = streamName("xread");
         StreamEntryID first;
+        StreamEntryID trimmed;
         try (Jedis jedis = RedisUri.of(uri).connect()) {
             first = jedis.xadd(stream, XAddParams.xAddParams(), Map.of("n", "first"));
             jedis.xadd(stream, XAddParams.xAddParams(), Map.of("n", "second"));
@@ -75,18 +76,13 @@ class RedisStreamChangePortalTest {
             }
             assertEquals(id.get(), source.currentPosition(), "position must advance to the delivered id");
             try (Jedis jedis = RedisUri.of(uri).connect()) {
-                jedis.xadd(stream, XAddParams.xAddParams(), Map.of("n", "trimmed"));
-                jedis.xtrim(stream, 1, true);
+                trimmed = jedis.xadd(stream, XAddParams.xAddParams(), Map.of("n", "trimmed"));
                 jedis.xadd(stream, XAddParams.xAddParams(), Map.of("n", "retained"));
-            }
-            String retainedPosition;
-            try (Jedis jedis = RedisUri.of(uri).connect()) {
-                retainedPosition = jedis.xrange(stream, new StreamEntryID("0-0"), StreamEntryID.MAXIMUM_ID, 1)
-                        .get(0).getID().toString();
+                jedis.xtrim(stream, 1, true);
             }
             source.close();
             RedisStreamChangeSource resumed = new RedisStreamChangeSource(uri, stream, null, "resume-reader");
-            resumed.seedPosition(retainedPosition);
+            resumed.seedPosition(trimmed.toString());
             CountDownLatch retained = new CountDownLatch(1);
             resumed.start(event -> {
                 if ("retained".equals(event.fields().get("n"))) {

@@ -168,7 +168,7 @@ public class RedisStreamChangeSource implements StreamChangeSource {
     }
 
     private void consumeGroup(Jedis jedis) {
-        StreamEntryID claimCursor = StreamEntryID.MINIMUM_ID;
+        StreamEntryID claimCursor = EARLIEST_ID;
         while (running.get()) {
             Map.Entry<StreamEntryID, List<StreamEntry>> claimed = jedis.xautoclaim(
                     stream, group, consumer, 30_000, claimCursor, XAutoClaimParams.xAutoClaimParams().count(batchSize));
@@ -183,8 +183,8 @@ public class RedisStreamChangeSource implements StreamChangeSource {
                 claimCursor = claimed.getKey();
                 continue;
             }
-            claimCursor = claimed == null ? StreamEntryID.MINIMUM_ID : claimed.getKey();
-            if (claimCursor != null && claimCursor.compareTo(StreamEntryID.MINIMUM_ID) != 0) {
+            claimCursor = claimed == null ? EARLIEST_ID : claimed.getKey();
+            if (claimCursor != null && claimCursor.compareTo(EARLIEST_ID) != 0) {
                 continue;
             }
             XReadGroupParams params = XReadGroupParams.xReadGroupParams().count(batchSize).block(blockMillis);

@@ -10,23 +10,23 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link FileConvertSystem} 门户测试：Aspose HTML 转换器。
+ * {@link FileConvertSystem} 门户测试：jsoup + commonmark 的 HTML 转换器。
  */
 class HtmlConvertFileSystemTest {
 
     @Test
     void spiDiscoveryExposesHtmlConverter() {
         ServiceProvider<FileConvertSystem> provider = ServiceProvider.of(FileConvertSystem.class);
-        assertTrue(provider.getExtensions().contains("ASPOSE-HTML"),
-                "SPI 必须暴露 ASPOSE-HTML，实际 " + provider.getExtensions());
-        FileConvertSystem converter = provider.getExtension("aspose-html");
+        assertTrue(provider.getExtensions().contains("HTML"),
+                "SPI 必须暴露 HTML，实际 " + provider.getExtensions());
+        FileConvertSystem converter = provider.getExtension("html");
         assertNotNull(converter);
         assertEquals(HtmlConvertFileSystem.class, converter.getClass());
     }
 
     @Test
     void onlyHtmlTargetIsAccepted() {
-        FileConvertSystem converter = ServiceProvider.of(FileConvertSystem.class).getExtension("aspose-html");
+        FileConvertSystem converter = ServiceProvider.of(FileConvertSystem.class).getExtension("html");
         assertNotNull(converter);
         assertTrue(converter.isSupported("html", "html"));
         assertTrue(converter.isSupported("md", "html"), "markdown 源可转 html");

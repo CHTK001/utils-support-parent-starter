@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.io.IOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /**
@@ -23,6 +24,8 @@ public class DirectoryBackup implements BackupProvider {
      * 类型
      */
     private static final String TYPE = "directory";
+    /** 增量备份目录日期格式（不可变且线程安全，复用解析器实例）。 */
+    private static final DateTimeFormatter BACKUP_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     /**
      * 全量备份委托实现
      */
@@ -52,8 +55,7 @@ public class DirectoryBackup implements BackupProvider {
         long start = System.currentTimeMillis();
         try {
             Files.createDirectories(config.getBackupDir());
-            String today = java.time.LocalDate.now().format(
-                    java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+            String today = java.time.LocalDate.now().format(BACKUP_DATE_FORMAT);
             Path targetDir = config.getBackupDir().resolve(today);
             List<Path> changedFiles = copyChangedFiles(config.getSourceDir(), targetDir, config, lastBackupTime);
 

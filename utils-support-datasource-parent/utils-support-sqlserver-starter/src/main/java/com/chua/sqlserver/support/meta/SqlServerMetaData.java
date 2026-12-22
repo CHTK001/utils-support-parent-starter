@@ -26,8 +26,8 @@ import com.chua.common.support.lang.datasource.meta.MetaView;
  * <p><b>已接能力</b>：表（{@link JdbcMetaTable}）、视图（{@link JdbcMetaView}）、
  * 索引（{@link JdbcMetaIndex}）、外键（{@link JdbcMetaForeignKey}）走通用 JDBC 实现；
  * 用户（{@link SqlServerMetaUser}）、存储过程（{@link SqlServerMetaProcedure}）、
- * 权限（{@link SqlServerMetaPermission}）为 SQL Server 方言实现。触发器与搜索索引
- * 仍显式不支持，能力位如实返回 {@code false}——不虚报。</p>
+ * 权限（{@link SqlServerMetaPermission}）、触发器（{@link SqlServerMetaTrigger}）为
+ * SQL Server 方言实现。搜索索引仍显式不支持，能力位如实返回 {@code false}——不虚报。</p>
  *
  * @author CH
  * @since 4.0.0.52
@@ -85,12 +85,24 @@ public class SqlServerMetaData extends AbstractMetaData {
 
     @Override
     public MetaTrigger trigger() {
-        throw new UnsupportedOperationException("SQL Server 触发器元数据尚未实现");
+        return new SqlServerMetaTrigger(this, engine);
     }
 
     @Override
     public MetaTrigger trigger(String triggerName) {
-        throw new UnsupportedOperationException("SQL Server 触发器元数据尚未实现");
+        return new SqlServerMetaTrigger(this, engine, triggerName);
+    }
+
+    /**
+     * SQL Server 支持触发器管理（{@code sys.triggers} + {@code CREATE/DROP/ENABLE/DISABLE TRIGGER}）。
+     *
+     * <p>只有 AFTER、语句级触发；BEFORE / {@code FOR EACH ROW} / 注释子句显式拒绝。</p>
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsTrigger() {
+        return true;
     }
 
     @Override

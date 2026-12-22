@@ -23,6 +23,7 @@
         <module>utils-support-valkey-starter</module>
         <module>utils-support-nacos-starter</module>
         <module>utils-support-zookeeper-starter</module>
+        <module>utils-support-etcd-starter</module>
         <module>utils-support-mongodb-starter</module>
         <module>utils-support-opentelemetry-starter</module>
     <module>utils-support-skywalking-starter</module>
@@ -38,6 +39,7 @@
     </modules>
     <properties>
         <nats.version>2.26.4</nats.version>
+        <jetcd.version>0.8.7</jetcd.version>
         <kafka.version>3.9.0</kafka.version>
         <rabbitmq.version>5.37.0</rabbitmq.version>
         <sentinel.version>1.8.10</sentinel.version>
@@ -57,6 +59,12 @@
                 <groupId>org.apache.kafka</groupId>
                 <artifactId>kafka-clients</artifactId>
                 <version>${kafka.version}</version>
+            </dependency>
+            <!-- Jetcd v3 client used by the etcd revision watch adapter. -->
+            <dependency>
+                <groupId>io.etcd</groupId>
+                <artifactId>jetcd-core</artifactId>
+                <version>${jetcd.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.rabbitmq</groupId>

@@ -12,6 +12,7 @@ import reactor.core.scheduler.Schedulers;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import com.chua.common.support.utils.StringUtils;
@@ -95,6 +96,10 @@ public class LmStudioUsageParser extends BaseUsageParser {
     private static final Pattern TIMESTAMP_LINE = Pattern.compile(
             "^\\[(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})\\][\\s\\S]*$",
             Pattern.MULTILINE);
+
+    /** 日志时间戳格式（不可变且线程安全，类级复用避免逐条重解析） */
+    private static final java.time.format.DateTimeFormatter LOG_TIME_FORMAT =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     /**
      * 解析LmstudioHome。
@@ -342,8 +347,7 @@ public class LmStudioUsageParser extends BaseUsageParser {
             }
         }
         try {
-            java.time.LocalDateTime ldt = java.time.LocalDateTime.parse(
-                    found, java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+            java.time.LocalDateTime ldt = java.time.LocalDateTime.parse(found, LOG_TIME_FORMAT.withLocale(Locale.getDefault(Locale.Category.FORMAT)));
             return ldt.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
         } catch (Exception e) {
             try {

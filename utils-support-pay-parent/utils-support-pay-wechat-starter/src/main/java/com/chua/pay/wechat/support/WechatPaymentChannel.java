@@ -425,7 +425,7 @@ public class WechatPaymentChannel implements PaymentChannel {
         if (expireTime == null) {
             return null;
         }
-        return expireTime.format(EXPIRE_FORMAT);
+        return expireTime.format(EXPIRE_FORMAT.withLocale(java.util.Locale.getDefault(java.util.Locale.Category.FORMAT)));
     }
 
     private static String extractJson(String body, String key) {

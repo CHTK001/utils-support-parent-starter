@@ -57,6 +57,11 @@ public final class SkywalkingTimes {
      */
     private static final long DAY_MS = 24L * 3600L * 1000L;
 
+    private static final DateTimeFormatter SECOND_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HHmmss", Locale.ROOT);
+    private static final DateTimeFormatter MINUTE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HHmm", Locale.ROOT);
+    private static final DateTimeFormatter HOUR_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH", Locale.ROOT);
+    private static final DateTimeFormatter DAY_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT);
+
     private SkywalkingTimes() {
     }
 
@@ -68,10 +73,10 @@ public final class SkywalkingTimes {
      */
     private static DateTimeFormatter formatter(String step) {
         return switch (normalizeStep(step, 0, 0)) {
-            case STEP_SECOND -> DateTimeFormatter.ofPattern("yyyy-MM-dd HHmmss", Locale.ROOT);
-            case STEP_HOUR -> DateTimeFormatter.ofPattern("yyyy-MM-dd HH", Locale.ROOT);
-            case STEP_DAY -> DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT);
-            default -> DateTimeFormatter.ofPattern("yyyy-MM-dd HHmm", Locale.ROOT);
+            case STEP_SECOND -> SECOND_FORMAT;
+            case STEP_HOUR -> HOUR_FORMAT;
+            case STEP_DAY -> DAY_FORMAT;
+            default -> MINUTE_FORMAT;
         };
     }
 

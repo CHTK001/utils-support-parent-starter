@@ -69,6 +69,8 @@
 
 ## 4. 任务：已完成
 
+- ~~八文件限定效率与默认 Locale 语义复核：PipelineDebugUtil~~（2026-12-22，证据：全文 1–105 行五维审阅；保留 SNAPSHOT_TS 缓存，1 个使用点读取当前 FORMAT Locale；模块离线 `compile -DskipTests -Dmaven.test.skip=true` BUILD SUCCESS、真实 EXIT=0；核心 Java 双 Locale 对照 30 项通过、EXIT=0；源码及文档 BOM/NOT_UTF8/FFFD=0。未测图像落盘链路与性能 A/B。）
+
 - ~~收敛核心依赖：移除 `onnxruntime-engine` 传递、`opencv` 改 `provided`、`KvCacheDecoder` 下沉 onnx-starter~~（2026-12-22，证据：`pom.xml` 仅保留 `utils-support-common-starter` + `ai.djl:api`（compile）、`org.openpnp:opencv`（provided）与 `junit-jupiter`（test）；`mvn -o -pl utils-support-deeplearning-starter dependency:tree` 输出 `ai.djl:api:jar:0.36.0:compile` 与 `org.openpnp:opencv:jar:4.9.0-0:provided`；`mvn -o -q -pl ...deeplearning-starter clean compile -DskipTests` 与 `install -DskipTests` EXIT=0；`install` 后 onnx/pytorch/safetensors 及 3d/agentscope/dl4j/jitllm/langchain4j/mxnet/opencv/paddle/sherpa/tensorflow `clean compile -DskipTests` EXIT=0；全仓复检 wevisone、ueba、spring-support-ai-starter、spring-support-ai-training-starter、spring-api-support-common-ai-starter `clean compile -DskipTests` EXIT=0（dl4j 的 `org.opencv.core.Mat` 由 `org.bytedeco:opencv` 传递提供，单源无冲突）；安装 jar 中 `com/chua/deeplearning/support/engine/KvCacheDecoder.class` 不存在，onnx-starter 产出 `com/chua/deeplearning/support/onnx/text/gemma3/KvCacheDecoder.class`；BOM=0/严格 UTF-8/U+FFFD=0）
 
 - ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：测试探针 `CliBudgetLogicProbe` 2 处、`AgentBackedChatClientProbe` 1 处（同时把 `getConstructor().newInstance()` 改为 `ReflectUtils.instantiate`）改用 `ReflectUtils.loadClass(...)`，保留 `Class.forName` 的受检异常语义；`mvn -o -q test-compile -Dmaven.test.skip=false` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）

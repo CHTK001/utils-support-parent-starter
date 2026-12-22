@@ -149,9 +149,9 @@ public record ShardRule(String logicTable, ShardKey key, String column, long sha
      */
     private LocalDateTime parseSuffix(String suffix) {
         return switch (key) {
-            case DAY -> java.time.LocalDate.parse(suffix, java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd")).atStartOfDay();
-            case MONTH -> java.time.LocalDate.parse(suffix + "01", java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd")).atStartOfDay();
-            case HOUR -> java.time.LocalDateTime.parse(suffix, java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHH"));
+            case DAY -> java.time.LocalDate.parse(suffix, ShardKey.DAY_FMT).atStartOfDay();
+            case MONTH -> java.time.LocalDate.parse(suffix + "01", ShardKey.DAY_FMT).atStartOfDay();
+            case HOUR -> java.time.LocalDateTime.parse(suffix, ShardKey.HOUR_FMT);
             default -> throw new IllegalStateException("数值分片没有时间后缀: " + suffix);
         };
     }

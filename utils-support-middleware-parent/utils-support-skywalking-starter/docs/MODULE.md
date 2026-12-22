@@ -1,4 +1,4 @@
-模块：utils-support-skywalking-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-skywalking-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-skywalking-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-skywalking-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -26,9 +26,13 @@
 
 ## 4. 任务：已完成
 
+- ~~限定文件全文效率与显式 Locale.ROOT 复核~~（2026-12-22，证据：SkywalkingTimes 全文五维审阅；四个格式器显式 Locale.ROOT，可直接复用，本轮不改源码；动态 zone()、解析顺序与结果 Map 保留；`mvn -o -f <本模块>/pom.xml compile -DskipTests -Dmaven.test.skip=true` BUILD SUCCESS（up to date）、真实 EXIT=0；核心 Java 双 Locale 对照 30 项通过、EXIT=0；编码 BOM/NOT_UTF8/FFFD 均为 0。未测 OAP 链路与性能 A/B。）
+
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中
+
+- 三仓全生产源码逐文件效率复核（2026-12-22）：四档 SkyWalking 固定时间格式器提升为类级常量；待完成统一台账与编码证据。
 
 - 暂无
 
