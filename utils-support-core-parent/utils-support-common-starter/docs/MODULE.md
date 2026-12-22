@@ -585,6 +585,8 @@
 
 - ~~NIO `finishDirectWrite` 读兴趣收尾快路径~~（2026-12-22，证据：以当前 HEAD 同源 A/B 类树建立影子类路径，3,627 个文件中唯一差异为 `NioHttpServer.class`（48,183→48,191 字节）；稳定性门禁通过（第二次校准漂移 1.5%），但三轮 A/B/B/A 在第 3 轮 `B2` 出现 `EOF in header`，客户端 `errors=1`，服务端连接状态已失效，ABBA 作废。此前完成样本均 `errors=0`，但存在功能性竞态即拒绝候选；已恢复 `synchronized(key)` 原实现。证据：`temp/impl-bench/finish-direct-fastpath-20261222/abba-standard/c3-B2.client.log`、`cases.log`）
 
+- NIO 固定请求体直接物化候选（2026-12-22 开始）：JFR 显示 `feedBufBody()` 与 `getBody()` 是主要分配点；当前完整体路径先创建 `bodyView`，随后 `getBody()` 再复制为 `byte[]`。候选将「读缓冲恰好等于 body」改为直接复制到 `body`，`getBodyView()` 仅在明确调用时从数组创建只读视图。待做当前 HEAD 同源类路径、回显/管线/连接复用回归与稳定性 ABBA；若语义或性能不稳定则回退。
+
 - 流式请求体遗留取舍（S2~S4 均已完成，见 §4；**S4 multipart 流式落盘已于 2026-12-19 完成**）：`bodyDrainLimit` 的「排空后复用」未实现（未读完一律 `Connection: close`）；`BodyChannel` 的段上限是「8 段 × 读缓冲剩余」，读缓冲被 `resizeReadBuffer` 放大后单段可远大于 8 KB（实测 c5 首段 8064 字节），常驻上界为 8 × `maxReadBufferSize`，若要严格 8×8KB 需要给 `offer` 单独限长。**Vert.x 侧额外取舍**：Buffer 按 64 KB 切片入 FIFO（`MAX_PENDING_BYTES=64MB`），`streamRoute` 只在 `streamBody` 开启时注册。**JDK 侧额外取舍**：底层 `HttpExchange#getRequestBody()` 本身即阻塞增量流，无需 `BodyChannel`/背压；`TrackingInputStream` 只做超限校验与 EOF 标记。
 
 

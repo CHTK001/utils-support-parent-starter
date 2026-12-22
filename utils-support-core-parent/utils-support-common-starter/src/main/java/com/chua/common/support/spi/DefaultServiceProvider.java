@@ -926,34 +926,38 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
         for (String name : Splitter.on(',').omitEmptyStrings().trimResults().splitToList(names)) {
             requestedNames.add(name);
         }
-        Class<T> service = type;
-        return ProxyUtils.newProxy(service, classLoader,
-                new DelegateMethodIntercept<>(service, new SafeFunction<ProxyMethod, Object>() {
-            /**
-             * Safe应用
-             */
+        final List<String> orderedNames = List.copyOf(requestedNames);
+        // 首次方法调用时按「名称顺序 + 每名内部优先级」解析，成功即绑定，之后每次调用都走同一实例。
+        final Object[] bound = new Object[]{null};
+        return ProxyUtils.newProxy(type, classLoader,
+                new DelegateMethodIntercept<>(type, new SafeFunction<ProxyMethod, Object>() {
             @Override
             public Object safeApply(ProxyMethod proxyMethod) throws Throwable {
-                Object rs = null;
-                for (String name : requestedNames) {
-                    T t = getNewExtension(name, args);
-                    if (t == null) {
-                        continue;
+                Object target = bound[0];
+                if (target == null) {
+                    synchronized (bound) {
+                        target = bound[0];
+                        if (target == null) {
+                            for (String name : orderedNames) {
+                                // getNewExtensions 按 order 降序返回；取第一个成功实例化的候选。
+                                List<T> candidates = getNewExtensions(name, args);
+                                if (candidates == null || candidates.isEmpty()) {
+                                    continue;
+                                }
+                                target = candidates.get(0);
+                                if (target != null) {
+                                    bound[0] = target;
+                                    break;
+                                }
+                            }
+                        }
                     }
-                    rs = invoke(t, proxyMethod);
                 }
-                return rs;
-            }
-
-            /**
-             * 调用
-             *
-             * @param t t
-             * @param proxyMethod 代理方法
-             * @return invoke的结果
-             */
-            private Object invoke(T t, ProxyMethod proxyMethod) {
-                return proxyMethod.getValue(t);
+                if (target == null) {
+                    log.warn("[SPI] getObjectProvider 无可绑定实现: names={} type={}", names, type.getName());
+                    return null;
+                }
+                return proxyMethod.getValue(target);
             }
         }));
     }
