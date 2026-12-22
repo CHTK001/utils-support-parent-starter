@@ -276,6 +276,14 @@ MODEL_REGISTRY = {
                                         "hf_rec": "PaddlePaddle/PP-OCRv6_medium_rec_safetensors",
                                         "source": "huggingface", "runner": "ppocrv6",
                                         "size": "medium"},
+        # ── Pleias-OCR：纯 CPU 前置轻量 OCR（28M/60M，多模块按需加载，MIT）──
+        # 命中异常规则时由 pleias_ocr_router 自动转交 PaddleOCR-VL 重型节点
+        {"id": "pleias-ocr",             "runner": "pleias_ocr", "local": True,
+                                        "repo": "PleIAs/Pleias-OCR-Extended", "threads": 4},
+        {"id": "pleias-ocr-core",        "runner": "pleias_ocr", "local": True,
+                                        "repo": "PleIAs/Pleias-OCR", "threads": 4},
+        # ── PaddleOCR-VL 1.8 重型节点（本机 sidecar，paddleocr 3.8+）──
+        {"id": "paddleocr-vl",           "runner": "paddle_vl", "local": True},
     ],
     # ── 端到端文档解析 (整页图 → Markdown) ──
     "document_ocr": [
@@ -336,6 +344,10 @@ def _create_runner(model_name: str, model_type: str, model_root: Path, entry: di
         return MiniMindOmniRunner(model_name, model_type, model_root, entry)
     if entry.get("runner") == "ppocrv6":
         return PpOcrV6Runner(model_name, model_type, model_root, entry)
+    if entry.get("runner") in ("pleias_ocr", "paddle_vl"):
+        # Pleias-OCR / PaddleOCR-VL 的 runner 在独立模块实现，避免本文件（已 2000+ 行）继续膨胀
+        from pleias_ocr_router import make_safetensor_runner
+        return make_safetensor_runner(model_name, model_type, model_root, entry)
     if entry.get("runner") == "ovis_ocr":
         return OvisOcrRunner(model_name, model_type, model_root, entry)
     if entry.get("runner") == "unlimited_ocr":

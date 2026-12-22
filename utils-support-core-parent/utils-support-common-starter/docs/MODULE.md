@@ -421,6 +421,7 @@
 
 ## 4. 任务：已完成
 
+- ~~P3C §8.3 元数据查找迁移：`ReflectUtils` 补保留受检异常的 `getMethod/getDeclaredMethod/getDeclaredField/getConstructorChecked/getDeclaredConstructorChecked` 权威入口（对齐 `loadClass` 的 `ClassNotFoundException` 口径，避免 `findMethod/findField` 返回 null 改变调用方 `throws`/`catch` 语义），逐处迁移 41 处 `deferred-metadata` 生产站点（utils：crypto/sms/common/datasource/lucene/deeplearning/asm/ast/network；spring：logger；api：account/ai/device）~~（2026-12-22，证据：`temp/p3c-reflect-scan.cjs` 重扫 `deferred-metadata` **41 → 0**、全部分类无遗留；common `mvn -o install` EXIT=0；8 个 utils 受影响模块批量 `mvn -o compile` BUILD SUCCESS；spring-logger 与 api 三个 common 模块 `mvn -o compile` BUILD SUCCESS；编码 BOM=0/NOT_UTF8=0/FFFD=0）
 - ~~新增 `TimeUtils`：NTP 查询与真实系统时钟同步（公开写入口仅无参 `syncTime()` 与单地址 `syncTime(String)`，均直接校时；Windows 走 FFM `SetSystemTime` + FILETIME 读取，Linux/macOS 走系统命令；回读用操作系统时钟而非 JVM 时钟）~~（2026-12-21，证据：`TimeUtilsTest` 9/9；`NtpClientTest` + `NtpClientGuardTest` + `TimeUtilsTest` 共 26/26；网络相关回归 83/83；真实 Windows 管理员权限下以固定时间源 NTP 校时并还原；编译 EXIT=0；编码 BOM=0 / NOT_UTF8=0 / U+FFFD=0）
 
 - ~~StaticReactiveFilterAdapter 路径匹配快路径：静态同步过滤器装配时缓存 `supportPath()`，响应式链通过 `matchesPath()` 复用路径快照；用当前 HEAD 精确重建 A 侧与工作区 B 侧，两个 classpath 均 3162 个类，仅 `ServerFilterManager` 外类/内部适配器与 `DefaultReactiveFilterChain` 三个 class 不同；影子编译与既有 17 组功能回归通过。标准 ABBA（NIO、64 连接、depth=1、1 KiB body、服务端 4 核、客户端 2 核、预热 2 s、计量 6 s、A/B/B/A ×3）HEAD 中位 **140,638.84 QPS / 16.08 µs/请求**，快路径 **142,154.00 QPS / 18.68 µs/请求**，配对中位 QPS 比 1.090、CPU/请求比 1.254，判定 `WORSE`，按证据回退~~（2026-12-21，证据：`temp/impl-bench/support-path-exact-abba-standard/summary.json`；源码已恢复 HEAD）
@@ -568,7 +569,6 @@
 
 ## 5. 任务：进行中
 
-- P3C §8.3 元数据查找迁移（2026-12-22 开始）：在 `ReflectUtils` 补保留受检异常的 `getMethod/getDeclaredMethod/getDeclaredField/getConstructor` 权威入口（对齐 `loadClass` 的 `ClassNotFoundException` 口径），再逐处迁移 41 个 `deferred-metadata` 站点；当前：分类清单已定、待加入口与迁移。
 - bzip2 压缩方向 Bzip2OutputStream（2026-12-22 开始）：参照解压侧与 commons-compress 互操作口径，新增纯 JDK `...extractor.bzip2.Bzip2OutputStream`（RLE1 + BWT 循环移位排序 + MTF/RUNA·RUNB + 分组 Huffman + 块/combined CRC），同步修复 `Bzip2InputStream` 固定 `out` 缓冲无法容纳 RLE1 高倍展开块；待编译 + 互操作回归 + 文档收口。
 
 - Redis/Valkey Streams 真实服务端验收（2026-12-21 开始）：SPI、事件载体与构建测试已完成；待在隔离 Redis/Valkey 实例验证 XREAD 位点续读、XREADGROUP ACK、pending 重领、保留策略与关闭后重启。
