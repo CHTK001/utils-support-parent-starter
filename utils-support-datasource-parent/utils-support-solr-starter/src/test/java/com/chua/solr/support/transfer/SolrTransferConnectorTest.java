@@ -79,4 +79,12 @@ class SolrTransferConnectorTest {
         assertEquals("age:[18 TO *]", CONNECTOR.translatePredicate(
                 BTreeNode.compare(">=", BTreeNode.column("age"), BTreeNode.value(18))).statement());
     }
+
+    @Test
+    void emptyInPredicatesKeepSqlConstantSemantics() {
+        assertEquals("(*:* AND NOT *:*)", CONNECTOR.translatePredicate(
+                SqlStatements.parse("select * from t where id in ()").where()).statement());
+        assertEquals("*:*", CONNECTOR.translatePredicate(
+                SqlStatements.parse("select * from t where id not in ()").where()).statement());
+    }
 }

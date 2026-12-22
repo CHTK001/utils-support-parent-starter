@@ -1,12 +1,12 @@
-模块：utils-support-mongodb-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-mongodb-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-mongodb-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-mongodb-starter｜构建：pom.xml｜最后更新：2026-12-21
 
 ## 1. 模块说明
 
 - 一句话定位：MongoDB 官方驱动集成（utils-support-mongodb-starter，utils-support-parent-starter/utils-support-middleware-parent/utils-support-mongodb-starter）
 - 依赖方向：上游（本模块依赖）／下游（依赖本模块）
 - 边界：归属本模块的业务／不归属（见规则.md R1/R2）
-- 装配入口：SPI 索引 META-INF/extensions 提供 5 个接口（管理面、CDC、目录轮询、用户、集群）
-- 协作契约：提供 SPI：com.chua.datasource.support.middleware.mongodb.MongoManageProvider、com.chua.common.support.lang.datasource.engine.cdc.CdcEngine、com.chua.common.support.lang.directory.PolledDirectory、com.chua.datasource.support.user.UserManager、com.chua.datasource.support.cluster.ClusterManager；消费 SPI：无（ServiceProvider.of 命中 0 处）
+- 装配入口：SPI 索引 META-INF/extensions 提供 6 个接口（管理面、CDC、目录轮询、用户、集群、只读查询门户）
+- 协作契约：提供 SPI：com.chua.datasource.support.middleware.mongodb.MongoManageProvider、com.chua.common.support.lang.datasource.engine.cdc.CdcEngine、com.chua.common.support.lang.directory.PolledDirectory、com.chua.datasource.support.user.UserManager、com.chua.datasource.support.cluster.ClusterManager、com.chua.mongodb.support.query.MongoQueryConnector；消费 SPI：无（ServiceProvider.of 命中 0 处）
 - 协作契约（与相邻模块）：
 
 ## 2. 功能矩阵
@@ -18,6 +18,7 @@
 | 目录轮询（PolledDirectory，把 change stream 转目录事件） | 未实测 | 源码 com.chua.mongodb.support.directory.MongoPolledDirectory（输出 Debezium 兼容 JSON） |
 | 用户管理（usersInfo/createUser/updateUser/grantRolesToUser/revokeRolesFromUser/dropUser） | 未实测 | 源码 com.chua.mongodb.support.user.MongoUserManager；需 MongoManageTarget 经 getNewExtension 传入 |
 | 集群拓扑与主节点让位（replSetGetStatus / replSetStepDown） | 未实测 | 源码 com.chua.mongodb.support.cluster.MongoClusterManager；tasks() 恒空（MongoDB 无 DDL 队列） |
+| 独立只读查询门户（find / findOne / count / countDocuments / aggregate） | 支持 | `MongoQueryConnector` 输出结构化 BSON filter/projection/sort/pipeline；拒绝 `$out` / `$merge`；`MongoQueryConnectorTest` 5/5、`MongoManageProviderTest` 7/7 |
 | 慢查询 / 会话管理 / 索引管理 | 不支持 | MongoDB 无 MySQL 式 slow_log，会话用 currentOp 语义不同，索引 API 亦不同；未在本模块实现，避免给出半套契约 |
 
 ## 3. SPI 支持矩阵
@@ -52,5 +53,5 @@
 - 关键类/入口：MongoManageProviderImpl（管理面与查询执行）、MongoQueryConnector / MongoQueryConnectors（只读查询解析门户）、MongoQueryStatement（结构化 BSON 语句）、MongoCdcEngine（change stream）、MongoPolledDirectory（目录语义封装）、MongoUserManager、MongoClusterManager
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；Mongo 查询在独立门户中保留 Mongo BSON 与聚合管道语义，不使用 SqlTransferConnector；语句只读白名单为 find/findOne/count/countDocuments/aggregate，pipeline 只读验证拒绝 `$out` / `$merge`，Document getter 返回深拷贝，执行层消费 parse 时已结构化的 pipeline 不重复解析；模块门户测试共 16/16（MongoPortalTest 4、MongoManageProviderTest 7、MongoQueryConnectorTest 5），真实 Mongo 服务链路未实测；直接依赖 1 个内部模块
 - 易踩坑：① `getFullDocumentBeforeChange()` / `getDocumentKey()` 返回 **BsonDocument**，不能直接当 Document 用（要 `Document.parse(bson.toJson())`）；② 单机 mongod 不支持 change stream，`probe` 以 `hello.setName` / `msg=isdbgrid` 判定；③ 默认不请求 `fullDocumentBeforeChange`——旧版本服务端会拒绝未知选项，此时 UPDATE/DELETE 的 `before` 只有主键；④ 有构造参数的管理器（User/Cluster/PolledDirectory）只能 `getNewExtension(名字, 参数)` 取，`getExtension` 恒 null 属设计
-- 最近一次大任务结论：2026-12-19 新增 CDC/目录轮询/用户/集群四个 SPI 实现，编译 EXIT=0、门户测试 4/4；真实 MongoDB 链路（副本集 change stream、用户命令、replSetStepDown）未实测
+- 最近一次大任务结论：2026-12-21 Mongo 只读查询门户与 BSON 结构化语句完成；模块 `clean test` 为 16/16（0 failures / 0 errors / 0 skipped），`clean compile` BUILD SUCCESS；覆盖 SPI 注册、find 参数、aggregate pipeline、`$out/$merge` 拒绝、可读异常与 BSON 防御性深拷贝；真实 MongoDB 链路仍未实测
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

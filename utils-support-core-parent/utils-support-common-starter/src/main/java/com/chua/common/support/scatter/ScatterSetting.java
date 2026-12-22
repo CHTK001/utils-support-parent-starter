@@ -236,8 +236,8 @@ public class ScatterSetting {
      * 剔掉明显离线的地址，把候选集从 254 缩到几十台。
      *
      * <p>{@code none}（默认）= 不预过滤，行为与历史一致；{@code arp} = 由
-     * {@code utils-support-native-link} 的 {@code LinkSocket}（AF_PACKET 原始帧）提供，
-     * 制品缺失或平台不支持时自动跳过。</p>
+     * {@code utils-support-native-link} 基于 common 的 {@code LinkSocket} 门户
+     * （AF_PACKET 原始帧实现）提供，制品缺失或平台不支持时自动跳过。</p>
      *
      * <p><b>只在同广播域生效</b>：ARP 跨不过路由器，所以实现只处理本机网段内的候选；
      * seed 模式不启用本项（地址显式、数量少，且可能跨网段）。</p>

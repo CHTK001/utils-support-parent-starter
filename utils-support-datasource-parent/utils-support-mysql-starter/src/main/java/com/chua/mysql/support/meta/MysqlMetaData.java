@@ -159,6 +159,26 @@ public class MysqlMetaData extends JdbcMetaData {
         return true;
     }
 
+    /**
+     * MySQL 支持存储过程/函数管理（{@code information_schema.ROUTINES} + DDL）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsProcedure() {
+        return true;
+    }
+
+    /**
+     * MySQL 支持检索索引管理（FULLTEXT 索引）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsSearch() {
+        return true;
+    }
+
     @Override
     public MetaSearch search() {
         return new MysqlMetaSearch(this, engine, getDataSource());
@@ -196,6 +216,21 @@ public class MysqlMetaData extends JdbcMetaData {
      */
     @Override
     public boolean supportsUser() {
+        return true;
+    }
+
+    /**
+     * MySQL 支持外键管理（{@code ALTER TABLE ... ADD/DROP CONSTRAINT ... FOREIGN KEY}）。
+     *
+     * <p>读路径走 {@code information_schema.KEY_COLUMN_USAGE}（比标准
+     * {@code getImportedKeys} 多给出约束名、引用库表的可读元数据），写路径生成
+     * {@code ALTER TABLE ... ADD CONSTRAINT}——MySQL 的外键在表建好后仍可增删，
+     * 与 SQLite/DuckDB「只能建表时内联」不同。</p>
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsForeignKey() {
         return true;
     }
 

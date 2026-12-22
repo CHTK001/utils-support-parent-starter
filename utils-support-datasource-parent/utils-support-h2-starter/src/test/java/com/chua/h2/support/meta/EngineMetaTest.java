@@ -202,6 +202,50 @@ class EngineMetaTest {
     }
 
     /**
+     * H2 的 {@code search()} 是<b>降级实现</b>：H2 2.x 没有内置全文检索，
+     * 它实际在「与索引名同名的表」上建普通二级索引。
+     *
+     * <p><b>这个契约很容易踩空</b>：传一个与表名不同的索引名会直接失败，
+     * 因为 H2 会去 {@code CREATE INDEX <name> ON <name>}。用例把这条固定下来。</p>
+     */
+    @Test
+    void searchDegradesToPlainIndexOnSameNamedTable() {
+        H2Engine engine = engine("meta_search_life");
+        // 表名必须等于索引名
+        engine.executeSql("CREATE TABLE idx_h2_search (id BIGINT PRIMARY KEY, body VARCHAR(200))");
+        assertTrue(engine.meta().supportsSearch(), "H2 接的是降级实现，入口仍算可用");
+
+        com.chua.common.support.lang.datasource.meta.model.SearchIndexDef created =
+                engine.meta().search().create("idx_h2_search").field("body", "text").execute();
+        assertNotNull(created, "create 必须返回索引定义");
+        assertEquals("idx_h2_search", created.getName(), "返回的是物理读回的定义");
+        assertNotNull(engine.meta().search().get("idx_h2_search"), "建完必须能读回");
+        assertTrue(engine.meta().search().drop("idx_h2_search"), "删索引必须成功");
+        assertNull(engine.meta().search().get("idx_h2_search"), "删掉后就该读不到");
+
+        // 反证：索引名与表名不同时必须失败（H2 会在「同名表」建索引）
+        engine.executeSql("CREATE TABLE some_table (id BIGINT PRIMARY KEY, body VARCHAR(200))");
+        assertThrows(RuntimeException.class,
+                () -> engine.meta().search().create("other_index").field("body", "text").execute(),
+                "H2 降级实现要求索引名 = 表名；不同名必须报错而不是假装成功");
+    }
+
+    /**
+     * 能力位如实：H2 支持普通索引/外键/检索入口，不支持用户/权限/触发器/存储过程。
+     */
+    @Test
+    void capabilityFlagsAreHonest() {
+        H2Engine engine = engine("meta_cap_honest");
+        assertTrue(engine.meta().supportsIndex(), "H2 普通索引");
+        assertTrue(engine.meta().supportsForeignKey(), "H2 外键（读写都可用）");
+        assertTrue(engine.meta().supportsSearch(), "H2 检索入口（降级实现）");
+        assertFalse(engine.meta().supportsUser(), "H2 无用户模型");
+        assertFalse(engine.meta().supportsPermission(), "H2 无权限模型");
+        assertFalse(engine.meta().supportsTrigger(), "H2 触发器需 Java 类，未实现");
+        assertFalse(engine.meta().supportsProcedure(), "H2 存储过程未实现");
+    }
+
+    /**
      * 复合外键按列序展开成多条定义（{@code ForeignKeyDef} 是单列模型，没有列序字段）。
      */
     @Test

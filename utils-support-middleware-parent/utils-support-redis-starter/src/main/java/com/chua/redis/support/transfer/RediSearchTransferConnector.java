@@ -472,7 +472,8 @@ public class RediSearchTransferConnector implements SqlTransferConnector {
     private String inList(String name, BTreeNode node, boolean negate) {
         List<Object> values = values(node);
         if (values.isEmpty()) {
-            throw new IllegalArgumentException("IN 取值不能为空");
+            // SQL 空集合语义：x IN () 恒假，x NOT IN () 恒真。
+            return negate ? "*" : "(@" + name.substring(1) + ":* -" + name + ":*)";
         }
         StringBuilder sb = new StringBuilder("(");
         for (int i = 0; i < values.size(); i++) {

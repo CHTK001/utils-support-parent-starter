@@ -1476,6 +1476,26 @@ public abstract class AbstractEngine implements Engine {
     }
 
     /**
+     * 存储过程能力位：以 {@link #meta()} 是否报告支持为准。
+     *
+     * @return true 表示 {@code metadata().procedure()} 可用
+     */
+    @Override
+    public boolean supportsProcedure() {
+        return meta().supportsProcedure();
+    }
+
+    /**
+     * 搜索引擎索引能力位：以 {@link #meta()} 是否报告支持为准。
+     *
+     * @return true 表示 {@code metadata().search()} 可用
+     */
+    @Override
+    public boolean supportsSearch() {
+        return meta().supportsSearch();
+    }
+
+    /**
      * 按当前方言解析的用户管理器入口（SPI，非元数据门户）。
      *
      * <p><b>与 {@link #user()} 的分工</b>：本方法返回的是 datasource 模块自己的

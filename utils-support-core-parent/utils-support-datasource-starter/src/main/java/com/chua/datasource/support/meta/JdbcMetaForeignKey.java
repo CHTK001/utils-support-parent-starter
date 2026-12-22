@@ -125,11 +125,21 @@ public class JdbcMetaForeignKey extends AbstractMetaForeignKey {
     /**
      * 添加外键。
      *
+     * <p><b>SQLite / DuckDB 会在这里直接拒绝</b>：两者的外键只能在
+     * {@code CREATE TABLE} 时内联声明，{@code ALTER TABLE ... ADD CONSTRAINT} 不被支持。
+     * 提前抛异常能直接告诉调用方「改成建表时声明」，比让驱动回一条语法错误的指导价值高。</p>
+     *
      * @param fkName 外键名称
      * @return 创建构建器
+     * @throws UnsupportedOperationException 当前库不支持 ALTER 加约束
      */
     @Override
     public ForeignKeyCreateBuilder add(String fkName) {
+        if (!supportsAlterConstraint()) {
+            throw new UnsupportedOperationException(
+                    databaseProduct() + " 不支持 ALTER TABLE ... ADD CONSTRAINT："
+                            + "外键必须在 CREATE TABLE 时内联声明（CONSTRAINT <name> FOREIGN KEY ... REFERENCES ...）");
+        }
         return new CreateBuilder(fkName);
     }
 
@@ -150,10 +160,10 @@ public class JdbcMetaForeignKey extends AbstractMetaForeignKey {
             throw new IllegalStateException("未指定表名，请先调用 onTable(String)");
         }
         String safeFk = SqlName.checkSimple(fkName, "外键名");
-        if (isSqlite()) {
+        if (!supportsAlterConstraint()) {
             throw new UnsupportedOperationException(
-                    "SQLite 不支持 ALTER TABLE ... DROP CONSTRAINT（外键只能随表重建一起删除）；"
-                            + "请重建表并保留需要的数据");
+                    databaseProduct() + " 不支持 ALTER TABLE ... DROP CONSTRAINT："
+                            + "删除外键需要重建表（保留数据后重新 CREATE TABLE，且不再声明该外键）");
         }
         String sql = "ALTER TABLE " + quote(tableName) + " DROP CONSTRAINT " + quote(safeFk);
         runDdl(sql, "删除外键 " + safeFk);
@@ -305,21 +315,42 @@ public class JdbcMetaForeignKey extends AbstractMetaForeignKey {
     }
 
     /**
-     * 当前方言是否为 SQLite。
+     * 当前方言是否支持 {@code ALTER TABLE ... ADD/DROP CONSTRAINT}。
      *
-     * @return true 表示 SQLite
+     * <p>SQLite 与 DuckDB 的外键只能在 {@code CREATE TABLE} 时内联声明——
+     * 两者都不接受 {@code ALTER TABLE ... ADD CONSTRAINT}（DuckDB 只在很新的版本里
+     * 才部分支持，为稳妥按「不保证」处理）。这里统一判定，让 {@link #add(String)}
+     * 与 {@link #drop(String)} 在发出必然失败的 SQL 之前就给出可读原因。</p>
+     *
+     * <p>不用「先试后捕获」的写法：失败信息来自驱动，对调用方没有指导价值；
+     * 而按产品名判定能直接说清「这两个库要在建表时声明外键」。</p>
+     *
+     * @return true 表示可以用 ALTER 增删外键
      */
-    private boolean isSqlite() {
+    private boolean supportsAlterConstraint() {
+        String product = databaseProduct();
+        if (product == null) {
+            // 判不出来时按「支持」处理：主流关系库（H2/MySQL/PG/SQLServer）都支持
+            return true;
+        }
+        String lower = product.toLowerCase(java.util.Locale.ROOT);
+        return !lower.contains("sqlite") && !lower.contains("duckdb");
+    }
+
+    /**
+     * 数据库产品名（用于能力判定与错误文案）。
+     *
+     * @return 产品名；读不到返回 null
+     */
+    private String databaseProduct() {
         Dialect dialect = resolveDialect();
         if (dialect != null && dialect.protocol() != null) {
-            return "sqlite".equalsIgnoreCase(dialect.protocol());
+            return dialect.protocol();
         }
-        // 方言拿不到时按驱动名兜底，避免在 SQLite 上发出必然失败的 DROP CONSTRAINT
         try (Connection conn = getConnection()) {
-            String product = conn.getMetaData().getDatabaseProductName();
-            return product != null && product.toLowerCase(java.util.Locale.ROOT).contains("sqlite");
+            return conn.getMetaData().getDatabaseProductName();
         } catch (SQLException e) {
-            return false;
+            return null;
         }
     }
 

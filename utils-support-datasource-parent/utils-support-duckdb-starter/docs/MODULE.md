@@ -31,6 +31,8 @@
 
 ## 4. 任务：已完成
 
+- ~~接通用 JDBC 外键**读**路径（`meta().fk()`），并补 `supportsForeignKey()`~~（2026-12-21，证据：`DuckdbMetaData.fk()/fk(String)` 由抛异常改为返回 `JdbcMetaForeignKey`，能力位 true。独立探针 `FkProbe` 真实 DuckDB 验证：建表内联声明外键后 `list()` 能读回引用表 `parent` 与引用列 `id`。**写路径不受支持**：DuckDB 不接受 `ALTER TABLE ... ADD CONSTRAINT` / `DROP CONSTRAINT`，`add()/drop()` 在发语句前显式拒绝）
+
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~依赖瘦身：datalake Sink 契约 optional→provided~~（2026-12-14，证据：全仓 optional-audit 只剩 account→email 正式 optional；`mvn -o -llr clean compile` EXIT=0）
 
@@ -44,8 +46,9 @@
 
 ## 7. 上下文说明（大任务后必更新）
 
-- 关键类/入口：DuckDBEngine、DuckDbLogSink、DuckdbMetaData、DuckDBReactorEngine、DuckdbScriptConverter
+- 关键类/入口：DuckDBEngine、DuckDbLogSink、DuckdbMetaData（`table/view/index/fk`）、DuckDBReactorEngine、DuckdbScriptConverter
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 3 个内部模块
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 外键口径（2026-12-21 实测）：**只能在 `CREATE TABLE` 时内联声明**，不支持 `ALTER TABLE ... ADD CONSTRAINT/DROP CONSTRAINT`；读路径可用。**DuckDB 不保留 `CONSTRAINT` 自定义名**，会自己生成 `<表>_<列>_<列>_fkey`（实测 `child_parent_id_id_fkey`），按名查询必须用读回来的实际名——不要假定你声明的名字会被保留。
+- 最近一次大任务结论：2026-12-21 接外键读路径（探针 15/15 中 DuckDB 部分全过）
+
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

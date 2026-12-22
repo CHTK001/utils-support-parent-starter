@@ -8,6 +8,7 @@ import com.chua.common.support.lang.datasource.meta.MetaSearch;
 import com.chua.common.support.lang.datasource.meta.MetaTrigger;
 import com.chua.common.support.lang.datasource.meta.MetaUser;
 import com.chua.datasource.support.meta.AbstractMetaData;
+import com.chua.datasource.support.meta.JdbcMetaForeignKey;
 import com.chua.datasource.support.meta.JdbcMetaIndex;
 import com.chua.datasource.support.meta.JdbcMetaTable;
 import com.chua.datasource.support.meta.JdbcMetaView;
@@ -22,10 +23,11 @@ import com.chua.common.support.lang.datasource.meta.MetaView;
  * {@code engine.meta()} 落到 {@code DefaultMetaData}，建表/建索引/建视图全部不可用——
  * 这是能力缺口，不是产品不支持（SQL Server 明明有完整 DDL）。</p>
  *
- * <p><b>本轮只接已确认可移植的三项</b>：表（{@link JdbcMetaTable}）、视图
- * （{@link JdbcMetaView}）、索引（{@link JdbcMetaIndex}），三者都走标准 JDBC 元数据与
- * 标准 DDL。触发器 / 存储过程 / 外键 / 用户 / 权限 / 搜索索引仍显式不支持，
- * 能力位如实返回 {@code false}——不虚报。</p>
+ * <p><b>已接能力</b>：表（{@link JdbcMetaTable}）、视图（{@link JdbcMetaView}）、
+ * 索引（{@link JdbcMetaIndex}）、外键（{@link JdbcMetaForeignKey}）走通用 JDBC 实现；
+ * 用户（{@link SqlServerMetaUser}）、存储过程（{@link SqlServerMetaProcedure}）、
+ * 权限（{@link SqlServerMetaPermission}）为 SQL Server 方言实现。触发器与搜索索引
+ * 仍显式不支持，能力位如实返回 {@code false}——不虚报。</p>
  *
  * @author CH
  * @since 4.0.0.52
@@ -93,32 +95,72 @@ public class SqlServerMetaData extends AbstractMetaData {
 
     @Override
     public MetaProcedure procedure() {
-        throw new UnsupportedOperationException("SQL Server 存储过程元数据尚未实现");
+        return new SqlServerMetaProcedure(this, engine);
     }
 
     @Override
     public MetaProcedure procedure(String procedureName) {
-        throw new UnsupportedOperationException("SQL Server 存储过程元数据尚未实现");
+        return new SqlServerMetaProcedure(this, engine, procedureName);
+    }
+
+    /**
+     * SQL Server 支持存储过程管理（{@code sys.procedures} + {@code CREATE/DROP PROCEDURE}）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsProcedure() {
+        return true;
     }
 
     @Override
     public MetaForeignKey fk() {
-        throw new UnsupportedOperationException("SQL Server 外键元数据尚未实现");
+        return new JdbcMetaForeignKey(this, engine);
     }
 
     @Override
     public MetaForeignKey fk(String fkName) {
-        throw new UnsupportedOperationException("SQL Server 外键元数据尚未实现");
+        return new JdbcMetaForeignKey(this, engine, fkName, true);
+    }
+
+    /**
+     * SQL Server 支持外键管理（{@code getImportedKeys} + {@code ALTER TABLE ... ADD/DROP CONSTRAINT}）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsForeignKey() {
+        return true;
     }
 
     @Override
     public MetaUser user() {
-        throw new UnsupportedOperationException("SQL Server 用户元数据尚未实现");
+        return new SqlServerMetaUser(this);
+    }
+
+    /**
+     * SQL Server 支持用户管理（数据库用户 + 关联登录名）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsUser() {
+        return true;
     }
 
     @Override
     public MetaPermission permission() {
-        throw new UnsupportedOperationException("SQL Server 权限元数据尚未实现");
+        return new SqlServerMetaPermission(this);
+    }
+
+    /**
+     * SQL Server 支持权限管理（{@code sys.database_permissions} + {@code GRANT/REVOKE}）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsPermission() {
+        return true;
     }
 
     @Override

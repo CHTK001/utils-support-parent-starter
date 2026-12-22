@@ -76,11 +76,18 @@ public class DuckdbMetaData extends AbstractMetaData {
     }
 
     /**
-     * DuckDB 支持外键读（{@code getImportedKeys}）与 {@code ALTER TABLE ... ADD CONSTRAINT}。
+     * DuckDB 支持外键<b>读</b>（{@code getImportedKeys}）。
      *
-     * <p><b>未经真实链路验证前不得当作已验收</b>：DuckDB 的外键实现随版本变化较大
-     * （早期版本靠 pragma，较新版本才有标准约束）。本能力位在 2026-12-21 用真实
-     * DuckDB 实例验证通过后才置 true。</p>
+     * <p><b>写能力受限（2026-12-21 真实实例实测）</b>：DuckDB 只支持在
+     * {@code CREATE TABLE} 时内联声明外键，<strong>不支持</strong>
+     * {@code ALTER TABLE ... ADD/DROP CONSTRAINT}。因此 {@code fk().add(...)}
+     * 与 {@code drop(...)} 在该库上会显式抛 {@link UnsupportedOperationException}
+     * 并说明「要建表时声明」，不发出必然失败的 SQL。</p>
+     *
+     * <p>另注：DuckDB 不保留 {@code CREATE TABLE} 里 {@code CONSTRAINT} 的自定义名，
+     * 会自己生成 {@code <表>_<列>_<列>_fkey}，因此按名字查询要用读回来的实际名。</p>
+     *
+     * <p>能力位返回 true 表示 {@link #fk()} 入口可用（读路径已验证）。</p>
      *
      * @return 恒为 true
      */

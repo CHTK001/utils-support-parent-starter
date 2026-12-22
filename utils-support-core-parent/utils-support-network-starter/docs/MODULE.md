@@ -60,7 +60,8 @@
 
 ## 6. 任务：未完成
 
-- ~~`plugin.vertx.http.fast-path` 的干净窗口复核~~（2026-12-19 07:26 门禁通过、逐样本 LOAD 1%~28%：判 **WORSE**，配对 qps 0.767/0.923/0.792、us/req 0.936/0.564/1.275，baseline 96,486 QPS / 26.89 µs vs fast-path 65,288 / 24.57 µs；**默认保持 false**；证据 `D:\ch\验收报告\08-网络与测速\Vertx适配层优化与实测\fastpath-clean-20261219\`）。**仍未测**：`raw-vertx` vs 默认 `vertx` 的 3× 基线——动默认值前仍需先取。
+- ~~`plugin.vertx.http.fast-path` 的干净窗口复核~~（2026-12-19 07:26 门禁通过、逐样本 LOAD 1%~28%：判 **WORSE**，配对 qps 0.767/0.923/0.792、us/req 0.936/0.564/1.275，baseline 96,486 QPS / 26.89 µs vs fast-path 65,288 / 24.57 µs；**默认保持 false**；证据 `D:\ch\验收报告\08-网络与测速\Vertx适配层优化与实测\fastpath-clean-20261219\`）。
+- **raw Vert.x vs 适配层放宽门禁测量仍不可引用（2026-12-21）**：进程级 `adapter → raw → raw → adapter`、d1/64 连接、3 循环、所有样本 `errors=0`；raw/adapter QPS 比约 0.982/0.747/0.596，`us/req` 比约 0.568/1.588/1.719，方向翻转，系统负载漂移导致无法判断。原始证据已归档 `D:\ch\验收报告\08-网络与测速\Vertx适配层优化与实测\raw-adapter-relaxed-20261221\`；低负载机器或严格门禁通过后必须重跑，默认路径不改。
 
 ## 7. 上下文说明（大任务后必更新）
 

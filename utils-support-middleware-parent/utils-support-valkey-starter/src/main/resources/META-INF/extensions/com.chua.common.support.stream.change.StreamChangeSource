@@ -1,0 +1,1 @@
+valkey-stream=com.chua.valkey.support.stream.ValkeyStreamChangeSource

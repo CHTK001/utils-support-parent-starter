@@ -14,6 +14,7 @@
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | 对象存储变更源契约与 FileStorage 快照轮询 | 支持（轮询语义；真实对象端点未实测） | `storage/change/ObjectChangeSource` 与 `FileStorageObjectChangeSource`；门户测试 3/3；失败扫描保留旧快照并上报错误，不推断删除 |
+| 持久化 StreamChangeSource 事件流契约 | 支持（契约层；Redis/Valkey 真实 Streams 未实测） | `stream/change/StreamChangeSource`、`StreamChangeEvent`、`StreamChangeListener`；`StreamChangePortalTest` 2/2 |
 | 控制器 前置条件 | 支持 | utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinition.java；端点 （无字面量路径，见类注解） |
 | 控制器 AnnotationDefinitionUtils | 支持 | utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinitionUtils.java；端点 （无字面量路径，见类注解） |
 
@@ -28,6 +29,7 @@
 | SPI 接口 | 别名 | 实现类 | 所在模块 | 状态 | 依据 |
 | --- | --- | --- | --- | --- | --- |
 | com.chua.common.support.storage.change.ObjectChangeSource | file-storage-poll | com.chua.common.support.storage.change.FileStorageObjectChangeSource | utils-support-common-starter | 支持（快照轮询，不是原生事件流） | `@Spi("file-storage-poll")` + `META-INF/extensions/com.chua.common.support.storage.change.ObjectChangeSource` 登记；复用 `FileStorage.listObject` marker 分页；门户测试 3/3 |
+| com.chua.common.support.stream.change.StreamChangeSource | -（消费契约） | - | utils-support-common-starter | 支持 | 本模块提供契约；Redis/Valkey 实现位于 middleware 叶子模块；`StreamChangePortalTest` 2/2 |
 | com.chua.common.support.ai.chat.ChatClient | memory | com.chua.common.support.ai.chat.MemoryChatClient | utils-support-common-starter | 支持 | META-INF/extensions/com.chua.common.support.ai.chat.ChatClient 索引登记；本模块源码含实现类 |
 | com.chua.common.support.ai.chat.ChatClient | doubao-proxy | com.chua.common.support.browser.chat.DoubaoProxyChatClient（索引 FQN 无类；真实类在 utils-support-playwright-starter 的 com.chua.playwright.support.doubao.DoubaoProxyChatClient） | utils-support-playwright-starter | 未实测 | META-INF/extensions/com.chua.common.support.ai.chat.ChatClient 索引登记；真实源码存在性已核（续验四），运行时真调未测 |
 | com.chua.common.support.ai.chat.ChatClient | qwen-proxy | com.chua.common.support.browser.chat.QwenProxyChatClient（索引 FQN 无类；真实类在 utils-support-playwright-starter 的 com.chua.playwright.support.qwen.QwenProxyChatClient） | utils-support-playwright-starter | 未实测 | META-INF/extensions/com.chua.common.support.ai.chat.ChatClient 索引登记；真实源码存在性已核（续验四），运行时真调未测 |
@@ -415,7 +417,7 @@
 | VirtualClient | - | -（消费） | utils-support-common-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/ai/audio/VirtualClient.java、utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/ai/audio/VirtualClient.java |
 | VoiceCall | - | -（消费） | utils-support-common-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/network/voice/VoiceCall.java |
 | XmlPath | - | -（消费） | utils-support-common-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/xml/XmlPath.java |
-| SqlTransferConnector | cypher/redisearch/solr/es/lucene | -（契约与门户在 common，实现分散在各目标语言 starter） | utils-support-common-starter | 支持 | 契约 `com.chua.common.support.lang.datasource.transfer.SqlTransferConnector` + 门户 `SqlTransferConnectors`；实现模块 SPI 索引与门户测试分别覆盖 cypher 16、lucene 5、solr 8、es 12、redisearch 14 个用例；common `SqlTransferPortalTest` 2/2 另验证有序问号绑定、引号内问号保留与参数数目拒绝 |
+| SqlTransferConnector | cypher/redisearch/solr/es/lucene | -（契约与门户在 common，实现分散在各目标语言 starter） | utils-support-common-starter | 支持 | 契约 `com.chua.common.support.lang.datasource.transfer.SqlTransferConnector` + 门户 `SqlTransferConnectors`；实现模块 SPI 索引与门户测试分别覆盖 cypher 16、lucene 5、solr 8、es 12、redisearch 14 个用例；common `SqlTransferPortalTest` 3/3 验证问号绑定顺序、字符串中问号、转义引号与参数计数 |
 
 ## 4. 任务：已完成
 
@@ -454,7 +456,7 @@
 - ~~补回客户端顶层契约 `com.chua.common.support.network.client.Client`（与 `network.server.Server` 成对；`connect/disconnect/isConnected/close`，除 `close` 外带默认实现，保持 `HttpClient` 及其 4 个实现零改动）并接入真实实现：`HttpClient extends Client`、`JndiDnsResolver`（close 真正关闭缓存的 JNDI 上下文）、`DnsClient`（dns）、`KcpClient`（kcp）~~（2026-12-18，证据：common `mvn -o install` BUILD SUCCESS；`DnsResolverProviderTest` 5/5（新增 `jndiResolverImplementsClientContract`）；common 全套 `Tests run: 717, Failures: 0`（唯一 error 属并发会话正在重写的 zip 实现：`extractor/zip/` 的 `ZipWriter`/`ZipSelfTest` 在工作区为 modified、另有 untracked `ZipStreamReader.java`，错误集合随其改动漂移（曾见 `ZIP 条目 CRC 校验失败：secret.txt`、`分卷最后一块改名失败`、错密码未被拒绝），均与本轮改动无关；本轮只把曾红过的 `ExtractorTest`(26/26)、`NioHttpStreamBodyTest`(5/5) 单独复跑确认为并发噪声，未改该会话文件）；dns 全套 `7, Failures: 0`（新增 `DnsPortalTest#clientImplementsCommonClientContract`，含 `close` 后 `isConnected()=false`、再次查询懒重建恢复可用）；kcp 全套 `3, Failures: 0`；151 个相关源文件 BOM=0 / NOT_UTF8=0 / REPLACEMENT_CHAR=0）
 
 - ~~函数与聚合投影扩展（表达式/别名投影 + GROUP BY / HAVING 走同一套中间表示；`SqlTransferStatement` 增 `hasAggregates`/`isAggregateName`，`SqlStatements` 按原文切片解析 SELECT 表达式/聚合，`DefaultExpressionParser` 修多字母函数名识别与 `COUNT(*)` 通配参数）~~（2026-12-18，证据：门户测试 50/50——cypher 15、lucene 5、solr 6、es 11、redis 13；Cypher 全支持投影函数与聚合、WHERE 函数双向（`CypherExpressionParser` 修多字母函数识别 + `sqlFunction` 回映），RediSearch FT.AGGREGATE 与 ES aggs 支持 COUNT/SUM/AVG/MIN/MAX 聚合，HAVING 与标量函数按目标语言能力显式拒绝）
-- ~~检索转换门户扩展：`translatePredicate(BTreeNode)` + 公共问号参数绑定；RedisSearch/Solr GroupBy 条件 AST 化；MongoDB 独立 BSON 查询门户~~（2026-12-21，最终证据：common `SqlTransferPortalTest` 2/2 + clean install EXIT=0；Neo4j 16/16、ES 18/18；Redis 全量 32 run/0 fail/0 error/4 skipped、清理后 RediSearch 门户 14/14；Solr 全量 16/16、清理后 Solr 门户 8/8；Mongo clean 16/16；22 文件 BOM=0/NOT_UTF8=0/U+FFFD=0）
+- ~~检索转换门户扩展：`translatePredicate(BTreeNode)` + 公共问号参数绑定；RedisSearch/Solr GroupBy 条件 AST 化；MongoDB 独立 BSON 查询门户~~（2026-12-21，最终证据：common `SqlTransferPortalTest` 3/3 + common clean install EXIT=0；Neo4j 16/16、ES 18/18；Redis clean 34/0/0/4、RediSearch 门户 14/14；Solr clean 16/16、Solr 门户 8/8；Mongo clean 16/16；本轮 19 文件 BOM=0/NOT_UTF8=0/U+FFFD=0）
 
 - ~~scatter 传输与链式构建器收口：新增 `ScatterFrameTransport` SPI（tcp/udp 在 common，kcp 在 utils-support-kcp-starter），`ScatterSyncHelper` 按节点协议取传输、不再硬编码 socket；**类型化构建器统一放 common**（`scatter.builder.DnsScatterBuilder` / `KcpScatterBuilder`，SPI 实现仍在各模块），且 TCP/UDP 能力面分离（UDP 拒绝 seeds/subnet、TCP 拒绝 multicastGroup）~~（2026-12-18，证据：`ScatterPortalTest` 6/6、`ScatterBuilderTypedTest` 4/4、`ScatterUdpTransportTest` 1/1（DatagramSocket 回环回显）、`ServiceDiscoveryTest` 3/3；dns 6/6（含 `DnsScatterTwoNodeTest` 两节点共享内嵌 DnsServer 互见）、kcp 3/3（含连续三次短会话复用）、spring 12/12；utils 全仓 `mvn -o compile` BUILD SUCCESS；scatter/dns/kcp 相关 117 个源文件 BOM=0 / NOT_UTF8=0 / U+FFFD=0。**同轮 common 全套 712 项里 `ZipSelfTest` 4 项红属他会话在途的 `extractor/zip/` 新实现（untracked），与 scatter 无关**）
 
@@ -560,9 +562,13 @@
 
 - ~~bzip2 基准验收~~（2026-12-21，证据：新增 `Bzip2ParityBenchmarkTest`（`...extractor.bzip2`，commons-compress 1.28.0 `BZip2CompressorOutputStream` 以 blockSize 1..9 造夹具，`BZip2CompressorInputStream` 与自研 `Bzip2InputStream` 对**同一字节流**逐块断言内容一致；覆盖空输入/单块文本/多块随机（blockSize 1 与 9）/长游程 RUNA·RUNB·RLE1/3 字节小步读/逐字节 read()/块大小边界，篡改 CRC/截断/坏头/BZh0 全部可读拒绝不吞错不挂死；吞吐 MB/s 只报数 + 宽松下界）；`mvn -o test -Dtest=Bzip2ParityBenchmarkTest,ExtractorTest` **37 run / 0 fail / 0 error / 0 skipped**（11 + 26，与 @Test 总数一致）；吞吐 8MB 随机 bs9 ≈ 自研 1.7 / commons-compress 1.5 MB/s（比例随负载波动，只报数）；**未发现读器缺陷（纯验收）**，无源码改动；测试类 BOM=0 / NOT_UTF8=0 / FFFD=0）
 
+- ~~NIO 响应队列尾插调用微优化~~（2026-12-21，证据：以当前 HEAD 同源 A/B 类树建立影子类路径，3,627 个文件中唯一差异为 `NioHttpServer.class`（48,183→48,215 字节）；真实校准与标准 ABBA 均为 64 连接、depth=1、1 KiB body、服务端 4 核、客户端 2 核、预热 2s，校准与 ABBA 全部 `errors=0`。稳定性门禁最终通过（前两次漂移 37.5%/17.7%，第二次后 `GATE_OK`）；三轮 A/B/B/A、每侧 6s 计量：baseline QPS 中位 222,429、CPU/请求 12.89µs，`addLast` QPS 中位 209,489、CPU/请求 13.35µs；配对中位 QPS 比 0.994、CPU/请求比 1.107，判定 `WORSE`，已回退七处 `addLast` 替换。证据：`temp/impl-bench/addlast-candidate-20261221/abba-standard/summary.json`、`cases.log`）
+
+- ~~NIO echo 响应头最近长度快路径评估~~（2026-12-21，证据：单 class 影子树两侧各 7,254 文件，唯一差异为 `NioServerResponse.class`；候选字节码 repeated-length hit 不调用 `Integer.valueOf`；`StreamContractProbe` 3/3、1 MiB 流式上传 8/8、缓冲上传 1/1。稳定性门禁 `GATE_OK`，3 组 A/B/B/A、64 连接、depth=1、1 KiB body、服务端 4 核、客户端 2 核、预热 2s/计量 6s，全部 errors=0：baseline QPS/CPU 每请求中位 **265,452 / 12.13µs**，候选 **266,182 / 12.42µs**；配对 B/A QPS **1.005**、CPU/请求 **1.050**，判 `NO_DIFFERENCE`，候选未进入产品源码。证据：`temp/impl-bench/header-cache-candidate-20261221/abba-standard/summary.json`、`cases.log`）
+
 ## 5. 任务：进行中
 
-- NIO 响应队列尾插调用微优化（2026-12-21 开始）：基于当前 JFR 的 `WrappedDeque.add → ArrayDeque.addLast` 采样，评估把响应队列尾部 `add` 改为契约等价的 `addLast`；先建当前 HEAD 同源类快照并通过真实请求校准，再跑 ABBA。未证明 CPU/请求下降且 QPS 不降则回退。
+- Redis/Valkey Streams 真实服务端验收（2026-12-21 开始）：SPI、事件载体与构建测试已完成；待在隔离 Redis/Valkey 实例验证 XREAD 位点续读、XREADGROUP ACK、pending 重领、保留策略与关闭后重启。
 
 - `TimeUtils` NTP 真实校时收口（2026-12-21 开始）：无参/单地址入口已实现并通过本机 Windows 管理员权限真实写入验证。待补 Linux/macOS 非容器 root 环境实测与 Windows 非管理员权限拒绝路径验证。
 
@@ -618,6 +624,7 @@
 - **`ConfigPoolClient` 是 `Client` 的池化二级接口（2026-12-21 新增）**：`com.chua.common.support.network.client.ConfigPoolClient<T extends Client> extends Client, PooledObjectClient<ConfigPoolClient<T>>`，配套 `AbstractConfigPoolClient<T>`。定位是「建连有成本的网络客户端」（FTP/SSH/SFTP/SMB/DB 代理这类每次握手几毫秒到几百毫秒的协议），把借还提升为公开契约：`borrow()` / `release(T)` / `guard()`（try-with-resources 自动归还）/ `borrowHealthy()`（借到失效实例时剔除并重借一次）/ `pool(Number)`。
 
 - **对象变更源边界（2026-12-21）**：`FileStorageObjectChangeSource` 对完整对象 key 做 marker 分页快照差异；首次扫描建基线，后续差异产出 CREATED/MODIFIED/DELETED。它无法捕获两次轮询间出现又删除的对象，没有服务端位点；列表异常保留旧快照并发 onError，防止短时故障误报全量删除。MinIO/S3 适配器创建并拥有自己的 FileStorage；直接构造通用轮询器时默认不拥有外部存储。
+- **持久化事件流与 Pub/Sub 分界（2026-12-21）**：`StreamChangeSource` 是具备底层游标的持久事件流契约；与 Redis keyspace `CdcEngine`（best-effort Pub/Sub、无恢复位点）分开。Redis Streams 实现通过 `redis-stream` SPI 使用 XREAD 或消费组（XREADGROUP + ACK，超时 pending 用 XAUTOCLAIM 重领），`currentPosition` 只记录成功处理/ACK 的 stream ID。Redis Streams 的历史仍受服务端 MAXLEN/过期策略约束，源码实现已通过编译与本地门户测试，真实 Redis/Valkey Streams 链路未测。
 - **数量语义与既有的 `pool/PooledObjectClient` 完全一致，不要自造第三套**：`null`/≤1 = 单例（默认，所有借出同一实例）、`>1` = 池化（`GenericObjectPool`，上限即大小）、`0` = 关闭池化（每次新建）。`pool(Number)` 的返回值收窄为 `ConfigPoolClient<T>`，避免泛型退化。
 - **两种子类形态**：① 包装器形态 `AbstractConfigPoolClient(Supplier<T>)`（推荐，自身不是 T，借出池内实例）；② 自身即实例形态 `AbstractConfigPoolClient(Object selfMarker)`（单例返回 this，**要求池化会抛 `IllegalArgumentException`**——一个对象不能既当池又当池内实例）。
 - **为什么没有复用 `pool/AbstractPooledClient`**：那个类的 `borrowClient()`/`returnClient()` 是 `protected`，只能子类内部用，做不了对外契约；且它不实现 `Client`，`isConnected()`/`close()` 关池无处挂。`AbstractConfigPoolClient` 保留同样的数量语义与 `ObjectPool` 实现，只把借还提为 public 并接上 `Client` 生命周期。**两套并存是刻意的**：`PooledObjectClient` 服务 `ChatClient`/`ImageClient` 这类 HTTP 型池化，`ConfigPoolClient` 服务有连接握手成本的网络客户端。

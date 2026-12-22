@@ -123,4 +123,13 @@ class RediSearchTransferConnectorTest {
         assertThrows(UnsupportedOperationException.class, () -> CONNECTOR.translateSql(
                 "select * from t where lower(name) = 'tom'"));
     }
+
+    @Test
+    void emptyInPredicatesKeepSqlConstantSemantics() {
+        RediSearchTransferConnector connector = (RediSearchTransferConnector) CONNECTOR;
+        assertEquals("(@id:* -@id:*)", connector.filter(SqlStatements.parse(
+                "select * from t where id in ()").where()));
+        assertEquals("*", connector.filter(SqlStatements.parse(
+                "select * from t where id not in ()").where()));
+    }
 }

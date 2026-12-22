@@ -60,7 +60,7 @@ class MongoQueryConnectorTest {
         stages.get(0).append("mutated", true);
         List<Document> reread = query.pipeline();
         assertNotSame(stages.get(0), reread.get(0));
-        assertFalse(reread.get(0).containsKey("mutated"), "返回的 BSON 修改不得污染语句内部状态");
+        assertFalse(reread.get(0).keySet().contains("mutated"), "返回的 BSON 修改不得污染语句内部状态");
     }
 
     @Test

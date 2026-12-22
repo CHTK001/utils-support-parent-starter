@@ -182,6 +182,16 @@ public class PostgresqlMetaData extends JdbcMetaData {
         return true;
     }
 
+    /**
+     * PostgreSQL 支持存储过程/函数管理（{@code pg_proc} + {@code CREATE/DROP PROCEDURE|FUNCTION}）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsProcedure() {
+        return true;
+    }
+
     @Override
     public MetaSearch search() {
         throw new UnsupportedOperationException(

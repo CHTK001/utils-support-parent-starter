@@ -1049,35 +1049,8 @@ public class SolrEngine extends AbstractEngine {
         if (expression.regionMatches(true, 0, "WHERE ", 0, 6)) {
             expression = expression.substring(6).trim();
         }
-        StringBuilder bound = new StringBuilder(expression.length() + 16);
-        int parameter = 0;
-        char quote = 0;
-        for (int i = 0; i < expression.length(); i++) {
-            char current = expression.charAt(i);
-            if (quote != 0) {
-                bound.append(current);
-                if (current == quote && (i == 0 || expression.charAt(i - 1) != '\\')) {
-                    quote = 0;
-                }
-                continue;
-            }
-            if (current == '\'' || current == '"') {
-                quote = current;
-                bound.append(current);
-            } else if (current == '?') {
-                if (params == null || parameter >= params.length) {
-                    throw new IllegalArgumentException("Solr WHERE 参数不足: " + where);
-                }
-                bound.append(SqlStatements.literal(params[parameter++]));
-            } else {
-                bound.append(current);
-            }
-        }
-        if (params != null && parameter != params.length) {
-            throw new IllegalArgumentException("Solr WHERE 参数过多: placeholders=" + parameter
-                    + ", params=" + params.length);
-        }
-        BTreeNode tree = new SqlExpressionParser().parse(bound.toString());
+        List<Object> values = params == null ? List.of() : Arrays.asList(params);
+        BTreeNode tree = SqlConditions.parse(expression, values);
         return SqlTransferConnectors.of("solr").translatePredicate(tree).statement();
     }
 

@@ -85,6 +85,19 @@ public class H2MetaData extends AbstractMetaData {
         return true;
     }
 
+    /**
+     * H2 支持检索索引入口，但这是<b>降级实现</b>：H2 2.x 移除了内置全文检索，
+     * {@code search().create(...)} 实际建的是普通二级索引，关键字查询要靠 {@code LIKE}。
+     * 返回 true 只表示 {@link #search()} 入口可用、能建/读/删索引；
+     * 分词、相关性打分、分片副本等全文语义不支持（构建器会汇总告警而不是静默丢弃）。
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsSearch() {
+        return true;
+    }
+
     @Override
     public MetaTrigger trigger() {
         throw new UnsupportedOperationException("H2 暂不支持触发器元数据操作");

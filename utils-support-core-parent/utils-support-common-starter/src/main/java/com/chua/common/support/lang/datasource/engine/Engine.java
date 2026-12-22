@@ -676,6 +676,29 @@ public interface Engine extends Invoker, AutoCloseable {
     }
 
     /**
+     * 判断当前引擎是否支持存储过程/函数管理。
+     *
+     * <p>默认 false，理由同 {@link #supportsUser()}。</p>
+     *
+     * @return true 表示 {@link #procedure()} 可用
+     */
+    default boolean supportsProcedure() {
+        return false;
+    }
+
+    /**
+     * 判断当前引擎是否支持搜索引擎索引管理。
+     *
+     * <p>默认 false。与 {@link #supportsIndex()} 区分：后者是数据库自身的索引，
+     * 这里是全文/向量检索索引。</p>
+     *
+     * @return true 表示 {@link #search()} 可用
+     */
+    default boolean supportsSearch() {
+        return false;
+    }
+
+    /**
      * 判断当前引擎是否支持游标（keyset）分页。
      *
      * <p>游标分页用「上一页末行排序键」构造 {@code WHERE} 谓词替代 {@code OFFSET}

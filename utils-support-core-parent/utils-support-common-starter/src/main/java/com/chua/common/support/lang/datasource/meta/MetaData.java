@@ -222,4 +222,31 @@ public interface MetaData {
     default boolean supportsForeignKey() {
         return false;
     }
+
+    /**
+     * 当前元数据实现是否支持存储过程/函数管理。
+     *
+     * <p>默认 false。声明 true 时 {@link #procedure()} 必须可用。注意
+     * {@code procedure()} 返回对象不等于该库真有「存储过程」——部分库（如某些
+     * 新式嵌入式/分析型库）只有函数没有过程，实现可以只覆盖函数部分并在
+     * 过程专属调用上显式拒绝。</p>
+     *
+     * @return true 表示 {@link #procedure()} 可用
+     */
+    default boolean supportsProcedure() {
+        return false;
+    }
+
+    /**
+     * 当前元数据实现是否支持搜索引擎索引管理。
+     *
+     * <p>默认 false。与 {@link #index()} 区分：那边是数据库自身的 B-Tree/哈希索引，
+     * 这边是全文/向量检索索引（RediSearch、Lucene、Elasticsearch 之类）。
+     * 普通关系库即使支持 {@code index()} 也通常不支持 {@code search()}。</p>
+     *
+     * @return true 表示 {@link #search()} 可用
+     */
+    default boolean supportsSearch() {
+        return false;
+    }
 }

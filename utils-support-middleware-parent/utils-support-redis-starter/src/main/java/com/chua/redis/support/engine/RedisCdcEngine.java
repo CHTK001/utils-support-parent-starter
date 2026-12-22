@@ -4,6 +4,7 @@ import com.chua.common.support.lang.datasource.engine.cdc.CdcCapability;
 import com.chua.common.support.lang.datasource.engine.cdc.CdcEngine;
 import com.chua.common.support.lang.datasource.engine.cdc.CdcEvent;
 import com.chua.common.support.lang.datasource.engine.cdc.CdcHandler;
+import com.chua.redis.support.client.RedisUri;
 import lombok.extern.slf4j.Slf4j;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
@@ -17,8 +18,8 @@ import java.util.Set;
 /**
  * Redis 键空间 CDC 引擎（{@link CdcEngine} 实现，SPI 别名 {@code redis}）。
  *
- * <p>订阅 {@code __keyevent@0__*} 的 set/del/expire 等键事件后回查当前值，
- * 归一为 {@link CdcEvent}。前置条件：服务端需开启 {@code notify-keyspace-events}（至少含 {@code E} 与所需事件类别；例如 GET/SET/DEL/EXPIRE 需 {@code Egx}），
+ * <p>订阅所选逻辑库的 {@code __keyevent@<db>__*} set/del/expire 等键事件后回查当前值，
+ * 归一为 {@link CdcEvent}。前置条件：服务端需开启 {@code notify-keyspace-events}（至少含 {@code E} 与所需类别；{@code EA} 覆盖全部类别），
  * 未开启时探针返回不可用并给出配置建议，不默默订阅不到事件假装就绪。</p>
  * <p>键空间 Pub/Sub 不保留历史事件，因此不支持 CDC 位点恢复：非空 {@code fromPosition} 会明确拒绝，
  * {@link #position()} 返回 null。它是尽力实时事件源，不提供数据库 CDC 的断线补读保证。</p>
@@ -53,18 +54,18 @@ public class RedisCdcEngine implements CdcEngine {
         JedisPool pool = poolFrom(jdbcUrl, username, password);
         try (Jedis jedis = pool.getResource()) {
             String conf = jedis.configGet("notify-keyspace-events").getOrDefault("notify-keyspace-events", "");
-            boolean hasKeyEvents = conf.contains("E") || conf.contains("A");
-            boolean hasRequiredEventTypes = conf.contains("g") || conf.contains("A");
+            boolean hasKeyEvents = hasKeyeventChannel(conf);
+            boolean hasRequiredEventTypes = hasSupportedMutationCategories(conf);
             List<CdcCapability.Check> checks = List.of(
                     new CdcCapability.Check("notify-keyspace-events(E)", hasKeyEvents, conf, "含 E 或 A"),
-                    new CdcCapability.Check("notify-keyspace-events(g)", hasRequiredEventTypes, conf,
-                            "含 g 或 A（通用写事件）"));
+                    new CdcCapability.Check("notify-keyspace-events(categories)", hasRequiredEventTypes, conf,
+                            "含 g、$、h、l、s、z、x、e 全部类别或 A"));
             if (hasKeyEvents && hasRequiredEventTypes) {
                 return CdcCapability.available(kind(), "Redis 键空间通知已开启", checks);
             }
             return CdcCapability.unavailable("Redis 键空间通知未覆盖键事件",
                      List.of("notify-keyspace-events=" + conf),
-                    List.of("至少配置 notify-keyspace-events Egx；若需其他命令类别，按 Redis notify-keyspace-events 文档补齐"),
+                    List.of("配置 notify-keyspace-events EA，或同时启用 E、g、$、h、l、s、z、x、e"),
                     checks);
         } catch (RuntimeException e) {
             return CdcCapability.unavailable("无法建立连接，CDC 可用性未知",
@@ -87,7 +88,7 @@ public class RedisCdcEngine implements CdcEngine {
         stop();
         JedisPool pool = poolFrom(jdbcUrl, username, password);
         Set<String> wanted = tables == null ? Set.of() : Set.copyOf(tables);
-        String[] channels = keyspaceChannels();
+        String[] channels = keyspaceChannels(databaseOf(jdbcUrl));
         JedisPubSub sub = new JedisPubSub() {
             @Override
             public void onPMessage(String pattern, String channel, String message) {
@@ -99,16 +100,19 @@ public class RedisCdcEngine implements CdcEngine {
                 if (!wanted.isEmpty() && !wanted.contains(key)) {
                     return;
                 }
-                String op = switch (event) {
-                    case "set", "setrange", "incrby", "hset", "lpush", "rpush", "sadd", "zadd" -> "INSERT";
-                    case "del", "expire", "evicted" -> "DELETE";
-                    default -> "UPDATE";
-                };
+                // Keyevent 不携带写前状态，无法判断写操作是首次创建还是覆盖；仅明确删除/过期映射 DELETE。
+                String op = operationOf(event);
                 Map<String, Object> after = new LinkedHashMap<>();
                 try (Jedis jedis = pool.getResource()) {
-                    String v = jedis.get(key);
-                    if (v != null) {
-                        after.put("value", v);
+                    Object value = switch (event) {
+                        case "hset", "hmset", "hdel", "hincrby", "hincrbyfloat" -> jedis.hgetAll(key);
+                        case "lpush", "rpush", "lpushx", "rpushx", "lpop", "rpop", "lrem", "lset" -> jedis.lrange(key, 0, -1);
+                        case "sadd", "srem", "spop", "smove" -> jedis.smembers(key);
+                        case "zadd", "zrem", "zincrby", "zpopmin", "zpopmax" -> jedis.zrangeWithScores(key, 0, -1);
+                        default -> jedis.get(key);
+                    };
+                    if (value != null) {
+                        after.put("value", value);
                     }
                 } catch (RuntimeException e) {
                     log.debug("[redis-cdc] 回查键值失败 key={}: {}", key, e.getMessage());
@@ -166,9 +170,41 @@ public class RedisCdcEngine implements CdcEngine {
         return null;
     }
 
-    private String[] keyspaceChannels() {
-        // keyevent 通道覆盖 0-15 库最常用的 db0；全库订阅需按库展开，默认 db0 与单库部署一致
-        return new String[]{"__keyevent@0__*"};
+    private String[] keyspaceChannels(int database) {
+        // Redis 的通知按逻辑库分频道，只订阅连接串选定的 DB。
+        return new String[]{"__keyevent@" + database + "__*"};
+    }
+
+    static String operationOf(String event) {
+        return switch (event) {
+            case "del", "unlink", "expired", "evicted" -> "DELETE";
+            default -> "UPDATE";
+        };
+    }
+
+    static boolean hasKeyeventChannel(String config) {
+        return config != null && (config.contains("E") || config.contains("A"));
+    }
+
+    static boolean hasSupportedMutationCategories(String config) {
+        if (config == null) {
+            return false;
+        }
+        return config.contains("A")
+                || (config.contains("g") && config.contains("$") && config.contains("h")
+                && config.contains("l") && config.contains("s") && config.contains("z")
+                && config.contains("x") && config.contains("e"));
+    }
+
+    static int databaseOf(String jdbcUrl) {
+        if (jdbcUrl == null || jdbcUrl.isBlank()) {
+            return 0;
+        }
+        String value = jdbcUrl.trim();
+        if (value.startsWith("redis://") || value.startsWith("rediss://") || value.startsWith("valkey://")) {
+            return RedisUri.of(value).database();
+        }
+        return 0;
     }
 
     private JedisPool poolFrom(String jdbcUrl, String username, String password) {
@@ -176,8 +212,19 @@ public class RedisCdcEngine implements CdcEngine {
             return new JedisPool("127.0.0.1", 6379);
         }
         String url = jdbcUrl.trim();
-        if (url.startsWith("redis://") || url.startsWith("rediss://")) {
-            return new JedisPool(url);
+        if (url.startsWith("redis://") || url.startsWith("rediss://") || url.startsWith("valkey://")) {
+            String jedisUri = url.startsWith("valkey://") ? "redis://" + url.substring("valkey://".length()) : url;
+            if (username != null && !username.isBlank() || password != null && !password.isBlank()) {
+                RedisUri parsed = RedisUri.of(jedisUri);
+                return new JedisPool(new redis.clients.jedis.HostAndPort(parsed.host(), parsed.port()),
+                        redis.clients.jedis.DefaultJedisClientConfig.builder()
+                                .user(username == null || username.isBlank() ? parsed.username() : username)
+                                .password(password == null || password.isBlank() ? parsed.password() : password)
+                                .database(parsed.database())
+                                .ssl(parsed.tls())
+                                .build());
+            }
+            return new JedisPool(jedisUri);
         }
         int colon = url.lastIndexOf(':');
         if (colon > 0) {

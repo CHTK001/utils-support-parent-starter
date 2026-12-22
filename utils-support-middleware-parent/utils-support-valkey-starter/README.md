@@ -1,6 +1,6 @@
 # utils-support-valkey-starter
 
-Valkey 引擎与客户端：Valkey 与 Redis 的 RESP 协议与命令集同源，本模块是 `utils-support-redis-starter` 的**薄子类包装**，只换 SPI 名 `valkey`，不另写第二份命令实现。SPI 别名 `valkey`（`Engine` / `KvEngine` / `CdcEngine` 三个索引）。
+Valkey 引擎与客户端：Valkey 与 Redis 的 RESP 协议与命令集同源，本模块是 `utils-support-redis-starter` 的**薄子类包装**，只换 SPI 名 `valkey`，不另写第二份命令实现。SPI 别名 `valkey`（`Engine` / `KvEngine` / `CdcEngine`），以及 `valkey-stream`（Redis Streams 事件源）。
 
 ## 安装
 
@@ -21,6 +21,7 @@ Valkey 引擎与客户端：Valkey 与 Redis 的 RESP 协议与命令集同源�
 | `ValkeyEngine` | `RediSearchEngine` | `Engine` 实现：`store/query/count` 与扫描回退全部复用 Redis 侧 |
 | `ValkeyClient` | `RedisClient` | `KvEngine` 实现：同步走 Jedis、响应式走 Lettuce，含 CAS Lua 脚本 |
 | `ValkeyCdcEngine` | `RedisCdcEngine` | 键空间 CDC，`kind()` 为 `valkey-keyspace` |
+| `ValkeyStreamChangeSource` | `RedisStreamChangeSource` | Redis/Valkey Streams 事件源，`type()` 为 `valkey-stream` |
 
 ```java
 import com.chua.common.support.lang.datasource.engine.Engine;
@@ -42,7 +43,7 @@ try (var client = new com.chua.valkey.support.client.ValkeyClient("redis://192.1
 
 ## 能力边界
 
-- 复用的能力：Kv 读写、TTL、`incr`、前缀扫描、CAS（Lua）、响应式 `reactiveSet/reactiveGet`；Engine 的 `store/query/count` 与扫描回退；键空间 CDC。
+- 复用的能力：Kv 读写、TTL、`incr`、前缀扫描、CAS（Lua）、响应式 `reactiveSet/reactiveGet`；Engine 的 `store/query/count` 与扫描回退；键空间 CDC；Redis Streams 事件源（XREAD / 消费组 ACK，真实 Valkey Streams 未实测）。
 - 未实现：分表规则（`supportsSharding()=false`，`registerShardRule` 抛 `UnsupportedOperationException`，消息含「不支持」）。
 - RediSearch 原生查询能力取决于服务端是否加载对应模块；与 Redis 侧同一口径，本模块不额外开启。
 - 新增命令只能在 Redis 侧加，不要在 valkey 侧复制一份（同一能力两份实现 = S0）。
@@ -53,6 +54,7 @@ try (var client = new com.chua.valkey.support.client.ValkeyClient("redis://192.1
 META-INF/extensions/com.chua.common.support.lang.datasource.engine.Engine        valkey=com.chua.valkey.support.engine.ValkeyEngine
 META-INF/extensions/com.chua.common.support.lang.datasource.kv.KvEngine          valkey=com.chua.valkey.support.client.ValkeyClient
 META-INF/extensions/com.chua.common.support.lang.datasource.engine.cdc.CdcEngine valkey=com.chua.valkey.support.engine.ValkeyCdcEngine
+META-INF/extensions/com.chua.common.support.stream.change.StreamChangeSource        valkey-stream=com.chua.valkey.support.stream.ValkeyStreamChangeSource
 ```
 
 ## 验证

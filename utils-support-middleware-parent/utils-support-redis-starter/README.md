@@ -18,7 +18,7 @@
 | 它是 ✅ | 说明 |
 |---|---|
 | 多客户端 Redis 统一封装 | Jedis（`RedisClient`、`RedisClientProvider`、`RedisConfigCenter`、`RediSearchEngine`）、Lettuce（`RedisReactorEngine`、`RedisSeriesEngine`）、Redisson（锁、限流、发布订阅、服务发现、去重） |
-| common / datasource / datalake 层 SPI 的 redis 实现 | `KvEngine`、`Engine`、`ReactorEngine`、`SeriesEngine`、`SearchEngine`、`LockProvider`、`RateLimiterProvider`、`DispatcherProvider`、`ServiceDiscovery`、`ConfigCenter`、`DataSink`、`MiddlewareClientProvider`、`RedisCommandHandler` |
+| common / datasource / datalake 层 SPI 的 redis 实现 | `KvEngine`、`Engine`、`ReactorEngine`、`SeriesEngine`、`SearchEngine`、`LockProvider`、`RateLimiterProvider`、`DispatcherProvider`、`ServiceDiscovery`、`ConfigCenter`、`DataSink`、`MiddlewareClientProvider`、`RedisCommandHandler`、`CdcEngine`（keyspace best-effort）、`StreamChangeSource`（Redis Streams） |
 | 嵌入式 Redis 服务器封装 | `RedisServer` / `EmbeddedRedisServer`，用于本地开发与测试（依赖为 provided，生产不含） |
 | Redis 命令处理器 SPI | `RedisCommandHandler` + `GET`/`SET`/`DEL`/`HSET`/`EXPIRE`/`INCR` 六个实现，按命令名（大写）加载 |
 
@@ -54,7 +54,10 @@ host application / other starters
 │     meta.RedisSearchEngineImpl / RedisSearchMeta → SearchEngine（需 FT.*）
 │     sink.RedisSearchSink             → DataSink（SPI 键 "redis-search"）
 │
-│  ③ Redisson 面（锁 / 限流 / 订阅 / 发现 / 去重）
+│  ③ Redis 变更 / Redisson 面
+│     engine.RedisCdcEngine            → CdcEngine（keyspace Pub/Sub，无续读位点）
+│     stream.RedisStreamChangeSource  → StreamChangeSource（XREAD / 消费组 ACK）
+│     lock.RedissonLockProvider       → LockProvider
 │     lock.RedissonLockProvider                 → LockProvider
 │     rate.RedisRateLimiterProvider             → RateLimiterProvider
 │     dispatcher.RedissonDispatcherProvider     → DispatcherProvider
@@ -235,6 +238,8 @@ redis.stop();
 | `...concurrent.dispatcher.DispatcherProvider` | `redis` | `dispatcher.RedissonDispatcherProvider` |
 | `...network.discovery.ServiceDiscovery` | `redis` | `discovery.RedisServiceDiscovery` |
 | `...network.discovery.AbstractServiceDiscovery` | `redis` | `discovery.RedisServiceDiscovery` |
+| `...lang.datasource.engine.cdc.CdcEngine` | `redis` | `engine.RedisCdcEngine`（keyspace，best-effort） |
+| `...stream.change.StreamChangeSource` | `redis-stream` | `stream.RedisStreamChangeSource`（Redis Streams，可用 stream ID 续读） |
 | `com.chua.redis.support.command.RedisCommandHandler` | `SET` / `GET` / `DEL` / `HSET` / `EXPIRE` / `INCR` | `command` 包下对应的 6 个处理器 |
 
 另：`deduplicate.RedisDeduplicator` 标注 `@Spi("redis")`（`Deduplicator` 接口），本模块未为其提供 META-INF 登记文件。
@@ -266,5 +271,6 @@ GraalVM 原生镜像配置：`META-INF/native-image/com.chua/utils-support-redis
 - **去重器限制**：`RedisDeduplicator.clear()` 为空实现、`size()` 恒为 0（Redis 不支持按前缀原子批量删除）。
 - **数据表只读**：`RedisDataTable` 仅用于查询聚合场景，列类型均为 `String`，数据经 SCAN 惰性加载。
 - **配置中心无分组**：`RedisConfigCenter.get(dataId, group)` 忽略 `group`，直接按 `dataId` 查询；配置值支持 JSON（简单键值对）、Properties、纯文本三种格式。
+- **两类变更源语义不同**：`RedisCdcEngine` 监听 keyspace Pub/Sub，无历史队列、无可恢复位点，适合缓存失效/实时通知；`RedisStreamChangeSource` 读取 Redis Streams，普通模式用 stream ID 续读，消费组模式在成功回调后 XACK，超时 pending 用 XAUTOCLAIM 重领。异常会保持未确认，语义是至少一次；流被 MAXLEN/过期策略裁剪后，消费者无法补回已删除历史。两者都不伪装成数据库行级 before/after CDC。
 - **时序键约定**：`RedisSeriesEngine` 面向监控指标场景，键前缀 `monitor:metric:` / `monitor:metrics:`，跨模块复用时需遵循该约定。
 - **嵌入式 Redis**：`embedded-redis` 为 provided 依赖，生产环境不打包，需自备本地 `redis-server` 可执行文件。

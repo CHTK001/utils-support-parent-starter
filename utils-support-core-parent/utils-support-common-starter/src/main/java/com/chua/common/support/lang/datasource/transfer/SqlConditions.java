@@ -1,6 +1,7 @@
 package com.chua.common.support.lang.datasource.transfer;
 
 import com.chua.common.support.lang.ast.BTreeNode;
+import com.chua.common.support.lang.ast.parser.SqlExpressionParser;
 import com.chua.common.support.lang.datasource.engine.wrapper.Condition;
 import com.chua.common.support.utils.StringUtils;
 
@@ -22,10 +23,76 @@ import java.util.Locale;
  */
 public final class SqlConditions {
 
+    private static final SqlExpressionParser EXPRESSION_PARSER = new SqlExpressionParser();
+
     /**
      * 工具类，禁止实例化。
      */
     private SqlConditions() {
+    }
+
+    /**
+     * 解析 SQL 条件文本，并按顺序绑定问号参数。
+     *
+     * <p>只替换 SQL 字符串字面量之外的 {@code ?}；字符串中的问号与 SQL 双引号转义
+     * {@code ''} 均保留。参数数量必须和占位符完全一致，避免条件静默错位。</p>
+     *
+     * @param expression WHERE 条件文本（不含 WHERE 关键字）
+     * @param parameters 顺序参数，可为 null/空
+     * @return 条件 AST
+     */
+    public static BTreeNode parse(String expression, List<?> parameters) {
+        if (expression == null || expression.isBlank()) {
+            if (parameters != null && !parameters.isEmpty()) {
+                throw new IllegalArgumentException("SQL 条件没有占位符，但提供了参数");
+            }
+            return null;
+        }
+        List<?> values = parameters == null ? List.of() : parameters;
+        StringBuilder bound = new StringBuilder(expression.length() + values.size() * 8);
+        int parameter = 0;
+        for (int i = 0; i < expression.length(); i++) {
+            char current = expression.charAt(i);
+            if (current == '\'' || current == '"') {
+                char quote = current;
+                bound.append(current);
+                i++;
+                while (i < expression.length()) {
+                    char quoted = expression.charAt(i);
+                    if (quoted == quote) {
+                        if (i + 1 < expression.length() && expression.charAt(i + 1) == quote) {
+                            bound.append(quote).append(quote);
+                            i += 2;
+                        } else {
+                            bound.append(quoted);
+                            i++;
+                            break;
+                        }
+                    } else if (quoted == '\\' && i + 1 < expression.length()) {
+                        bound.append(quoted).append(expression.charAt(i + 1));
+                        i += 2;
+                    } else {
+                        bound.append(quoted);
+                        i++;
+                    }
+                }
+                continue;
+            }
+            if (current == '?') {
+                if (parameter >= values.size()) {
+                    throw new IllegalArgumentException("SQL 条件参数不足: placeholders="
+                            + (parameter + 1) + ", params=" + values.size());
+                }
+                bound.append(SqlStatements.literal(values.get(parameter++)));
+            } else {
+                bound.append(current);
+            }
+        }
+        if (parameter != values.size()) {
+            throw new IllegalArgumentException("SQL 条件参数过多: placeholders=" + parameter
+                    + ", params=" + values.size());
+        }
+        return EXPRESSION_PARSER.parse(bound.toString());
     }
 
     /**

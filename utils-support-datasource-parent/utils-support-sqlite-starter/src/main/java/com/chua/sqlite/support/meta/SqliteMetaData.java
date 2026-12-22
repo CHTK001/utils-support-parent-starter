@@ -76,17 +76,36 @@ public class SqliteMetaData extends AbstractMetaData {
     }
 
     /**
-     * SQLite 支持外键读（{@code getImportedKeys}），写能力不对称：能 {@code ADD CONSTRAINT}，
-     * 但<strong>不能</strong> {@code DROP CONSTRAINT}（SQLite 必须重建整表）。
+     * SQLite 支持外键<b>读</b>（{@code getImportedKeys}），写能力不受支持。
      *
-     * <p>能力位这里返回 true，只表示 {@link #fk()} 入口可用；{@code drop(...)} 在
-     * SQLite 上会显式抛 {@link UnsupportedOperationException} 并说明原因，
-     * 不生成一条必然失败的 SQL。</p>
+     * <p><b>2026-12-21 真实实例实测</b>：SQLite 的外键只能在 {@code CREATE TABLE} 时内联声明，
+     * <strong>既不支持</strong> {@code ALTER TABLE ... ADD CONSTRAINT}，也<strong>不支持</strong>
+     * {@code ALTER TABLE ... DROP CONSTRAINT}（要重建整表）。因此 {@code fk().add(...)}
+     * 与 {@code drop(...)} 都会在发语句前显式抛 {@link UnsupportedOperationException}
+     * 并说明「建表时声明 / 重建表」。</p>
+     *
+     * <p>能力位返回 true 表示 {@link #fk()} 入口可用（读路径已验证：内联声明外键后
+     * {@code list()} 能读回名字、引用表、引用列与 {@code ON DELETE} 规则）。</p>
      *
      * @return 恒为 true
      */
     @Override
     public boolean supportsForeignKey() {
+        return true;
+    }
+
+    /**
+     * SQLite 支持检索索引管理，且是<b>真实全文检索</b>：底层经 FTS5 虚拟表管理索引
+     * （{@code create} 建虚表、{@code optimize} 发 {@code insert into ... values('optimize')}
+     * 做段落合并），不是普通索引的代称。
+     *
+     * <p>能力边界：FTS5 只能落在单个 sqlite 文件内（无分片副本）、虚表列一律按文本索引
+     * （没有字段映射层），这些由构建器显式拒绝或告警，不静默丢弃。</p>
+     *
+     * @return 恒为 true
+     */
+    @Override
+    public boolean supportsSearch() {
         return true;
     }
 
