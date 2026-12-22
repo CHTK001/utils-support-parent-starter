@@ -1325,6 +1325,78 @@ public final class ReflectUtils {
         return declaredConstructors(clazz).clone();
     }
 
+    // ==================== 保留受检异常的元数据查找 ====================
+
+    /**
+     * 查找公共方法（保留受检异常语义）。
+     *
+     * <p>语义与 {@code Class.getMethod(name, paramTypes)} 完全一致：方法不存在时抛
+     * {@link NoSuchMethodException}，供需要保留原有 {@code throws}/{@code catch} 分支的调用方使用。
+     * 与 {@link #findMethod(Class, String, Class[])} 的区别仅在于异常处理：后者吞异常返回 null。</p>
+     *
+     * @param clazz      目标类
+     * @param name       方法名
+     * @param paramTypes 参数类型
+     * @return 匹配的公共方法
+     * @throws NoSuchMethodException 方法不存在
+     */
+    public static java.lang.reflect.Method getMethod(Class<?> clazz, String name, Class<?>... paramTypes)
+            throws NoSuchMethodException {
+        return clazz.getMethod(name, paramTypes); // ReflectUtils 为反射基础设施本体（getMethod 对外封装）
+    }
+
+    /**
+     * 查找本类声明的方法（保留受检异常语义）。
+     *
+     * <p>语义与 {@code Class.getDeclaredMethod(name, paramTypes)} 完全一致：方法不存在时抛
+     * {@link NoSuchMethodException}，供需要保留原有 {@code throws}/{@code catch} 分支的调用方使用。
+     * 与 {@link #findDeclaredMethod(Class, String, Class[])} 的区别仅在于异常处理。</p>
+     *
+     * @param clazz      目标类
+     * @param name       方法名
+     * @param paramTypes 参数类型
+     * @return 匹配的声明方法
+     * @throws NoSuchMethodException 方法不存在
+     */
+    public static java.lang.reflect.Method getDeclaredMethod(Class<?> clazz, String name, Class<?>... paramTypes)
+            throws NoSuchMethodException {
+        return clazz.getDeclaredMethod(name, paramTypes); // ReflectUtils 为反射基础设施本体（getDeclaredMethod 对外封装）
+    }
+
+    /**
+     * 查找本类声明的字段（保留受检异常语义）。
+     *
+     * <p>语义与 {@code Class.getDeclaredField(name)} 完全一致：字段不存在时抛
+     * {@link NoSuchFieldException}。与 {@link #findField(Class, String)} 的区别：后者沿继承链查找并吞异常返回 null。</p>
+     *
+     * @param clazz 目标类
+     * @param name  字段名
+     * @return 匹配的声明字段
+     * @throws NoSuchFieldException 字段不存在
+     */
+    public static java.lang.reflect.Field getDeclaredField(Class<?> clazz, String name)
+            throws NoSuchFieldException {
+        return clazz.getDeclaredField(name); // ReflectUtils 为反射基础设施本体（getDeclaredField 对外封装）
+    }
+
+    /**
+     * 查找公共构造器（保留受检异常语义）。
+     *
+     * <p>语义与 {@code Class.getConstructor(argTypes)} 完全一致：构造器不存在时抛
+     * {@link NoSuchMethodException}。已知参数类型时用本入口保留原 {@code throws}/{@code catch}；
+     * 无需区分失败原因时优先 {@link #instantiate(Class, Object...)}。</p>
+     *
+     * @param <T>      目标类型
+     * @param clazz    目标类
+     * @param argTypes 参数类型
+     * @return 匹配的公共构造器
+     * @throws NoSuchMethodException 构造器不存在
+     */
+    public static <T> java.lang.reflect.Constructor<T> getConstructor(Class<T> clazz, Class<?>... argTypes)
+            throws NoSuchMethodException {
+        return clazz.getConstructor(argTypes); // ReflectUtils 为反射基础设施本体（getConstructor 对外封装）
+    }
+
     // ==================== 实例化 ====================
 
     /**

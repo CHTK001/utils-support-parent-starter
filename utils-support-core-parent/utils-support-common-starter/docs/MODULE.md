@@ -568,6 +568,9 @@
 
 ## 5. 任务：进行中
 
+- P3C §8.3 元数据查找迁移（2026-12-22 开始）：在 `ReflectUtils` 补保留受检异常的 `getMethod/getDeclaredMethod/getDeclaredField/getConstructor` 权威入口（对齐 `loadClass` 的 `ClassNotFoundException` 口径），再逐处迁移 41 个 `deferred-metadata` 站点；当前：分类清单已定、待加入口与迁移。
+- bzip2 压缩方向 Bzip2OutputStream（2026-12-22 开始）：参照解压侧与 commons-compress 互操作口径，新增纯 JDK `...extractor.bzip2.Bzip2OutputStream`（RLE1 + BWT 循环移位排序 + MTF/RUNA·RUNB + 分组 Huffman + 块/combined CRC），同步修复 `Bzip2InputStream` 固定 `out` 缓冲无法容纳 RLE1 高倍展开块；待编译 + 互操作回归 + 文档收口。
+
 - Redis/Valkey Streams 真实服务端验收（2026-12-21 开始）：SPI、事件载体与构建测试已完成；待在隔离 Redis/Valkey 实例验证 XREAD 位点续读、XREADGROUP ACK、pending 重领、保留策略与关闭后重启。
 
 - `TimeUtils` NTP 真实校时收口（2026-12-21 开始）：无参/单地址入口已实现并通过本机 Windows 管理员权限真实写入验证。待补 Linux/macOS 非容器 root 环境实测与 Windows 非管理员权限拒绝路径验证。
