@@ -105,7 +105,7 @@ public final class LambdaColumnResolver {
         Method writeReplace = WRITE_REPLACE_CACHE.get(lambdaClass);
         if (null == writeReplace) {
             // writeReplace 为 lambda 隐藏类的私有方法，需精确方法句柄，无法用 ReflectUtils 替代
-            writeReplace = lambdaClass.getDeclaredMethod("writeReplace");
+            writeReplace = ReflectUtils.getDeclaredMethod(lambdaClass, "writeReplace");
             // writeReplace 需 setAccessible 后方可在隐藏类外调用
             ReflectUtils.setAccessibleAccessible(writeReplace);
             WRITE_REPLACE_CACHE.put(lambdaClass, writeReplace);

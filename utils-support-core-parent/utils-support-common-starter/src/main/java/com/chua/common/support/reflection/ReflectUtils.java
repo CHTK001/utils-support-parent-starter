@@ -1384,7 +1384,8 @@ public final class ReflectUtils {
      *
      * <p>语义与 {@code Class.getConstructor(argTypes)} 完全一致：构造器不存在时抛
      * {@link NoSuchMethodException}。已知参数类型时用本入口保留原 {@code throws}/{@code catch}；
-     * 无需区分失败原因时优先 {@link #instantiate(Class, Object...)}。</p>
+     * 无需区分失败原因时优先 {@link #instantiate(Class, Object...)}。名称带 Checked 以免与既有
+     * {@link #getConstructor(Class, Class[])}（返回 null、按可赋值匹配）冲突。</p>
      *
      * @param <T>      目标类型
      * @param clazz    目标类
@@ -1392,9 +1393,27 @@ public final class ReflectUtils {
      * @return 匹配的公共构造器
      * @throws NoSuchMethodException 构造器不存在
      */
-    public static <T> java.lang.reflect.Constructor<T> getConstructor(Class<T> clazz, Class<?>... argTypes)
+    public static <T> java.lang.reflect.Constructor<T> getConstructorChecked(Class<T> clazz, Class<?>... argTypes)
             throws NoSuchMethodException {
         return clazz.getConstructor(argTypes); // ReflectUtils 为反射基础设施本体（getConstructor 对外封装）
+    }
+
+    /**
+     * 查找声明构造器（含私有，保留受检异常语义）。
+     *
+     * <p>语义与 {@code Class.getDeclaredConstructor(argTypes)} 完全一致：构造器不存在时抛
+     * {@link NoSuchMethodException}。与 {@link #getConstructorChecked(Class, Class[])} 的区别仅在于
+     * 是否包含非公共构造器。</p>
+     *
+     * @param <T>      目标类型
+     * @param clazz    目标类
+     * @param argTypes 参数类型
+     * @return 匹配的声明构造器
+     * @throws NoSuchMethodException 构造器不存在
+     */
+    public static <T> java.lang.reflect.Constructor<T> getDeclaredConstructorChecked(Class<T> clazz, Class<?>... argTypes)
+            throws NoSuchMethodException {
+        return clazz.getDeclaredConstructor(argTypes); // ReflectUtils 为反射基础设施本体（getDeclaredConstructor 对外封装）
     }
 
     // ==================== 实例化 ====================

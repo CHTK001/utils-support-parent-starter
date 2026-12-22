@@ -599,7 +599,7 @@ public final class IoBackendResolver {
     private static boolean nettyAvailable(String className) {
         try {
             Class<?> type = ReflectUtils.loadClass(className, Thread.currentThread().getContextClassLoader());
-            return Boolean.TRUE.equals(type.getMethod("isAvailable").invoke(null));
+            return Boolean.TRUE.equals(ReflectUtils.getMethod(type, "isAvailable").invoke(null));
         } catch (Throwable t) {
             return false;
         }

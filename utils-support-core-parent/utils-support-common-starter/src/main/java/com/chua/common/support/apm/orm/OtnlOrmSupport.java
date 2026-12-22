@@ -59,7 +59,7 @@ public final class OtnlOrmSupport {
 
     static {
         try {
-            NO_ACCESSOR = OtnlOrmSupport.class.getDeclaredMethod("noAccessor");
+            NO_ACCESSOR = ReflectUtils.getDeclaredMethod(OtnlOrmSupport.class, "noAccessor");
         } catch (NoSuchMethodException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -403,7 +403,7 @@ public final class OtnlOrmSupport {
                 : Character.toUpperCase(property.charAt(0)) + property.substring(1);
         for (String name : new String[]{property, "get" + capitalized, "is" + capitalized}) {
             try {
-                Method method = type.getMethod(name);
+                Method method = ReflectUtils.getMethod(type, name);
                 if (method.getParameterCount() == 0 && method.getReturnType() != void.class) {
                     ReflectUtils.setAccessibleAccessible(method);
                     return method;
@@ -433,7 +433,7 @@ public final class OtnlOrmSupport {
         Class<?> current = type;
         while (current != null && current != Object.class && found == null) {
             try {
-                found = current.getDeclaredField(property);
+                found = ReflectUtils.getDeclaredField(current, property);
                 ReflectUtils.setAccessibleAccessible(found);
             } catch (NoSuchFieldException ignored) {
                 current = current.getSuperclass();

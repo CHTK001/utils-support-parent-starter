@@ -5,6 +5,7 @@ import com.chua.common.support.concurrent.dispatcher.DispatcherDefinition;
 import com.chua.common.support.concurrent.dispatcher.DispatcherProvider;
 import com.chua.common.support.concurrent.threadflow.ThreadExecutorType;
 import com.chua.common.support.concurrent.threadflow.ThreadFlow;
+import com.chua.common.support.reflection.ReflectUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import java.lang.reflect.Method;
@@ -55,7 +56,7 @@ public class DispatcherTemplate implements MessageQueueTemplate {
 
     static {
         try {
-            ON_MESSAGE = DestinationSubscriber.class.getDeclaredMethod("onMessage", Object.class,
+            ON_MESSAGE = ReflectUtils.getDeclaredMethod(DestinationSubscriber.class, "onMessage", Object.class,
                     DispatchAcknowledgment.class);
         } catch (NoSuchMethodException e) {
             throw new ExceptionInInitializerError(e);

@@ -5,6 +5,7 @@ import com.chua.common.support.network.ProtocolType;
 import com.chua.common.support.network.server.handler.ServerHandler;
 import com.chua.common.support.network.server.request.ServerRequest;
 import com.chua.common.support.network.server.response.ServerResponse;
+import com.chua.common.support.reflection.ReflectUtils;
 import com.chua.common.support.spi.ServiceProvider;
 import lombok.extern.slf4j.Slf4j;
 import java.util.Collections;
@@ -405,7 +406,7 @@ public class ServerFilterManager {
          */
         private static boolean overridesInterfaceDefault(Class<?> type, String name) {
             try {
-                return type.getMethod(name).getDeclaringClass() != ServerFilter.class;
+                return ReflectUtils.getMethod(type, name).getDeclaringClass() != ServerFilter.class;
             } catch (NoSuchMethodException e) {
                 return true; // 防御:取不到方法按动态处理,保持透传语义
             }

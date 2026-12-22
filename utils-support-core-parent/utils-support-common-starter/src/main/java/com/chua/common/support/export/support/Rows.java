@@ -249,7 +249,7 @@ public final class Rows {
         Class<?> current = type;
         while (current != null && current != Object.class) {
             try {
-                Field field = current.getDeclaredField(name);
+                Field field = ReflectUtils.getDeclaredField(current, name);
                 ReflectUtils.setAccessibleAccessible(field);
                 return field;
             } catch (NoSuchFieldException ignored) {

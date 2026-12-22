@@ -6,6 +6,7 @@ import com.chua.common.support.network.server.ServerSetting;
 import com.chua.common.support.network.server.filter.FirewallServerFilter;
 import com.chua.common.support.network.server.filter.IpServerFilter;
 import com.chua.common.support.network.server.filter.ServerFilter;
+import com.chua.common.support.reflection.ReflectUtils;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
@@ -158,7 +159,7 @@ public abstract class AbstractProxyServer extends AbstractServer {
         }
         for (String name : new String[]{"getDelegate", "delegate", "getTarget", "unwrap"}) {
             try {
-                java.lang.reflect.Method method = cls.getMethod(name);
+                java.lang.reflect.Method method = ReflectUtils.getMethod(cls, name);
                 if (!ServerFilter.class.isAssignableFrom(method.getReturnType())) {
                     continue;
                 }

@@ -62,7 +62,7 @@ public class Jdk25ThreadScopeProvider implements ThreadScopeProvider {
             Class<?> scopeClass = ReflectUtils.loadClass(SCOPE_CLASS);
             // 预览特性未启用时类文件标记与运行时不一致会抛 UnsupportedClassVersionError（已在上方捕获面）
             // 再探 open 方法存在性做二次确认
-            scopeClass.getMethod("open");
+            ReflectUtils.getMethod(scopeClass, "open");
             return true;
         } catch (Throwable ignored) {
             return false;
