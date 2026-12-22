@@ -17,6 +17,7 @@ graph LR
 | `com.chua:utils-support-deeplearning-starter` | compile |  |
 | `com.fasterxml.jackson.core:jackson-databind` | compile |  |
 | `javax.annotation:javax.annotation-api` | compile |  |
+| `org.openpnp:opencv` | compile |  |
 | `org.junit.jupiter:junit-jupiter` | test |  |
 
 ## 下游（同仓反向依赖本模块）
@@ -27,6 +28,6 @@ graph LR
 
 - 同仓内部：`utils-support-common-starter`、`utils-support-deeplearning-starter`
 - 外部基础 starter：无
-- 第三方：`com.fasterxml.jackson.core:jackson-databind`、`javax.annotation:javax.annotation-api`、`org.junit.jupiter:junit-jupiter`
+- 第三方：`com.fasterxml.jackson.core:jackson-databind`、`javax.annotation:javax.annotation-api`、`org.openpnp:opencv`、`org.junit.jupiter:junit-jupiter`
 
 > 依赖方向铁律：只能向下依赖（`spring-api-support-*` → `spring-support-*` → `utils-support-*`）；跨仓不得反向。改动依赖后请重跑生成器。

@@ -39,7 +39,7 @@
 | 能力 | 命令行级 FFmpeg 封装：转码、提取音频、截帧、缩略图、trim/concat/resize/rotate/水印/GIF、图片序列转视频、RTMP 推拉流、ffprobe 媒体信息 | 不分发 ffmpeg 二进制；运行期需要系统里能找到 `ffmpeg` / `ffprobe` 可执行文件 |
 | 依赖 | 依赖 `utils-support-common-starter` + `jaffree` + `javacv`，运行时保留 JavaCPP 内存库；不声明 FFmpeg 全平台编解码包（见 7.2） | 不依赖数据库、AI SDK 等上层业务能力 |
 
-**判断口径**：命令行级的 ffmpeg 调用能力放本模块；帧级 JavaCV 编解码、NVIDIA 硬编解码（NVENC/NVDEC）、gdigrab 屏幕采集在 `utils-support-ffmpeg-javacv-starter`；Rust JNI 原生实现在 `utils-support-ffmpeg-rust-starter`；中性的视频编解码模型（`VideoEncoder` / `VideoDecoder` 等）在 `utils-support-common-starter` 的 `codec.video`。
+**判断口径**：命令行级的 ffmpeg 调用能力放本模块；帧级 JavaCV 编解码、NVIDIA 硬编解码（NVENC/NVDEC）、gdigrab 屏幕采集在 `utils-support-javacv-ffmpeg-starter`（`utils-support-javacv-parent`）；Rust JNI 原生实现在 `utils-support-ffmpeg-rust-starter`；中性的视频编解码模型（`VideoEncoder` / `VideoDecoder` 等）在 `utils-support-common-starter` 的 `codec.video`。
 
 ### 1.3 类地图
 
@@ -258,7 +258,7 @@ try (ScreenCature capture = new RobotScreenCapture()) {   // ScreenCature extend
 
 `FFmpegProcessor` 与 `ScreenCature` 都是开放 SPI：实现接口 → 加 `@Spi("名字")` → 在自己的模块建同名扩展文件登记即可，调用方用 `ServiceProvider.of(...).getExtension("名字")` 取用，无需改本模块代码。同仓已有先例：
 
-- `utils-support-ffmpeg-javacv-starter`：注册 FFmpegProcessor key `javacv`（`JavaCVFFmpegProcessor`），并注册 `VideoEncoder` / `VideoDecoder`；
+- `utils-support-javacv-ffmpeg-starter`（`utils-support-javacv-parent`）：注册 FFmpegProcessor key `javacv`（`JavaCVFFmpegProcessor`），并注册 `VideoEncoder` / `VideoDecoder`；
 - `utils-support-ffmpeg-rust-starter`：注册 FFmpegProcessor key `rust`（`RustFFmpegProcessor`）。
 
 ---
@@ -289,7 +289,7 @@ mvn -pl utils-support-filesystem-parent/utils-support-ffmpeg-starter -am clean p
 因为 `ScreenCature` 的公开返回类型和 `RobotScreenCapture` 图像转换实际使用它；
 `Frame` 分配像素缓冲还需要 JavaCPP 原生内存库，因此单独保留 `javacpp-platform` runtime，
 不借 FFmpeg 编解码包间接提供这个运行时。
-需要 JavaCV 帧级编解码时，选择已有 `utils-support-ffmpeg-javacv-starter` 实现模块。
+需要 JavaCV 帧级编解码时，选择已有 `utils-support-javacv-ffmpeg-starter` 实现模块。
 
 ### 7.3 GraalVM native-image
 
@@ -302,7 +302,7 @@ mvn -pl utils-support-filesystem-parent/utils-support-ffmpeg-starter -am clean p
 | 能力 | 位置 |
 | --- | --- |
 | FFmpeg 可执行文件（ffmpeg/ffprobe 二进制） | 需系统自备（`PATH` 或常见安装路径），本模块只负责查找与调用 |
-| 帧级 JavaCV 编解码、NVIDIA 硬编解码（NVENC/NVDEC）、gdigrab 屏幕采集 | `utils-support-ffmpeg-javacv-starter` |
+| 帧级 JavaCV 编解码、NVIDIA 硬编解码（NVENC/NVDEC）、gdigrab 屏幕采集 | `utils-support-javacv-ffmpeg-starter` |
 | Rust JNI 原生 FFmpeg 处理器 | `utils-support-ffmpeg-rust-starter` |
 | 中性视频编解码模型（`VideoEncoder` / `VideoDecoder` / `VideoFrame` / `VideoPacket` / `PixelFormat`） | `utils-support-common-starter` 的 `codec.video` |
 | 图像处理工具（缩放/旋转/水印/GIF 帧读写等 `BufferedImageUtils`、`ImageProcessors`） | `utils-support-common-starter` |

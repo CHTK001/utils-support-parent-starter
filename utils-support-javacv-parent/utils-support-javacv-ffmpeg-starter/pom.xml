@@ -5,26 +5,30 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.chua</groupId>
-        <artifactId>utils-support-filesystem-parent</artifactId>
+        <artifactId>utils-support-javacv-parent</artifactId>
         <version>4.0.0.51</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
-    <artifactId>utils-support-ffmpeg-javacv-starter</artifactId>
-    <name>Utils Support FFmpeg JavaCV Starter</name>
-    <description>基于 JavaCV 的 FFmpeg 实现</description>
+    <artifactId>utils-support-javacv-ffmpeg-starter</artifactId>
+    <name>Utils Support JavaCV FFmpeg Starter</name>
+    <description>基于 JavaCV/JavaCPP 的 FFmpeg 原生编解码实现</description>
     <dependencies>
+        <!-- FFmpeg 处理契约与命令行实现（jaffree） -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-ffmpeg-starter</artifactId>
         </dependency>
+        <!-- 公共 SPI、文件系统构建器及通用工具 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
+        <!-- JavaCV Frame / 编解码器 API（原生绑定由 ffmpeg-platform 提供） -->
         <dependency>
             <groupId>org.bytedeco</groupId>
             <artifactId>javacv</artifactId>
         </dependency>
+        <!-- FFmpeg 各平台原生库与 JavaCPP 运行时（本模块的原生编解码能力来源） -->
         <dependency>
             <groupId>org.bytedeco</groupId>
             <artifactId>ffmpeg-platform</artifactId>

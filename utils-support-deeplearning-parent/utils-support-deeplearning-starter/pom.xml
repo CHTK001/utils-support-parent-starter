@@ -21,21 +21,23 @@
         <skipTests>false</skipTests>
     </properties>
     <dependencies>
+        <!-- 公共契约与基础工具（SPI / 集合 / 日志 / Jackson 等）来自同仓基础模块 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>
         </dependency>
-        
+
+        <!-- DJL 轻量 API（NDArray / Image / Translator / Model 接口）；具体引擎（onnxruntime/pytorch 等）由各引擎 starter 声明 -->
+        <dependency>
+            <groupId>ai.djl</groupId>
+            <artifactId>api</artifactId>
+        </dependency>
+
+        <!-- OpenCV 仅本模块编译与自带图像工具使用；运行期由调用 OpenCV 工具/管线的引擎模块或宿主显式提供，不向下游传递 -->
         <dependency>
             <groupId>org.openpnp</groupId>
             <artifactId>opencv</artifactId>
-            <version>${opencv.version}</version>
-        </dependency>
-        
-        <dependency>
-            <groupId>ai.djl.onnxruntime</groupId>
-            <artifactId>onnxruntime-engine</artifactId>
-            <version>${djl.version}</version>
+            <scope>provided</scope>
         </dependency>
         <!--
             单元测试（JUnit 5）：版本由根 POM 引入的 spring-boot-dependencies BOM 托管，

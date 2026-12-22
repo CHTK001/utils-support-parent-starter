@@ -31,7 +31,6 @@
 | 聚合子模块 utils-support-ofd-starter | 支持 | 构建清单 modules/workspaces：utils-support-ofd-starter |
 | 聚合子模块 utils-support-zxing-starter | 支持 | 构建清单 modules/workspaces：utils-support-zxing-starter |
 | 聚合子模块 utils-support-ffmpeg-starter | 支持 | 构建清单 modules/workspaces：utils-support-ffmpeg-starter |
-| 聚合子模块 utils-support-ffmpeg-javacv-starter | 支持 | 构建清单 modules/workspaces：utils-support-ffmpeg-javacv-starter |
 | 聚合子模块 utils-support-ffmpeg-rust-starter | 支持 | 构建清单 modules/workspaces：utils-support-ffmpeg-rust-starter |
 | 聚合子模块 utils-support-groovy-starter | 支持 | 构建清单 modules/workspaces：utils-support-groovy-starter |
 | 聚合子模块 utils-support-pandoc-starter | 支持 | 构建清单 modules/workspaces：utils-support-pandoc-starter |

@@ -3,6 +3,7 @@ package com.chua.valkey.support;
 import com.chua.common.support.lang.datasource.engine.Engine;
 import com.chua.common.support.lang.datasource.kv.KvEngine;
 import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.stream.change.StreamChangeSource;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,6 +28,14 @@ class ValkeyPortalTest {
         KvEngine kv = ServiceProvider.of(KvEngine.class).getExtension("valkey");
         assertNotNull(kv, "valkey KvEngine 必须已注册");
         assertEquals("ValkeyClient", kv.getClass().getSimpleName());
+
+        StreamChangeSource stream = ServiceProvider.of(StreamChangeSource.class).getNewExtension(
+                "valkey-stream", "valkey://127.0.0.1:6379/3", "events", null, null);
+        assertNotNull(stream, "valkey-stream 必须已注册");
+        assertEquals("valkey-stream", stream.type());
+        assertFalse(stream.isRunning());
+        assertEquals(null, stream.currentPosition());
+        stream.close();
     }
 
     @Test

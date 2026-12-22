@@ -220,6 +220,6 @@ GraalVM native-image：`src/main/resources/META-INF/native-image/com.chua/utils-
 | Rust/JNI 实现与预编译动态库（`ffmpeg_rust.dll` / `.so` / `.dylib`） | `utils-support-native-ffmpeg`（`utils-support-native-parent` 仓库） |
 | `FFmpegProcessor` 接口与 `FFmpegOptions` / `FFmpegMediaInfo` / `FrameInfo` / `FFmpegResult` 模型 | `utils-support-ffmpeg-starter` |
 | ffmpeg CLI 风格的命令执行（`execute(String...)`） | 本模块明确不支持；需要 CLI 风格操作时按源码提示改用 `javacv-starter` / `jaffree-starter` |
-| 基于 JavaCV 的另一套 FFmpeg 处理器实现 | `utils-support-ffmpeg-javacv-starter`（同属 `utils-support-filesystem-parent`） |
+| 基于 JavaCV 的另一套 FFmpeg 处理器实现 | `utils-support-javacv-ffmpeg-starter`（`utils-support-javacv-parent`） |
 | 音视频业务编排（转码队列、切片、鉴权、存储等） | 上层业务模块；本模块只提供单次处理原语 |
 | `FFmpegOptions` 的 `videoBitrate` / `audioBitrate` / `quality` / `preset` / `pixelFormat` / `hwaccel` / `mute` / `timeout` 等参数 | 字段存在于 `FFmpegOptions`，但本实现不读取、不会传给原生层 |

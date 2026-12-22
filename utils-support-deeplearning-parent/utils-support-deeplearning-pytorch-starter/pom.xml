@@ -40,6 +40,11 @@
             <groupId>ai.djl.huggingface</groupId>
             <artifactId>tokenizers</artifactId>
         </dependency>
+        <!-- OpenCV：YOLO 检测经由 LetterBoxUtils/ImageUtils 做图像预处理与缩放（运行期必需） -->
+        <dependency>
+            <groupId>org.openpnp</groupId>
+            <artifactId>opencv</artifactId>
+        </dependency>
         <!-- 门户单元测试：JUnit 5，版本由根 POM 或 BOM 托管 -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>

@@ -1,4 +1,4 @@
-模块：utils-support-deeplearning-onnx-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-onnx-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-deeplearning-onnx-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-onnx-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -138,6 +138,7 @@
 
 ## 4. 任务：已完成
 
+- ~~接收 `KvCacheDecoder`（ONNX Runtime KV cache 解码器，原 `utils-support-deeplearning-starter` 的 `engine` 包）~~（2026-12-22，证据：新增 `src/main/java/com/chua/deeplearning/support/onnx/text/gemma3/KvCacheDecoder.java`，`Gemma3Translator` 删除旧包 import；`mvn -o -q -pl ...onnx-starter clean compile -DskipTests` EXIT=0 且 `target/classes/com/chua/deeplearning/support/onnx/text/gemma3/KvCacheDecoder.class` 存在；`ai.onnxruntime` 依赖仅本模块使用，符合 R8 能力落点；BOM=0/严格 UTF-8/U+FFFD=0）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~接入 cface 三件套（人脸检测 / 128 维识别 / 8 头属性）~~（2026-12-16，证据：`mvn -o compile` EXIT=0；产品路径探针 16/16（det 3 脸、rec 同人 0.6925 异人 -0.0078、attr 8 头），报告 `D:\ch\验收报告\01-AI控制台\cface三件套接入\`）
 
@@ -154,6 +155,6 @@
 - 关键类/入口：MossTextToAudioClient、OnnxTextToAudioClient
 - 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 3 个内部模块
 - 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 最近一次大任务结论：2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）；2026-12-22 接收 `KvCacheDecoder`（原 core starter `engine` 包）到 `com.chua.deeplearning.support.onnx.text.gemma3`，ONNX Runtime 相关类不再留在核心模块（证据见 §4）
 - **本模块 `mvn test` 整包编译当前被既有问题挡住（2026-12-17 实测，与本轮改动无关）**：`src/test/.../VlmClientTest.java:37` 直接引用 `com.chua.deeplearning.support.wevisone.WevisoneVlClient`（该类属 `utils-support-deeplearning-wevisone-starter`，本模块 POM 没声明它的 test 依赖），testCompile 阶段报「找不到符号 com.chua.deeplearning.support.wevisone」。绕开办法：用 `mvn -o dependency:build-classpath -Dmdep.includeScope=test` 取测试类路径，`javac` 只编目标测试类，再用 `junit-platform-launcher`（`D:\maven-repo\org\junit\platform\junit-platform-launcher\6.1.3\...`）写个 `LauncherFactory` 小入口按类跑。2026-12-17 用此法跑 `FaceRecognizerTest/FaceDetectorTest/FaceQualityAssessorTest/FeatureExtractorTest/ImageDetectorTest/ImageClassifierTest` 共 **13/13 通过**。要根治需给本模块补 wevisone 的 test 依赖或把该断言改成按名取 SPI，不在本模块职责内。
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

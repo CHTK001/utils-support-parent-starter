@@ -1,10 +1,10 @@
-# utils-support-ffmpeg-javacv-starter · 注解说明与使用流程
+# utils-support-javacv-ffmpeg-starter · 注解说明与使用流程
 
 > 从源码自动统计（2026-12-18）：只列本模块实际出现的注解。
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@Spi` | 4 | `utils-support-filesystem-parent/utils-support-ffmpeg-javacv-starter/src/main/java/com/chua/common/support/media/capture/JavaCVScreenCapture.java:25`<br>`utils-support-filesystem-parent/utils-support-ffmpeg-javacv-starter/src/main/java/com/chua/ffmpeg/support/codec/H264NvencVideoDecoder.java:39`<br>`utils-support-filesystem-parent/utils-support-ffmpeg-javacv-starter/src/main/java/com/chua/ffmpeg/support/codec/H264NvencVideoEncoder.java:38` |
+| `@Spi` | 4 | `utils-support-javacv-parent/utils-support-javacv-ffmpeg-starter/src/main/java/com/chua/common/support/media/capture/JavaCVScreenCapture.java:25`<br>`utils-support-javacv-parent/utils-support-javacv-ffmpeg-starter/src/main/java/com/chua/ffmpeg/support/codec/H264NvencVideoDecoder.java:39`<br>`utils-support-javacv-parent/utils-support-javacv-ffmpeg-starter/src/main/java/com/chua/ffmpeg/support/codec/H264NvencVideoEncoder.java:38` |
 
 ## 使用流程（按注解）
 

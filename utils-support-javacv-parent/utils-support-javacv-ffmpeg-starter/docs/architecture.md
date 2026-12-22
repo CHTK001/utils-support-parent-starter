@@ -1,4 +1,4 @@
-# utils-support-ffmpeg-javacv-starter · 架构与使用流程
+# utils-support-javacv-ffmpeg-starter · 架构与使用流程
 
 > 由源码与 pom 自动抽取（2026-12-18 快照）：Java 5 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
@@ -29,10 +29,10 @@ graph LR
 
 | 类型 | 接口 | 条目数 | 文件 |
 | --- | --- | --- | --- |
-| extensions | `com.chua.common.support.codec.video.VideoDecoder` | 1 | utils-support-filesystem-parent/utils-support-ffmpeg-javacv-starter/src/main/resources/META-INF/extensions/com.chua.common.support.codec.video.VideoDecoder |
-| extensions | `com.chua.common.support.codec.video.VideoEncoder` | 1 | utils-support-filesystem-parent/utils-support-ffmpeg-javacv-starter/src/main/resources/META-INF/extensions/com.chua.common.support.codec.video.VideoEncoder |
-| extensions | `com.chua.common.support.media.codec.ScreenCature` | 1 | utils-support-filesystem-parent/utils-support-ffmpeg-javacv-starter/src/main/resources/META-INF/extensions/com.chua.common.support.media.codec.ScreenCature |
-| extensions | `com.chua.common.support.media.ffmpeg.FFmpegProcessor` | 1 | utils-support-filesystem-parent/utils-support-ffmpeg-javacv-starter/src/main/resources/META-INF/extensions/com.chua.common.support.media.ffmpeg.FFmpegProcessor |
+| extensions | `com.chua.common.support.codec.video.VideoDecoder` | 1 | utils-support-javacv-parent/utils-support-javacv-ffmpeg-starter/src/main/resources/META-INF/extensions/com.chua.common.support.codec.video.VideoDecoder |
+| extensions | `com.chua.common.support.codec.video.VideoEncoder` | 1 | utils-support-javacv-parent/utils-support-javacv-ffmpeg-starter/src/main/resources/META-INF/extensions/com.chua.common.support.codec.video.VideoEncoder |
+| extensions | `com.chua.common.support.media.codec.ScreenCature` | 1 | utils-support-javacv-parent/utils-support-javacv-ffmpeg-starter/src/main/resources/META-INF/extensions/com.chua.common.support.media.codec.ScreenCature |
+| extensions | `com.chua.common.support.media.ffmpeg.FFmpegProcessor` | 1 | utils-support-javacv-parent/utils-support-javacv-ffmpeg-starter/src/main/resources/META-INF/extensions/com.chua.common.support.media.ffmpeg.FFmpegProcessor |
 
 ## 4. 使用方式
 

@@ -71,7 +71,7 @@ graph LR
   CUR --> DOWN63["utils-support-excel"]
   CUR --> DOWN64["utils-support-fastjson"]
   CUR --> DOWN65["utils-support-feishu"]
-  CUR --> DOWN66["utils-support-ffmpeg-javacv"]
+  CUR --> DOWN66["utils-support-javacv-ffmpeg"]
   CUR --> DOWN67["utils-support-ffmpeg-rust"]
   CUR --> DOWN68["utils-support-ffmpeg"]
   CUR --> DOWN69["utils-support-filesearch"]
@@ -292,7 +292,7 @@ graph LR
 - `utils-support-excel-starter`
 - `utils-support-fastjson-starter`
 - `utils-support-feishu-starter`
-- `utils-support-ffmpeg-javacv-starter`
+- `utils-support-javacv-ffmpeg-starter`
 - `utils-support-ffmpeg-rust-starter`
 - `utils-support-ffmpeg-starter`
 - `utils-support-filesearch-starter`

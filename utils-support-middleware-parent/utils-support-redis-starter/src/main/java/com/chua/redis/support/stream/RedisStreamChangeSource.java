@@ -29,6 +29,9 @@ import java.util.concurrent.atomic.AtomicReference;
 @Spi("redis-stream")
 public class RedisStreamChangeSource implements StreamChangeSource {
 
+    /** 服务端只接受显式的 0-0；StreamEntryID.MINIMUM_ID 序列化成 "-"，XGROUP/XREAD 都会报 Invalid stream ID。 */
+    private static final StreamEntryID EARLIEST_ID = new StreamEntryID("0-0");
+
     private final RedisUri target;
     private final String stream;
     private final String group;
@@ -122,7 +125,14 @@ public class RedisStreamChangeSource implements StreamChangeSource {
         Jedis jedis = null;
         try {
             jedis = target.connect();
+            if (!running.get()) {
+                return;
+            }
             activeJedis = jedis;
+            if (!running.get()) {
+                activeJedis = null;
+                return;
+            }
             if (group != null) {
                 ensureGroup(jedis);
                 consumeGroup(jedis);
@@ -147,8 +157,9 @@ public class RedisStreamChangeSource implements StreamChangeSource {
     private void ensureGroup(Jedis jedis) {
         try {
             String initial = seed.get();
+            // XGROUP CREATE 不接受 "-"（StreamEntryID.MINIMUM_ID 的线上形态），必须用 0-0 表示从头开始。
             jedis.xgroupCreate(stream, group,
-                    initial == null ? StreamEntryID.MINIMUM_ID : new StreamEntryID(initial), true);
+                    initial == null ? EARLIEST_ID : new StreamEntryID(initial), true);
         } catch (RuntimeException error) {
             if (!String.valueOf(error.getMessage()).toUpperCase().contains("BUSYGROUP")) {
                 throw error;
@@ -198,7 +209,7 @@ public class RedisStreamChangeSource implements StreamChangeSource {
             initial = seed.get();
         }
         StreamEntryID cursor = initial == null
-                ? StreamEntryID.MINIMUM_ID : new StreamEntryID(initial);
+                ? EARLIEST_ID : new StreamEntryID(initial);
         while (running.get()) {
             XReadParams params = XReadParams.xReadParams().count(batchSize).block(blockMillis);
             Map<String, List<StreamEntry>> result = jedis.xreadAsMap(params, Map.of(stream, cursor));

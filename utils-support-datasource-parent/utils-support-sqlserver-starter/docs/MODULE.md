@@ -35,7 +35,7 @@
 
 ## 5. 任务：进行中
 
-- 暂无
+- SQL Server 补 `trigger()` 实现（2026-12-22 开始；范围：`sys.triggers` 读 + `CREATE TRIGGER` 写 + `ENABLE/DISABLE TRIGGER` + 门户测试；SQL Server 无 BEFORE/INSTEAD OF（DML 触发器只有 AFTER），无 FOR EACH ROW（只有语句级），这两类调用要显式拒绝；下一步：真库跑通后回写 §4）
 
 ## 6. 任务：未完成
 

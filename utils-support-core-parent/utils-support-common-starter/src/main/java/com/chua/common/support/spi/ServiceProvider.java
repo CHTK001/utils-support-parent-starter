@@ -4,7 +4,9 @@ import com.chua.common.support.collection.wrap.Wraps;
 import com.chua.common.support.collection.ConcurrentReferenceHashMap;
 import com.chua.common.support.collection.SortedList;
 import com.chua.common.support.proxy.intercept.DelegateMethodIntercept;
+import com.chua.common.support.proxy.intercept.MethodIntercept;
 import com.chua.common.support.proxy.ProxyMethod;
+import com.chua.common.support.proxy.ProxyProvider;
 import com.chua.common.support.proxy.ProxyUtils;
 import com.chua.common.support.spi.autowire.ServiceAutowire;
 import com.chua.common.support.spi.definition.ServiceDefinition;
@@ -14,6 +16,7 @@ import com.chua.common.support.utils.ClassUtils;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -652,6 +655,55 @@ public interface ServiceProvider<T> {
                 return result;
             }
         }));
+    }
+
+    /**
+     * 获取懒加载服务代理：返回时<b>不</b>实例化目标实现，首次方法调用才按名称解析并绑定。
+     *
+     * <p>与 {@link #getExtension(String)} 的关键区别：本方法<b>总是</b>返回非 null 代理（前提是该
+     * 接口可被代理），把「取实例」的成本推迟到第一次真实调用；因此适用于「先持有引用、后续按需
+     * 使用」的场景。名称在首次调用时按 {@link #getExtension(String)} 的同一口径解析，之后绑定缓存，
+     * 不再重复查找；若届时仍未注册，则回落到 {@link #getDefault()}，两者皆无时抛
+     * {@link IllegalStateException}（错误发生在调用期，含可读的名称）。</p>
+     *
+     * <p>代理经 {@link ProxyProvider} 构建，仅实现服务接口，故返回的实例<b>不可</b>用 {@code instanceof}
+     * 窄化到具体实现类；需要窄化时用 {@link #getExtension(String)}。带参构造实现应走
+     * {@link #getObjectProvider(String, Object...)}，本方法只解析无参入口。</p>
+     *
+     * @param name 服务名称；空串/空值按默认实现解析
+     * @return 懒加载代理；接口不可代理时返回 null
+     */
+    @Nullable
+    default T getLazyExtension(@Nullable String name) {
+        final String[] resolved = new String[]{name};
+        final Object[] bound = new Object[]{null};
+        return ProxyProvider.of(getType()).classLoader(getClassLoader())
+                .enableAnnotationScan(false)
+                .enableArround(false)
+                .methodIntercept(new MethodIntercept<T>() {
+                    @Override
+                    public Object invoke(Object obj, Method method, Object[] args, T proxy) throws Throwable {
+                        Object target = bound[0];
+                        if (target == null) {
+                            synchronized (bound) {
+                                target = bound[0];
+                                if (target == null) {
+                                    target = getExtension(resolved[0]);
+                                    if (target == null) {
+                                        target = getDefault();
+                                    }
+                                    if (target == null) {
+                                        throw new IllegalStateException("SPI 懒加载目标不可用: "
+                                                + getType().getName() + " name=" + resolved[0]);
+                                    }
+                                    bound[0] = target;
+                                }
+                            }
+                        }
+                        return com.chua.common.support.utils.ClassUtils.invokeMethod(method, target, args);
+                    }
+                })
+                .build();
     }
 
     /**

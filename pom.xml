@@ -9,6 +9,7 @@
           <module>utils-support-core-parent</module>
     <module>utils-support-trace-parent</module>
           <module>utils-support-filesystem-parent</module>
+          <module>utils-support-javacv-parent</module>
           <module>utils-support-datatask-parent</module>
           <module>utils-support-datasource-parent</module>
           <module>utils-support-network-parent</module>

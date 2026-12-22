@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-parent-starter</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <groupId>com.chua</groupId>
+    <artifactId>utils-support-javacv-parent</artifactId>
+    <version>4.0.0.51</version>
+    <packaging>pom</packaging>
+    <name>Utils Support JavaCV Parent</name>
+    <description>JavaCV / JavaCPP 原生绑定父模块：承载经 bytedeco 全家桶实现能力的模块</description>
+    <modules>
+        <module>utils-support-javacv-ffmpeg-starter</module>
+    </modules>
+    <dependencies>
+    </dependencies>
+</project>

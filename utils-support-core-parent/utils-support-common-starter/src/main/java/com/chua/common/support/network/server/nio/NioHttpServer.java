@@ -1267,18 +1267,13 @@ public class NioHttpServer extends AbstractServer {
             selectors[st.shard].wakeup();
             return;
         }
-        // 写出已完成后先发布 worker 结束状态。事件循环只有在看到 worker 仍在途时
-        // 才会进入同一把 key 锁摘除 OP_READ；常规请求-响应路径 readCleared=false，
-        // 直接走无锁快路径，避免每个响应都为读兴趣状态付一次 monitor enter。
-        st.inWorker = false;
-        if (!st.readCleared) {
-            return;
-        }
         synchronized (key) {
             if (!st.readCleared) {
+                st.inWorker = false;
                 return;
             }
             st.readCleared = false;
+            st.inWorker = false;
         }
         rearmReadQueues[st.shard].add(key);
         selectors[st.shard].wakeup();

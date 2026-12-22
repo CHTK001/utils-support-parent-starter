@@ -1,4 +1,4 @@
-模块：utils-support-deeplearning-pytorch-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-pytorch-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-deeplearning-pytorch-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-pytorch-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -31,6 +31,7 @@
 
 ## 4. 任务：已完成
 
+- ~~依赖收敛适配：显式声明 OpenCV（核心 starter 的 `org.openpnp:opencv` 已改 `provided` 不再传递）~~（2026-12-22，证据：`pom.xml` 新增 `org.openpnp:opencv`（版本由根 POM 管理）；`mvn -o -q -pl utils-support-deeplearning-parent/utils-support-deeplearning-onnx-starter,utils-support-deeplearning-parent/utils-support-deeplearning-pytorch-starter,utils-support-deeplearning-parent/utils-support-deeplearning-safetensors-starter clean compile -DskipTests` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中

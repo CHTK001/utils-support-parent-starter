@@ -1,10 +1,10 @@
-# utils-support-ffmpeg-javacv-starter · 依赖关系
+# utils-support-javacv-ffmpeg-starter · 依赖关系
 
 > 由 `pom.xml` 的 `<dependencies>` 自动抽取（2026-12-18）。内部 = 同仓模块；外部基础 = 其它两仓的 starter；第三方按 groupId 归并。
 
 ```mermaid
 graph LR
-  CUR["utils-support-ffmpeg-javacv"]
+  CUR["utils-support-javacv-ffmpeg"]
   UP0["utils-support-ffmpeg"] --> CUR
   UP1["utils-support-common"] --> CUR
 ```

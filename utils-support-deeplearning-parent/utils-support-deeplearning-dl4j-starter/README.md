@@ -223,7 +223,7 @@ public interface Trainer {
 
 ### 3.6 推理：`ResNet50InferenceModel` / `ClassPrediction` / `ComparisonResult`
 
-`com.chua.deeplearning.support.dl4j.infer.ResNet50InferenceModel`：有状态推理模型，构造时加载一次，后续复用。入参图片为 `org.opencv.core.Mat`（该类型经依赖 `utils-support-deeplearning-starter` 传递引入 `org.openpnp:opencv` 而来）。
+`com.chua.deeplearning.support.dl4j.infer.ResNet50InferenceModel`：有状态推理模型，构造时加载一次，后续复用。入参图片为 `org.opencv.core.Mat`（该类型由 DL4J/DataVec 依赖链中的 `org.bytedeco:opencv` 传递提供；`utils-support-deeplearning-starter` 的 `org.openpnp:opencv` 现为 `provided` 不再传递，同包类冲突也随之消除）。
 
 | 成员 | 说明 |
 | --- | --- |
@@ -377,7 +377,7 @@ System.out.println(cmp.similarity() + " match=" + cmp.match()); // 相似度>0.5
 | 依赖 | 版本 | 用途 |
 | --- | --- | --- |
 | `com.chua:utils-support-common-starter` | 随仓 | 工具类（如 `ChainedTrainer` 使用的 `StringUtils`） |
-| `com.chua:utils-support-deeplearning-starter` | `${project.version}` | 深度学习核心接口与工具；传递引入 `org.openpnp:opencv`（`4.9.0-0`，提供 `org.opencv.core.Mat`） |
+| `com.chua:utils-support-deeplearning-starter` | `${project.version}` | 深度学习核心接口与工具；`org.openpnp:opencv` 为 `provided` 不再向下传递。本模块 `org.opencv.core.Mat` 由 DataVec/DL4J 传递的 `org.bytedeco:opencv`（`4.14.0-1.5.14`）提供 |
 | `org.nd4j:nd4j-native-platform` | `1.0.0-M2.1` | ND4J CPU 后端（`${nd4j.backend}`） |
 | `org.datavec:datavec-api` / `datavec-data-image` / `datavec-local` | `1.0.0-M2.1` | 图像数据加载与增强 |
 | `org.deeplearning4j:deeplearning4j-core` | `1.0.0-M2.1` | 训练核心（`ComputationGraph`、`ModelSerializer` 等） |

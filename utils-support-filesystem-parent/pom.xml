@@ -28,7 +28,6 @@
         <module>utils-support-ofd-starter</module>
         <module>utils-support-zxing-starter</module>
         <module>utils-support-ffmpeg-starter</module>
-        <module>utils-support-ffmpeg-javacv-starter</module>
         <module>utils-support-ffmpeg-rust-starter</module>
         <module>utils-support-pandoc-starter</module>
         <module>utils-support-filesearch-starter</module>

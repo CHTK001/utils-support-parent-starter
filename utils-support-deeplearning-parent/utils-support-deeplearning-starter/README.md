@@ -6,7 +6,7 @@
 - 模块坐标：`com.chua:utils-support-deeplearning-starter:4.0.0.51`
 - 基础包：`com.chua.deeplearning.support`
 - JDK：25（继承父工程 `maven.compiler.source/target=25`，编译开启 `--enable-preview`）
-- 依赖：`utils-support-common-starter`、`org.openpnp:opencv`（默认 4.9.0-0）、`ai.djl.onnxruntime:onnxruntime-engine`（DJL 0.36.0）
+- 依赖：`utils-support-common-starter`、`ai.djl:api`（DJL 0.36.0）、`org.openpnp:opencv`（provided，由使用 OpenCV 工具/管线的引擎模块或宿主提供）
 
 ---
 
@@ -276,10 +276,12 @@ String overlay = config.render();                   // 只渲染 OPENCODE_CONFIG
 ```
 utils-support-deeplearning-starter
 ├── utils-support-common-starter          (同仓基础模块)
-├── org.openpnp:opencv                    (OpenCV Java 绑定，${opencv.version}，默认 4.9.0-0)
-├── ai.djl.onnxruntime:onnxruntime-engine (DJL ONNX Runtime 引擎，${djl.version}，架构文档标注 0.36.0)
+├── ai.djl:api                            (DJL 轻量 API，0.36.0；具体引擎由各引擎模块声明)
+├── org.openpnp:opencv                    (provided；使用 OpenCV 工具/管线的引擎模块或宿主显式提供，不向下游传递)
 └── org.projectlombok:lombok              (provided)
 ```
+
+- ONNX Runtime 绑定 `KvCacheDecoder` 归 `utils-support-deeplearning-onnx-starter`；本模块不再传递 `ai.djl.onnxruntime:onnxruntime-engine`，引用本模块的其它引擎无需携带 ONNX Runtime。
 
 - 版本：`4.0.0.51`（与 `utils-support-parent-starter` 全仓一致）
 - 编译：JDK 25，`maven.compiler.source/target=25`（继承父工程），`--enable-preview`（本模块 compilerArgs）

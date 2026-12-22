@@ -21,7 +21,6 @@
 | [image-apng](utils-support-image-apng-starter/README.md) | APNG 帧、延迟与动画编码 |
 | [zxing](utils-support-zxing-starter/README.md) | 条码/二维码识别与生成 |
 | [ffmpeg](utils-support-ffmpeg-starter/README.md) | FFmpeg 进程式音视频操作 |
-| [ffmpeg-javacv](utils-support-ffmpeg-javacv-starter/README.md) | JavaCV FFmpeg 实现 |
 | [ffmpeg-rust](utils-support-ffmpeg-rust-starter/README.md) | Rust native 编解码实现 |
 | [filesearch](utils-support-filesearch-starter/README.md) | Rust/FFM 文件索引与搜索 |
 | [filestorage](utils-support-filestorage-starter/README.md) | 文件服务过滤器、桶、权限与存储扩展 |

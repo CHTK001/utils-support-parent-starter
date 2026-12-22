@@ -1,4 +1,4 @@
-# utils-support-ffmpeg-javacv-starter · Spring Bean 清单
+# utils-support-javacv-ffmpeg-starter · Spring Bean 清单
 
 > 从 `@Configuration` / `@AutoConfiguration` 类中的 `@Bean` 方法自动抽取（2026-12-18）。条件装配的生效判断以宿主环境为准。
 

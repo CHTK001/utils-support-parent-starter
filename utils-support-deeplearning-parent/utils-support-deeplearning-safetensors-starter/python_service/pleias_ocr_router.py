@@ -10,8 +10,8 @@ Pleias-OCR：https://huggingface.co/PleIAs/Pleias-OCR-Extended （MIT，纯 CPU 
   - 日常规整页面 → Pleias-OCR（CPU，多模块按需加载，核心约 40MB）
   - 识别出的 Markdown 经 needs_heavy_fallback 规则校验（残缺表格 / 异常占位符 / 过短页 /
     金额字段截断）→ 命中少数复杂页才转交重型节点
-  - 重型节点在本机 Python sidecar 内调用 PaddleOCR-VL（paddleocr 3.8+ / paddlepaddle 3.3+），
-    同一 /infer 端点按 model_name 选择，不需要 GPU 也能先跑通；有 GPU 时自动启用。
+  - 重型节点在本机 Python sidecar 内调用 PaddleOCR-VL 1.8（paddleocr 3.8+ / paddlepaddle 3.3+），
+    同一 /infer 端点按 model_name 选择，CPU 可跑（paddlex 自动选用可用设备）。
 
 离线自检：python pleias_ocr_router.py --self-test
 """
@@ -119,7 +119,9 @@ class PleiasOcrRunner:
 class PaddleVlRunner:
     """重型节点：PaddleOCR-VL 1.8（paddleocr 3.8+ / paddlepaddle 3.3+）。
 
-    本机 sidecar 内直接调用；有 GPU 时自动启用，否则 CPU 也能跑（慢一些）。
+    本机 sidecar 内直接调用；PaddleOCR 3.8 用独立的 PaddleOCRVL 类承载 VL 管线，
+    native 后端自动下载 ~/.paddlex/official_models/PaddleOCR-VL-1.8，CPU 可跑，
+    有 GPU 时 paddlex 自动选用。
     """
 
     def __init__(self, model_root: Path, use_gpu: bool | None = None):
@@ -138,23 +140,47 @@ class PaddleVlRunner:
                 use_gpu = paddle.device.cuda.device_count() > 0
             except Exception:
                 use_gpu = False
-        # PaddleOCR 3.8 的 PaddleOCR-VL 走 paddlex 自动下载；不传显式模型目录即默认 VL 系列
-        self._ocr = paddleocr.PaddleOCR(
-            use_doc_orientation_classify=False,
-            use_textline_orientation=False,
-            use_gpu=use_gpu,
-        )
+        # PaddleOCR 3.8 已移除 PaddleOCR(use_gpu=...)，VL 管线是独立类 PaddleOCRVL
+        # vl_rec_backend='native' 走本机推理；其余 vllm-server/sglang-server 等需外部服务
+        self._ocr = paddleocr.PaddleOCRVL(vl_rec_backend="native")
         self._loaded_use_gpu = use_gpu
+
+    @staticmethod
+    def _extract_text(res: Any) -> str:
+        """从 PaddleOCRVL 结果中提取 Markdown 正文。
+
+        3.8 的 result.json 结构为 {'res': {'parsing_res_list': [{'block_content': ...}, ...]}}；
+        同时兼容旧版/其它管线的 rec_texts 与纯 dict 形态。
+        """
+        if res is None:
+            return ""
+        data = res.json if hasattr(res, "json") else res
+        if isinstance(data, dict) and "res" in data:
+            data = data["res"]
+        if isinstance(data, dict):
+            blocks = data.get("parsing_res_list")
+            if isinstance(blocks, list):
+                parts = []
+                for b in blocks:
+                    if isinstance(b, dict):
+                        text = b.get("block_content") or b.get("text") or ""
+                        if isinstance(text, list):
+                            text = "".join(str(x) for x in text)
+                        parts.append(str(text))
+                    elif b is not None:
+                        parts.append(str(b))
+                return "\n".join(p for p in parts if p)
+            texts = data.get("rec_texts") or data.get("text")
+            if isinstance(texts, list):
+                return "\n".join(str(x) for x in texts if x)
+            if isinstance(texts, str):
+                return texts
+        return ""
 
     def predict(self, image_path: str | Path) -> dict:
         self._load()
         results = self._ocr.predict(str(image_path))
-        texts = []
-        for r in results or []:
-            if isinstance(r, dict):
-                texts.append(str(r.get("rec_text", r.get("text", ""))))
-            else:
-                texts.append(str(r))
+        texts = [self._extract_text(r) for r in (results or [])]
         return {
             "markdown": "\n".join(t for t in texts if t),
             "engine": "paddleocr-vl",

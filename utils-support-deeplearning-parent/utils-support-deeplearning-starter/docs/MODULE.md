@@ -1,4 +1,4 @@
-模块：utils-support-deeplearning-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-starter｜构建：pom.xml｜最后更新：2026-12-19
+模块：utils-support-deeplearning-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -69,6 +69,8 @@
 
 ## 4. 任务：已完成
 
+- ~~收敛核心依赖：移除 `onnxruntime-engine` 传递、`opencv` 改 `provided`、`KvCacheDecoder` 下沉 onnx-starter~~（2026-12-22，证据：`pom.xml` 仅保留 `utils-support-common-starter` + `ai.djl:api`（compile）、`org.openpnp:opencv`（provided）与 `junit-jupiter`（test）；`mvn -o -pl utils-support-deeplearning-starter dependency:tree` 输出 `ai.djl:api:jar:0.36.0:compile` 与 `org.openpnp:opencv:jar:4.9.0-0:provided`；`mvn -o -q -pl ...deeplearning-starter clean compile -DskipTests` 与 `install -DskipTests` EXIT=0；`install` 后 onnx/pytorch/safetensors 及 3d/agentscope/dl4j/jitllm/langchain4j/mxnet/opencv/paddle/sherpa/tensorflow `clean compile -DskipTests` EXIT=0；全仓复检 wevisone、ueba、spring-support-ai-starter、spring-support-ai-training-starter、spring-api-support-common-ai-starter `clean compile -DskipTests` EXIT=0（dl4j 的 `org.opencv.core.Mat` 由 `org.bytedeco:opencv` 传递提供，单源无冲突）；安装 jar 中 `com/chua/deeplearning/support/engine/KvCacheDecoder.class` 不存在，onnx-starter 产出 `com/chua/deeplearning/support/onnx/text/gemma3/KvCacheDecoder.class`；BOM=0/严格 UTF-8/U+FFFD=0）
+
 - ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：测试探针 `CliBudgetLogicProbe` 2 处、`AgentBackedChatClientProbe` 1 处（同时把 `getConstructor().newInstance()` 改为 `ReflectUtils.instantiate`）改用 `ReflectUtils.loadClass(...)`，保留 `Class.forName` 的受检异常语义；`mvn -o -q test-compile -Dmaven.test.skip=false` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
@@ -88,7 +90,7 @@
 ## 7. 上下文说明（大任务后必更新）
 
 - 关键类/入口：AntigravityAgent、ClaudeCodeAgent、CliAsrAudioClient、CodexCliAgent、OpencodeServerAgent
-- 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；直接依赖 1 个内部模块
-- 易踩坑：待人工补充：本次为 2026-12-14 自动源码扫描填充（索引/@Spi/端点/依赖/入口），边界判断与坑位需模块 owner 复核
-- 最近一次大任务结论：2026-12-19 完整从 `utils-support-core-parent` 迁移入 `utils-support-deeplearning-parent`（目录 + `<parent>` + 两组 `<modules>`，GAV/包名/宿主零改动），编译与文档同步见 §4；此前 2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
+- 当前有效口径：SPI 口径：ServiceProvider + META-INF/extensions 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；compile 依赖收敛为 `utils-support-common-starter` + `ai.djl:api`（`org.openpnp:opencv` 为 provided、不向下游传递；`onnxruntime-engine` 只在 onnx-starter 声明）
+- 易踩坑：`opencv` 为 provided，调用 `ImageUtils` / `NDArrayUtils` / `LetterBoxUtils` / `OcrPipeline` / `FacePipeline` 的下游模块须自行声明 `org.openpnp:opencv`；`KvCacheDecoder` 已迁至 onnx-starter 的 `com.chua.deeplearning.support.onnx.text.gemma3` 包
+- 最近一次大任务结论：2026-12-22 收敛核心依赖（移除 `onnxruntime-engine` 传递、`opencv` 改 provided、`KvCacheDecoder` 下沉 onnx-starter，编译证据见 §4）；此前 2026-12-19 完整从 `utils-support-core-parent` 迁移入 `utils-support-deeplearning-parent`（目录 + `<parent>` + 两组 `<modules>`，GAV/包名/宿主零改动），编译与文档同步见 §4；此前 2026-12-14 批量扫描填充 §1/§2/§3/§7（证据：temp/module-fill-report.txt；ops/gen-module-docs.ps1 -Verify）
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

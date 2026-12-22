@@ -1,4 +1,4 @@
-# utils-support-ffmpeg-javacv-starter
+# utils-support-javacv-ffmpeg-starter
 
 > utils 体系的**多媒体处理实现模块**：基于 JavaCV/FFmpeg 提供视频转码、截帧、缩略图、剪辑拼接、GIF、推拉流、媒体信息读取，以及 NVIDIA 硬编解码（NVENC/NVDEC）与 gdigrab 屏幕采集，全部以 SPI 实现的形式挂入 utils 体系。
 >
@@ -25,7 +25,7 @@
 ```xml
 <dependency>
     <groupId>com.chua</groupId>
-    <artifactId>utils-support-ffmpeg-javacv-starter</artifactId>
+    <artifactId>utils-support-javacv-ffmpeg-starter</artifactId>
     <version>4.0.0.51</version>
 </dependency>
 ```

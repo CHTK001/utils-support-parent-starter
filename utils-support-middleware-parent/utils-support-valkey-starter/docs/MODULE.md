@@ -13,7 +13,7 @@
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
 | Valkey keyspace CDC | 支持（复用 Redis best-effort；非行级 CDC、无位点续读） | `ValkeyCdcEngine extends RedisCdcEngine`，DB/事件类别/恢复位点语义与 Redis 相同 |
-| Valkey Streams 持久化事件源 | 支持（继承 Redis 实现；真实 Valkey 未实测） | SPI `valkey-stream` 继承 `RedisStreamChangeSource`；Redis Streams 语义与保留限制见 Redis 模块文档 |
+| Valkey Streams 持久化事件源 | 支持（SPI/构造已测；真实 Valkey 未实测） | SPI `valkey-stream` 继承 `RedisStreamChangeSource`；`ValkeyPortalTest#spiResolvesValkeyEngineAndKv` 同时断言 stream SPI 别名、type 与未连接构造；保留限制见 Redis 模块文档 |
 | Engine SPI 注册（`valkey`） | 支持 | `ValkeyEngine extends RediSearchEngine` + 索引登记；`ValkeyPortalTest.spiResolvesValkeyEngineAndKv` |
 | KvEngine SPI 注册（`valkey`） | 支持 | `ValkeyClient extends RedisClient` + 索引登记；同上门户测试 |
 | 同步 KV 读写（put/get/containsKey/incr/TTL/前缀扫描/删除） | 支持 | `ValkeyRealProbeTest.kvEngineSyncRoundTrip` 真实跑过（200.200 Docker valkey:8，2026-12-15，证据 `temp/valkey-probe-run.log`） |
@@ -47,7 +47,7 @@
 
 ## 5. 任务：进行中
 
-- Valkey Streams 真实链路验收（2026-12-21 开始）：Valkey 薄适配器已随 Redis reactor 编译；待隔离 Valkey 服务验证 XREAD、consumer group、ACK 与重启续读。
+- Valkey Streams 真实链路验收（2026-12-21 开始）：Valkey SPI 解析和未连接构造由 `ValkeyPortalTest` 覆盖；待隔离 Valkey 服务验证 XREAD、consumer group、ACK 与重启续读。
 
 
 ## 6. 任务：未完成

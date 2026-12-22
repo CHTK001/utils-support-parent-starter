@@ -1,6 +1,6 @@
 # utils-support-deeplearning-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 196 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-18 快照；2026-12-22 更新：`KvCacheDecoder` 已迁出至 onnx-starter）：Java 195 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
@@ -33,7 +33,7 @@ graph LR
   P_com_chua_deeplearning_support_face["com.chua.deeplearning.support.face · 21"]
   P_com_chua_deeplearning_support_recognition["com.chua.deeplearning.support.recognition · 17"]
   P_com_chua_deeplearning_support_agent["com.chua.deeplearning.support.agent · 16"]
-  P_com_chua_deeplearning_support_engine["com.chua.deeplearning.support.engine · 16"]
+  P_com_chua_deeplearning_support_engine["com.chua.deeplearning.support.engine · 15"]
   P_com_chua_deeplearning_support_audio["com.chua.deeplearning.support.audio · 14"]
   P_com_chua_deeplearning_support_ai["com.chua.deeplearning.support.ai · 13"]
   P_com_chua_deeplearning_support_utils["com.chua.deeplearning.support.utils · 10"]

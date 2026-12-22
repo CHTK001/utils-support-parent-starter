@@ -1,4 +1,4 @@
-模块：utils-support-deeplearning-safetensors-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-safetensors-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-deeplearning-safetensors-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-safetensors-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
@@ -35,6 +35,7 @@
 
 ## 4. 任务：已完成
 
+- ~~依赖收敛适配：显式声明 OpenCV（核心 starter 的 `org.openpnp:opencv` 已改 `provided` 不再传递）~~（2026-12-22，证据：`pom.xml` 新增 `org.openpnp:opencv`（版本由根 POM 管理），`SafeTensorImageUtils` 经 `ImageUtils.toMat/toBufferedImage` 编解码图像运行期必备；`mvn -o -q -pl utils-support-deeplearning-parent/utils-support-deeplearning-onnx-starter,utils-support-deeplearning-parent/utils-support-deeplearning-pytorch-starter,utils-support-deeplearning-parent/utils-support-deeplearning-safetensors-starter clean compile -DskipTests` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
 - ~~qwen_svg 接入骨架与 SVG 净化（注册/参数/Python Runner/前端净化同口径）~~（2026-12-13，证据：`SvgSanitizerTest` 10/10、`QwenSvgModelCatalogTest` 2、前端探针 17/17；验收报告 `01-AI控制台/Qwen-SVG生产级验收`）
 - ~~危险 URL 改整属性删除（避免残留惰性脚本字符串）~~（2026-12-14，证据：`SvgSanitizerTest` 10/10 复跑、前端探针 17/17、隔离宿主 DOM `hasHref=false`）
 - ~~Mirage 接入骨架（Python `MirageRunner` + Java 注册/类型解析/结构化输出透传）~~（2026-12-14，证据：`MirageModelCatalogTest` 2/2 + `QwenSvgModelCatalogTest` 2/2 + `SvgSanitizerTest` 10/10，合计 14/14；真推理 `temp/svg-accept/mirage-probe.py` 两路 PASS + 本仓 Runner describe/extract 两路 PASS）

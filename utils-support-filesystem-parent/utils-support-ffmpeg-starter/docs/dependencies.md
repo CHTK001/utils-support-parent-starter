@@ -6,7 +6,7 @@
 graph LR
   CUR["utils-support-ffmpeg"]
   UP0["utils-support-common"] --> CUR
-  CUR --> DOWN0["utils-support-ffmpeg-javacv"]
+  CUR --> DOWN0["utils-support-javacv-ffmpeg"]
   CUR --> DOWN1["utils-support-ffmpeg-rust"]
 ```
 
@@ -21,7 +21,7 @@ graph LR
 
 ## 下游（同仓反向依赖本模块）
 
-- `utils-support-ffmpeg-javacv-starter`
+- `utils-support-javacv-ffmpeg-starter`（JavaCV 能力族，位于 `utils-support-javacv-parent`）
 - `utils-support-ffmpeg-rust-starter`
 
 ## 归类
