@@ -5,14 +5,17 @@ import com.chua.payment.spi.PaymentChannel;
 import com.chua.payment.spi.PaymentChannelConfig;
 import com.chua.payment.spi.request.PaymentRequest;
 import com.chua.payment.spi.request.RefundRequest;
+import com.chua.payment.spi.result.ChannelBalance;
 import com.chua.payment.spi.result.PaymentResult;
 import com.chua.payment.spi.result.RefundResult;
 import com.ijpay.core.IJPayHttpResponse;
+import com.ijpay.core.enums.RequestMethodEnum;
 import com.ijpay.wxpay.WxPayApi;
 import com.ijpay.wxpay.WxPayApiConfig;
 import com.ijpay.wxpay.WxPayApiConfigKit;
 import com.ijpay.wxpay.WxPayV3Api;
 import com.ijpay.wxpay.WxPayV3ApiConfig;
+import com.ijpay.wxpay.enums.v3.EcommerceApiEnum;
 import com.ijpay.wxpay.model.v3.Amount;
 import com.ijpay.wxpay.model.v3.Payer;
 import com.ijpay.wxpay.model.v3.RefundAmount;
@@ -40,6 +43,9 @@ public class WechatPaymentChannel implements PaymentChannel {
 
     private static final Set<String> SUB_TYPES = Set.of(
             "NATIVE", "JSAPI", "MINI_PROGRAM", "H5", "APP", "CODE");
+
+    /** 过期时间格式（不可变且线程安全，类级复用避免逐次重解析） */
+    private static final DateTimeFormatter EXPIRE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX");
 
     @Override
     public boolean supports(String channelType, String channelSubType) {
@@ -123,6 +129,47 @@ public class WechatPaymentChannel implements PaymentChannel {
         } catch (Exception e) {
             return new RefundResult(false, request.refundNo(), request.tradeNo(),
                     "微信退款查询失败: " + e.getMessage(), request.refundAmount(), "FAILED", null);
+        }
+    }
+
+    @Override
+    public ChannelBalance queryBalance(PaymentChannelConfig channel) {
+        if (isV2(channel)) {
+            return ChannelBalance.unsupported(channel.channelType(),
+                    "微信 APIv2 未提供账户余额查询，需切换到 APIv3（商户私钥 + 证书序列号）");
+        }
+        String accountType = channel.ext("balanceAccountType", "BASIC");
+        if (accountType == null || accountType.isBlank()) {
+            accountType = "BASIC";
+        }
+        boolean hasPrivateKey = firstText(channel.privateKey(), channel.certPath(),
+                channel.ext("keyPath", null)) != null;
+        if (!hasPrivateKey) {
+            return ChannelBalance.failed(channel.channelType(),
+                    "微信余额查询需要 APIv3 商户私钥（privateKey 或 keyPath）与商户证书序列号", null);
+        }
+        try {
+            // /v3/merchant/fund/balance/{account_type}：账户类型走路径参数，mchid 由 Authorization 承载
+            IJPayHttpResponse response = v3Api(channel).executeWithQuery(
+                    RequestMethodEnum.GET, EcommerceApiEnum.QUERY_MERCHANT_BALANCE,
+                    Map.of(), accountType.trim().toUpperCase());
+            String body = response == null ? null : response.getBody();
+            int status = response == null ? 0 : response.getStatus();
+            if (status < 200 || status >= 300) {
+                return ChannelBalance.failed(channel.channelType(),
+                        "微信余额查询失败: HTTP " + status + " " + firstText(extractJson(body, "message"), ""), body);
+            }
+            BigDecimal available = parseFen(extractJson(body, "available_amount"));
+            BigDecimal pending = parseFen(extractJson(body, "pending_amount"));
+            if (available == null && pending == null) {
+                return ChannelBalance.failed(channel.channelType(), "微信余额查询未返回金额字段", body);
+            }
+            BigDecimal total = available == null ? null : available.add(pending == null ? BigDecimal.ZERO : pending);
+            return new ChannelBalance(true, true, channel.channelType(), "CNY",
+                    available, pending, total, "OK", body);
+        } catch (Exception e) {
+            return ChannelBalance.failed(channel.channelType(),
+                    "微信余额查询失败: " + e.getMessage(), null);
         }
     }
 
@@ -378,7 +425,7 @@ public class WechatPaymentChannel implements PaymentChannel {
         if (expireTime == null) {
             return null;
         }
-        return expireTime.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX"));
+        return expireTime.format(EXPIRE_FORMAT);
     }
 
     private static String extractJson(String body, String key) {
@@ -442,6 +489,23 @@ public class WechatPaymentChannel implements PaymentChannel {
         }
         try {
             return new BigDecimal(total).movePointLeft(2);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 解析微信 APIv3 的「分」金额字段（余额类接口直接回整数分，不经 {@code amount.total} 嵌套）。
+     *
+     * @param value 分金额文本
+     * @return 元金额，缺失或非法时为 null
+     */
+    private static BigDecimal parseFen(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(value.trim()).movePointLeft(2);
         } catch (NumberFormatException e) {
             return null;
         }

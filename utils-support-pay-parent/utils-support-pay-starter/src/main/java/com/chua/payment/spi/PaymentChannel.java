@@ -4,6 +4,7 @@ import com.chua.payment.spi.QrCodeResult;
 import com.chua.payment.spi.request.OrderCreateRequest;
 import com.chua.payment.spi.request.PaymentRequest;
 import com.chua.payment.spi.request.RefundRequest;
+import com.chua.payment.spi.result.ChannelBalance;
 import com.chua.payment.spi.result.OrderCreateResult;
 import com.chua.payment.spi.result.PaymentResult;
 import com.chua.payment.spi.result.RefundResult;
@@ -94,4 +95,27 @@ public interface PaymentChannel {
      * @return 退款查询结果
      */
     RefundResult queryRefund(PaymentChannelConfig channel, RefundRequest request);
+
+    /**
+     * 查询渠道账户余额（只读）。
+     *
+     * <p>用于管理后台查看「微信 / 支付宝等第三方渠道的商户资金账户余额」，与站内钱包
+     * 余额无关。契约给出两种「无结果」语义，调用方据此区分：</p>
+     * <ul>
+     *   <li><b>默认实现</b>：该渠道未实现余额查询（如银联 / 京东 / QQ / PayPal），返回
+     *       {@code supported=false}，调用方显示「该渠道暂不支持查询余额」；</li>
+     *   <li>能力具备但上游拒绝或网络失败：实现应返回 {@code supported=true, success=false}
+     *       并在 {@code message} 给出可读原因。</li>
+     * </ul>
+     *
+     * <p>新增渠道实现时，只要上游有余额接口就覆写本方法；余额属于资金信息，
+     * 默认实现不应伪造任何数字。</p>
+     *
+     * @param channel 通道配置（含商户号、私钥、证书与扩展配置）
+     * @return 余额查询结果
+     */
+    default ChannelBalance queryBalance(PaymentChannelConfig channel) {
+        return ChannelBalance.unsupported(channel == null ? null : channel.channelType(),
+                "该渠道暂不支持查询账户余额");
+    }
 }

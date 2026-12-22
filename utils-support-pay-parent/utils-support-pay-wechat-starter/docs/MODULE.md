@@ -21,6 +21,7 @@
 | 易支付（EPAY）复用本实现 | 支持 | `supports` 同时接受 `EPAY`，与既有「易支付走微信通道」口径一致；探针 `EPAY/JSAPI = true impl=WechatPaymentChannel` |
 | 真实资金闭环（下单→付款→回调→退款） | 未实测 | 缺微信商户号与 APIv3 密钥/证书，属凭据前置；不得据编译通过声称已通 |
 | 平台证书自动下载/轮换 | 不支持 | 设计排除：`WxPayV3ApiConfig` 只接受已提供的私钥与证书序列号，不做证书下载 |
+| 商户资金账户余额查询 | 支持（真实链路未实测） | `WechatPaymentChannel#queryBalance`：v3 走 `WxPayV3Api.executeWithQuery(GET, EcommerceApiEnum.QUERY_MERCHANT_BALANCE, Map.of(), accountType)`（路径 `/v3/merchant/fund/balance/%s`），读 `available_amount`/`pending_amount`（分，`parseFen` 解析）；v2 或缺私钥/证书序列号显式返回 unsupported/failed |
 
 ## 3. SPI 支持矩阵
 

@@ -1,6 +1,7 @@
 package com.chua.pay.alipay.support;
 
 import com.alipay.api.AlipayApiException;
+import com.alipay.api.domain.AlipayFundAccountQueryModel;
 import com.alipay.api.domain.AlipayTradeAppPayModel;
 import com.alipay.api.domain.AlipayTradeCloseModel;
 import com.alipay.api.domain.AlipayTradeFastpayRefundQueryModel;
@@ -9,6 +10,8 @@ import com.alipay.api.domain.AlipayTradePrecreateModel;
 import com.alipay.api.domain.AlipayTradeQueryModel;
 import com.alipay.api.domain.AlipayTradeRefundModel;
 import com.alipay.api.domain.AlipayTradeWapPayModel;
+import com.alipay.api.request.AlipayFundAccountQueryRequest;
+import com.alipay.api.response.AlipayFundAccountQueryResponse;
 import com.alipay.api.response.AlipayTradeAppPayResponse;
 import com.alipay.api.response.AlipayTradeCloseResponse;
 import com.alipay.api.response.AlipayTradeFastpayRefundQueryResponse;
@@ -20,6 +23,7 @@ import com.chua.payment.spi.PaymentChannel;
 import com.chua.payment.spi.PaymentChannelConfig;
 import com.chua.payment.spi.request.PaymentRequest;
 import com.chua.payment.spi.request.RefundRequest;
+import com.chua.payment.spi.result.ChannelBalance;
 import com.chua.payment.spi.result.PaymentResult;
 import com.chua.payment.spi.result.RefundResult;
 import com.ijpay.alipay.AliPayApi;
@@ -161,6 +165,62 @@ public class AlipayPaymentChannel implements PaymentChannel {
                     "支付宝退款查询失败: " + e.getMessage(), request.refundAmount(), "FAILED", null);
         } finally {
             AliPayApiConfigKit.removeApiConfig(config);
+        }
+    }
+
+    /**
+     * 查询支付宝商户资金账户余额（{@code alipay.fund.account.query}）。
+     *
+     * <p>该接口是「商户资金账户」口径，不是买家的支付宝余额；需要商户在开放平台申请
+     * 资金账户查询权限，并在渠道扩展配置里给出账号标识：</p>
+     * <ul>
+     *   <li>{@code balanceAccountType}（必填）：资金账户类型，如 {@code ACCTRANS_ACCOUNT}、
+     *       {@code ALIPAY_ACCOUNT}；</li>
+     *   <li>{@code balanceAccountProductCode} / {@code accountSceneCode} / {@code merchantUserId} /
+     *       {@code alipayUserId} / {@code alipayOpenId}：按上游要求选填。</li>
+     * </ul>
+     *
+     * <p>这些参数随商户与账号形态变化，无法在代码里给出通用默认值——缺
+     * {@code balanceAccountType} 时按「能力未开通」返回 {@code supported=false}，
+     * 不空打上游（避免用错误参数换回签名/权限类误导性错误）。</p>
+     */
+    @Override
+    public ChannelBalance queryBalance(PaymentChannelConfig channel) {
+        String accountType = channel.ext("balanceAccountType", null);
+        if (accountType == null || accountType.isBlank()) {
+            return ChannelBalance.unsupported(channel.channelType(),
+                    "未配置资金账户类型（extConfig.balanceAccountType），该渠道未开通余额查询");
+        }
+        try {
+            AliPayApiConfig config = apiConfig(channel);
+            AlipayFundAccountQueryModel model = new AlipayFundAccountQueryModel();
+            model.setAccountType(accountType.trim());
+            model.setAccountProductCode(channel.ext("balanceAccountProductCode", null));
+            model.setAccountSceneCode(channel.ext("balanceAccountSceneCode", null));
+            model.setMerchantUserId(channel.ext("balanceMerchantUserId", null));
+            model.setAlipayUserId(channel.ext("balanceAlipayUserId", null));
+            model.setAlipayOpenId(channel.ext("balanceAlipayOpenId", null));
+            AlipayFundAccountQueryRequest request = new AlipayFundAccountQueryRequest();
+            request.setBizModel(model);
+            AlipayFundAccountQueryResponse response = config.getAliPayClient().execute(request);
+            if (response == null) {
+                return ChannelBalance.failed(channel.channelType(), "支付宝余额查询无响应", null);
+            }
+            if (!response.isSuccess()) {
+                return ChannelBalance.failed(channel.channelType(),
+                        "支付宝余额查询失败: " + messageOf(response), response.getBody());
+            }
+            return new ChannelBalance(true, true, channel.channelType(), "CNY",
+                    parseAmount(response.getAvailableAmount()),
+                    parseAmount(response.getFreezeAmount()),
+                    parseAmount(response.getTotalAmount()),
+                    "OK", response.getBody());
+        } catch (AlipayApiException e) {
+            return ChannelBalance.failed(channel.channelType(),
+                    "支付宝余额查询失败: " + e.getMessage(), null);
+        } catch (Exception e) {
+            return ChannelBalance.failed(channel.channelType(),
+                    "支付宝余额查询异常: " + e.getMessage(), null);
         }
     }
 

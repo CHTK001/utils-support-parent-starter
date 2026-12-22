@@ -18,6 +18,9 @@
 | 门户按名/按类型取实现，缺失显式失败 | 支持 | `PaymentChannels.get/channelOf/supports/extensions`，未注册抛 `IllegalStateException` |
 | 钱包扫码内容生成 | 支持 | `impl/WalletPaymentChannel#qrcode`（生成 `/qrcode/wallet/confirm?orderNo=` 形状，真实令牌由 spring 侧签发） |
 | 钱包真实扣款/退款 | 不支持 | 设计排除：余额变动属 spring 钱包业务，本层 `pay/refund` 只回报「需由钱包业务执行」，不伪造到账 |
+| 渠道商户资金账户余额查询契约 | 支持 | `PaymentChannel#queryBalance(PaymentChannelConfig)` 默认方法（`supported=false` 缺省）+ `result/ChannelBalance` record（`unsupported(...)` / `failed(...)`）；三分语义：能力未开通 / 查询失败 / 成功带金额 |
+| 支付宝商户余额查询 | 支持（真实链路未实测） | `utils-support-pay-alipay-starter` 的 `AlipayPaymentChannel#queryBalance`：缺 `extConfig.balanceAccountType` 直接 unsupported；否则 `AliPayClient.execute(AlipayFundAccountQueryRequest)` 读 available/freeze/total |
+| 微信商户余额查询 | 支持（真实链路未实测） | `utils-support-pay-wechat-starter` 的 `WechatPaymentChannel#queryBalance`：v3 走 `WxPayV3Api.executeWithQuery(GET, EcommerceApiEnum.QUERY_MERCHANT_BALANCE, Map.of(), accountType)`（路径 `/v3/merchant/fund/balance/%s`），读 `available_amount`/`pending_amount`（分）；v2 与缺私钥/证书序列号显式 unsupported/failed |
 
 ## 3. SPI 支持矩阵
 
