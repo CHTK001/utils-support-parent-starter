@@ -1,10 +1,10 @@
 # utils-support-html-starter · 注解说明与使用流程
 
-> 从源码自动统计（2026-12-18）：只列本模块实际出现的注解。
+> 从源码自动统计（2026-12-23）：只列本模块实际出现的注解。
 
 | 注解 | 次数 | 示例位置 |
 | --- | --- | --- |
-| `@Spi` | 1 | `utils-support-filesystem-parent/utils-support-html-starter/src/main/java/com/chua/html/support/HtmlConvertFileSystem.java:27` |
+| `@Spi` | 1 | `utils-support-filesystem-parent/utils-support-html-starter/src/main/java/com/chua/html/support/HtmlConvertFileSystem.java:50` |
 
 ## 使用流程（按注解）
 

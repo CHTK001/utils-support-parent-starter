@@ -1,31 +1,13 @@
 # utils-support-html-starter
 
-> 文件系统家族中的 **HTML 转换与水印清理**模块：基于 Aspose.HTML 把 EPUB、SVG、MHTML、Markdown 等格式转换为 HTML，并在输出前自动删除 Aspose 评估版注入的水印；另提供可独立使用的 HTML 水印删除工具类。
->
-> 版本：`4.0.0.51`｜JDK：`25`（编译 release=25，含 `--enable-preview`）｜包名：`com.chua.html.support`
+通过 `FileConvertSystem` SPI 将 HTML、Markdown、SVG、MHTML 与 EPUB 正文转为 UTF-8 HTML。解析使用 jsoup、commonmark 与 JDK，不需要商业 HTML 引擎、许可证、浏览器或外部程序。
 
----
+版本：`4.0.0.51`｜JDK：`25`｜包名：`com.chua.html.support`
 
-## 目录
-
-- [1. 模块定位](#1-模块定位)
-- [2. 常用能力速查](#2-常用能力速查)
-- [3. 快速开始](#3-快速开始)
-- [4. 核心 API](#4-核心-api)
-  - [4.1 HtmlConvertFileSystem：文件转 HTML](#41-htmlconvertfilesystem文件转-html)
-  - [4.2 HtmlWatermarkRemover：水印删除](#42-htmlwatermarkremover水印删除)
-- [5. 配置项](#5-配置项)
-- [6. SPI 扩展点](#6-spi-扩展点)
-- [7. 构建与依赖](#7-构建与依赖)
-- [8. 边界：这些能力不在本模块](#8-边界这些能力不在本模块)
-
----
-
-## 1. 模块定位
-
-### 1.1 Maven 坐标
+## 1. 安装与入口
 
 ```xml
+<!-- HTML 文档转换，由 FileConvertSystem SPI 自动发现 -->
 <dependency>
     <groupId>com.chua</groupId>
     <artifactId>utils-support-html-starter</artifactId>
@@ -33,71 +15,55 @@
 </dependency>
 ```
 
-### 1.2 它是什么 / 不是什么
+已继承本仓版本管理的消费方省略 `version`。本模块不注册 Spring Bean，不读取环境变量或配置文件。
 
-| 维度 | 是 | 不是 |
-| --- | --- | --- |
-| 转换 | `FileConvertSystem` SPI 的 `aspose-html` 实现：`html`/`htm`/`xhtml`/`svg`/`epub`/`mhtml`/`md` → `html` | 不做 HTML → 其它格式的反向转换 |
-| 水印 | 删除 Aspose 评估版注入 HTML 的水印（CSS 样式、div、注释、script、文本行） | 不做通用 HTML 解析/清洗框架 |
-| 依赖 | 只依赖 `utils-support-common-starter` 与 `aspose-html` | 不依赖 Spring、不依赖数据库驱动 |
-| 配置 | 零配置，引入即用 | 无配置中心、无环境变量读取 |
-
-**判断口径**：需要「某格式 → HTML」找本模块；需要「HTML → 某格式」或其它格式互转，见第 8 节边界。
-
-### 1.3 规模
-
-- Java 源文件 **2** 个：`HtmlConvertFileSystem`、`HtmlWatermarkRemover`（均为 `@since 4.0.0.42`），单包 `com.chua.html.support`。
-- SPI 扩展声明文件 **1** 个：`META-INF/extensions/com.chua.common.support.file.converter.FileConvertSystem`。
-- 内置 GraalVM `native-image` 的 `reflect-config.json` / `resource-config.json`。
-
----
-
-## 2. 常用能力速查
-
-| 需求 | 入口 | 说明 |
-| --- | --- | --- |
-| EPUB 转 HTML | `ConvertSupport.convert("epub", "html").from("input.epub").to("output.html").convert()` | 自动命中本模块转换器，输出前自动删水印 |
-| Markdown 转 HTML | `ConvertSupport.convert("md", "html")...` | 同上 |
-| SVG 转 HTML | `ConvertSupport.convert("svg", "html")...` | 同上 |
-| MHTML 转 HTML | `ConvertSupport.convert("mhtml", "html")...` | 同上 |
-| XHTML/HTM 转 HTML | `ConvertSupport.convert("xhtml", "html")...` | `html`/`htm`/`xhtml` 同理 |
-| 按 SPI 名取转换器 | `ServiceProvider.of(FileConvertSystem.class).getExtension("aspose-html")` | 直接操作实现，先 `isSupported` 再 `convert` |
-| 删水印（字符串） | `HtmlWatermarkRemover.removeWatermark(String)` | 返回清理后的 HTML 字符串 |
-| 删水印（字节） | `HtmlWatermarkRemover.removeWatermark(byte[])` | UTF-8 进、UTF-8 出 |
-
----
-
-## 3. 快速开始
-
-### 3.1 添加依赖
-
-```xml
-<dependency>
-    <groupId>com.chua</groupId>
-    <artifactId>utils-support-html-starter</artifactId>
-    <version>4.0.0.51</version>
-</dependency>
-```
-
-### 3.2 文件转 HTML（推荐入口）
+推荐使用 common 模块的 `ConvertSupport` 门面：
 
 ```java
 import com.chua.common.support.file.converter.ConvertSupport;
 
-public class HtmlConvertDemo {
-    public static void main(String[] args) {
-        // EPUB → HTML：命中 aspose-html 转换器，输出前自动删除 Aspose 评估水印
-        ConvertSupport.convert("epub", "html")
-                .from("input.epub")
-                .to("output.html")
-                .convert();
-    }
-}
+ConvertSupport.convert("epub", "html")
+        .from("input.epub")
+        .to("output.html")
+        .convert();
 ```
 
-`ConvertSupport`（定义在 `utils-support-common-starter`）会遍历所有已注册的 `FileConvertSystem` 实现，找到第一个 `isSupported("epub", "html")` 为真的转换器执行；本模块注册的 `HtmlConvertFileSystem` 即命中该调用。把 `"epub"` 换成 `md` / `svg` / `mhtml` / `xhtml` / `htm` / `html` 同样可用。
+流式来源需要显式提供实际格式；转换过程会在内存中读取输入，非增量转换：
 
-### 3.3 直接使用 SPI 实现
+```java
+import com.chua.common.support.file.converter.ConvertSupport;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+
+var input = new ByteArrayInputStream("# 文档标题\n\n正文".getBytes(StandardCharsets.UTF_8));
+var output = new ByteArrayOutputStream();
+ConvertSupport.convert("md", "html")
+        .from(input, "md")
+        .to(output, "html")
+        .convert();
+String html = output.toString(StandardCharsets.UTF_8);
+```
+
+转换器关闭传入的输入流与输出流。文件路径不会被当成临时文件删除，输出父目录不存在时自动创建，同名目标会覆盖。
+
+## 2. 格式与边界
+
+| 输入 | 转换方式 | 边界 |
+| --- | --- | --- |
+| `html` / `htm` / `xhtml` | jsoup 解析并补齐 HTML 文档骨架 | 不执行脚本，不保留输入的字节排版 |
+| `svg` | 保留内联 SVG 元素并包入 HTML | 不栅格化、不生成图片 |
+| `md` | commonmark 渲染后补齐 HTML 骨架 | 输入按 UTF-8，未启用 GFM 表格等扩展 |
+| `mhtml` / `mht` | 读取首个 `text/html` MIME 分段，支持 base64、quoted-printable 与原始正文 | 仅提取正文，不打包图片/CSS，不重写 `cid:` 资源 |
+| `epub` | 读取 `container.xml` → OPF manifest/spine，按阅读顺序合并章节 body | 不合并 head 样式、字体、图片或章节链接，不提供电子书排版引擎 |
+
+源/目标格式判断忽略大小写，目标只接受 `html`。PDF、Word、Excel 与 HTML 反向导出不属于本模块；相应转换由 filesystem 家族的其它模块提供。
+
+EPUB 没有有效 OPF/spine 时按归档内 `.html/.htm/.xhtml` 文件名排序合并；spine 指向缺失章节、没有 HTML 正文或单个文本条目超过 8 MiB 时失败，不输出截断结果。非文本资源不保存到章节表，但输入压缩包与所有选中文本仍在内存中，不能把单条目上限理解为总内存上限。
+
+HTML 输入使用自身 BOM/meta 字符集信息解析，缺失时由 jsoup 默认处理；Markdown 与 EPUB 文本按 UTF-8。MHTML 正文按传输编码解码后交给 HTML 解析器识别 BOM/meta，不额外使用 MIME charset 参数。
+
+## 3. SPI 发现与直接调用
 
 ```java
 import com.chua.common.support.file.converter.ConvertSetting;
@@ -105,114 +71,86 @@ import com.chua.common.support.file.converter.FileConvertSystem;
 import com.chua.common.support.file.converter.FileSource;
 import com.chua.common.support.spi.ServiceProvider;
 
-FileConvertSystem converter =
-        ServiceProvider.of(FileConvertSystem.class).getExtension("aspose-html");
-
-boolean supported = converter.isSupported("epub", "html");   // true
-converter.convert(
-        FileSource.of("input.epub"),
-        FileSource.of("output.html"),
-        new ConvertSetting());
+var provider = ServiceProvider.of(FileConvertSystem.class);
+var names = provider.getExtensions(); // 包含 HTML；目录中的名字规范化为大写
+FileConvertSystem converter = provider.getExtension("html");
+if (converter == null) {
+    throw new IllegalStateException("HTML 转换模块未装配");
+}
+if (converter.isSupported("epub", "html")) {
+    converter.convert(FileSource.of("input.epub"),
+            FileSource.of("output.html"), new ConvertSetting());
+}
 ```
 
-### 3.4 单独删除水印
+唯一注册名为 `html`，不保留旧的商业引擎别名。实现类标注 `@Spi("html")`，索引位于：
+
+```text
+META-INF/extensions/com.chua.common.support.file.converter.FileConvertSystem
+```
+
+索引内容：
+
+```text
+html=com.chua.html.support.HtmlConvertFileSystem
+```
+
+`ConvertSupport` 遍历已注册实现，选择首个 `isSupported` 命中的转换器。同时装配多个支持同一格式的实现时，需要固定本实现的调用方应按上述名字取用。
+
+`FileConvertSystemFlow` 消费的是另一个 `ConvertFileSystem` SPI（名字形如 `epub2html`），本模块未登记该契约；调用本模块请使用 `ConvertSupport` 或 `FileConvertSystem`。
+
+## 4. API 语义
+
+| 方法 | 行为 |
+| --- | --- |
+| `isSupported(sourceType, targetType)` | 源为上述八种扩展名且目标为 HTML 时返回 true，null 源返回 false |
+| `convert(source, target, setting)` | 接受本地路径或输入流，写文件或输出流；失败包装为 `RuntimeException("文件转HTML转换失败", cause)` |
+
+路径输入从文件后缀推断格式，输入流读取 `FileSource.type`。`FileSource` 契约虽然也有 URL 来源，本实现只读取路径或输入流；URL 来源会失败。`ConvertSetting` 用于满足公共契约，本实现未消费其中的 `charset/overwrite/startRow/limit` 字段。
+
+输出前继续调用 `HtmlWatermarkRemover` 的历史评估版文本清理，兼容已有转换流程。它不是通用清洗器，关键字覆盖 `Evaluation Only`、`Created with Aspose`、`Aspose`、`Trial Version`、`Watermark`、`Demo`、`Evaluation`；可能删除包含这些词的标签或整行，业务文档含同名正常内容时须评估这一既有行为。
+
+独立清理入口：
 
 ```java
 import com.chua.html.support.HtmlWatermarkRemover;
 
-String cleaned     = HtmlWatermarkRemover.removeWatermark(htmlString);
-byte[] cleanedBytes = HtmlWatermarkRemover.removeWatermark(htmlBytes);
+String cleaned = HtmlWatermarkRemover.removeWatermark("<p>正文</p>");
 ```
 
----
+HTML 归一化与上述关键字清理不提供脚本安全净化；展示不可信内容时由调用方选择安全策略。
 
-## 4. 核心 API
+## 5. 依赖来源
 
-### 4.1 HtmlConvertFileSystem：文件转 HTML
+| 依赖 | 引入位置 | 用途 |
+| --- | --- | --- |
+| `com.chua:utils-support-common-starter` | 本模块 POM 直接 compile 声明 | 转换契约、文件来源与 SPI |
+| `org.jsoup:jsoup` | 本模块 POM 直接 compile 声明 | HTML/XML 解析与输出 |
+| `org.commonmark:commonmark` | 本模块 POM 直接 compile 声明 | Markdown 解析和渲染 |
+| `org.junit.jupiter:junit-jupiter` | 本模块 POM 直接 test 声明 | 门户测试 |
+| `org.projectlombok:lombok` / `com.google.code.findbugs:jsr305` | 根 POM dependencies 继承 | 编译期注解 |
+| `org.slf4j:slf4j-api` | common 传递引入 | 日志接口 |
 
-`@Spi("aspose-html")`，实现 `com.chua.common.support.file.converter.FileConvertSystem`。
+第三方与内部版本由根 POM 的 dependencyManagement/BOM 统一托管；版本管理本身不引入依赖。模块没有独立 Maven 仓库声明。`com.luhuiguo:aspose-*` 与 `com.aspose:aspose-pub` 属其它模块，不随本次 HTML 引擎替换删除。
 
-| 方法 | 说明 |
-| --- | --- |
-| `isSupported(String sourceType, String targetType)` | 目标格式为 `html`（忽略大小写），且源格式（忽略大小写）属于 `html`/`htm`/`xhtml`/`svg`/`epub`/`mhtml`/`md` 时返回 `true` |
-| `convert(FileSource source, FileSource target, ConvertSetting setting)` | 执行转换；源格式不合法时内部抛 `IllegalArgumentException`（“不支持的文件格式: ...”），但会被统一捕获并包装为 `RuntimeException`（“文件转HTML转换失败”，原异常作为 cause）抛出；其它转换失败同样抛该 `RuntimeException` |
+## 6. 构建与验证
 
-转换行为细节（与源码一致）：
+仓库根目录运行：
 
-- 源格式从文件路径后缀、URL 路径后缀或 `FileSource.getType()` 推断；均无法识别时视为不支持。
-- `source` 为路径时直接读取；为输入流时先落到临时文件（前缀 `html_convert_`）。
-- 通过 `com.aspose.html.HTMLDocument` 打开文档，`save(..., new HTMLSaveOptions())` 写入临时输出文件（前缀 `html_result_`），随后 `dispose()` 释放。
-- 输出字节先经 `HtmlWatermarkRemover.removeWatermark(byte[])` 清理水印，再写入目标：`target` 是输出流时写出并 `flush`，否则写入 `target.getPath()` 指向的文件。
-- 临时输入文件仅在源是输入流时删除；临时输出文件总是删除；删除失败仅记录 `warn` 日志（“删除临时输入文件失败”/“删除临时输出文件失败”），不影响转换结果。
-
-### 4.2 HtmlWatermarkRemover：水印删除
-
-静态工具类，无需实例化。
-
-| 方法 | 说明 |
-| --- | --- |
-| `removeWatermark(String htmlContent)` | 空内容原样返回；否则按内置正则与关键字清理水印，并压缩多余空行 |
-| `removeWatermark(byte[] htmlBytes)` | `null`/空数组原样返回；按 UTF-8 解码 → 清理 → UTF-8 编码返回 |
-
-清理规则（全部忽略大小写）：
-
-1. 内置 4 个正则（`Pattern.DOTALL`）删除含水印关键字（`eval`/`trial`/`watermark`/`demo`）的：CSS 样式块、`<div>` 标签及其内容、HTML 注释、`<script>` 标签及其内容。
-2. 按 7 个关键字 `Evaluation Only`、`Created with Aspose`、`Aspose`、`Trial Version`、`Watermark`、`Demo`、`Evaluation`，删除包含该文本的完整标签与文本行。
-3. 清理空白行，并把 3 个以上连续换行压缩为 2 个。
-
----
-
-## 5. 配置项
-
-**无。** 依据：
-
-- 本模块 2 个源文件均不读取任何配置属性、系统属性或环境变量；
-- 模块 `pom.xml` 未声明任何配置插件或参数；
-- 转换行为参数由调用方通过 `ConvertSetting` 传入（`charset`/`overwrite`/`startRow`/`limit`），属于 API 入参而非模块配置；本模块的 `convert` 实现未使用 `setting` 的字段。
-
----
-
-## 6. SPI 扩展点
-
-本模块是 **SPI 实现方**，不定义新的扩展点：
-
-- 实现接口：`com.chua.common.support.file.converter.FileConvertSystem`（定义在 `utils-support-common-starter`）。
-- 注册名：`aspose-html`（类上标注 `@Spi("aspose-html")`）。
-- 注册文件：`src/main/resources/META-INF/extensions/com.chua.common.support.file.converter.FileConvertSystem`，内容为：
-
-  ```text
-  aspose-html=com.chua.html.support.HtmlConvertFileSystem
-  ```
-
-- 消费方式：`ConvertSupport.convert(源格式, "html")...` 自动匹配，或 `ServiceProvider.of(FileConvertSystem.class).getExtension("aspose-html")` 手动获取。
-- GraalVM 原生镜像：`reflect-config.json` 为 `HtmlConvertFileSystem` 开放全部构造器/方法/字段的反射；`resource-config.json` 打包 `META-INF/extensions/.*` 资源。
-
-> 注意：同仓另有流式入口 `FileConvertSystemFlow`，它走的是另一个 SPI `ConvertFileSystem`（名称形如 `epub2html`）。本模块未注册 `ConvertFileSystem`，因此 `FileConvertSystemFlow` 不会命中本模块能力；请使用 `ConvertSupport`，或按上面的 SPI 名获取实现。
-
----
-
-## 7. 构建与依赖
-
-```text
-utils-support-html-starter（4.0.0.51）
-├── com.chua:utils-support-common-starter（${project.version}，SPI 契约与框架）
-├── com.aspose:aspose-html:23.1（classifier jdk11，HTML 引擎）
-└── org.projectlombok:lombok（provided，由父 pom 统一注入）
+```bash
+mvn -o -pl utils-support-filesystem-parent/utils-support-html-starter -am clean compile -DskipTests
+mvn -o -pl utils-support-filesystem-parent/utils-support-html-starter test -Dmaven.test.skip=false -DskipTests=false
 ```
 
-- Maven 仓库：模块 `pom.xml` 声明 Aspose 专仓 `https://releases.aspose.com/java/repo/`（id `AsposeJavaAPI`，仅启用 releases）。
-- JDK：随父工程以 `maven.compiler.source/target=25`、编译器 `<release>25</release>` 编译，并启用 `--enable-preview`；运行需 JDK 25，涉及 preview 特性时运行时也需加 `--enable-preview`。
-- 构建命令：在模块或其父模块目录执行 `mvn -o -q compile -DskipTests`，`EXIT=0` 即通过。
-- 测试与示例工程：源码未提供。
+门户测试 `FileConvertSystemTest` 经 SPI/ConvertSupport 覆盖格式目录、正文转换、EPUB 顺序和失败语义，不实例化内部实现。全仓从零构建不执行测试，不能替代此处格式验证。
 
----
+模块保留了 `native-image` 反射与 SPI 资源配置；GraalVM 原生镜像构建未实测，不能据配置存在认定已兼容。
 
-## 8. 边界：这些能力不在本模块
+## 7. 文档导航
 
-| 能力 | 位置 |
-| --- | --- |
-| `FileConvertSystem` / `FileSource` / `ConvertSetting` / `ConvertSupport` 等契约与门面 | `utils-support-common-starter` |
-| Word / PDF / Excel 等其它格式转换 | `utils-support-word-starter` / `utils-support-pdf-starter` / `utils-support-excel-starter` 等（同在 `utils-support-filesystem-parent` 下） |
-| 通用 HTML 解析、DOM 操作、CSS 选择器 | 源码未提供；本模块只做「转 HTML + 删水印」两件事 |
-| HTML → 其它格式的反向转换 | 源码未提供；本模块目标格式固定为 `html` |
-| Spring 自动装配、配置绑定、配置中心 | 源码未提供；本模块不依赖 Spring |
+- [模块上下文与功能矩阵](docs/MODULE.md)
+- [架构与使用流程](docs/architecture.md)
+- [依赖关系](docs/dependencies.md)
+- [注解说明](docs/annotations.md)
+- [配置项](docs/configuration.md)
+- [Bean 清单](docs/beans.md)

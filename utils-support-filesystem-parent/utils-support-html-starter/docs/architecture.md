@@ -1,17 +1,18 @@
 # utils-support-html-starter · 架构与使用流程
 
-> 由源码与 pom 自动抽取（2026-12-18 快照）：Java 2 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
+> 由源码与 pom 自动抽取（2026-12-23 快照）：Java 2 个文件；打包方式 `jar`。生成器 `ops/gen-module-arch-docs.mjs`，重跑即可刷新。
 
 ## 1. 分层与文件分布
 
 ```mermaid
 graph TD
-  L_none["无源码"]
+  L_Other["Other · 2"]
 
 ```
 
 | 层 | 文件数 |
 | --- | --- |
+| Other | 2 |
 
 ## 2. 包结构（Top 12）
 

@@ -1,6 +1,6 @@
 # utils-support-html-starter · Spring Bean 清单
 
-> 从 `@Configuration` / `@AutoConfiguration` 类中的 `@Bean` 方法自动抽取（2026-12-18）。条件装配的生效判断以宿主环境为准。
+> 从 `@Configuration` / `@AutoConfiguration` 类中的 `@Bean` 方法自动抽取（2026-12-23）。条件装配的生效判断以宿主环境为准。
 
 **本模块未声明 `@Bean`**（检索依据：`@Configuration`/`@AutoConfiguration` 类内 `@Bean` = 0）。
 

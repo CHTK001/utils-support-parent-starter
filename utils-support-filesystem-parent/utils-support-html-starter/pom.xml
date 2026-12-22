@@ -13,6 +13,7 @@
     <name>Utils Support HTML Starter</name>
     <description>HTML 文件系统与文档转HTML转换模块</description>
     <dependencies>
+        <!-- 转换契约、文件来源与 ServiceProvider SPI 由 common 提供 -->
         <dependency>
             <groupId>com.chua</groupId>
             <artifactId>utils-support-common-starter</artifactId>

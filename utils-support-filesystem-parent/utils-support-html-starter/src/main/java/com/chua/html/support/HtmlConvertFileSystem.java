@@ -18,15 +18,16 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Properties;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -79,6 +80,16 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
      */
     private static final int EPUB_ENTRY_LIMIT = 8 * 1024 * 1024;
 
+    /** MIME 折行与参数规则，与文件内容无关，可跨转换复用。 */
+    private static final Pattern MIME_FOLD = Pattern.compile("\\r?\\n[ \\t]+");
+
+    /** MIME 头部行分隔符。 */
+    private static final Pattern MIME_LINES = Pattern.compile("\\r?\\n");
+
+    /** MIME boundary 参数，名称忽略大小写，值保持原样。 */
+    private static final Pattern MIME_BOUNDARY = Pattern.compile(
+            "(?i)(?:^|;)\\s*boundary\\s*=\\s*(?:\"([^\"]+)\"|([^;\\s]+))");
+
     /**
      * 是否支持
      */
@@ -98,7 +109,6 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
      */
     @Override
     public void convert(FileSource source, FileSource target, ConvertSetting setting) {
-        Path tempInput = null;
         try {
             String sourceFormat = getSourceFormat(source);
             if (sourceFormat == null || !SOURCE_SET.contains(sourceFormat.toLowerCase(Locale.ROOT))) {
@@ -108,8 +118,7 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
             String format = sourceFormat.toLowerCase(Locale.ROOT);
             byte[] input;
             if (source.isPath()) {
-                tempInput = new File(source.getPath()).toPath();
-                input = Files.readAllBytes(tempInput);
+                input = Files.readAllBytes(new File(source.getPath()).toPath());
             } else if (source.isInputStream()) {
                 try (InputStream in = source.getInputStream()) {
                     input = in.readAllBytes();
@@ -168,7 +177,7 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
         Node document = MARKDOWN_PARSER.parse(markdown);
         String body = MARKDOWN_RENDERER.render(document);
         Document html = Jsoup.parseBodyFragment(body);
-        html.outputSettings().charset(StandardCharsets.UTF_8);
+        html.charset(StandardCharsets.UTF_8);
         html.outputSettings().escapeMode(Entities.EscapeMode.base);
         return html.outerHtml().getBytes(StandardCharsets.UTF_8);
     }
@@ -176,9 +185,9 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
     /**
      * 用 jsoup 解析并归一化为完整 HTML 文档
      */
-    private byte[] normalizeHtml(byte[] input) {
+    private byte[] normalizeHtml(byte[] input) throws IOException {
         Document document = Jsoup.parse(new ByteArrayInputStream(input), null, "");
-        document.outputSettings().charset(StandardCharsets.UTF_8);
+        document.charset(StandardCharsets.UTF_8);
         document.outputSettings().escapeMode(Entities.EscapeMode.base);
         document.outputSettings().prettyPrint(true);
         return document.outerHtml().getBytes(StandardCharsets.UTF_8);
@@ -212,10 +221,6 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
         String body = text.substring(headerEnd + sepLength);
         List<String> parts = splitByBoundary(body, boundary);
         for (String part : parts) {
-            String lower = part.toLowerCase(Locale.ROOT);
-            if (!lower.contains("text/html")) {
-                continue;
-            }
             int partHeaderEnd = indexOf(part, "\r\n\r\n");
             int partSep = 4;
             if (partHeaderEnd < 0) {
@@ -225,8 +230,15 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
             if (partHeaderEnd < 0) {
                 continue;
             }
+            String partHeaders = part.substring(0, partHeaderEnd);
+            String contentType = mimeHeader(partHeaders, "Content-Type");
+            int parameter = contentType.indexOf(';');
+            String mediaType = parameter < 0 ? contentType : contentType.substring(0, parameter).trim();
+            if (!"text/html".equalsIgnoreCase(mediaType)) {
+                continue;
+            }
             String partBody = part.substring(partHeaderEnd + partSep);
-            return decodePart(part.substring(0, partHeaderEnd), partBody);
+            return decodePart(partHeaders, partBody);
         }
         return input;
     }
@@ -235,14 +247,13 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
      * 按 Content-Transfer-Encoding 解码分段正文
      */
     private byte[] decodePart(String headers, String partBody) throws IOException {
-        String lower = headers.toLowerCase(Locale.ROOT);
-        if (lower.contains("quoted-printable")) {
+        String encoding = mimeHeader(headers, "Content-Transfer-Encoding");
+        if ("quoted-printable".equalsIgnoreCase(encoding)) {
             return decodeQuotedPrintable(partBody);
         }
-        if (lower.contains("base64")) {
-            String compact = partBody.replaceAll("\\s+", "");
+        if ("base64".equalsIgnoreCase(encoding)) {
             try {
-                return java.util.Base64.getDecoder().decode(compact);
+                return java.util.Base64.getMimeDecoder().decode(partBody);
             } catch (IllegalArgumentException e) {
                 log.warn("MHTML base64 分段解码失败，按原文处理", e);
             }
@@ -288,23 +299,26 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
      * 解析 MIME 头部中的 boundary
      */
     private String findBoundary(String headers) {
-        for (String line : headers.split("\r?\n")) {
-            if (line.toLowerCase(Locale.ROOT).startsWith("content-type:") && line.contains("boundary=")) {
-                int idx = line.indexOf("boundary=") + "boundary=".length();
-                String value = line.substring(idx).trim();
-                if (value.startsWith("\"")) {
-                    int close = value.indexOf('"', 1);
-                    value = close > 0 ? value.substring(1, close) : value.substring(1);
-                } else {
-                    int semicolon = value.indexOf(';');
-                    if (semicolon > 0) {
-                        value = value.substring(0, semicolon).trim();
-                    }
-                }
-                return value.isEmpty() ? null : value;
+        var matcher = MIME_BOUNDARY.matcher(mimeHeader(headers, "Content-Type"));
+        return matcher.find() ? (matcher.group(1) != null ? matcher.group(1) : matcher.group(2)) : null;
+    }
+
+    /**
+     * 读取 MIME 头字段，先展开续行，字段名称忽略大小写。
+     *
+     * @param headers 原始头部
+     * @param name 字段名称
+     * @return 字段值，缺失时为空串
+     */
+    private String mimeHeader(String headers, String name) {
+        String unfolded = MIME_FOLD.matcher(headers).replaceAll(" ");
+        for (String line : MIME_LINES.split(unfolded)) {
+            int colon = line.indexOf(':');
+            if (colon > 0 && name.equalsIgnoreCase(line.substring(0, colon).trim())) {
+                return line.substring(colon + 1).trim();
             }
         }
-        return null;
+        return "";
     }
 
     /**
@@ -350,16 +364,21 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
      */
     private byte[] epubToHtml(byte[] input) throws IOException {
         List<String> entries = new ArrayList<>();
-        Properties byName = new Properties();
+        Map<String, String> byName = new HashMap<>();
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(input))) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
                 if (entry.isDirectory()) {
                     continue;
                 }
-                byte[] data = zis.readNBytes(EPUB_ENTRY_LIMIT);
-                if (data.length >= EPUB_ENTRY_LIMIT) {
-                    log.warn("EPUB 条目 {} 超过 {} 字节，已截断", entry.getName(), EPUB_ENTRY_LIMIT);
+                String lower = entry.getName().toLowerCase(Locale.ROOT);
+                if (!lower.endsWith(".xml") && !lower.endsWith(".opf")
+                        && !lower.endsWith(".xhtml") && !lower.endsWith(".html") && !lower.endsWith(".htm")) {
+                    continue;
+                }
+                byte[] data = zis.readNBytes(EPUB_ENTRY_LIMIT + 1);
+                if (data.length > EPUB_ENTRY_LIMIT) {
+                    throw new IOException("EPUB 文本条目超过 8 MiB: " + entry.getName());
                 }
                 entries.add(entry.getName());
                 byName.put(entry.getName(), new String(data, StandardCharsets.UTF_8));
@@ -367,16 +386,19 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
         }
 
         List<String> chapters = resolveSpine(byName, entries);
+        if (chapters.isEmpty()) {
+            throw new IOException("EPUB 未找到 HTML 正文章节");
+        }
         Document result = Jsoup.parse("<html><head><meta charset=\"UTF-8\"></head><body></body></html>");
         for (String name : chapters) {
-            String content = (String) byName.get(name);
+            String content = byName.get(name);
             if (content == null) {
-                continue;
+                throw new IOException("EPUB 缺少 spine 引用的章节: " + name);
             }
             Document chapter = Jsoup.parse(content);
-            result.body().appendElement("section").attr("data-epub-entry", name).appendChildren(chapter.body().children().clone());
+            result.body().appendElement("section").attr("data-epub-entry", name).appendChildren(chapter.body().childNodes());
         }
-        result.outputSettings().charset(StandardCharsets.UTF_8);
+        result.charset(StandardCharsets.UTF_8);
         result.outputSettings().escapeMode(Entities.EscapeMode.base);
         return result.outerHtml().getBytes(StandardCharsets.UTF_8);
     }
@@ -384,19 +406,19 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
     /**
      * 按 OPF spine 解析章节顺序
      */
-    private List<String> resolveSpine(Properties byName, List<String> entries) {
+    private List<String> resolveSpine(Map<String, String> byName, List<String> entries) {
         List<String> chapters = new ArrayList<>();
-        String containerXml = (String) byName.get("META-INF/container.xml");
+        String containerXml = byName.get("META-INF/container.xml");
         if (containerXml != null) {
             Document container = Jsoup.parse(containerXml, "", org.jsoup.parser.Parser.xmlParser());
             org.jsoup.nodes.Element rootFile = container.selectFirst("rootfile[full-path]");
             if (rootFile != null) {
                 String opfPath = rootFile.attr("full-path");
-                String opf = (String) byName.get(opfPath);
+                String opf = byName.get(opfPath);
                 if (opf != null) {
                     String baseDir = opfPath.contains("/") ? opfPath.substring(0, opfPath.lastIndexOf('/') + 1) : "";
                     Document opfDoc = Jsoup.parse(opf, "", org.jsoup.parser.Parser.xmlParser());
-                    java.util.Map<String, String> manifest = new java.util.HashMap<>();
+                    Map<String, String> manifest = new HashMap<>();
                     for (org.jsoup.nodes.Element item : opfDoc.select("manifest > item")) {
                         manifest.put(item.attr("id"), item.attr("href"));
                     }
@@ -419,6 +441,7 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
                 chapters.add(name);
             }
         }
+        chapters.sort(String::compareTo);
         return chapters;
     }
 
@@ -426,12 +449,8 @@ public class HtmlConvertFileSystem implements FileConvertSystem {
      * 解析相对路径（处理 ../ 与 URL 编码）
      */
     private String resolveRelative(String baseDir, String href) {
-        String decoded = URLDecoder.decode(href, StandardCharsets.UTF_8);
-        try {
-            return URI.create("epub:/" + baseDir + decoded).normalize().getPath().substring(1);
-        } catch (Exception e) {
-            return baseDir + decoded;
-        }
+        URI base = URI.create("epub:/" + baseDir.replace(" ", "%20"));
+        return base.resolve(href.replace(" ", "%20")).normalize().getPath().substring(1);
     }
 
     /**
