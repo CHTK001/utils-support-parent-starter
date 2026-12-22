@@ -74,6 +74,13 @@ class PleiasOcrRunner:
             return
         import os
         import sys
+        # Windows 下 Python 默认 GBK：Pleias 的 Path.read_text() 未指定编码，
+        # 读 vocabs.json（含 UTF-8 多字节）会抛 UnicodeDecodeError。统一兜底 UTF-8。
+        if sys.platform == "win32":
+            import pathlib
+            _orig = pathlib.Path.read_text
+            pathlib.Path.read_text = lambda self, encoding="utf-8", errors=None: _orig(
+                self, encoding=encoding, errors=errors)
         from huggingface_hub import snapshot_download
 
         # hf-mirror 国内可达；环境变量 HF_ENDPOINT 由调用方/部署侧设置

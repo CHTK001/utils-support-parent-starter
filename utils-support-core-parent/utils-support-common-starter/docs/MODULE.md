@@ -1,4 +1,4 @@
-模块：utils-support-common-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter｜构建：pom.xml｜最后更新：2026-12-21
+模块：utils-support-common-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter｜构建：pom.xml｜最后更新：2026-12-22
 
 ## 1. 模块说明
 
