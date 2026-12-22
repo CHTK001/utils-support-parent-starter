@@ -8,12 +8,19 @@ import com.chua.common.support.spi.ServiceProvider;
  *
  * <p>SPI 索引文件：{@code META-INF/extensions/com.chua.common.support.math.NumpyFactory}</p>
  *
+ * <p>实现方需继承本类并覆盖 {@link #doZeros(MatType, int...)} /
+ * {@link #doFromDoubleArray(double[])}；静态方法 {@link #zeros(MatType, int...)} /
+ * {@link #fromDoubleArray(double[])} 与实例方法分开命名，避免自递归。</p>
+ *
  * @author CH
  * @since 4.0.0.51
  */
-public final class NumpyFactory {
+public class NumpyFactory {
 
-    private NumpyFactory() {
+    /**
+     * 供 SPI 实现继承的空构造器
+     */
+    protected NumpyFactory() {
     }
 
     /**
@@ -24,7 +31,7 @@ public final class NumpyFactory {
      * @return 新 Numpy
      */
     public static Numpy zeros(MatType dtype, int... shape) {
-        return provider().zeros(dtype, shape);
+        return provider().doZeros(dtype, shape);
     }
 
     /**
@@ -34,7 +41,7 @@ public final class NumpyFactory {
      * @return 新 Numpy
      */
     public static Numpy fromDoubleArray(double[] values) {
-        return provider().fromDoubleArray(values);
+        return provider().doFromDoubleArray(values);
     }
 
     /**
@@ -86,8 +93,8 @@ public final class NumpyFactory {
      * @param shape 维度长度
      * @return 新 Numpy
      */
-    public Numpy zeros(MatType dtype, int... shape) {
-        throw new UnsupportedOperationException("NumpyFactory 子类必须实现 zeros");
+    public Numpy doZeros(MatType dtype, int... shape) {
+        throw new UnsupportedOperationException("NumpyFactory 子类必须实现 doZeros");
     }
 
     /**
@@ -96,7 +103,7 @@ public final class NumpyFactory {
      * @param values 元素值
      * @return 新 Numpy
      */
-    public Numpy fromDoubleArray(double[] values) {
-        throw new UnsupportedOperationException("NumpyFactory 子类必须实现 fromDoubleArray");
+    public Numpy doFromDoubleArray(double[] values) {
+        throw new UnsupportedOperationException("NumpyFactory 子类必须实现 doFromDoubleArray");
     }
 }

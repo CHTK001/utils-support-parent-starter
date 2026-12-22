@@ -14,6 +14,7 @@
     <name>Utils Support JavaCV Parent</name>
     <description>JavaCV / JavaCPP 原生绑定父模块：承载经 bytedeco 全家桶实现能力的模块</description>
     <modules>
+        <module>utils-support-javacv-starter</module>
         <module>utils-support-javacv-ffmpeg-starter</module>
     </modules>
     <dependencies>

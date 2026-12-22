@@ -2,7 +2,7 @@
 
 Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils-support-common-starter`，数据库、文件格式、网络协议、云平台和推理引擎由各模块扩展。按所需能力引入叶子模块；父模块的 `packaging` 为 `pom`，用于聚合构建与管理依赖。
 
-当前源码目录包含 **243 个 reactor 模块：本根模块、17 个分组父模块、225 个叶子模块**（2026-12-22 新增 `utils-support-etcd-starter`，提供 etcd v3 revision watch；此前新增 `utils-support-javacv-parent` 分组，`utils-support-ffmpeg-javacv-starter` 迁入并更名 `utils-support-javacv-ffmpeg-starter`（GAV 变更，消费方需同步坐标）；2026-12-18 `mvn -o validate` 实测 [1/241]~[241/241]；2026-12-18 删除 `utils-support-collapse-starter`，其默认折叠执行器并入 `utils-support-common-starter` 的 `concurrent.collapse.provider`；此前按能力归位：`minio`/`s3` 迁入 filesystem，`ip2region`/`geoip2` 迁入 network（`qqwry`/`syslog` 随迁、保持未登记），`s7`/`bacnet`/`opcua`/`dnp3`/`rfid` 迁入 datalake 并更名为 `utils-support-datalake-sink-*`；2026-12-17 又删除 16 个可由 OpenAI 兼容客户端替代或已无实现的模块（doubao/bilibili/amazon/huggingface/kimi/liblib/microsoft/modelscope/mosi/sinch/zhipu/zai/kitesurf/jrebel/playwright-osgi-bundle/agnes）、`duckduckgo`（前后端一并删除）、`hunyuan`（飞书推送迁入 feishu）、`webhook`（实现并入 common）与合并后的 `captcha-verify`。分组含 `utils-support-trace-parent` 链路追踪与 `utils-support-pay-parent` 支付渠道。
+当前源码目录包含 **244 个 reactor 模块：本根模块、17 个分组父模块、226 个叶子模块**（2026-12-23 新增 `utils-support-javacv-starter`，提供 Mat / Numpy / SystemOperations 三个门户的 JavaCPP SPI 实现，只依赖 `org.bytedeco:javacpp`；2026-12-22 新增 `utils-support-etcd-starter`，提供 etcd v3 revision watch；此前新增 `utils-support-javacv-parent` 分组，`utils-support-ffmpeg-javacv-starter` 迁入并更名 `utils-support-javacv-ffmpeg-starter`（GAV 变更，消费方需同步坐标）；2026-12-18 `mvn -o validate` 实测 [1/241]~[241/241]；2026-12-18 删除 `utils-support-collapse-starter`，其默认折叠执行器并入 `utils-support-common-starter` 的 `concurrent.collapse.provider`；此前按能力归位：`minio`/`s3` 迁入 filesystem，`ip2region`/`geoip2` 迁入 network（`qqwry`/`syslog` 随迁、保持未登记），`s7`/`bacnet`/`opcua`/`dnp3`/`rfid` 迁入 datalake 并更名为 `utils-support-datalake-sink-*`；2026-12-17 又删除 16 个可由 OpenAI 兼容客户端替代或已无实现的模块（doubao/bilibili/amazon/huggingface/kimi/liblib/microsoft/modelscope/mosi/sinch/zhipu/zai/kitesurf/jrebel/playwright-osgi-bundle/agnes）、`duckduckgo`（前后端一并删除）、`hunyuan`（飞书推送迁入 feishu）、`webhook`（实现并入 common）与合并后的 `captcha-verify`。分组含 `utils-support-trace-parent` 链路追踪与 `utils-support-pay-parent` 支付渠道。
 
 另有 `utils-support-qqwry-starter`、`utils-support-quarkus-starter`、`utils-support-syslog-starter`、`utils-support-zstd-starter` 4 个目录有独立 POM 但未登记进根 `<modules>`，索引同样收录（下文按"未登记"标注）。下列索引覆盖全部模块，每个链接都指向对应目录的 README，安装、常用调用、配置与实现边界在模块文档中说明。
 
@@ -338,10 +338,11 @@ Java 通用工具与 SPI 实现集合。公共契约和基础实现位于 `utils
 - [utils-support-pay-qq-starter](utils-support-pay-parent/utils-support-pay-qq-starter/README.md)：QQ 钱包统一下单、查单、关单与退款。
 - [utils-support-pay-wallet-starter](utils-support-pay-parent/utils-support-pay-wallet-starter/README.md)：钱包动账内核 `WalletLedger`（余额增减/冻结/解冻/确认/退还，持久化经三端口由宿主注入）。
 
-### JavaCV / JavaCPP（1）
+### JavaCV / JavaCPP（2）
 
 父模块：[utils-support-javacv-parent](utils-support-javacv-parent/README.md)。
 
+- [utils-support-javacv-starter](utils-support-javacv-parent/utils-support-javacv-starter/README.md)：为 Mat / Numpy / SystemOperations 三个门户提供 `javacpp` SPI 实现，只依赖 `org.bytedeco:javacpp`。
 - [utils-support-javacv-ffmpeg-starter](utils-support-javacv-parent/utils-support-javacv-ffmpeg-starter/README.md)：基于 JavaCV/JavaCPP 的 FFmpeg 原生编解码（NVENC/CUVID 编解码器、JavaCV 屏幕采集与处理器）。
 
 ## 构建

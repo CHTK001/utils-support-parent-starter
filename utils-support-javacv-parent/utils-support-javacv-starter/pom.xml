@@ -1,0 +1,27 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.chua</groupId>
+        <artifactId>utils-support-javacv-parent</artifactId>
+        <version>4.0.0.51</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>utils-support-javacv-starter</artifactId>
+    <name>Utils Support JavaCV Starter</name>
+    <description>JavaCPP 原生承载实现：Mat / Numpy 门户与系统操作（javacpp SPI）</description>
+    <dependencies>
+        <!-- 公共 SPI（ServiceProvider、@Spi、@SpiDefault）与 Mat / Numpy / SystemOperations 门户契约 -->
+        <dependency>
+            <groupId>com.chua</groupId>
+            <artifactId>utils-support-common-starter</artifactId>
+        </dependency>
+        <!-- JavaCPP 原生指针（Pointer / BytePointer / DoublePointer / FloatPointer / IntPointer）与 tools.CommandExecutor -->
+        <dependency>
+            <groupId>org.bytedeco</groupId>
+            <artifactId>javacpp</artifactId>
+        </dependency>
+    </dependencies>
+</project>

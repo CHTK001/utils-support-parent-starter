@@ -12,9 +12,44 @@ JavaCV / JavaCPP 原生绑定能力族的分组父模块。`packaging` 为 `pom`
 
 | 模块 README | 主要能力 |
 |---|---|
+| [javacv](utils-support-javacv-starter/README.md) | JavaCPP 原生承载实现：为 `MatFactory` / `NumpyFactory` / `SystemOperations` 三个门户提供 `javacpp` SPI 实现，只依赖 `org.bytedeco:javacpp` |
 | [javacv-ffmpeg](utils-support-javacv-ffmpeg-starter/README.md) | 基于 JavaCV/JavaCPP 的 FFmpeg 原生编解码：`h264_nvenc` / `h264_cuvid` 视频编解码、JavaCV 屏幕采集、`javacv` 处理器 SPI |
 
 ## 安装与使用
+
+### 纯 JavaCPP：Mat / Numpy / SystemOperations
+
+```xml
+<dependency>
+    <groupId>com.chua</groupId>
+    <artifactId>utils-support-javacv-starter</artifactId>
+    <version>4.0.0.51</version>
+</dependency>
+```
+
+引入即携带 `javacpp`（含 JNI 原生库与 `tools.CommandExecutor`）；不引 javacv / opencv / numpy 任何预设。
+
+调用只走 common 门户，外部代码不需要感知底层 SPI 实现：
+
+```java
+// Mat：按字节构造、裁剪、缩放、类型转换；所有派生 Mat 必须单独关闭
+try (Mat m = MatFactory.fromBytes(rgb, 480, 640, 3, MatType.UINT8)) {
+    try (Mat half = m.resize(320, 240)) {
+        byte[] out = half.data();
+    }
+}
+// Numpy：C 顺序 double/float/int 数组读写
+try (Numpy n = NumpyFactory.zeros(MatType.FLOAT64, 2, 3)) {
+    n.put(new double[]{1, 2, 3, 4, 5, 6});
+}
+// SystemOperations：argv 执行（inheritIO，不捕获 stdout/stderr）
+SystemOperations ops = ServiceProvider.of(SystemOperations.class).getExtension("javacpp");
+ops.run("pwsh -NoProfile -Command \"Get-Location\"");
+```
+
+`utils-support-deeplearning-opencv-starter` 也注册了 `MatFactory` 的 `opencv` 实现（order = 50）；两者共存时默认按 order 取 **javacpp**（order = 100），需要 opencv 算法时请显式 `MatFactory.provider("opencv")`。
+
+### FFmpeg 原生编解码
 
 ```xml
 <dependency>
@@ -38,6 +73,7 @@ ScreenCature capture = ServiceProvider.of(ScreenCature.class).getExtension("java
 ## 构建
 
 ```bash
+mvn -o -q -pl utils-support-javacv-parent/utils-support-javacv-starter -am clean compile
 mvn -o -q -pl utils-support-javacv-parent/utils-support-javacv-ffmpeg-starter -am clean compile
 ```
 

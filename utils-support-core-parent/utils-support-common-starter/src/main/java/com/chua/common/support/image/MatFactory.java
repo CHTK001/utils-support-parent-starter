@@ -5,10 +5,14 @@ import com.chua.common.support.spi.ServiceProvider;
 /**
  * Mat 门户门面：按 SPI 选实现，统一构造 Mat 实例。
  *
- * <p>调用方通过 {@link #create(int, int, int, MatType, byte[])} 或
+ * <p>调用方通过 {@link #create(int, int, int, MatType)} 或
  * {@link #fromBytes(byte[], int, int, int, MatType)} 取得 Mat，不必感知底层 SPI
  * 实现。实现注册在 {@code META-INF/extensions/com.chua.common.support.image.MatFactory}
  * 索引中，按 SPI {@code order} 优先级自动挑选。</p>
+ *
+ * <p>实现方需继承本类并覆盖 {@link #doCreate(int, int, int, MatType)} /
+ * {@link #doFromBytes(byte[], int, int, int, MatType)}；静态方法 {@link #create} /
+ * {@link #fromBytes} 与实例方法分开命名，避免自递归。</p>
  *
  * <p>推荐用法：
  * <pre>{@code
@@ -23,9 +27,12 @@ import com.chua.common.support.spi.ServiceProvider;
  * @author CH
  * @since 4.0.0.51
  */
-public final class MatFactory {
+public class MatFactory {
 
-    private MatFactory() {
+    /**
+     * 供 SPI 实现继承的空构造器
+     */
+    protected MatFactory() {
     }
 
     /**
@@ -38,7 +45,7 @@ public final class MatFactory {
      * @return 新 Mat，必须关闭
      */
     public static Mat create(int rows, int cols, int channels, MatType type) {
-        return provider().create(rows, cols, channels, type);
+        return provider().doCreate(rows, cols, channels, type);
     }
 
     /**
@@ -52,7 +59,7 @@ public final class MatFactory {
      * @return 新 Mat，必须关闭
      */
     public static Mat fromBytes(byte[] data, int rows, int cols, int channels, MatType type) {
-        return provider().fromBytes(data, rows, cols, channels, type);
+        return provider().doFromBytes(data, rows, cols, channels, type);
     }
 
     /**
@@ -102,8 +109,8 @@ public final class MatFactory {
      * @param type     元素类型
      * @return 新 Mat
      */
-    public Mat create(int rows, int cols, int channels, MatType type) {
-        return fromBytes(new byte[(int) ((long) rows * cols * channels * type.getByteSize())], rows, cols, channels, type);
+    public Mat doCreate(int rows, int cols, int channels, MatType type) {
+        return doFromBytes(new byte[(int) ((long) rows * cols * channels * type.getByteSize())], rows, cols, channels, type);
     }
 
     /**
@@ -116,7 +123,7 @@ public final class MatFactory {
      * @param type     元素类型
      * @return 新 Mat
      */
-    public Mat fromBytes(byte[] data, int rows, int cols, int channels, MatType type) {
-        throw new UnsupportedOperationException("MatFactory 子类必须实现 fromBytes");
+    public Mat doFromBytes(byte[] data, int rows, int cols, int channels, MatType type) {
+        throw new UnsupportedOperationException("MatFactory 子类必须实现 doFromBytes");
     }
 }
