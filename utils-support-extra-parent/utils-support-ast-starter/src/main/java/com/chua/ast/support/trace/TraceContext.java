@@ -669,30 +669,29 @@ public final class TraceContext {
     /**
      * 初始化mdc处理。
      *
-     * <p>豁免说明：SLF4J 为可选依赖，此处按软探测方式加载并取方法句柄，
-     * 本模块未依赖 utils-support-common-starter，无 ReflectUtils 可用。</p>
+     * <p>SLF4J 为可选依赖，此处经 ReflectUtils 软探测加载并取方法句柄。</p>
      */
     private static void initMdcHandles() {
         try {
-            // 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用（未依赖 utils-support-common-starter）
+            // 可选依赖 SLF4J 软探测加载
             Class<?> c = ReflectUtils.loadClass("org.slf4j.MDC");
             MethodHandles.Lookup l = MethodHandles.lookup();
-            mdcPutHandle = l.unreflect(c.getMethod("put", String.class, String.class));
-            mdcRemoveHandle = l.unreflect(c.getMethod("remove", String.class));
+            mdcPutHandle = l.unreflect(ReflectUtils.getMethod(c, "put", String.class, String.class));
+            mdcRemoveHandle = l.unreflect(ReflectUtils.getMethod(c, "remove", String.class));
         } catch (Exception ignored) { mdcAvailable = false; }
     }
 
     /**
-     * 获取日志记录器。 <p>豁免说明：SLF4J 为可选依赖，按需软探测加载；本模块未依赖 utils-support-common-starter，无 ReflectUtils 可用。</p>
+     * 获取日志记录器。 <p>SLF4J 为可选依赖，经 ReflectUtils 按需软探测加载。</p>
      * @return 获取日志记录器的结果
      * @throws Throwable 异常
     */
     private static Object getLogger() throws Throwable {
         if (logger == null && slf4jAvailable) {
-            // 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用
+            // 可选依赖 SLF4J 软探测加载
             Class<?> fc = ReflectUtils.loadClass("org.slf4j.LoggerFactory");
             MethodHandle fh = MethodHandles.lookup().findStatic(fc, "getLogger",
-                    // 可选依赖 SLF4J 软探测加载，本模块无 ReflectUtils 可用
+                    // 可选依赖 SLF4J 软探测加载
                     MethodType.methodType(ReflectUtils.loadClass("org.slf4j.Logger"), Class.class));
             logger = fh.invoke(TraceContext.class);
             loggerInfoHandle = MethodHandles.lookup().unreflect(
@@ -706,7 +705,7 @@ public final class TraceContext {
      * 初始化slf4j处理。
      */
     private static void initSlf4jHandle() {
-        // 仅探测 SLF4J 是否在 classpath 上（可选依赖），本模块无 ReflectUtils 可用
+        // 仅探测 SLF4J 是否在 classpath 上（可选依赖）
         try { ReflectUtils.loadClass("org.slf4j.LoggerFactory"); }
         catch (Exception e) {
             slf4jAvailable = false;

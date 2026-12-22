@@ -46,14 +46,14 @@ public final class AstUtils {
                     ReflectUtils.loadClass("com.sun.tools.javac.processing.JavacProcessingEnvironment");
             if (javacEnvClass.isInstance(processingEnv)) {
                 try {
-                    java.lang.reflect.Method getContextMethod = javacEnvClass.getMethod("getContext");
+                    java.lang.reflect.Method getContextMethod = ReflectUtils.getMethod(javacEnvClass, "getContext");
                     return (com.sun.tools.javac.util.Context) getContextMethod.invoke(processingEnv);
                 } catch (NoSuchMethodException nsme) {
                     // JDK 25 以下版本没有 getContext() 方法，尝试直接反射 context 字段
                     try {
                         Field contextField =
                                 // javac 内部类私有字段（JDK 版本差异适配），官方未提供公开访问 API
-                                javacEnvClass.getDeclaredField("context");
+                                ReflectUtils.getDeclaredField(javacEnvClass, "context");
                         ReflectUtils.setAccessibleAccessible(contextField);
                         return (com.sun.tools.javac.util.Context) contextField.get(processingEnv);
                     } catch (NoSuchFieldException nsfe) {
@@ -73,7 +73,7 @@ public final class AstUtils {
                 try {
                     Field contextField =
                             // javac 内部类 JavacTrees 私有字段，官方未提供公开访问 API
-                            com.sun.tools.javac.api.JavacTrees.class.getDeclaredField(fieldName);
+                            ReflectUtils.getDeclaredField(com.sun.tools.javac.api.JavacTrees.class, fieldName);
                     ReflectUtils.setAccessibleAccessible(contextField);
                     return (com.sun.tools.javac.util.Context) contextField.get(javacTrees);
                 } catch (NoSuchFieldException nsfe) {
@@ -374,7 +374,7 @@ public final class AstUtils {
             try {
                 Field parentField =
                         // javac 内部 JCTree.parent 私有字段，官方未提供向上访问 API
-                        JCTree.class.getDeclaredField("parent");
+                        ReflectUtils.getDeclaredField(JCTree.class, "parent");
                 ReflectUtils.setAccessibleAccessible(parentField);
                 parent = (JCTree) parentField.get(parent);
             } catch (Exception e) {

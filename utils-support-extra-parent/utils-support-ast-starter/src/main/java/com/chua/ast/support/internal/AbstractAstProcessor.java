@@ -118,12 +118,12 @@ public abstract class AbstractAstProcessor extends AbstractProcessor {
             }
 
             try {
-                java.lang.reflect.Method getContextMethod = javacEnvClass.getMethod("getContext");
+                java.lang.reflect.Method getContextMethod = ReflectUtils.getMethod(javacEnvClass, "getContext");
                 return (Context) getContextMethod.invoke(processingEnv);
             } catch (NoSuchMethodException nsme) {
                 Field contextField =
                         // javac 内部 Context 私有字段，官方未提供公开访问 API
-                        javacEnvClass.getDeclaredField("context");
+                        ReflectUtils.getDeclaredField(javacEnvClass, "context");
                 ReflectUtils.setAccessibleAccessible(contextField);
                 return (Context) contextField.get(processingEnv);
             }
@@ -150,7 +150,7 @@ public abstract class AbstractAstProcessor extends AbstractProcessor {
             try {
                 Field contextField =
                         // javac 内部 JavacTrees 私有字段，官方未提供公开访问 API
-                        JavacTrees.class.getDeclaredField(fieldName);
+                        ReflectUtils.getDeclaredField(JavacTrees.class, fieldName);
                 ReflectUtils.setAccessibleAccessible(contextField);
                 return (Context) contextField.get(javacTrees);
             } catch (Exception e) {
