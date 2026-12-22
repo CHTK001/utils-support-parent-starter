@@ -13,6 +13,7 @@
 
 | 功能 | 状态 | 依据 |
 | --- | --- | --- |
+| ServiceProvider 懒加载代理与命名对象代理 | 支持 | `ServiceProvider#getLazyExtension(name)`（默认方法，`ProxyProvider` 包裹、首调才解析绑定）；`DefaultServiceProvider#getObjectProvider(names,args...)` 按名称顺序逐名取最高优先级单实例、首个成功即绑定；`ServiceProviderLazyProxyTest` 3/3 |
 | 对象存储变更源契约与 FileStorage 快照轮询 | 支持（轮询语义；真实对象端点未实测） | `storage/change/ObjectChangeSource` 与 `FileStorageObjectChangeSource`；门户测试 3/3；失败扫描保留旧快照并上报错误，不推断删除 |
 | 持久化 StreamChangeSource 事件流契约 | 支持（契约层；Redis/Valkey 真实 Streams 未实测） | `stream/change/StreamChangeSource`、`StreamChangeEvent`、`StreamChangeListener`；`StreamChangePortalTest` 2/2 |
 | 控制器 前置条件 | 支持 | utils-support-parent-starter/utils-support-core-parent/utils-support-common-starter/src/main/java/com/chua/common/support/lang/reflect/AnnotationDefinition.java；端点 （无字面量路径，见类注解） |
@@ -421,6 +422,8 @@
 
 ## 4. 任务：已完成
 
+- ~~ServiceProvider 懒加载代理增强~~（2026-12-22，证据：`mvn -o -q clean compile -DskipTests` EXIT=0；`mvn -o test '-Dtest=ServiceProviderLazyProxyTest' '-Dmaven.test.skip=false' '-DskipTests=false'` **Tests run: 3, Failures: 0, Errors: 0, Skipped: 0**（与 @Test 3 一致）；四文件 BOM=0 / NOT_UTF8=0 / FFFD=0）。结论：`ServiceProvider` 新增 `getLazyExtension(name)` 默认方法，经 `ProxyProvider.of(type).classLoader(...).enableAnnotationScan(false).enableArround(false).methodIntercept(...)` 构建，返回时零实例化，首次方法调用才按 `getExtension(name)→getDefault()` 解析并绑定（双检锁，后续调用复用同一实例）；未知名且无默认实现时在调用期抛带名称的 `IllegalStateException`。`DefaultServiceProvider#getObjectProvider` 改为按名称顺序逐名取 `getNewExtension(name,args)`（该名内最高优先级单实例），首个成功即绑定，不再每次调用遍历全部名称取最后一个结果；改用 `getNewExtension` 而非 `getNewExtensions` 是为避免为同名其它定义产生多余实例化副作用。
+
 - ~~P3C §8.3 元数据查找迁移：`ReflectUtils` 补保留受检异常的 `getMethod/getDeclaredMethod/getDeclaredField/getConstructorChecked/getDeclaredConstructorChecked` 权威入口（对齐 `loadClass` 的 `ClassNotFoundException` 口径，避免 `findMethod/findField` 返回 null 改变调用方 `throws`/`catch` 语义），逐处迁移 41 处 `deferred-metadata` 生产站点（utils：crypto/sms/common/datasource/lucene/deeplearning/asm/ast/network；spring：logger；api：account/ai/device）~~（2026-12-22，证据：`temp/p3c-reflect-scan.cjs` 重扫 `deferred-metadata` **41 → 0**、全部分类无遗留；common `mvn -o install` EXIT=0；8 个 utils 受影响模块批量 `mvn -o compile` BUILD SUCCESS；spring-logger 与 api 三个 common 模块 `mvn -o compile` BUILD SUCCESS；编码 BOM=0/NOT_UTF8=0/FFFD=0）
 - ~~新增 `TimeUtils`：NTP 查询与真实系统时钟同步（公开写入口仅无参 `syncTime()` 与单地址 `syncTime(String)`，均直接校时；Windows 走 FFM `SetSystemTime` + FILETIME 读取，Linux/macOS 走系统命令；回读用操作系统时钟而非 JVM 时钟）~~（2026-12-21，证据：`TimeUtilsTest` 9/9；`NtpClientTest` + `NtpClientGuardTest` + `TimeUtilsTest` 共 26/26；网络相关回归 83/83；真实 Windows 管理员权限下以固定时间源 NTP 校时并还原；编译 EXIT=0；编码 BOM=0 / NOT_UTF8=0 / U+FFFD=0）
 
@@ -569,8 +572,6 @@
 - ~~NIO echo 响应头最近长度快路径评估~~（2026-12-21，证据：单 class 影子树两侧各 7,254 文件，唯一差异为 `NioServerResponse.class`；候选字节码 repeated-length hit 不调用 `Integer.valueOf`；`StreamContractProbe` 3/3、1 MiB 流式上传 8/8、缓冲上传 1/1。稳定性门禁 `GATE_OK`，3 组 A/B/B/A、64 连接、depth=1、1 KiB body、服务端 4 核、客户端 2 核、预热 2s/计量 6s，全部 errors=0：baseline QPS/CPU 每请求中位 **265,452 / 12.13µs**，候选 **266,182 / 12.42µs**；配对 B/A QPS **1.005**、CPU/请求 **1.050**，判 `NO_DIFFERENCE`，候选未进入产品源码。证据：`temp/impl-bench/header-cache-candidate-20261221/abba-standard/summary.json`、`cases.log`）
 
 ## 5. 任务：进行中
-
-- ServiceProvider 懒加载代理增强（2026-12-22 开始）：① 新增 `getLazyExtension(name)`，用 `ProxyProvider` 包裹、首次方法调用才解析目标实例；② `getObjectProvider(names, args...)` 改为按名称从高优先级到低优先级尝试，成功即绑定。进行中，待编译与门户测试。
 
 - Redis/Valkey Streams 真实服务端验收（2026-12-21 开始）：SPI、事件载体与构建测试已完成；待在隔离 Redis/Valkey 实例验证 XREAD 位点续读、XREADGROUP ACK、pending 重领、保留策略与关闭后重启。
 

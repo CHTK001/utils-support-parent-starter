@@ -55,10 +55,20 @@ class ServiceProviderLazyProxyTest {
         LazyB.created.set(0);
     }
 
+    /** 以 implClass 注册，令 getObj/newInstance 真正走构造器而非把 Class 对象当实例。 */
+    private static void register(ServiceProvider<Greeter> provider, String name, Class<?> implClass, int order) {
+        ServiceDefinition def = new ServiceDefinition();
+        def.setName(name.toUpperCase());
+        def.setImplClass(implClass);
+        def.setType(Greeter.class);
+        def.setOrder(order);
+        provider.register(def);
+    }
+
     @Test
     void lazyExtensionDefersInstantiationUntilFirstCall() {
         ServiceProvider<Greeter> provider = ServiceProvider.of(Greeter.class);
-        provider.register("lazy-a", LazyA.class);
+        register(provider, "lazy-a", LazyA.class, 10);
         try {
             Greeter proxy = provider.getLazyExtension("lazy-a");
             assertNotNull(proxy, "懒加载代理必须非 null");
@@ -75,7 +85,7 @@ class ServiceProviderLazyProxyTest {
     @Test
     void lazyExtensionThrowsOnCallWhenNameMissingAndNoDefault() {
         ServiceProvider<Greeter> provider = ServiceProvider.of(Greeter.class);
-        provider.register("lazy-b", LazyB.class);
+        register(provider, "lazy-b", LazyB.class, 5);
         try {
             Greeter proxy = provider.getLazyExtension("no-such-name");
             assertNotNull(proxy, "取代理仍应成功，错误推迟到调用期");
@@ -90,8 +100,8 @@ class ServiceProviderLazyProxyTest {
     @Test
     void objectProviderBindsFirstSuccessfulByNameOrder() {
         ServiceProvider<Greeter> provider = ServiceProvider.of(Greeter.class);
-        provider.register("lazy-a", LazyA.class);
-        provider.register("lazy-b", LazyB.class);
+        register(provider, "lazy-a", LazyA.class, 10);
+        register(provider, "lazy-b", LazyB.class, 5);
         try {
             // 名称顺序 a,b：第一个成功的 a 即绑定，后续调用不得漂移到 b
             Greeter proxy = provider.getObjectProvider("lazy-a,lazy-b");

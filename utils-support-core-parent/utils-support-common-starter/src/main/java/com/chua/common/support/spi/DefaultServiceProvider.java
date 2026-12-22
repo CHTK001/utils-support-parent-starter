@@ -939,13 +939,11 @@ public class DefaultServiceProvider<T> implements ServiceProvider<T>, Initializi
                         target = bound[0];
                         if (target == null) {
                             for (String name : orderedNames) {
-                                // getNewExtensions 按 order 降序返回；取第一个成功实例化的候选。
-                                List<T> candidates = getNewExtensions(name, args);
-                                if (candidates == null || candidates.isEmpty()) {
-                                    continue;
-                                }
-                                target = candidates.get(0);
-                                if (target != null) {
+                                // 按名称顺序尝试，每个名称取优先级最高的单个实例；首个成功即绑定。
+                                // 不用 getNewExtensions：它会实例化该名下的全部定义，多余实例有副作用。
+                                T candidate = getNewExtension(name, args);
+                                if (candidate != null) {
+                                    target = candidate;
                                     bound[0] = target;
                                     break;
                                 }
