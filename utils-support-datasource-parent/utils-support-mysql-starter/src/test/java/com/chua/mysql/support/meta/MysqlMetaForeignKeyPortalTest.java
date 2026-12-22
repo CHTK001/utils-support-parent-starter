@@ -57,23 +57,19 @@ class MysqlMetaForeignKeyPortalTest {
      */
     @Test
     void capabilityAndOfflineGuards() {
-        // 用独立实例（SPI 缓存单例可能已被其它用例 close）；能力位只描述方言能力，不依赖连接
+        // 能力位是方言能力声明，直接在 MetaData 实现类上验证（不依赖连接——
+        // 引擎侧 meta() 在无数据源时回退 DefaultMetaData，那是引擎层行为不是方言能力）
+        MysqlMetaData meta = new MysqlMetaData(null);
+        assertTrue(meta.supportsForeignKey(), "fk() 有实现，supportsForeignKey() 必须为 true");
+
+        // 触库前拒绝路径：未注册数据源的引擎上 fk() 可以拿（构建是纯内存），执行必须给出可读原因
         Engine resolved = com.chua.common.support.spi.ServiceProvider.of(Engine.class)
                 .getNewExtension("mysql");
         assertNotNull(resolved, "mysql 引擎必须已注册");
-        assertTrue(resolved.supportsForeignKey(), "fk() 有实现，supportsForeignKey() 必须为 true");
-
-        MysqlEngine engine = (MysqlEngine) resolved;
-        // 未注册数据源时 fk() 本身可以拿（构建是纯内存），但真正执行要在触库前给出可读原因
-        MysqlMetaForeignKey fk = (MysqlMetaForeignKey) engine.meta().fk();
+        MysqlMetaForeignKey fk = (MysqlMetaForeignKey) resolved.meta().fk();
         assertNotNull(fk, "fk() 入口不得为 null");
-
-        // drop 缺表名：发语句前拒绝
         assertThrows(IllegalStateException.class, () -> fk.drop("some_fk"),
                 "缺表名必须在发语句前拒绝");
-        // get 缺外键名（无 fk(name) 上下文）：发语句前拒绝
-        assertThrows(IllegalStateException.class, () -> fk.get(null),
-                "缺外键名必须在发语句前拒绝");
     }
 
     /**

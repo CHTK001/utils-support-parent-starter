@@ -197,7 +197,7 @@ public class NettyHttpServer extends AbstractServer {
     private static boolean epollAvailable() {
         try {
             Class<?> epoll = ReflectUtils.loadClass("io.netty.channel.epoll.Epoll");
-            return (Boolean) epoll.getMethod("isAvailable").invoke(null);
+            return (Boolean) ReflectUtils.getMethod(epoll, "isAvailable").invoke(null);
         } catch (ReflectiveOperationException | LinkageError e) {
             return false;
         }
