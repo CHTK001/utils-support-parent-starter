@@ -45,5 +45,6 @@
 - 关键类/入口：`com.chua.nats.support.client.NatsClient`、`com.chua.nats.support.dispatcher.NatsDispatcherProvider`、`com.chua.nats.support.server.NatsServer`、`com.chua.nats.support.spi.NatsClientProvider`
 - 当前有效口径：SPI 口径 = `ServiceProvider` + `META-INF/extensions` 索引 + `@Spi`，名称规范化大写；嵌入式服务端只实现核心协议；管理面只读浏览
 - 易踩坑：jnats 的 `ServerInfo`/`StreamInfo` 在 `io.nats.client.api` 包（不是 `io.nats.client`）；`ProtocolType` 新增 `NATS`
+- JetStream 作为事件流的可行性与缺口（2026-12-23 核对）：jnats 2.26.4 带完整 JetStream（流管理、durable push 订阅、`ack`/`nak`、按 `StreamSequence` 位点），**具备实现 `StreamChangeSource` 的条件**；但现有 `NatsClient.StreamOperation.subscribe` 把 consumer 名固定为 `default-consumer` 且回调后自动 `ack`，**按 sequence 精确续读必须直接用原生 `JetStream`/`PullSubscribeOptions`**，不要在这层封装上加参数硬改。
 - 最近一次大任务结论：2026-12-17 补齐 Client（`MiddlewareClientProvider`）与 Server（核心协议），真实 jnats 门户测试 5/5
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）
