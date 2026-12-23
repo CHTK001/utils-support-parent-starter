@@ -15,6 +15,7 @@
     <description>中间件集成父模块：Kafka、RabbitMQ、Redis、Chronicle、Tomcat、Undertow、OpenTelemetry、Prometheus、Nacos、Apollo 等</description>
     <modules>
         <module>utils-support-kafka-starter</module>
+        <module>utils-support-pulsar-starter</module>
         <module>utils-support-nats-starter</module>
         <module>utils-support-rabbitmq-starter</module>
         <module>utils-support-mqtt-starter</module>
@@ -41,6 +42,7 @@
         <nats.version>2.26.4</nats.version>
         <jetcd.version>0.8.7</jetcd.version>
         <kafka.version>3.9.0</kafka.version>
+        <pulsar.version>4.2.6</pulsar.version>
         <rabbitmq.version>5.37.0</rabbitmq.version>
         <sentinel.version>1.8.10</sentinel.version>
         <tomcat.version>9.0.93</tomcat.version>
@@ -59,6 +61,12 @@
                 <groupId>org.apache.kafka</groupId>
                 <artifactId>kafka-clients</artifactId>
                 <version>${kafka.version}</version>
+            </dependency>
+            <!-- Pulsar client for the persistent StreamChangeSource adapter; version managed here only. -->
+            <dependency>
+                <groupId>org.apache.pulsar</groupId>
+                <artifactId>pulsar-client</artifactId>
+                <version>${pulsar.version}</version>
             </dependency>
             <!-- Jetcd v3 client used by the etcd revision watch adapter. -->
             <dependency>
