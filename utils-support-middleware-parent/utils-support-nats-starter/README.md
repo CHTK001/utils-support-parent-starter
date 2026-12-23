@@ -1,5 +1,25 @@
 # utils-support-nats-starter
 
+## JetStream 持久化事件流
+
+本模块提供 `nats-stream` SPI，实现 common 层 `StreamChangeSource`。它直接使用 jnats 原生 pull subscription，保持 `NatsClient.StreamOperation.subscribe` 的既有自动 ack 行为不变。
+
+```java
+StreamChangeSource source = ServiceProvider.of(StreamChangeSource.class)
+        .getNewExtension("nats-stream", "nats://127.0.0.1:4222", "EVENTS", "events.subject");
+source.seedPosition(savedStreamSequence); // 可选：从 saved + 1 继续
+source.start(event -> {
+    process(event.fields().get("value"));
+    savePosition(event.id());
+});
+```
+
+- 位点是 JetStream message metadata 的 `streamSequence` 十进制字符串。
+- `seedPosition(r)` 使用 pull durable consumer 的 `startSequence(r + 1)`。
+- 回调成功后 `ack`；回调抛异常后 `nak`，因此是至少一次语义。
+- stream retention 决定历史边界；被裁剪的消息不能恢复。
+- 真实 nats-server JetStream 2.10 验收：`NatsStreamChangePortalTest` 5/5。
+
 > NATS 消息中间件集成：提供 **Core Pub/Sub、Request/Reply、JetStream、Key-Value Store、Object Store** 的全功能链式客户端 `NatsClient`，嵌入式核心协议服务端 `NatsServer`，基于 NATS Core 的跨进程消息分发 SPI 实现 `NatsDispatcherProvider`（`@Spi("nats")`），以及数据源中心的中间件管理面 `NatsClientProvider`（`@Spi("nats")`，连接测试 / Stream 与 Subject 只读浏览）。
 >
 > 版本：`4.0.0.51`（随父 POM `utils-support-middleware-parent`）｜JDK：`25`（`maven.compiler.source/target=25`）｜包名：`com.chua.nats.support`（`client` / `dispatcher` 两个包）
