@@ -6,7 +6,7 @@
 
 | 模块 README | 主要能力 |
 |---|---|
-| [kafka](utils-support-kafka-starter/README.md) | Kafka 分发与数据同步 |
+| [kafka](utils-support-kafka-starter/README.md) | Kafka 分发、数据同步、WAL 与持久化事件流（`kafka-stream` SPI，真实 broker 8/8） |
 | [nats](utils-support-nats-starter/README.md) | Pub/Sub、JetStream、KV、Object Store |
 | [rabbitmq](utils-support-rabbitmq-starter/README.md) | RabbitMQ 消息分发 |
 | [mqtt](utils-support-mqtt-starter/README.md) | Paho MQTT 分发器及订阅 |

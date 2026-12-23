@@ -20,6 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Kafka StreamChangeSource portal tests; real broker cases gate on -Dstream.probe.kafka.url. */
@@ -73,7 +74,7 @@ class KafkaStreamChangePortalTest {
 
     @Test
     void failedDeliveryDoesNotAdvancePosition() throws Exception {
-        KafkaStreamChangeSource source = new KafkaStreamChangeSource("127.0.0.1:9092", "events", null);
+        KafkaStreamChangeSource source = new KafkaStreamChangeSource("127.0.0.1:9092", "events", "g1");
         org.apache.kafka.common.TopicPartition partition =
                 new org.apache.kafka.common.TopicPartition("events", 0);
         java.util.Map<org.apache.kafka.common.TopicPartition,
@@ -84,24 +85,22 @@ class KafkaStreamChangePortalTest {
         java.util.Iterator<org.apache.kafka.clients.consumer.ConsumerRecords<String, String>> polls =
                 java.util.List.of(
                         new org.apache.kafka.clients.consumer.ConsumerRecords<>(batches),
-                        org.apache.kafka.clients.consumer.ConsumerRecords.empty()).iterator();
+                        org.apache.kafka.clients.consumer.ConsumerRecords.<String, String>empty()).iterator();
 
         java.util.List<String> handled = new java.util.ArrayList<>();
         java.util.concurrent.atomic.AtomicInteger failures = new java.util.concurrent.atomic.AtomicInteger();
         source.startForTest(() -> polls.next(), (partitions, offsets) -> {
             handled.add("commit:" + offsets.get(partition).offset());
+            source.close();
         }, event -> {
             handled.add(event.id());
             if ("boom".equals(event.fields().get("value"))) {
                 failures.incrementAndGet();
                 throw new IllegalStateException("handler failure");
             }
-            if ("after".equals(event.fields().get("value"))) {
-                source.close();
-            }
         });
 
-        assertEquals(java.util.List.of("events:0:0", "commit:1", "events:0:1", "events:0:2", "commit:3"),
+        assertEquals(java.util.List.of("events:0:0", "events:0:1", "events:0:2", "commit:3"),
                 handled, "a failed handler must not be followed by a commit of its offset");
         assertEquals(1, failures.get(), "the failing handler must be invoked exactly once");
         assertEquals("events:0:2", source.currentPosition(),
@@ -109,7 +108,7 @@ class KafkaStreamChangePortalTest {
     }
 
     @Test
-    void commitFailureKeepsPositionBehind() {
+    void withoutConsumerGroupOffsetsAreNotCommitted() {
         KafkaStreamChangeSource source = new KafkaStreamChangeSource("127.0.0.1:9092", "events", null);
         org.apache.kafka.common.TopicPartition partition =
                 new org.apache.kafka.common.TopicPartition("events", 0);
@@ -120,7 +119,31 @@ class KafkaStreamChangePortalTest {
         java.util.Iterator<org.apache.kafka.clients.consumer.ConsumerRecords<String, String>> polls =
                 java.util.List.of(
                         new org.apache.kafka.clients.consumer.ConsumerRecords<>(batches),
-                        org.apache.kafka.clients.consumer.ConsumerRecords.empty()).iterator();
+                        org.apache.kafka.clients.consumer.ConsumerRecords.<String, String>empty()).iterator();
+        java.util.concurrent.atomic.AtomicBoolean committed = new java.util.concurrent.atomic.AtomicBoolean();
+
+        source.startForTest(() -> polls.next(), (partitions, offsets) -> {
+            committed.set(true);
+            source.close();
+        }, event -> source.close());
+
+        assertFalse(committed.get(), "no group means no broker offset commit");
+        assertEquals("events:0:0", source.currentPosition());
+    }
+
+    @Test
+    void commitFailureKeepsPositionBehind() {
+        KafkaStreamChangeSource source = new KafkaStreamChangeSource("127.0.0.1:9092", "events", "g2");
+        org.apache.kafka.common.TopicPartition partition =
+                new org.apache.kafka.common.TopicPartition("events", 0);
+        java.util.Map<org.apache.kafka.common.TopicPartition,
+                java.util.List<org.apache.kafka.clients.consumer.ConsumerRecord<String, String>>> batches =
+                new java.util.LinkedHashMap<>();
+        batches.put(partition, java.util.List.of(record(0, "ok")));
+        java.util.Iterator<org.apache.kafka.clients.consumer.ConsumerRecords<String, String>> polls =
+                java.util.List.of(
+                        new org.apache.kafka.clients.consumer.ConsumerRecords<>(batches),
+                        org.apache.kafka.clients.consumer.ConsumerRecords.<String, String>empty()).iterator();
         java.util.concurrent.atomic.AtomicReference<Throwable> reported =
                 new java.util.concurrent.atomic.AtomicReference<>();
 
@@ -129,12 +152,12 @@ class KafkaStreamChangePortalTest {
         }, new StreamChangeListener() {
             @Override
             public void onChange(StreamChangeEvent event) {
-                source.close();
             }
 
             @Override
             public void onError(Throwable error) {
                 reported.set(error);
+                source.close();
             }
         });
 

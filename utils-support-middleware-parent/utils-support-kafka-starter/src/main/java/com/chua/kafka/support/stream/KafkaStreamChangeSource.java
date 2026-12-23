@@ -4,6 +4,7 @@ import com.chua.common.support.spi.annotations.Spi;
 import com.chua.common.support.stream.change.StreamChangeEvent;
 import com.chua.common.support.stream.change.StreamChangeListener;
 import com.chua.common.support.stream.change.StreamChangeSource;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -19,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
@@ -34,6 +36,7 @@ import java.util.regex.Pattern;
  * 位置；无消费组时按 {@code auto.offset.reset} 决定。回调抛异常不提交位点，
  * 下次轮询会重新拉到该消息（至少一次）。</p>
  */
+@Slf4j
 @Spi("kafka-stream")
 public class KafkaStreamChangeSource implements StreamChangeSource {
 
@@ -130,8 +133,15 @@ public class KafkaStreamChangeSource implements StreamChangeSource {
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
         props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
         props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        // 与 Redis Streams 语义对齐：未指定初始位点时从最早保留位置读取；
+        // 调用方仍可用 extraProps 显式覆盖为 latest。
+        props.putIfAbsent(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         if (groupId != null) {
             props.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
+        } else {
+            // KafkaClient requires a group.id even for manual-seek consumers; use a random
+            // identity so restarts never inherit stale committed offsets.
+            props.put(ConsumerConfig.GROUP_ID_CONFIG, "kafka-stream-" + UUID.randomUUID());
         }
         props.putAll(extraProps);
         KafkaConsumer<String, String> consumer = new KafkaConsumer<>(props);
@@ -149,6 +159,7 @@ public class KafkaStreamChangeSource implements StreamChangeSource {
             pollLoop(consumer);
         } catch (Throwable error) {
             if (running.get()) {
+                log.warn("[kafka-stream] 消费循环异常: {}", error.getMessage(), error);
                 notifyError(error);
             }
         } finally {
@@ -171,7 +182,8 @@ public class KafkaStreamChangeSource implements StreamChangeSource {
         TopicPartition target = new TopicPartition(parsed.topic(), parsed.partition());
         // Trigger partition assignment so seek targets a partition owned by this consumer.
         consumer.poll(Duration.ofMillis(100));
-        consumer.seek(target, parsed.offset());
+        // seedPosition is the last processed offset; resume from the next record.
+        consumer.seek(target, parsed.offset() + 1);
     }
 
     /** Test seam: runs the delivery loop with supplied poll/commit functions; no broker needed. */
@@ -196,6 +208,13 @@ public class KafkaStreamChangeSource implements StreamChangeSource {
     void pollLoop(java.util.function.Supplier<ConsumerRecords<String, String>> pollSource,
                   java.util.function.BiConsumer<java.util.Collection<TopicPartition>,
                           Map<TopicPartition, OffsetAndMetadata>> commitSink) {
+        pollLoop(pollSource, commitSink, groupId != null);
+    }
+
+    private void pollLoop(java.util.function.Supplier<ConsumerRecords<String, String>> pollSource,
+                          java.util.function.BiConsumer<java.util.Collection<TopicPartition>,
+                                  Map<TopicPartition, OffsetAndMetadata>> commitSink,
+                          boolean commitEnabled) {
         Map<TopicPartition, OffsetAndMetadata> toCommit = new LinkedHashMap<>();
         Map<TopicPartition, ConsumerRecord<String, String>> lastDelivered = new LinkedHashMap<>();
         while (running.get()) {
@@ -215,7 +234,7 @@ public class KafkaStreamChangeSource implements StreamChangeSource {
                 toCommit.put(partition, new OffsetAndMetadata(record.offset() + 1));
                 lastDelivered.put(partition, record);
             }
-            if (!toCommit.isEmpty()) {
+            if (!toCommit.isEmpty() && commitEnabled) {
                 try {
                     commitSink.accept(toCommit.keySet(), Map.copyOf(toCommit));
                     // Only advance the cursor once the broker accepted the offsets.
@@ -223,6 +242,9 @@ public class KafkaStreamChangeSource implements StreamChangeSource {
                 } catch (RuntimeException error) {
                     notifyError(error);
                 }
+            } else if (!toCommit.isEmpty()) {
+                // No consumer group: offsets stay in memory; resumption relies on seedPosition.
+                lastDelivered.forEach((partition, record) -> position.set(format(record)));
             }
         }
     }
