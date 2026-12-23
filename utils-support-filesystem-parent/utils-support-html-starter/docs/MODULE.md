@@ -32,10 +32,11 @@
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~商业 HTML 引擎替换为 JDK + jsoup/commonmark，修正 MIME/EPUB 边界并同步文档~~（2026-12-23，证据：clean compile BUILD SUCCESS；FileConvertSystemTest 17/17，0 失败/跳过；详细日志与容器复验见《Maven容器从零构建三仓》）
+- ~~容器 f3 空 Maven 仓、重新 clone 三仓并顺序 clean install~~（2026-12-23，证据：《Maven容器从零构建三仓》f3 日志：utils 244/244、spring 59/59、api 32/32，三仓 BUILD SUCCESS / EXIT=0 / ERROR=0；HTML 旧制品 0，两项替代依赖均从 alimaven 下载）
 
 ## 5. 任务：进行中
 
-- 容器 f3 最新代码空仓全量重建（2026-12-22 开始；本地编译/门户测试已通过，下一步：推送后清空容器本地仓、重新 clone utils → spring → api 顺序构建）。
+- 暂无
 
 ## 6. 任务：未完成
 
@@ -46,5 +47,5 @@
 - 关键类/入口：HtmlConvertFileSystem
 - 当前有效口径：SPI 别名为 html（枚举为 HTML），不保留旧别名；直接依赖 common、jsoup、commonmark，JUnit 仅测试使用，版本在根 POM 托管。
 - 易踩坑：ConvertSupport 使用 FileConvertSystem，FileConvertSystemFlow 使用另一个 ConvertFileSystem 契约，后者不能发现本模块。HTML 归一化不等于安全净化；历史水印清理可能删除含关键字的整行，调用方须了解此兼容语义。
-- 最近一次大任务结论：2026-12-23 clean 编译通过、门户 17/17；SPI 仅 html，POM 不含商业 HTML 引擎或其专仓。MHTML 不嵌入资源；EPUB 仅合并 body，单文本条目超 8 MiB、无正文或缺 spine 章节报错，不伪造成功；容器空仓 f3 另行记录。
+- 最近一次大任务结论：2026-12-23 clean 编译通过、门户 17/17，提交 0132b8c51 的容器空仓 f3 三仓 335/335 全绿。SPI 仅 html，POM 不含商业 HTML 引擎或其专仓。MHTML 不嵌入资源；EPUB 仅合并 body，单文本条目超 8 MiB、无正文或缺 spine 章节报错，不伪造成功。原始日志在《Maven容器从零构建三仓》同名业务目录；整仓构建跳过测试，17 个格式测试另在本地真实执行。
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）
