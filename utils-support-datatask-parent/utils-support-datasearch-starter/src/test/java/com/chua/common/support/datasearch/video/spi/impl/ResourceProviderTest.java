@@ -3,7 +3,6 @@ package com.chua.common.support.datasearch.video.spi.impl;
 import com.chua.common.support.datasearch.network.lang.code.ReturnPageResult;
 import com.chua.common.support.datasearch.video.model.VideoInfoResult;
 import com.chua.common.support.datasearch.video.model.VideoSearch;
-import com.chua.common.support.datasearch.video.spi.AbstractResourceProvider;
 import com.chua.common.support.datasearch.video.spi.ResourceProvider;
 import com.chua.common.support.spi.ServiceProvider;
 
@@ -17,7 +16,6 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -97,16 +95,17 @@ class ResourceProviderTest {
     }
 
     /**
-     * 每个注册名都能经 getExtension 解析，且均为 AbstractResourceProvider 子类。
+     * 经 SPI 取出的磁力源执行搜索：空白关键词返回错误语义，不触网。
      */
     @Test
-    void eachNameResolvesThroughGetExtension() {
-        for (String name : EXPECTED) {
-            ResourceProvider provider = ServiceProvider.of(ResourceProvider.class).getExtension(name);
-            assertNotNull(provider, "扩展名应可解析: " + name);
-            assertInstanceOf(AbstractResourceProvider.class, provider,
-                    "实现应继承 AbstractResourceProvider: " + name);
-        }
+    void spiResolvedProviderRejectsBlankKeyword() {
+        ResourceProvider provider = ServiceProvider.of(ResourceProvider.class).getExtension("html-magnet");
+        assertNotNull(provider, "html-magnet 应可经 SPI 解析");
+
+        ReturnPageResult<VideoInfoResult> result = provider.searchResource(new VideoSearch("   "));
+
+        assertFalse(result.isSuccess(), "空白关键词应返回错误结果");
+        assertEquals("关键词不能为空", result.getMessage());
     }
 
     /**

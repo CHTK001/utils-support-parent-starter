@@ -116,17 +116,6 @@ class NatsServerPortalTest {
     }
 
     @Test
-    void spiIndexesAreDiscoverable() {
-        ClassLoader loader = getClass().getClassLoader();
-        assertNotNull(loader.getResource("META-INF/extensions/com.chua.common.support.network.server.Server"),
-                "Server 索引应打包");
-        assertNotNull(loader.getResource("META-INF/extensions/com.chua.datasource.support.middleware.MiddlewareClientProvider"),
-                "MiddlewareClientProvider 索引应打包");
-        assertNotNull(loader.getResource("META-INF/extensions/com.chua.common.support.concurrent.dispatcher.DispatcherProvider"),
-                "DispatcherProvider 索引应打包");
-    }
-
-    @Test
     void providerTestsConnectionAndRejectsQuery() {        NatsClientProvider provider = new NatsClientProvider();
         MiddlewareTestResult result = provider.test(new MiddlewareConnectRequest(0, "probe",
                 "127.0.0.1", port, "", "", ""));

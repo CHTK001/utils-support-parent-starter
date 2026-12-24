@@ -1,4 +1,4 @@
-模块：utils-support-http-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datasource-parent/utils-support-http-starter｜构建：pom.xml｜最后更新：2026-12-16
+模块：utils-support-http-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datasource-parent/utils-support-http-starter｜构建：pom.xml｜最后更新：2026-12-24
 
 ## 1. 模块说明
 
@@ -15,8 +15,8 @@
 | `Engine.create("http")` 门面（Lambda 查询/计数/分页/插入/更新/删除/批量） | 支持 | `HttpEnginePortalTest`（Lambda 查询、分页、insert/batch、错误透传）；`mvn -o test -Dtest=HttpEnginePortalTest` 11/11 |
 | 原生 SQL（查询/更新/分页/计数/存在性/批量）经 `SqlExecutor` | 支持 | `HttpEnginePortalTest.threeEnginesSameBattery` 与 `jdbcAndHttpWriteRoundTrip` |
 | `java.sql.Driver` 双形态（`http://...` 与 `jdbc:http://...`） | 支持 | `HttpEnginePortalTest.driverBothUrlForms`、`driverManagerAndDataSource`；`META-INF/services/java.sql.Driver` |
-| URL 参数解析（`user/password/timeoutMs`、库名） | 支持 | `HttpEnginePortalTest.urlParserForms` |
-| 五层分工（`HttpDataParamterParser` 解析入参、`HttpDataCollector` 采集、`HttpDataTransfer` 传输、`HttpDataParser` 解析响应、`HttpDataConverter` 格式/实体转换） | 支持 | 逐层 JUnit：`HttpDataParamterParserTest` 10、`HttpDataTransferCollectorTest` 7（真实网关 + 裸 socket 重试口径）、`HttpDataParserTest` 13、`HttpDataConverterTest` 11；合计 41，与 surefire 41 相等 |
+| URL 参数解析（`user/password/timeout`、库名与凭据优先级） | 支持 | `HttpEnginePortalTest.httpUrlFormsApplyCredentialsAndRejectNonHttpSchemes`（URL/显式凭据透传、http 与 jdbc:http 形态、库名、非 http 地址与缺 host 拒绝） |
+| 五层分工（`HttpDataParamterParser` 解析入参、`HttpDataCollector` 采集、`HttpDataTransfer` 传输、`HttpDataParser` 解析响应、`HttpDataConverter` 格式/实体转换） | 支持 | 内部实现测试已并入门户：`HttpEnginePortalTest` 14/14 覆盖 URL/凭据/库名、信封变体（ReturnResult/数组行/缺列补齐/null 列与参数）、错误状态与错误码、类型/实体转换、批量与受影响行数；`HttpDataTransferCollectorTest` 7/7 覆盖真实网关 query/update/batch 往返、认证头、重试口径、关闭拒发与 `/meta`；模块合计 30，与 surefire 30 相等 |
 | 传输底层走 `utils-support-common-starter` 的 `HttpClient` 门面（`HttpClientExecutor` SPI 选 jdk/okhttp/httpclient5/httpclient4） | 支持 | `HttpDataTransfer` 已改 `HttpClientFactory.getClient()` + `ClientRequest/ClientResponse`，模块内 `java.net.http` 引用归零（仅 javadoc 提及）；传输层测试 7/7 走该门面仍全绿 |
 | `HttpEngine` 天气预报示例（把远端天气服务当 SQL-over-HTTP 数据源） | 支持 | `HttpEngineWeatherTest` 4/4：按城市取两天预报、当天最冷城市、`count` 统计零下天数、`like`/`between` 过滤；真实网关 + H2 执行真实 SQL，不访问外网 |
 | 注解驱动对象映射（与 JDBC 共用 `EntityFieldMapper`） | 支持 | `@TableName`（utils/MyBatis-Plus）定表名、`@TableId`/`@TableField("col")` 定列名、`@TableField(exist=false)`/`@ColumnIgnore` 排除字段；`HttpEntityMappingTest` 5/5（查询、插入、忽略字段、无注解实体回落名称匹配、`resolveTableName`） |
@@ -34,6 +34,7 @@
 
 ## 4. 任务：已完成
 
+- ~~内部实现测试并入门户并删除（HttpDataParamterParserTest / HttpDataParserTest / HttpDataConverterTest）~~（2026-12-24，证据：`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-datasource-parent/utils-support-http-starter clean test -Dmaven.test.skip=false -DskipTests=false` → Tests run: 30, Failures: 0, Errors: 0, Skipped: 0（`HttpEnginePortalTest` 14 + `HttpDataTransferCollectorTest` 7 + `HttpEngineWeatherTest` 4 + `HttpEntityMappingTest` 5），与 `@Test` 30 一致；编码 BOM=0 / U+FFFD=0）
 - ~~README 建设：线缆协议/地址形态/五层分工/JDBC 事务口径/11 项门户测试逐项说明~~（2026-12-15，证据：README.md 与 `HttpEngine`/`HttpDataTransfer`/`HttpDataParser`/`HttpConnection`/`HttpEnginePortalTest` 源码逐项核对；编码 BOM=0/FFFD=0）
 
 - ~~新增 HTTP driver 全功能实现（五层分工 + HttpEngine 门面 + java.sql.Driver 双形态）并完成三引擎同电池对照~~（2026-12-15，证据：`mvn -o clean compile` EXIT=0；门户测试 `HttpEnginePortalTest` 11 run / 0 fail / 0 error / 0 skipped，`@Test` 11 个三者相等；编码 FILES=21 BOM=0 NOT_UTF8=0 REPLACEMENT_CHAR=0；跨模块持久层引用 grep=0）
@@ -66,7 +67,7 @@
   `HttpDataTransferCollectorTest`（7：网关真实 query/update/batch 往返、认证头 `x-oauth-token` + `Bearer`、`/query` 端点与 JSON Content-Type、查询重试 1 次而写不重试、关闭后拒发、`/meta` 同样走解析层）；
   `HttpDataParserTest`（13：对象行/数组行/列缺失补齐/ReturnResult 双层信封/error 信封带 code/`code+success` 拒绝/非 2xx 带状态/非法 JSON/空响应/受影响行数/批量结果/结果只读）；
   `HttpDataConverterTest`（11：线缆值原样与递归、`$bytes` 标记、枚举/UUID/`java.sql` 时间、参数列表逐值转换、字符串与数字到目标类型、`$bytes` 还原、不可转换原样返回、蛇形列→驼峰字段、null 列跳过）。
-- **为什么本模块保留「逐层测试」**：全局口径是「只测门户、不测内部实现」，本轮由用户明确要求为采集/传输/解析/参数解析/格式转换各写 JUnit；这五个类是本模块对外的职责边界（`HttpEngine` 只是编排），因此按层保留，同时**门户测试 `HttpEnginePortalTest` 仍保留**（11 项，Engine/Driver 入口）。新增或重命名层时必须同步这四个测试类，不要以「内部实现」为由删除。
+- **逐层测试现已并入门户（2026-12-24，覆盖 2026-12-16 的保留口径）**：按全局 JUnit 红线不再为内部实现保留测试类，`HttpDataParamterParserTest` 10、`HttpDataParserTest` 13、`HttpDataConverterTest` 11 已删除，独立业务结论并入 `HttpEnginePortalTest` 经 `Engine`/`HttpDriver` 门户与可控 HTTP 桩、真实 H2 网关断言；`HttpDataTransferCollectorTest`（7）作为传输采集层测试暂留，后续可再评估并入门户。当前模块合计 30（portal 14、传输采集 7、天气示例 4、实体映射 5），与 clean 跑 surefire 30 一致。
 - 新踩坑（本轮修掉的两个真缺陷 + 两个测试口径）：① **本仓 `Json.parse` 是宽松解析**，`"<html>not json</html>"` 不抛异常而是返回文本节点 → 旧 `parseQuery` 静默给出 0 行；`HttpDataParser` 现已加「信封首字符必须是 `{`」与「解析结果必须是对象」两道闸，分别抛 `INVALID_JSON` / `INVALID_ENVELOPE`（网关地址配错必须报错，不能变成空结果）。② **字段索引键是「字段名小写」**，`toCamel("user_id")` 得 `userId`，直接 `fields.get(camel)` 恒 null → `user_id/USER_ID` 静默映射失败；`findField` 必须再 `toLowerCase` 后命中。③ 造「传输失败」要用**裸 socket 接受即关**，服务端回 500 不算异常（`send()` 对任何状态码都返回 `RawResponse`，重试只发生在传输异常），拿 500 断言重试会得到相反结论。④ 会话早段按 Jackson 风格写的 `asString/fields()/has()` 在本仓 `JsonNode` 上编译不过；取值只能用 `getValue/toStringValue/toLongValue/toJsonObject/toJsonArray`。
 - 单模块跑测试必须同时关两个开关：`mvn -o test -pl utils-support-datasource-parent/utils-support-http-starter "-Dmaven.test.skip=false" "-DskipTests=false"`（根 POM 与 `dev` profile 默认 `maven.test.skip=true`/`skipTests=true`，PowerShell 下 `-D` 参数必须带引号，否则被拆成 lifecycle phase）。
 - 2026-12-16 传输层改门面后的口径与坑：① `HttpDataTransfer` 只依赖 common-starter 的 `HttpClient`（`HttpClientFactory.getClient()` 返回**全局单例**，内部按 `HttpClientExecutor` SPI 选 jdk/okhttp/httpclient5），**本层 close 只置标志、不关客户端**，否则会波及同进程其它调用方；② 门面自带按状态码的重试（`HttpRetrySupport`），必须 `request.setMaxRetries(0)` 关掉，否则「查询 2 次 / 写 1 次」会变成门面重试叠加本层重试；③ `ClientResponse` 对 4xx/5xx **不抛异常**（抛的是连接失败/超时），所以状态码仍能原样带回交给 `HttpDataParser` 带码报错——那条「裸 socket 接受即关才触发重试」的断言继续成立；④ `ClientResponse.getBodyString()` 可能为 null，收敛成 `RawResponse` 时必须回落空串。

@@ -11,9 +11,9 @@ import java.sql.ResultSetMetaData;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,13 +41,19 @@ class DataSourceCreatorTest {
     }
 
     @Test
-    void calciteCreatorIsRegistered() {
-        Set<String> names = ServiceProvider.of(DataSourceCreator.class).getExtensions();
-        assertTrue(names.contains("CALCITE"), "注册表必须含 CALCITE，实际 " + names);
-        // @SpiDefault：未知名回落默认实现，不断言为 null
+    void unknownCreatorNameFallsBackToWorkingCalciteCreator() throws Exception {
         DataSourceCreator unknown = ServiceProvider.of(DataSourceCreator.class).getExtension("no-such-creator");
-        assertNotNull(unknown);
-        assertEquals(CalciteDataSourceCreator.class, unknown.getClass());
+        assertNotNull(unknown, "@SpiDefault：未知名必须回落默认 calcite 创建器");
+        CalciteDataSourceCreator creator = (CalciteDataSourceCreator) unknown;
+        creator.addTable("fallback", new CalciteDataTable("items",
+                List.of("code"), List.of(String.class)).addRow("ok"));
+        try (Connection conn = creator.create().getConnection();
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT code FROM fallback.items")) {
+            assertTrue(rs.next(), "默认创建器必须能查出虚拟表行");
+            assertEquals("ok", rs.getString(1));
+            assertFalse(rs.next());
+        }
     }
 
     @Test
@@ -103,8 +109,12 @@ class DataSourceCreatorTest {
     void emptyCreatorStillProducesUsableDataSource() throws Exception {
         DataSource dataSource = creator().create();
         assertNotNull(dataSource);
-        try (Connection conn = dataSource.getConnection()) {
-            assertNotNull(conn, "空创建器产出的连接必须可用");
+        try (Connection conn = dataSource.getConnection();
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT 1")) {
+            assertTrue(rs.next(), "空创建器产出的连接必须可执行真实查询");
+            assertEquals(1, rs.getInt(1), "SELECT 1 结果应为 1");
+            assertFalse(rs.next(), "SELECT 1 只应返回一行");
         }
     }
 

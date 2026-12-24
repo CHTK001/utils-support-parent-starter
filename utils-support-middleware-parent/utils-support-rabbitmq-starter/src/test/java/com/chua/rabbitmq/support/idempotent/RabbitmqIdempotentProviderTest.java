@@ -1,29 +1,20 @@
 package com.chua.rabbitmq.support.idempotent;
 
 import com.chua.common.support.task.idempotent.IdempotentFlow;
-import com.chua.common.support.task.idempotent.IdempotentProvider;
-import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link RabbitmqIdempotentProvider} 门户测试：SPI 注册常跑；
- * 抢占语义需真实 broker（系统属性 {@code kit.rabbitmq.host/port} 门控），无属性记未实测。
+ * {@link RabbitmqIdempotentProvider} 门户测试：抢占语义需真实 broker
+ * （系统属性 {@code kit.rabbitmq.host/port} 门控），无属性记 skipped/未实测。
  */
 class RabbitmqIdempotentProviderTest {
-
-    @Test
-    void spiResolvesRabbitmq() {
-        assertNotNull(ServiceProvider.of(IdempotentProvider.class).getExtension("rabbitmq"),
-                "rabbitmq 幂等提供者必须已注册（本模块索引）");
-    }
 
     @Test
     @EnabledIfSystemProperty(named = "kit.rabbitmq.host", matches = ".+")

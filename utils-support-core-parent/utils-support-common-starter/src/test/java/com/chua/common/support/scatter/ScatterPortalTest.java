@@ -1,12 +1,16 @@
 package com.chua.common.support.scatter;
 
 import com.chua.common.support.network.discovery.Discovery;
+import com.chua.common.support.scatter.discovery.AbstractScatterDiscovery;
+import com.chua.common.support.scatter.node.ScatterNodeHandler;
 import com.chua.common.support.scatter.node.ScatterNodeServer;
-import com.chua.common.support.scatter.node.ScatterNodeServerProvider;
-import com.chua.common.support.spi.ServiceProvider;
+import com.chua.common.support.scatter.protocol.ScatterFrame;
+import com.chua.common.support.scatter.protocol.ScatterProtocol;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -71,12 +75,12 @@ class ScatterPortalTest {
                 .build();
         try {
             scatter.start();
-            com.chua.common.support.scatter.discovery.AbstractScatterDiscovery d =
-                    (com.chua.common.support.scatter.discovery.AbstractScatterDiscovery)
-                            scatter.discovery();
-            // 只要能正常跑完一轮（内部会尝试 arp 预过滤并失败回退），不抛异常即通过
-            d.triggerDiscoveryRound();
-            assertNotNull(d.getServiceAll("/pf-portal"), "预过滤失败后仍应能读到服务表");
+            AbstractScatterDiscovery d = (AbstractScatterDiscovery) scatter.discovery();
+            long rounds = d.triggerDiscoveryRound();
+            assertTrue(rounds >= 1, "预过滤不可用时发现轮仍必须完成并计数，实际轮次 " + rounds);
+            Collection<Discovery> services = d.getServiceAll("/pf-portal");
+            assertTrue(services.stream().anyMatch(s -> "pf-portal@127.0.0.1:19961".equals(s.getServerId())),
+                    "预过滤不可用时仍应保留自身控制面条目，实际 " + services);
         } finally {
             scatter.discovery().leave();
             scatter.close();
@@ -159,36 +163,65 @@ class ScatterPortalTest {
     }
 
     @Test
-    void transportsAreSpiImplementations() {
-        assertNotNull(ServiceProvider.of(ScatterNodeServerProvider.class).getExtension("tcp"),
-                "tcp 节点服务端应登记为 SPI");
-        assertNotNull(ServiceProvider.of(ScatterNodeServerProvider.class).getExtension("udp"),
-                "udp 节点服务端应登记为 SPI");
-        assertNotNull(ServiceProvider.of(ScatterRemoteClient.class).getExtension("tcp"),
-                "tcp 远程客户端应登记为 SPI");
-        assertNotNull(ServiceProvider.of(ScatterRemoteClient.class).getExtension("udp"),
-                "udp 远程客户端应登记为 SPI");
-
-        ScatterNodeServer tcp = ScatterBuilder.tcp().port(0)
-                .buildNodeServer(frame -> new byte[0]);
-        assertNotNull(tcp, "tcp 节点服务端应由 SPI 创建");
-        ScatterNodeServer udp = ScatterBuilder.tcp().port(0)
-                .nodeServerName("udp")
-                .buildNodeServer(frame -> new byte[0]);
-        assertNotNull(udp, "nodeServerName=udp 应命中 udp 实现");
-        assertNotNull(ScatterBuilder.udp().port(0).buildRemoteClient(), "远程客户端应按 protocol 取 SPI 实现");
+    void transportsAreSpiImplementations() throws Exception {
+        // TCP / UDP 节点服务端与远程客户端经 SPI 构建后走真实帧往返（REQ -> RESP）
+        assertTransportRoundTrip(ScatterBuilder.tcp().host("127.0.0.1").port(0).timeoutMillis(1500), "tcp");
+        assertTransportRoundTrip(ScatterBuilder.udp().host("127.0.0.1").port(0).timeoutMillis(1500), "udp");
     }
 
     @Test
-    void unknownProtocolFallsBackToTcpTransport() {
-        ScatterSetting custom = new ScatterSetting();
-        custom.setProtocol("vertx-tcp");
-        custom.setPort(0);
-        ScatterNodeServer nodeServer = new TcpScatterBuilder(custom)
-                .buildNodeServer(frame -> new byte[0]);
-        assertNotNull(nodeServer, "未知协议应回落 tcp 节点服务端（历史行为）");
-        assertNotNull(new TcpScatterBuilder(custom).buildRemoteClient(),
-                "未知协议的远程客户端也应回落 tcp 实现");
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void unknownProtocolFallsBackToTcpTransport() throws Exception {
+        ScatterBuilder builder = new ScatterBuilder("vertx-tcp") {
+        };
+        builder.host("127.0.0.1");
+        builder.port(0);
+        builder.timeoutMillis(1500);
+        ScatterNodeServer nodeServer = builder.buildNodeServer(respondingHandler());
+        ScatterRemoteClient remoteClient = builder.buildRemoteClient();
+        try {
+            nodeServer.start();
+            int port = nodeServer.getPort();
+            assertTrue(port > 0, "未知协议应回落 tcp 节点服务端并绑定实际端口，实际 " + port);
+            ScatterNode node = new ScatterNode("peer@vertx-tcp", "127.0.0.1", port, "vertx-tcp", "g", "/s");
+            ScatterResult<List<Discovery>> result = remoteClient.invoke(
+                    new ScatterContext("req-fallback", "/s", 1500), node, 1500);
+            assertTrue(result.isSuccess(),
+                    "未知协议的远程客户端应回落 tcp 帧传输并收到 RESP，实际 error=" + result.getError());
+            assertTrue(result.getData().isEmpty(), "对端返回空服务表，实际 " + result.getData());
+        } finally {
+            remoteClient.close();
+            nodeServer.stop();
+        }
+    }
+
+    /**
+     * 构建节点服务端与远程客户端做一次真实帧往返，对端返回空服务表 RESP。
+     *
+     * @param builder  协议构建器（tcp / udp）
+     * @param protocol 协议名（同时作为 SPI 别名）
+     */
+    private static void assertTransportRoundTrip(ScatterBuilder<?> builder, String protocol) throws Exception {
+        ScatterNodeServer server = builder.buildNodeServer(respondingHandler());
+        ScatterRemoteClient client = builder.buildRemoteClient();
+        try {
+            server.start();
+            int port = server.getPort();
+            assertTrue(port > 0, protocol + " 节点服务端启动后应回写系统分配端口，实际 " + port);
+            ScatterNode node = new ScatterNode("peer@" + protocol, "127.0.0.1", port, protocol, "g", "/s");
+            ScatterResult<List<Discovery>> result = client.invoke(
+                    new ScatterContext("req-" + protocol, "/s", 1500), node, 1500);
+            assertTrue(result.isSuccess(), protocol + " 传输应完成请求-响应，实际 error=" + result.getError());
+            assertTrue(result.getData().isEmpty(), protocol + " 对端返回空服务表，实际 " + result.getData());
+        } finally {
+            client.close();
+            server.stop();
+        }
+    }
+
+    private static ScatterNodeHandler respondingHandler() {
+        return frame -> new ScatterFrame(ScatterProtocol.TYPE_RESP, frame.getRequestId(),
+                frame.getPath(), "[]".getBytes(StandardCharsets.UTF_8)).encode();
     }
 
     @Test

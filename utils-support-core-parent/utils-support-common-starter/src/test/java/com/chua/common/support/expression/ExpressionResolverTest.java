@@ -1,11 +1,9 @@
 package com.chua.common.support.expression;
 
-import com.chua.common.support.expression.impl.DefaultExpressionResolver;
 import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -16,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>门户入口 = SPI 按名取 {@code default} 实现与静态聚合门面
  * {@link ExpressionResolvers#resolve}（按优先级链遍历，首个支持者负责）。
- * 断言落在业务结论上：注册表、isSupport 的包裹判定、变量取值、{@code #{this}} 根对象、
+ * 断言落在业务结论上：isSupport 的包裹判定、默认排序契约、变量取值、{@code #{this}} 根对象、
  * 无变量时原样返回内层文本、空表达式与 null 的归一、非包裹文本不被误解析。</p>
  *
  * <p>注：SpEL 实现（spring-starter）需 Spring 上下文，本类路径未装配，真实 SpEL 求值标未实测；
@@ -25,19 +23,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ExpressionResolverTest {
 
     @Test
-    void defaultResolverIsRegistered() {
-        Set<String> names = ServiceProvider.of(ExpressionResolver.class).getExtensions();
-        assertTrue(names.contains("DEFAULT"), "注册表必须含 DEFAULT，实际 " + names);
-        ExpressionResolver resolver = ServiceProvider.of(ExpressionResolver.class).getExtension("default");
-        assertTrue(resolver instanceof DefaultExpressionResolver);
-        assertEquals(0, resolver.getOrder(),
-                "默认实现未覆写 getOrder，走接口默认 0（-100 是 @Spi 注解排序兜底口径，二者 distinct）");
-    }
-
-    @Test
     void supportRequiresSpelWrapper() {
         ExpressionResolver resolver = ServiceProvider.of(ExpressionResolver.class).getExtension("default");
         assertTrue(resolver != null && resolver.isSupport("#{name}"));
+        assertEquals(0, resolver.getOrder(),
+                "默认实现未覆写 getOrder，走接口默认 0（-100 是 @Spi 注解排序兜底口径，二者 distinct）");
         assertEquals(false, resolver.isSupport("name"), "无包裹不得支持");
         assertEquals(false, resolver.isSupport("#{name"), "缺后缀不得支持");
         assertEquals(false, resolver.isSupport(null), "null 不得支持");

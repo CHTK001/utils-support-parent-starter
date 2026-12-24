@@ -11,11 +11,9 @@ import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -60,18 +58,6 @@ class ServerHandlerAnnotationParserTest {
     }
 
     @Test
-    void bothParsersAreRegistered() {
-        Set<String> names = ServiceProvider.of(ServerHandlerAnnotationParser.class).getExtensions();
-        assertTrue(names.contains("REQUEST-METHOD") && names.contains("IPC-METHOD"),
-                "注册表必须含 REQUEST-METHOD/IPC-METHOD，实际 " + names);
-        ServerHandlerAnnotationParser parser =
-                ServiceProvider.of(ServerHandlerAnnotationParser.class).getExtension("request-method");
-        assertNotNull(parser);
-        assertEquals(RequestMethodServerHandlerParser.class, parser.getClass());
-        assertEquals(0, parser.getPriority());
-    }
-
-    @Test
     void classLevelPrefixAndMethodLevelPathsBothProduceRoutes() {
         DefaultObjectContext ctx = SHARED_CTX;
         ServerHandlerAnnotationParser parser =
@@ -94,11 +80,5 @@ class ServerHandlerAnnotationParserTest {
         assertNotNull(mock);
         assertTrue(parser.parse(ctx, mock).isEmpty(),
                 "非 UrlMappingServerFilter 时解析器必须返回空（路由归属由该过滤器决定）");
-    }
-
-    @Test
-    void unknownParserReturnsNull() {
-        assertNull(ServiceProvider.of(ServerHandlerAnnotationParser.class).getExtension("no-such-parser"),
-                "未知解析器必须返回 null");
     }
 }

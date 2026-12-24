@@ -54,6 +54,7 @@
 
 ## 4. 任务：已完成
 
+- ~~按 2026-12-24 JUnit 功能结论红线清理弱用例~~（2026-12-24，证据：`ConfigSourceProviderTest` 删除仅断言 SPI 注册名与实现类型的 `springProviderIsRegistered`；`emptyWhenNoContextIsWired` 改为先经公开入口 `SpringBeanUtils.setApplicationContext(null)` 清空接线，再断言 `getPropertySources()` 返回空列表（真实降级输出）；`bridgesRealSpringPropertySources` 保留真实 Spring 环境桥接读取断言；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-core-parent/utils-support-spring-starter test -Dtest=ConfigSourceProviderTest -Dmaven.test.skip=false -DskipTests=false`：Tests run: 2, Failures: 0, Errors: 0, Skipped: 0，与 `@Test` 2 一致）
 - ~~Environment 占位符统一门户的 SpEL 落点（SpelPlaceholderResolver 收敛为委托 ExpressionResolvers 链，登记 PlaceholderResolver 索引 spel=com.chua.spring.support.lang.placeholder.SpelPlaceholderResolver）~~（2026-12-14，证据：spring-starter mvn -o compile BUILD SUCCESS；common EnvironmentPlaceholderPortalTest 7/7（独立无 Spring 路径）；真实 SpEL 实测见下一条）
 - ~~真实 SpEL 求值实测（SpelExpressionPortalTest：真 AnnotationConfigApplicationContext + @beanName 引用 + ExpressionResolvers 聚合链 + SpelPlaceholderResolver 委托 + EnvironmentPlaceholderResolver 在 Spring 类路径下求值；实测修退化表达式 #{} 在 SpEL 与默认实现里 substring 越界抛 StringIndexOutOfBoundsException，现两处 resolve 先经 isSupport 守卫再剥包裹）~~（2026-12-14，证据：SpelExpressionPortalTest 5/5；common ExpressionResolverTest+EnvironmentPlaceholderPortalTest 11/11；三文件 BOM=0/NOT_UTF8=0/U+FFFD=0）
 - ~~Environment 占位符门户生产级验收（SpEL 真链路复跑 + manual 属性递归展开回归）~~（2026-12-14，证据：SpelExpressionPortalTest+ConfigSourceProviderTest 8/8；common 回归 18/18；门户 19/19；@Test 5 与 surefire 一致）

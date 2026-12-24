@@ -12,7 +12,6 @@ import org.springframework.core.env.MapPropertySource;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -32,25 +31,18 @@ class ConfigSourceProviderTest {
 
     @AfterEach
     void clearContext() {
+        SpringBeanUtils.setApplicationContext(null);
         SpringBeanUtils.clearApplicationContext();
     }
 
     @Test
-    void springProviderIsRegistered() {
-        Set<String> names = ServiceProvider.of(ConfigSourceProvider.class).getExtensions();
-        assertTrue(names.contains("SPRING"), "注册表必须含 SPRING，实际 " + names);
-        ConfigSourceProvider provider = ServiceProvider.of(ConfigSourceProvider.class).getExtension("spring");
-        assertNotNull(provider);
-        assertEquals(SpringConfigSourceProvider.class, provider.getClass());
-    }
-
-    @Test
     void emptyWhenNoContextIsWired() {
-        // clearApplicationContext 只清当前线程 ThreadLocal（不清空静态全局副本），
-        // 全局副本在同一 JVM 内一旦 set 过不可逆清零；故空上下文用例只断言
-        // 「未接线时不抛异常且结果列表非 null」，不硬断言全局为空（顺序无关）。
-        List<PropertySource> sources = new SpringConfigSourceProvider().getPropertySources();
-        assertNotNull(sources, "无上下文接线时必须返回列表对象（可为空），不得抛异常或返回 null");
+        SpringBeanUtils.setApplicationContext(null);
+        ConfigSourceProvider provider = ServiceProvider.of(ConfigSourceProvider.class).getExtension("spring");
+        assertNotNull(provider, "SPI 必须能取到 spring 配置源实现");
+        List<PropertySource> sources = provider.getPropertySources();
+        assertTrue(sources.isEmpty(),
+                "未接线 ApplicationContext 时 spring 配置源必须返回空列表，实际 " + sources);
     }
 
     @Test

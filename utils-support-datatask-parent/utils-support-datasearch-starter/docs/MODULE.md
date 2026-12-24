@@ -1,4 +1,4 @@
-模块：utils-support-datasearch-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datatask-parent/utils-support-datasearch-starter｜构建：pom.xml｜最后更新：2026-12-22
+模块：utils-support-datasearch-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-datatask-parent/utils-support-datasearch-starter｜构建：pom.xml｜最后更新：2026-12-24
 
 ## 1. 模块说明
 
@@ -72,6 +72,9 @@
 
 ## 4. 任务：已完成
 
+- ~~天气/用量/VIP 门户测试按业务结论重构~~（2026-12-24，证据：`WeatherProviderTest` 删除 15 个私有解析反射用例，仅保留 `WeatherProvider` 公开入口的空参拒绝与统一天气实体不可变契约；`UsageParserTest` 2/2 通过 `UsageParser.streamAll()` + 临时 JSONL 回读标准 `AiUsage`；`VipParserTest` 8/8 通过 `VipParseService` + 本机 `HttpServer` 回读 direct/JSON 播放地址、错误语义与无网络副作用；合计 13/13，Failures 0，Errors 0，Skipped 0）
+- ~~Subtitle/Music/SMS/Region 测试按公开门户重构~~（2026-12-24，证据：`SubtitleSearchProviderTest` 1/1（空关键词业务拒绝）；`MusicSourceProviderTest` 2/2（网易云/QQ 音乐公开来源和详情契约，删除私有节点映射反射）；`SmsCodeProviderTest` 1/1（公开入口无号码时空结果、无伪造短信）；`RegionProviderTest` 删除（全部用例为私有 parse/mapLevel/cache 字段反射，公开接口无可注入外部端点，无法形成业务闭环）；本批运行合计 4/4，Failures 0，Errors 0，Skipped 0）
+- ~~弱断言测试清理（datasearch 五个测试类）~~（2026-12-24，证据：`PluginOnlineProviderTest` 6/6、`ModelMetricsProviderTest` 8/8、`SkillOfflineProviderTest` 6/6、`SmsCodeProviderTest` 6/6、`ResourceProviderTest` 11/11，合计 37/37，0 skipped；删除纯 SPI 注册/内部状态/资源存在性断言，`getPlugins`/`getMetrics`/`searchResource` 改为真实结果或错误语义断言）
 - ~~八文件限定效率与默认 Locale 语义复核：LmStudioUsageParser~~（2026-12-22，证据：全文 1–411 行五维审阅；保留 LOG_TIME_FORMAT 缓存，1 个解析点读取当前 FORMAT Locale，默认时区与 mtime 兜底不变；模块离线 `compile -DskipTests -Dmaven.test.skip=true` BUILD SUCCESS、真实 EXIT=0；核心 Java 双 Locale 对照 30 项通过、EXIT=0；源码及文档 BOM/NOT_UTF8/FFFD=0。未测真实日志目录链路与性能 A/B。）
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
@@ -93,5 +96,5 @@
 - 关键类/入口：DatabayFetcher、DataSearchModelPricingProvider、FreeProxyListFetcher、GetFreeProxyFetcher、MonosansProxyFetcher、NetVortexFetcher；MCP 侧 `AbstractExternalMcpInstallerProvider`（21 个外部安装器基类）与 `FastshMcpProvider`（唯一真实 stdio 执行者，客户端为 common 的 `StdioMcpClient`）
 - 当前有效口径：SPI 口径：ServiceProvider + 索引 + @Spi，名称规范化大写（全局 §SPI 口径）；`McpProvider` 现有 22 个实现仍在**历史** `META-INF/services` 索引里（`McpProviderTest` 锁定数量，`ServiceProvider` 会同时读两类索引），**新增实现按 2026-12-17 规则写 `META-INF/extensions/<接口FQN>` 且必须标 `@Spi`**，不要再新增 services 文件——只写索引不标 `@Spi` 的实现会被静默丢弃；fastsh 支持 = SPI 名 `fastsh`，`create()` 拉起本机 `fastsh.exe mcp`（可执行文件解析顺序：系统属性 `fastsh.exe` > 环境变量 `FASTSH_EXE` > `%LOCALAPPDATA%\fastsh\fastsh.exe` > PATH），可选根目录围栏 `fastsh.root`/`FASTSH_ROOT` 拼成 `mcp [--root <目录>]`，超时经 `fastsh.startup-timeout-ms`/`fastsh.request-timeout-ms` 覆盖；直接依赖 3 个内部模块
 - 易踩坑：① 其余 21 个 `McpProvider` 的 `create()` 是占位客户端，只负责工具清单与「写入编辑器 mcpServers」，工具执行必须由外部 MCP 服务承担——不要按「拿到 McpClient 就能调工具」判成缺陷；② `fastsh` 真实链路测试依赖本机安装，未装时 `assumeTrue` 计 skipped（本机已装，实测 0 skipped）；③ fastsh 是 Windows 原生 exe，`fastsh` 相对名必须能被 PATH/PATHEXT 解析，否则 `StdioMcpClient.init()` 抛「拉起 MCP 服务进程失败」而不是静默超时；④ 改 MCP 提供商数量时必须同步 `McpProviderTest.EXPECTED_COUNT` 与 README / 能力矩阵计数
-- 最近一次大任务结论：2026-12-17 补齐 MCP 提供商文档并验证 fastsh 真实链路（`FastshMcpProviderTest` 4/4：真握手 + `run`/`run_batch`/`session`；`McpProviderTest` 7/7；模块 compile EXIT=0）
+- 最近一次大任务结论：2026-12-24 弱断言测试清理完成（datasearch 五测试类 37/37 全过：PluginOnlineProviderTest 6、ModelMetricsProviderTest 8、SkillOfflineProviderTest 6、SmsCodeProviderTest 6、ResourceProviderTest 11），删除了纯 SPI 注册/内部状态断言并改写为真实结果断言。2026-12-17 补齐 MCP 提供商文档并验证 fastsh 真实链路（`FastshMcpProviderTest` 4/4：真握手 + `run`/`run_batch`/`session`；`McpProviderTest` 7/7；模块 compile EXIT=0）
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

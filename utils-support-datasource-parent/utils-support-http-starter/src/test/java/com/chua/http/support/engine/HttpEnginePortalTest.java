@@ -9,10 +9,15 @@ import com.chua.datasource.support.engine.FileEngine;
 import com.chua.datasource.support.engine.JdbcEngine;
 import com.chua.http.support.jdbc.HttpDataSource;
 import com.chua.http.support.jdbc.HttpDriver;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.sql.DataSource;
+import java.io.OutputStream;
+import java.math.BigDecimal;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,13 +25,19 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -384,24 +395,178 @@ class HttpEnginePortalTest {
     }
 
     @Test
-    void urlParserForms() {
-        HttpDataParamterParser.ParsedDataSource a =
-                HttpDataParamterParser.parseDataSource("http://127.0.0.1:8080/mydb?user=u1&password=p1&timeoutMs=5000", null, null);
-        assertEquals("http://127.0.0.1:8080", a.baseUrl());
-        assertEquals("mydb", a.database());
-        assertEquals("u1", a.username());
-        assertEquals("p1", a.password());
-        assertEquals(5000, a.timeoutMs());
+    void httpUrlFormsApplyCredentialsAndRejectNonHttpSchemes() throws Exception {
+        try (StubGateway gateway = new StubGateway()) {
+            gateway.respond(200, "{\"columns\":[\"n\"],\"rows\":[{\"n\":1}],\"total\":1}");
+            HttpEngine engine = gateway.newEngine("default", "/mydb?user=u1&password=p1&timeout=1500");
+            try {
+                List<Map<String, Object>> rows = engine.querySql("select 1 as n");
+                assertEquals(1, rows.size());
+                assertEquals(1, ((Number) firstValueIgnoreCase(rows.get(0), "n")).intValue());
+                assertEquals("/query", gateway.lastPath(), "HTTP 引擎请求落到 /query 端点");
+                assertEquals("u1", gateway.lastHeader("x-oauth-token"), "URL user 参数作为 x-oauth-token 透传");
+                assertEquals("Bearer p1", gateway.lastHeader("Authorization"), "URL password 参数作为 Bearer 透传");
 
-        HttpDataParamterParser.ParsedDataSource b =
-                HttpDataParamterParser.parseDataSource("jdbc:https://example.com:8443/db2", "alice", "secret");
-        assertEquals("https://example.com:8443", b.baseUrl());
-        assertEquals("db2", b.database());
-        assertEquals("alice", b.username());
+                engine.addDataSource("explicit",
+                        gateway.baseUrl() + "/mydb?user=fromQuery&password=qpw&timeout=abc", "alice", "secret");
+                engine.setDefaultDataSourceName("explicit");
+                assertEquals(1, engine.querySql("select 1 as n").size(),
+                        "非法 timeout 参数不得阻断数据源装配");
+                assertEquals("alice", gateway.lastHeader("x-oauth-token"), "显式用户名优先于 URL 查询参数");
+                assertEquals("Bearer secret", gateway.lastHeader("Authorization"), "显式密码优先于 URL 查询参数");
 
-        assertThrows(IllegalArgumentException.class,
-                () -> HttpDataParamterParser.parseDataSource("jdbc:mysql://host/db", null, null),
-                "非 http 地址应明确拒绝");
+                try (Connection conn = new HttpDriver().connect(
+                        "jdbc:http://127.0.0.1:" + gateway.port() + "/mydb?timeoutMs=5000", new Properties())) {
+                    assertEquals("mydb", conn.getCatalog(), "路径第一段解析为库名");
+                }
+
+                assertThrows(IllegalArgumentException.class,
+                        () -> engine.addDataSource("mysql", "jdbc:mysql://127.0.0.1:3306/monitordb"),
+                        "非 http 地址必须拒绝");
+                assertThrows(IllegalArgumentException.class,
+                        () -> engine.addDataSource("nohost", "http://"), "缺 host 必须拒绝");
+                assertThrows(IllegalArgumentException.class,
+                        () -> engine.addDataSource("nohost2", "https:///db"), "缺 host 必须拒绝");
+            } finally {
+                engine.close();
+            }
+        }
+    }
+
+    @Test
+    void responseEnvelopeVariantsParseThroughPortal() throws Exception {
+        try (StubGateway gateway = new StubGateway()) {
+            HttpEngine engine = gateway.newEngine("default", "/db");
+            try {
+                gateway.respond(200, "{\"code\":\"00000\",\"data\":{\"columns\":[\"a\"],"
+                        + "\"rows\":[{\"a\":9}],\"total\":1}}");
+                List<Map<String, Object>> rows = engine.querySql("select 9 as a");
+                assertEquals(1, rows.size());
+                assertEquals(9, ((Number) rows.get(0).get("a")).intValue(), "ReturnResult 双层信封应取 data 业务信封");
+
+                gateway.respond(200, "{\"columns\":[\"id\",\"name\"],\"rows\":[[1,\"A\"],[2,\"B\"]]}");
+                rows = engine.querySql("select id, name from t");
+                assertEquals(2, rows.size(), "数组行按 columns 顺序映射");
+                assertEquals(1, ((Number) rows.get(0).get("id")).intValue());
+                assertEquals("A", rows.get(0).get("name"));
+
+                gateway.respond(200, "{\"rows\":[{\"x\":1}]}");
+                rows = engine.querySql("select x from t");
+                assertEquals(1, rows.size(), "缺列定义时按对象键补齐，不静默丢行");
+                assertEquals(1, ((Number) rows.get(0).get("x")).intValue());
+
+                gateway.respond(200, "{\"columns\":[\"id\",\"name\"],\"rows\":[{\"id\":3,\"name\":null}]}");
+                rows = engine.querySql("select id, name from t");
+                assertTrue(rows.get(0).containsKey("name"), "null 列保留键");
+                assertNull(rows.get(0).get("name"));
+
+                gateway.respond(200, "{\"columns\":[\"v\"],\"rows\":[{\"v\":null}],\"total\":1}");
+                rows = engine.querySql("select ? as v", (Object) null);
+                assertTrue(rows.get(0).containsKey("v"), "null 绑定参数必须按位置保留");
+                assertNull(rows.get(0).get("v"));
+
+                gateway.respond(200, "{\"affectedRows\":3}");
+                assertEquals(3, engine.executeSql("update t set a = 1"));
+                gateway.respond(200, "{}");
+                assertEquals(0, engine.executeSql("update t set a = 1"), "缺失受影响行数按 0，不抛错");
+                gateway.respond(200, "{\"batchResults\":[1,0,2]}");
+                List<Object[]> batch = new java.util.ArrayList<>();
+                batch.add(new Object[]{1});
+                batch.add(new Object[]{2});
+                batch.add(new Object[]{3});
+                assertArrayEquals(new int[]{1, 0, 2}, engine.batchSql("insert into t values (?)", batch));
+                gateway.respond(200, "{\"affectedRows\":4}");
+                List<Object[]> single = new java.util.ArrayList<>();
+                single.add(new Object[]{1});
+                assertArrayEquals(new int[]{4}, engine.batchSql("insert into t values (?)", single),
+                        "单条 affectedRows 回落为一组");
+            } finally {
+                engine.close();
+            }
+        }
+    }
+
+    @Test
+    void responseErrorsSurfaceWithStatusAndCodeThroughPortal() throws Exception {
+        try (StubGateway gateway = new StubGateway()) {
+            HttpEngine engine = gateway.newEngine("default", "/db");
+            try {
+                gateway.respond(200, "{\"error\":{\"code\":\"E1\",\"message\":\"boom\"}}");
+                HttpDataParser.HttpDataException ex = assertThrows(HttpDataParser.HttpDataException.class,
+                        () -> engine.querySql("select 1"));
+                assertEquals(200, ex.status());
+                assertEquals("E1", ex.code());
+                assertTrue(ex.getMessage().contains("boom"));
+
+                gateway.respond(200, "{\"code\":\"500\",\"success\":false,\"msg\":\"denied\"}");
+                ex = assertThrows(HttpDataParser.HttpDataException.class, () -> engine.querySql("select 1"));
+                assertEquals("500", ex.code());
+                assertTrue(ex.getMessage().contains("denied"));
+
+                gateway.respond(500, "{\"error\":{\"code\":\"SQL_ERROR\",\"message\":\"syntax error\"}}");
+                ex = assertThrows(HttpDataParser.HttpDataException.class, () -> engine.querySql("select 1"));
+                assertEquals(500, ex.status());
+                assertEquals("SQL_ERROR", ex.code());
+                assertTrue(ex.getMessage().contains("syntax error"));
+
+                gateway.respond(502, "");
+                ex = assertThrows(HttpDataParser.HttpDataException.class, () -> engine.querySql("select 1"));
+                assertEquals(502, ex.status());
+                assertTrue(ex.getMessage().contains("502"));
+
+                gateway.respond(200, "<html>not json</html>");
+                ex = assertThrows(HttpDataParser.HttpDataException.class, () -> engine.querySql("select 1"));
+                assertEquals("INVALID_JSON", ex.code(), "HTML 错误页不得静默解析成空结果");
+
+                gateway.respond(200, "   ");
+                ex = assertThrows(HttpDataParser.HttpDataException.class, () -> engine.querySql("select 1"));
+                assertEquals("EMPTY_RESPONSE", ex.code());
+            } finally {
+                engine.close();
+            }
+        }
+    }
+
+    @Test
+    void typedColumnsAndEntityMappingWorkThroughPortal() throws Exception {
+        HttpTestGateway gateway = new HttpTestGateway("jdbc:h2:mem:conv" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
+        HttpEngine engine = (HttpEngine) ServiceProvider.of(Engine.class).getNewExtension("http");
+        try {
+            gateway.initSchema("CREATE TABLE conv (id INT PRIMARY KEY, name VARCHAR(32), "
+                    + "amount DECIMAL(10,2), active TINYINT, born DATE, created TIMESTAMP, "
+                    + "payload VARBINARY(16), level VARCHAR(8))");
+            gateway.initSchema("INSERT INTO conv VALUES (1, 'Alice', 3.50, 1, DATE '2024-01-02', "
+                    + "TIMESTAMP '2024-01-02 03:04:05', X'010203', 'HIGH')");
+            gateway.initSchema("INSERT INTO conv (id, name) VALUES (2, 'Bob')");
+            engine.addDataSource("default", gateway.baseUrl() + "/conv");
+
+            List<ConvRow> rows = engine.querySql("select * from conv order by id", ConvRow.class);
+            assertEquals(2, rows.size());
+            ConvRow first = rows.get(0);
+            assertEquals(1, first.getId());
+            assertEquals("Alice", first.getName());
+            assertEquals(0, first.getAmount().compareTo(new BigDecimal("3.50")));
+            assertEquals(Boolean.TRUE, first.getActive(), "数字 1 转布尔 true（MySQL tinyint 口径）");
+            assertEquals(LocalDate.parse("2024-01-02"), first.getBorn());
+            assertEquals(LocalDateTime.parse("2024-01-02T03:04:05"), first.getCreated());
+            assertArrayEquals(new byte[]{1, 2, 3}, first.getPayload(), "$bytes 标记必须还原为字节数组");
+            assertEquals(Level.HIGH, first.getLevel());
+
+            ConvRow second = rows.get(1);
+            assertEquals("Bob", second.getName());
+            assertNull(second.getAmount(), "null 列跳过赋值，保持默认 null");
+            assertNull(second.getPayload());
+
+            byte[] written = {9, 8, 7};
+            assertEquals(1, engine.executeSql("insert into conv (id, payload) values (?, ?)", 3, written));
+            List<ConvRow> readBack = engine.querySql(
+                    "select id, payload from conv where id = ?", ConvRow.class, 3);
+            assertEquals(1, readBack.size());
+            assertArrayEquals(written, readBack.get(0).getPayload(), "写入参数线缆编码后回读必须逐字节一致");
+        } finally {
+            engine.close();
+            gateway.close();
+        }
     }
 
     @Test
@@ -422,6 +587,120 @@ class HttpEnginePortalTest {
             assertTrue(fx.http().isClosed(), "关闭后应标记 closed");
             assertThrows(RuntimeException.class,
                     () -> fx.http().querySql("select * from t"), "关闭后查询应明确报错（基类抛 UnsupportedOperationException）");
+        }
+    }
+
+    /** 测试用 HTTP 桩：只替换外部网关端点，返回可控响应信封。 */
+    private static final class StubGateway implements AutoCloseable {
+        private final HttpServer server;
+        private final AtomicInteger status = new AtomicInteger(200);
+        private final AtomicReference<String> body = new AtomicReference<>("{}");
+        private final AtomicReference<String> lastPath = new AtomicReference<>();
+        private final AtomicReference<Map<String, String>> lastHeaders = new AtomicReference<>(Map.of());
+
+        StubGateway() throws Exception {
+            server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+            for (String path : List.of("/query", "/execute", "/batch")) {
+                server.createContext(path, this::handle);
+            }
+            server.start();
+        }
+
+        private void handle(com.sun.net.httpserver.HttpExchange exchange) throws java.io.IOException {
+            lastPath.set(exchange.getRequestURI().getPath());
+            Map<String, String> headers = new java.util.LinkedHashMap<>();
+            exchange.getRequestHeaders().forEach((key, values) ->
+                    headers.put(key.toLowerCase(java.util.Locale.ROOT), values.isEmpty() ? null : values.getFirst()));
+            lastHeaders.set(headers);
+            exchange.getRequestBody().readAllBytes();
+            byte[] bytes = body.get().getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json;charset=UTF-8");
+            exchange.sendResponseHeaders(status.get(), bytes.length == 0 ? -1 : bytes.length);
+            if (bytes.length > 0) {
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(bytes);
+                }
+            }
+        }
+
+        void respond(int code, String json) {
+            status.set(code);
+            body.set(json);
+        }
+
+        String baseUrl() {
+            return "http://127.0.0.1:" + port();
+        }
+
+        int port() {
+            return server.getAddress().getPort();
+        }
+
+        String lastPath() {
+            return lastPath.get();
+        }
+
+        String lastHeader(String name) {
+            return lastHeaders.get().get(name.toLowerCase(java.util.Locale.ROOT));
+        }
+
+        HttpEngine newEngine(String name, String pathAndQuery) {
+            HttpEngine engine = (HttpEngine) ServiceProvider.of(Engine.class).getNewExtension("http");
+            engine.addDataSource(name, baseUrl() + pathAndQuery);
+            return engine;
+        }
+
+        @Override
+        public void close() {
+            server.stop(0);
+        }
+    }
+
+    /** 类型转换实体：字段类型覆盖数字/布尔/时间/字节/枚举。 */
+    public enum Level {
+        HIGH, LOW
+    }
+
+    public static class ConvRow {
+        private Integer id;
+        private String name;
+        private BigDecimal amount;
+        private Boolean active;
+        private LocalDate born;
+        private LocalDateTime created;
+        private byte[] payload;
+        private Level level;
+
+        public Integer getId() {
+            return id;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public BigDecimal getAmount() {
+            return amount;
+        }
+
+        public Boolean getActive() {
+            return active;
+        }
+
+        public LocalDate getBorn() {
+            return born;
+        }
+
+        public LocalDateTime getCreated() {
+            return created;
+        }
+
+        public byte[] getPayload() {
+            return payload;
+        }
+
+        public Level getLevel() {
+            return level;
         }
     }
 

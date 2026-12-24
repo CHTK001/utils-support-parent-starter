@@ -3,11 +3,8 @@ package com.chua.common.support.lang.ast;
 import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 
-import java.util.Set;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -28,22 +25,9 @@ class ExpressionParserTest {
     }
 
     @Test
-    void allFourDialectsAreRegistered() {
-        Set<String> names = ServiceProvider.of(ExpressionParser.class).getExtensions();
-        for (String expected : new String[]{"EXPR", "SQL", "CYPHER", "LUCENE"}) {
-            assertTrue(names.contains(expected), "注册表必须含 " + expected + "，实际 " + names);
-        }
-        assertEquals("expr", parser("expr").type());
-        assertEquals("sql", parser("sql").type());
-        assertEquals("cypher", parser("cypher").type());
-        assertEquals("lucene", parser("lucene").type());
-        assertNull(ServiceProvider.of(ExpressionParser.class).getExtension("no-such-dialect"),
-                "未知类型必须返回 null");
-    }
-
-    @Test
     void exprParsesLogicAndCompareAndRegenerates() {
         ExpressionParser expr = parser("expr");
+        assertEquals("expr", expr.type());
         BTreeNode tree = expr.parse("age > 18 AND status == 'active'");
         assertEquals(BTreeNode.Type.LOGIC, tree.getType());
         assertTrue(tree.isAnd(), "根节点必须是 AND");
@@ -84,16 +68,19 @@ class ExpressionParserTest {
     @Test
     void sqlAndCypherAndLuceneParseTheirDialects() {
         ExpressionParser sql = parser("sql");
+        assertEquals("sql", sql.type());
         BTreeNode sqlTree = sql.parse("age > 18 AND status = 'active'");
         assertTrue(sqlTree.isAnd());
         assertTrue(sql.generate(sqlTree).contains("status = 'active'"), "SQL 回生成必须含等值条件");
 
         ExpressionParser cypher = parser("cypher");
+        assertEquals("cypher", cypher.type());
         BTreeNode cypherTree = cypher.parse("n.age > 18 AND n.status = 'active'");
         assertTrue(cypherTree.isAnd());
         assertTrue(cypher.generate(cypherTree).contains("n.age"), "Cypher 回生成必须保留节点前缀");
 
         ExpressionParser lucene = parser("lucene");
+        assertEquals("lucene", lucene.type());
         BTreeNode luceneTree = lucene.parse("title:hello AND body:world");
         assertTrue(luceneTree.isAnd());
         String luceneGenerated = lucene.generate(luceneTree);

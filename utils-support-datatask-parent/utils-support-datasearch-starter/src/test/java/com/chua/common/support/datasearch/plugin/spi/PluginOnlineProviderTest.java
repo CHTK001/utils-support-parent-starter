@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@link PluginOnlineProvider} 单元测试：SPI 注册、市场主页地址、
- * getPlugins 非空契约、空关键词守卫、安装/卸载占位与 name() 自洽。
+ * getPlugins 默认空列表契约、空关键词守卫、安装/卸载占位与 name() 自洽。
  *
  * <p>离线口径：不调用会触网的 search（GitHub 源无空关键词守卫），
  * 只验证默认契约与守卫源。</p>
@@ -62,13 +62,15 @@ class PluginOnlineProviderTest {
     }
 
     /**
-     * getPlugins 默认返回空列表（非 null），不触网。
+     * getPlugins 默认返回空列表，各注册源未覆写时查询结果为空。
      */
     @Test
-    void getPluginsReturnsNonNull() {
+    void getPluginsDefaultReturnsEmptyList() {
         for (String name : ServiceProvider.of(PluginOnlineProvider.class).getExtensions()) {
-            assertNotNull(ServiceProvider.of(PluginOnlineProvider.class)
-                    .getExtension(name).getPlugins(), "getPlugins 不得返回 null: " + name);
+            PluginOnlineProvider provider =
+                    ServiceProvider.of(PluginOnlineProvider.class).getExtension(name);
+            assertTrue(provider.getPlugins().isEmpty(),
+                    "默认 getPlugins 应返回空列表: " + name);
         }
     }
 

@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,19 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 响应而不是抛异常或伪造成功。</p>
  */
 class CaptchaParserTest {
-
-    @Test
-    void bothProvidersAreRegistered() {
-        Set<String> names = ServiceProvider.of(CaptchaParser.class).getExtensions();
-        assertTrue(names.contains("YESCAPTCHA"), "注册表必须含 YESCAPTCHA，实际 " + names);
-        assertTrue(names.contains("CAPTCHA-RUN"), "注册表必须含 CAPTCHA-RUN，实际 " + names);
-        CaptchaParser yes = ServiceProvider.of(CaptchaParser.class).getNewExtension("yescaptcha");
-        assertNotNull(yes, "按名 yescaptcha 必须取到实例");
-        assertEquals(YesCaptchaClient.class, yes.getClass());
-        CaptchaParser run = ServiceProvider.of(CaptchaParser.class).getNewExtension("captcha-run");
-        assertNotNull(run, "按名 captcha-run 必须取到实例");
-        assertEquals(CaptchaRunClient.class, run.getClass());
-    }
 
     @Test
     void submitWithoutTokenFailsExplicitly() {

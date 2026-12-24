@@ -1,4 +1,4 @@
-模块：utils-support-ftp-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-network-parent/utils-support-ftp-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-ftp-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-network-parent/utils-support-ftp-starter｜构建：pom.xml｜最后更新：2026-12-24
 
 ## 1. 模块说明
 
@@ -25,6 +25,7 @@
 
 ## 4. 任务：已完成
 
+- ~~按 2026-12-24 JUnit 功能结论红线清理弱用例~~（2026-12-24，证据：`FtpConfigSaveOrLoaderTest#closeIsIdempotent` 改写为 `closeResetsConnectionAndNextLoadReconnects`——起本机真实 `FtpServer` 保存后重复关闭、再次加载自动重连并读回原内容；`spiResolvesFtpExtension` 改为经 `ftp`/`FTP` 别名解析后真实保存并由另一加载器读回；`@BeforeEach` 仅在有 `FTP_TEST_PASSWORD` 时预建远端目录，使离线用例不再被跳过；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-network-parent/utils-support-ftp-starter test -Dtest=FtpConfigSaveOrLoaderTest -Dmaven.test.skip=false -DskipTests=false`：Tests run: 6, Failures: 0, Errors: 0, Skipped: 3（仅需外部凭据的 3 个远端集成用例按 assume 跳过），与 `@Test` 6 一致；`CommonsNetDirectoryPushTargetTest` 为他会话 untracked 文件未改（其 `runCase`/`awaitFile` 已含真实上传回读断言，属审计误报））
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中

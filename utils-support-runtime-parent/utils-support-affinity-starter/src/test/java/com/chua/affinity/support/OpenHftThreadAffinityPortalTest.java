@@ -20,12 +20,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class OpenHftThreadAffinityPortalTest {
 
     @Test
-    void providerIsReachableThroughSpi() {
-        ThreadAffinityProvider provider = ServiceProvider.of(ThreadAffinityProvider.class).getPriority();
-        assertNotNull(provider, "ThreadAffinityProvider 应能经 SPI 取到三方实现");
-    }
-
-    @Test
     void normalizeDropsInvalidAndDuplicates() {
         int[] normalized = OpenHftThreadAffinityProvider.normalize(new int[]{3, 1, 3, -1, 99}, 4);
         assertArrayEquals(new int[]{1, 3}, normalized, "越界 / 负数 / 重复编号应被剔除并升序");

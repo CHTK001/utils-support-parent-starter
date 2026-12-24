@@ -3,7 +3,6 @@ package com.chua.deeplearning.support.onnx.moderation;
 import com.chua.common.support.ai.moderation.ModerationClient;
 import com.chua.common.support.ai.moderation.ModerationResult;
 import com.chua.common.support.spi.ServiceProvider;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -47,16 +46,13 @@ class OnnxModerationClientTest {
 
     @Test
     void unregisteredModelFailsExplicitlyOnText() {
-        Assumptions.assumeTrue(
-                ServiceProvider.of(ModerationClient.class).getExtensions().contains("TOXIC-BERT"),
-                "onnx-starter 未装配时本类跳过并标未实测");
-        ModerationClient client = ModerationClient.create("toxic-bert", "toxic-bert");
+        ModerationClient client = ModerationClient.create("toxic-bert", "no-such-moderation-model");
         try {
             IllegalStateException ex = assertThrows(IllegalStateException.class,
                     () -> client.moderate("hello world"),
-                    "无模型权重时文本审核必须显式失败，不得静默判通过");
-            assertTrue(ex.getMessage() != null && !ex.getMessage().isBlank(),
-                    "失败信息必须可读（点名未注册模型或原生库不可用），实际 " + ex.getMessage());
+                    "未注册模型时文本审核必须显式失败，不得静默判通过");
+            assertTrue(ex.getMessage() != null && ex.getMessage().contains("no-such-moderation-model"),
+                    "失败信息必须点名未注册模型，实际 " + ex.getMessage());
         } finally {
             client.close();
         }

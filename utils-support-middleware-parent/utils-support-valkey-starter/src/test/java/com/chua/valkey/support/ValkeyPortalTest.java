@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -39,10 +40,20 @@ class ValkeyPortalTest {
     }
 
     @Test
-    void clientConstructorsDoNotThrow() {
-        // 构造只建连接池配置，不发起连接（懒连接），故无服务端时构造也应成功
-        assertNotNull(new com.chua.valkey.support.client.ValkeyClient("redis://127.0.0.1:6399"));
-        assertNotNull(new com.chua.valkey.support.client.ValkeyClient("redis://127.0.0.1:6399", "secret"));
+    void clientRejectsEmptyUrlAndInvalidCasArguments() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new com.chua.valkey.support.client.ValkeyClient(""),
+                "空连接串应在构造期被拒绝");
+
+        com.chua.valkey.support.client.ValkeyClient client =
+                new com.chua.valkey.support.client.ValkeyClient("redis://127.0.0.1:6399");
+        assertThrows(IllegalArgumentException.class,
+                () -> client.compareAndSet(null, null, "v", null),
+                "空键 CAS 应在本地校验即拒绝");
+        assertThrows(IllegalArgumentException.class,
+                () -> client.compareAndSet("k", null, "v", null),
+                "条件创建缺过期时长应在本地校验即拒绝");
+        client.close();
     }
 
     @Test

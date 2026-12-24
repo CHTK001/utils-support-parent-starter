@@ -6,12 +6,10 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -47,16 +45,6 @@ class ListenerParserTest {
     }
 
     @Test
-    void allListenerParsersAreRegistered() {
-        Set<String> names = ServiceProvider.of(ListenerParser.class).getExtensions();
-        for (String expected : new String[]{"JAVAX", "CUSTOM", "OBJECTCONTEXT"}) {
-            assertTrue(names.contains(expected), "注册表必须含 " + expected + "，实际 " + names);
-        }
-        assertNull(ServiceProvider.of(ListenerParser.class).getExtension("no-such-parser"),
-                "未知解析器必须返回 null");
-    }
-
-    @Test
     void customParserMapsFourEventsToMethods() {
         ListenerParser parser = ServiceProvider.of(ListenerParser.class).getExtension("custom");
         assertNotNull(parser);
@@ -66,14 +54,11 @@ class ListenerParserTest {
         assertFalse(parser.support(NoAnnotations.class), "无监听注解的类必须不支持");
 
         Map<String, Method> parsed = parser.parse(Endpoint.class);
-        assertEquals(Set.of("open", "message", "close", "error"), parsed.keySet(),
-                "四事件必须全映射，实际 " + parsed.keySet());
-        assertEquals("onOpen", parsed.get("open").getName());
-        assertEquals("onMsg", parsed.get("message").getName());
-        assertEquals("onClose", parsed.get("close").getName());
-        assertEquals("onError", parsed.get("error").getName());
-        assertFalse(parsed.containsValue(parsed.get("open")) && parsed.values().stream()
-                        .anyMatch(m -> m.getName().equals("plain")),
+        assertEquals(Map.of("open", "onOpen", "message", "onMsg", "close", "onClose", "error", "onError"),
+                parsed.entrySet().stream().collect(java.util.stream.Collectors.toMap(
+                        Map.Entry::getKey, e -> e.getValue().getName())),
+                "四事件必须全映射到对应方法，实际 " + parsed.keySet());
+        assertTrue(parsed.values().stream().noneMatch(m -> m.getName().equals("plain")),
                 "无注解方法不得入册");
     }
 

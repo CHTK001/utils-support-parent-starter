@@ -7,6 +7,7 @@ import com.chua.common.support.task.flow.FlowInstance;
 import com.chua.common.support.task.flow.FlowJson;
 import com.chua.common.support.task.flow.FlowNodeMetadata;
 import com.chua.common.support.task.flow.FlowNodeRegistry;
+import com.chua.common.support.task.lazy.integration.LazyFlowNode;
 import com.chua.flow.support.node.ConditionFlowNode;
 import com.chua.flow.support.node.EndFlowNode;
 import com.chua.flow.support.node.HttpCallFlowNode;
@@ -146,6 +147,7 @@ public final class FlowEngine {
         FlowNodeRegistry.register("transform", new TransformFlowNode(), "数据转换");
         FlowNodeRegistry.register("log", new LogFlowNode(), "日志输出");
         FlowNodeRegistry.register("httpCall", new HttpCallFlowNode(), "HTTP 调用");
+        FlowNodeRegistry.register(LazyFlowNode.TYPE, new LazyFlowNode(), "Lazy 聚合任务（短窗口事件去重排序）");
         builtInRegistered = true;
     }
 }

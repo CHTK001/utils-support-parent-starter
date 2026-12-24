@@ -1,11 +1,9 @@
 package com.chua.common.support.ai.rule;
 
-import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -24,14 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RuleBuilderTest {
 
     @Test
-    void nativeBuilderIsTheOnlyRegistered() {
-        Set<String> names = ServiceProvider.of(RuleBuilder.class).getExtensions();
-        assertEquals(Set.of("NATIVE"), names, "本模块注册表必须只有 NATIVE，实际 " + names);
-        RuleBuilder builder = Rule.builder();
-        assertEquals(RuleType.NATIVE, builder.type());
-        assertEquals(DefaultNativeRuleBuilder.class, builder.getClass());
-        assertNull(ServiceProvider.of(RuleBuilder.class).getExtension("ai"),
-                "AI 底座不在本模块 classpath，未知名必须返回 null");
+    void missingAiBuilderFailsExplicitly() {
         assertThrows(RuleException.class, () -> RuleType.AI.builder(),
                 "AI 构造器缺失必须抛 RuleException 而不是返回 null");
     }

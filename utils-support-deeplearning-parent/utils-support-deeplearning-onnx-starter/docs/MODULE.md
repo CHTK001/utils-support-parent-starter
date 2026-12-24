@@ -1,4 +1,4 @@
-模块：utils-support-deeplearning-onnx-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-onnx-starter｜构建：pom.xml｜最后更新：2026-12-22
+模块：utils-support-deeplearning-onnx-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-onnx-starter｜构建：pom.xml｜最后更新：2026-12-24
 
 ## 1. 模块说明
 
@@ -137,6 +137,8 @@
 | com.chua.common.support.image.filter.ImageFilter | - | -（消费） | utils-support-deeplearning-onnx-starter | 支持 | ServiceProvider.of 调用：utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-onnx-starter/src/main/java/com/chua/deeplearning/support/onnx/animegan/AnimeGanImageFilter.java、utils-support-parent-starter/utils-support-deeplearning-parent/utils-support-deeplearning-onnx-starter/src/main/java/com/chua/deeplearning/support/onnx/depth/DepthAnythingImageFilter.java |
 
 ## 4. 任务：已完成
+
+- ~~ONNX 审核/时序失败语义测试改回明确断言（移除 assumeTrue 弱化）~~（2026-12-24，证据：`OnnxModerationClientTest#unregisteredModelFailsExplicitlyOnText` 改用未注册模型 `no-such-moderation-model` 并 `assertThrows(IllegalStateException)` 断言消息点名模型；`TimeSeriesForecasterTest#forecastWithoutWeightsFailsExplicitly` / `#pointForecastWithoutWeightsFailsExplicitly` 在 `@TempDir` 空模型根目录/空下载缓存并临时通过 `ModelRegistry.setDownloader` 禁用远程下载（公开扩展点替身，只屏蔽外部网络，finally 还原）后，`assertThrows(IllegalStateException)` 断言消息含「Timestral-5M ONNX 权重文件未找到」；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-deeplearning-parent/utils-support-deeplearning-onnx-starter test -Dtest=OnnxModerationClientTest,TimeSeriesForecasterTest -Dmaven.test.skip=false -DskipTests=false` → OnnxModerationClientTest 4/4 + TimeSeriesForecasterTest 3/3，Failures: 0/Errors: 0/Skipped: 0；两文件 BOM=0/U+FFFD=0）
 
 - ~~接收 `KvCacheDecoder`（ONNX Runtime KV cache 解码器，原 `utils-support-deeplearning-starter` 的 `engine` 包）~~（2026-12-22，证据：新增 `src/main/java/com/chua/deeplearning/support/onnx/text/gemma3/KvCacheDecoder.java`，`Gemma3Translator` 删除旧包 import；`mvn -o -q -pl ...onnx-starter clean compile -DskipTests` EXIT=0 且 `target/classes/com/chua/deeplearning/support/onnx/text/gemma3/KvCacheDecoder.class` 存在；`ai.onnxruntime` 依赖仅本模块使用，符合 R8 能力落点；BOM=0/严格 UTF-8/U+FFFD=0）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）

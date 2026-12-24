@@ -25,6 +25,7 @@
 
 ## 4. 任务：已完成
 
+- ~~按 2026-12-24 JUnit 功能结论红线清理弱用例~~（2026-12-24，证据：`DataSourceCreatorTest#emptyCreatorStillProducesUsableDataSource` 强化为经连接执行 `SELECT 1` 并断言返回单行值 1；`calciteCreatorIsRegistered` 改为 `unknownCreatorNameFallsBackToWorkingCalciteCreator`（未知名回落默认创建器后建虚拟表并查询回读 `ok`）；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-datasource-parent/utils-support-calcite-starter test -Dtest=DataSourceCreatorTest -Dmaven.test.skip=false -DskipTests=false`：Tests run: 5, Failures: 0, Errors: 0, Skipped: 0，与 `@Test` 5 一致）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中

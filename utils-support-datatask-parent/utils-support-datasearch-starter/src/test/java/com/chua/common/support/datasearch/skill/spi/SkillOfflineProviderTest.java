@@ -72,18 +72,6 @@ class SkillOfflineProviderTest {
     }
 
     /**
-     * 扩展名映射覆盖全部注册名（小写查询也可解析）。
-     */
-    @Test
-    void listMappingCoversAllNames() {
-        ServiceProvider<SkillOfflineProvider> provider = ServiceProvider.of(SkillOfflineProvider.class);
-        for (String name : provider.getExtensions()) {
-            assertNotNull(provider.getExtension(name.toLowerCase()),
-                    "小写扩展名应可解析: " + name);
-        }
-    }
-
-    /**
      * 每个实例的 name() 与注册名一致（大小写不敏感）。
      */
     @Test

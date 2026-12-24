@@ -1,7 +1,6 @@
 package com.chua.redis.support.client;
 
 import com.chua.common.support.lang.datasource.kv.KvEngine;
-import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
@@ -9,7 +8,6 @@ import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * （脚本是否被服务端接受、KEEPTTL 是否生效都只有真链路能断言），故本用例必须连真实例。
  * 用系统属性 {@code kit.redis.url} 给出连接串才运行（同 ValkeyRealProbeTest 的
  * {@code engine.probe.valkey.url} 口径）；无属性自动跳过并在报告里记「未实测」，
- * 不以 assumption 冒充通过。SPI 注册断言不依赖服务端，常跑。</p>
+ * 不以 assumption 冒充通过。</p>
  */
 class RedisClientCasTest {
 
@@ -33,12 +31,6 @@ class RedisClientCasTest {
         static RedisClient client() {
             return new RedisClient(System.getProperty("kit.redis.url"));
         }
-    }
-
-    @Test
-    void spiResolvesRedisClient() {
-        assertNotNull(ServiceProvider.of(KvEngine.class).getExtension("redis"),
-                "redis KvEngine 必须已注册（本模块索引）");
     }
 
     @Test

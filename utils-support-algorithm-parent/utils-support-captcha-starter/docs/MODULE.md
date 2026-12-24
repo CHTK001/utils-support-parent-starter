@@ -1,4 +1,4 @@
-模块：utils-support-captcha-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-algorithm-parent/utils-support-captcha-starter｜构建：pom.xml｜最后更新：2026-12-17
+模块：utils-support-captcha-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-algorithm-parent/utils-support-captcha-starter｜构建：pom.xml｜最后更新：2026-12-24
 
 ## 1. 模块说明
 
@@ -34,6 +34,7 @@
 
 ## 4. 任务：已完成
 
+- ~~CaptchaParserTest 清理注册空洞用例~~（2026-12-24，证据：`CaptchaParserTest` 2/2（无凭据提交显式失败 + 未知任务查询失败响应）；删除纯 SPI 注册/实现类型用例；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-algorithm-parent/utils-support-captcha-starter test -Dtest=CaptchaParserTest -Dmaven.test.skip=false -DskipTests=false`）
 - ~~人机校验并入本模块：独立 `utils-support-captcha-verify-starter` 的 `com.chua.captcha.verify.*`（门户 `Verifications`/`CaptchaVerifiers`、SPI、四家实现、图形与 TOTP、答案存储）整体并入 `utils-support-captcha-starter`，测试随迁（26/26），包名与 SPI 索引不变~~（2026-12-17，证据：`mvn -o test` 29/29（3 parser + 26 verify）；`mvn -o install` 后 `spring-support-common-starter` `BUILD SUCCESS`）
 - ~~登录页全控件人眼级浏览器验收（194 真实后端 + 真实 Redis）~~（2026-12-17，证据：29/29，报告 `D:\ch\验收报告\04-系统\登录验证码与动态口令\`，13 张截图 + `results*.json`）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）

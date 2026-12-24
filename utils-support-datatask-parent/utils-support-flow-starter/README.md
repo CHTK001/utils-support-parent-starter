@@ -55,7 +55,7 @@
 | --- | --- | --- |
 | 层级 | L2 实现层：引擎实现 + 节点注册 + 持久化（内存默认），纯 Java | 不是流程契约定义方（契约在 `utils-support-common-starter` 的 `com.chua.common.support.task.flow`） |
 | 引擎 | 待执行队列模型，顺序边 / 条件分支（true/false 标签边）逐节点调度；复用 `task/pipeline` 的 `Action`（`NEXT` / `EXIT` / `WAIT`） | 不是工作流 BPMN 引擎，不支持并行分叉、定时触发、分布式调度 |
-| 节点 | 内置 6 类节点（`start` / `end` / `condition` / `transform` / `log` / `httpCall`），节点以**实例**形式 `addNode` 加入流程，无需 SPI 注册 | 不自带 `spider` 节点（爬虫节点 `SpiderFlowNode` 在 `utils-support-crawler-starter`，实现契约接口 `SpiderNode`；但 crawler-starter 不注册该类型，需依赖并按 8.1 手动注册，见第 10 节） |
+| 节点 | 内置 7 类节点（`start` / `end` / `condition` / `transform` / `log` / `httpCall` / `lazyAggregate`），节点以**实例**形式 `addNode` 加入流程，无需 SPI 注册；`lazyAggregate` 实现为 common 的 `LazyFlowNode`，本模块只负责注册原型 | 不自带 `spider` 节点（爬虫节点 `SpiderFlowNode` 在 `utils-support-crawler-starter`，实现契约接口 `SpiderNode`；但 crawler-starter 不注册该类型，需依赖并按 8.1 手动注册，见第 10 节） |
 | 存储 | 内存实现 `MemoryFlowDefinitionStore` / `MemoryFlowSnapshotStore` | 不含 MySQL / Redis / 文件持久化实现（接口在，实现由业务注入） |
 | 依赖 | 仅依赖 common-starter（`规则.md` §8.1：utils 层不得引入 Spring） | 不依赖任何 Spring、数据库驱动、消息中间件、爬虫框架 |
 
@@ -64,7 +64,7 @@
 ### 1.3 模块构成
 
 - Java 源文件 **17** 个（`src/main/java`），全部位于 `com.chua.flow.support` 及其子包 `store` / `node`，`@since 4.0.0.42`。
-- 无 `src/test` 测试源码目录。
+- 有 `src/test` 门户测试：`FlowLazyAggregateNodeTest`（1/1，`FlowEngine` 入口，JSON 流程执行 `lazyAggregate`）。
 - 无 `META-INF/spring/` 自动装配声明（本模块不引入 Spring；REST 接入由宿主或上层 starter 装配）。
 - 内置 GraalVM `native-image` 配置：`reflect-config.json`（17 个类型全量反射）与 `resource-config.json`（`includes` 为空）。
 - 无 `META-INF/extensions/` SPI 声明文件（本模块不注册 SPI 扩展；节点类型走程序式注册表 `FlowNodeRegistry`）。
@@ -73,7 +73,7 @@
 
 | 需求 | 入口 | 说明 |
 | --- | --- | --- |
-| 创建流程 | `FlowEngine.createFlow(String id)` | 构建入口；首次调用引擎方法时惰性注册 6 个内置节点类型 |
+| 创建流程 | `FlowEngine.createFlow(String id)` | 构建入口；首次调用引擎方法时惰性注册 7 个内置节点类型（含 common 的 `LazyFlowNode`） |
 | 链式编排连线 | `flow.createGraph().start(...).next(...).when(...).end()` | `start` 定起点、`next` 顺序边、`when` 条件分支、`end` 收尾 |
 | 运行流程 | `flow.createGraph().createInstance(params).run()` | 创建实例即持有唯一上下文，参数并入 `ctx.attributes` |
 | JSON 导入导出 | `FlowEngine.parseJson(json)` / `flow.exportJson()` / `flow.importJson(json)` | 前后端 ReFlow 画布统一图格式 |
@@ -324,6 +324,7 @@ FlowInstance done = FlowEngine.runOnce(json);
 | `transform` | 数据转换 | `source`（`current` 取当前数据；`attribute:key` 取上下文属性 key；其它视为上下文属性键） | 取值结果 `context.setData(...)` 写入当前数据供下游消费 |
 | `log` | 日志输出 | `message`（日志内容）；`level`（`info` / `warn` / `error`，默认 `info`） | 经 SLF4J 输出；message 为空直接返回 |
 | `httpCall` | HTTP 调用 | `url`（必填，缺失抛 `IllegalArgumentException("httpCall 节点缺少 url 属性")`）；`method`（默认 GET，支持 GET / POST / PUT / DELETE）；`headers`（请求头映射，可选）；`body`（请求体，可选，用于 POST/PUT） | 使用 JDK `HttpClient`（connectTimeout 30 秒），响应写入上下文：`http.result`（响应体字符串）、`http.status`（响应状态码）；失败抛 `IllegalStateException("HTTP 请求失败: " + url, e)` |
+| `lazyAggregate` | Lazy 聚合任务（实现为 common 的 `LazyFlowNode`） | `plugin`（`barrier-gate`/`access-control`/空=自动路由）；`converter`（`map`/`json`/`bean`/空=按类型自动）；`windowMillis`（支持数字毫秒或 `500ms`/`2s`）；`maxRecords`；`inputAttribute`（留空取当前数据）；`outputAttribute`（可选） | 读取输入 → `LazyAggregationConfig.aggregate` 短窗口按 id+event+幂等键去重并按事件时间排序 → `context.setData(records)` 写回当前数据，配置 `outputAttribute` 时同步写上下文属性 |
 
 `spider` 类型**不在本模块**：爬虫节点 `SpiderFlowNode`（`utils-support-crawler-starter`，`com.chua.crawler.support.flow`）实现契约接口 `SpiderNode`，props 为 `urls`（必填）、`threads`（默认 1）、`maxDepth`（默认 -1 不限制）、`maxPages`（默认 0 不限制）、`interval`（默认 1000，请求间隔毫秒）、`retryTimes`（默认 3）；执行后写入 `spider.result` 并将当前数据设置为结果列表。需依赖 crawler-starter 并注册该类型（`FlowNodeRegistry.register("spider", new SpiderFlowNode(), ...)`）后 JSON 导入才能按类型创建副本。
 
@@ -379,7 +380,7 @@ Flow flow = FlowEngine.createFlow("demo")
         ;
 ```
 
-若需要节点类型在 **JSON 导入**（`createFlow(FlowDefinition)` 按类型克隆副本）与**类型清单**（`FlowEngine.listNodeTypes()` / `GET /flow/node/types`）中可见，需向程序式注册表登记原型（本模块内置 6 类即由此注册）：
+若需要节点类型在 **JSON 导入**（`createFlow(FlowDefinition)` 按类型克隆副本）与**类型清单**（`FlowEngine.listNodeTypes()` / `GET /flow/node/types`）中可见，需向程序式注册表登记原型（本模块内置 7 类即由此注册，其中 `lazyAggregate` 原型为 common 的 `LazyFlowNode`）：
 
 ```java
 import com.chua.common.support.task.flow.FlowNodeRegistry;
@@ -411,7 +412,7 @@ boolean exists = FlowNodeRegistry.exists("myNode");   // true
 
 **没有任何 Spring 依赖**（`规则.md` §8.1：utils 层只允许 `utils-support-spring-starter` / `utils-support-springboot-starter` 两个桥接模块依赖 Spring）。本模块 POM 的来源注释可逐条核对，`mvn -o dependency:tree` 中不应出现 `org.springframework*` 坐标。
 
-无测试依赖、无 Lombok 依赖声明（`node.LogFlowNode` 使用 `lombok.extern.slf4j.Slf4j`，注解处理器由父 POM `maven-compiler-plugin` 的 `annotationProcessorPaths` 提供）。
+根 POM 以 `test` 作用域统一提供 `junit-jupiter`（本模块 POM 无额外测试依赖），无 Lombok 依赖声明（`node.LogFlowNode` 使用 `lombok.extern.slf4j.Slf4j`，注解处理器由父 POM `maven-compiler-plugin` 的 `annotationProcessorPaths` 提供）。
 
 ### 9.2 构建
 

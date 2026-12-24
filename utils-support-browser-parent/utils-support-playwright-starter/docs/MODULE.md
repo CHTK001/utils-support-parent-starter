@@ -34,6 +34,7 @@
 
 ## 4. 任务：已完成
 
+- ~~按 2026-12-24 JUnit 功能结论红线清理弱用例~~（2026-12-24，证据：删除 `enginesAreDiscoverableByName`（仅 SPI 非空查询）与 `pageAdapterImplementsEveryContractMethod`（纯静态反射契约）；`BrowserEnginePortalTest` 改写为关闭后 `openPage` 显式抛 `IllegalStateException` 且消息含「已关闭」（`playwright` 与 `hyperbrowser` 各一例，不启动浏览器/不建云端会话）；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-browser-parent/utils-support-playwright-starter test -Dtest=BrowserEnginePortalTest -Dmaven.test.skip=false -DskipTests=false`：Tests run: 2, Failures: 0, Errors: 0, Skipped: 0，与 `@Test` 2 一致）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中

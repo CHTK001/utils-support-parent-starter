@@ -31,6 +31,7 @@
 
 ## 4. 任务：已完成
 
+- ~~按 2026-12-24 JUnit 功能结论红线清理弱用例~~（2026-12-24，证据：删除 `enginesAreDiscoverableByName`（仅 SPI 非空查询）与 `pageAdapterImplementsEveryContractMethod`（纯静态反射契约）；`BrowserEnginePortalTest` 改写为经 `BrowserEngine.of` 关闭引擎后 `openPage` 显式抛 `IllegalStateException` 且消息含「已关闭」（覆盖 `jvppeteer`/`pupper` 双别名）；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-browser-parent/utils-support-jvppeteer-starter test -Dtest=BrowserEnginePortalTest -Dmaven.test.skip=false -DskipTests=false`：Tests run: 1, Failures: 0, Errors: 0, Skipped: 0，与 `@Test` 1 一致）
 - ~~全仓 `Class.forName` 收口到 `ReflectUtils`~~（2026-12-17，证据：`BrowserEnginePortalTest` 1 处改为 `ReflectUtils.loadClass(...)`（解析嵌套适配器类），保留 `ClassNotFoundException` 语义；`mvn -o -q test-compile -Dmaven.test.skip=false` EXIT=0；BOM=0/严格 UTF-8/U+FFFD=0）
 
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）

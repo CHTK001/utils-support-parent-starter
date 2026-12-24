@@ -2012,6 +2012,7 @@ scheduler.shutdown();
 | 子包 | 能力 |
 | --- | --- |
 | `pipeline` | 管道编排（30 个类型） |
+| `lazy` | Lazy 聚合任务（短窗口按 id + event + 幂等去重排序；SPI 插件：车闸/门禁事件插件 + map/json/bean 数据转换器） |
 | `retry` | 重试策略与退避 |
 | `cooldown` | 冷却/节流 |
 | `deduplicate` | 去重（内存实现） |
@@ -2173,6 +2174,57 @@ TableBackupConfig tables = TableBackupConfig.builder()
 BackupResult tableResult = manager.backupTables(tables);
 System.out.println(tableResult.getMode() + " fallback=" + tableResult.isFallback());
 ```
+
+### 8.7 Lazy 聚合任务门户（`task.lazy`）
+
+`TaskPortal` 是唯一入口：短时间窗口内接收高频原始数据（如车闸/门禁推送），经 SPI 数据转换插件转成标准数据，再经事件插件得到 `id`、`event`、幂等键，按 `id + event + 幂等键` 去重并按事件时间升序输出唯一记录。插件化：`LazyEventPlugin`（内置 `barrier-gate` 车闸、`access-control` 门禁）、`LazyDataConverter`（内置 `map`/`json`/`bean`），新增插件实现契约 + `@Spi("name")` + `META-INF/extensions/<接口全限定名>` 索引即可。
+
+```java
+import com.chua.common.support.task.lazy.LazyRecord;
+import com.chua.common.support.task.lazy.LazyTask;
+import com.chua.common.support.task.lazy.TaskPortal;
+
+// 一次性聚合：短时间突发数据 -> 有序唯一记录
+List<LazyRecord> records = TaskPortal.aggregate("barrier-gate", rawMapsOrJson);
+
+// 持续接收 + 窗口到期自动回调
+try (LazyTask task = TaskPortal.lazy("access-control")
+        .window(Duration.ofMillis(500))
+        .onBatch((taskId, batch) -> persist(batch))
+        .open()) {
+    task.add(raw);
+}
+```
+
+- 去重：窗口内同一 `id + event + 幂等键` 只保留首条；幂等键缺省由插件取外部事件 ID，缺失则取标准字段 JSON 摘要。
+- 排序：事件时间升序，同时间按到达顺序；默认手动 `flush()`/`peek()`，配置 `onBatch` 后自动窗口刷新（窗口自首条记录起算）。
+- 上限：`maxRecords(n)` 达到上限时，有监听器自动轮转输出旧批次，无监听器抛 `IllegalStateException` 提示先 `flush()`；单条坏数据计入 `stats().failed()` 并跳过。
+
+**编排任务集成**（Flow / Pipeline / TaskRunner 共用 `LazyAggregationConfig`，节点类型 `lazyAggregate`）：
+
+```java
+// 1) Flow：JSON 或程序式编排；props 支持 plugin/converter/windowMillis/maxRecords/inputAttribute/outputAttribute
+String json = "{\"id\":\"agg-flow\",\"nodes\":["
+        + "{\"id\":\"start\",\"type\":\"start\"},"
+        + "{\"id\":\"agg\",\"type\":\"lazyAggregate\",\"props\":{\"plugin\":\"barrier-gate\",\"windowMillis\":500,\"inputAttribute\":\"records\",\"outputAttribute\":\"out\"}},"
+        + "{\"id\":\"end\",\"type\":\"end\"}],"
+        + "\"edges\":[{\"from\":\"start\",\"to\":\"agg\",\"label\":\"\"},{\"from\":\"agg\",\"to\":\"end\",\"label\":\"\"}]}";
+Flow flow = com.chua.flow.support.FlowEngine.parseJson(json);
+
+// 2) Pipeline：编程式节点或 JSON 流水线节点（type=lazyAggregate/lazyTask/lazy）
+Pipeline pipeline = PipelineBuilder.fromJson("{\"id\":\"p\",\"nodes\":[{\"id\":\"agg\",\"type\":\"lazyAggregate\",\"params\":{\"plugin\":\"access-control\"}}]}").build();
+
+// 3) TaskRunner DAG：LazyRunnerAction 作为任务节点，支持 inputNode 读前序结果、dependsNode 数据依赖
+TaskRunner.of("barrier").policy(CompletionPolicy.allSuccess())
+        .task("prepare", ctx -> raws)
+        .task("agg", LazyRunnerAction.of(Map.of("plugin", "barrier-gate", "inputNode", "prepare")))
+        .dependsNode("prepare")
+        .executeSync(null);
+```
+
+- 输入选择：`inputNode`（Pipeline 取 `getNodeOutput` / TaskRunner 取 `ctx.get(nodeId)`）、`inputAttribute`（上下文属性；Flow 的 `run(params)` 入参写入属性而非当前数据）、否则 Flow 取 `getData()`、Pipeline 取 `getCurrentData()`、TaskRunner 取 `getInput()`。
+- 输出：记录写回当前数据/节点结果（供下游消费），`outputAttribute` 非空时同步写上下文属性。
+- JSON 流程的边 `label` 要显式给空串或 `true`/`false`（缺 label 会反序列化为 null，不会被当作顺序边）。
 
 ---
 

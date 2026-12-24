@@ -27,6 +27,7 @@
 
 ## 4. 任务：已完成
 
+- ~~按 2026-12-24 JUnit 功能结论红线清理弱用例~~（2026-12-24，证据：删除 `OpenHftThreadAffinityPortalTest#providerIsReachableThroughSpi`（仅 `assertNotNull` SPI 取用），保留真绑核/解绑、编号归一化、空与非法 CPU 拒绝三个行为用例；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-runtime-parent/utils-support-affinity-starter test -Dtest=OpenHftThreadAffinityPortalTest -Dmaven.test.skip=false -DskipTests=false`：Tests run: 3, Failures: 0, Errors: 0, Skipped: 0，与 `@Test` 3 一致）
 - ~~新增 Affinity 模块与亲和实现~~（2026-12-15，证据：`mvn -o compile` BUILD SUCCESS；门户测试 4 run / 0 fail / 0 error / 0 skipped，@Test 4 一致；探针 `temp/affinity-probe/Probe.java` 14/14（Windows 本机 `affinity.available=true`、`bindCurrent(0)=true`、`unbindCurrent=true`）；十一文件 BOM=0 / U+FFFD=0）
 - ~~跨平台下沉三方：Affinity 实现由 FFM 自写改为 OpenHFT affinity（JNA），删 FFM 类与测试，根 POM dependencyManagement 单源登记 2026.2~~（2026-12-15，证据：`mvn -o clean test` BUILD SUCCESS（`OpenHftThreadAffinityPortalTest` 4/4）；探针 14/14 复跑 provider=`OpenHftThreadAffinityProvider` 全过；三方探针 `OpenHftProbe` worker 绑核回读 `{0}`、主线程掩码不变；四文件 BOM=0 / U+FFFD=0）
 - ~~模块自 core-parent 迁入 extra-parent（坐标不变，父 POM 改 extra-parent，core-parent 登记删除）~~（2026-12-15，证据：新路径 `mvn -o clean test` BUILD SUCCESS（`OpenHftThreadAffinityPortalTest` 4/4）；源码五文件全在新路径（实现类 6874B、索引、测试、pom、MODULE.md））

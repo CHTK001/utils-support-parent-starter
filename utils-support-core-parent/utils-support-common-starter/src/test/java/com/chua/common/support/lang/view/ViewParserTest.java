@@ -159,12 +159,14 @@ class ViewParserTest {
     }
 
     /**
-     * 健壮性：任何数据对任何实现都不得在 support() 阶段抛异常；render(null) 不得抛异常。
+     * null 输入的兜底契约：只有 JSON 兜底把 null 视作受支持并由其余实现拒绝；
+     * 各实现 render(null) 必须输出约定占位符（JSON {@code "(null)"}，其余 {@code "(empty)"}），
+     * 且任意样本都能经 support + order 选路落到确定的实现。
      *
      * <p>消费方是「遍历全部实现找第一个 support=true」，任一实现抛异常会中断整条选择链。</p>
      */
     @Test
-    void supportNeverThrowsAndNullRendersSafely() {
+    void nullRendersContractPlaceholderAndSamplesSelectExpectedParser() {
         Map<String, ViewParser> all = ServiceProvider.of(ViewParser.class).list();
         List<Object> samples = new ArrayList<>();
         samples.add(null);
@@ -177,21 +179,17 @@ class ViewParserTest {
         samples.add(new byte[]{1, 2, 3});
 
         for (Map.Entry<String, ViewParser> entry : all.entrySet()) {
-            for (Object sample : samples) {
-                try {
-                    entry.getValue().support(sample);
-                } catch (Throwable t) {
-                    throw new AssertionError(entry.getKey() + " 的 support() 抛异常: "
-                            + t.getClass().getName(), t);
-                }
-            }
-            try {
-                String rendered = entry.getValue().render(null);
-                assertNotNull(rendered, entry.getKey() + " render(null) 不得返回 null");
-            } catch (Throwable t) {
-                throw new AssertionError(entry.getKey() + " 的 render(null) 抛异常: "
-                        + t.getClass().getName(), t);
-            }
+            boolean json = "JSON".equals(entry.getKey());
+            assertEquals(json, entry.getValue().support(null),
+                    entry.getKey() + " 对 null 的 support 口径");
+            assertEquals(json ? "(null)" : "(empty)", entry.getValue().render(null),
+                    entry.getKey() + " render(null) 占位符");
+        }
+        for (Object sample : samples) {
+            String expected = sample instanceof Iterable || sample instanceof Map || sample instanceof byte[]
+                    ? "TableViewParser" : "JsonViewParser";
+            assertEquals(expected, select(all, sample).getClass().getSimpleName(),
+                    "样本应落到确定的视图实现: " + sample);
         }
     }
 

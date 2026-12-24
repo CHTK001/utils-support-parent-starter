@@ -1,4 +1,4 @@
-模块：utils-support-nats-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-nats-starter｜构建：pom.xml｜最后更新：2026-12-17
+模块：utils-support-nats-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-middleware-parent/utils-support-nats-starter｜构建：pom.xml｜最后更新：2026-12-24
 
 ## 1. 模块说明
 
@@ -30,6 +30,7 @@
 | com.chua.common.support.stream.change.StreamChangeSource | nats-stream | com.chua.nats.support.stream.NatsStreamChangeSource | utils-support-nats-starter | 支持 | `@Spi("nats-stream")` + 索引；NATS JetStream 真实服务端 5/5 |
 ## 4. 任务：已完成
 
+- ~~弱断言清理：删除 `NatsServerPortalTest.spiIndexesAreDiscoverable`~~（2026-12-24，证据：该方法仅断言三条 classpath 资源非 null；删除后 `NatsServerPortalTest` 保留 5 个真实 NATS 协议/连接测试，Tests run: 5, Failures: 0, Errors: 0, Skipped: 0，BUILD SUCCESS）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 - ~~客户端补齐 `MiddlewareClientProvider`（管理面 Client）与嵌入式 `NatsServer`~~（2026-12-17，证据：`mvn -o test` `NatsServerPortalTest` 5/5：通配订阅、`*` 不跨段、队列组每条一次、request/reply、Provider 连接测试与查询拒绝）
 - ~~新增 `nats-stream` JetStream 持久化事件流适配~~（2026-12-23，证据：`NatsStreamChangePortalTest` 真实 nats-server JetStream 5/5；SPI、stream sequence 续读、成功 ack、失败 nak 已验证）
@@ -49,5 +50,5 @@
 - 易踩坑：jnats 的 `ServerInfo`/`StreamInfo` 在 `io.nats.client.api` 包（不是 `io.nats.client`）；`ProtocolType` 新增 `NATS`
 - JetStream 作为事件流的可行性与缺口（2026-12-23 核对）：jnats 2.26.4 带完整 JetStream（流管理、durable push 订阅、`ack`/`nak`、按 `StreamSequence` 位点），**具备实现 `StreamChangeSource` 的条件**；但现有 `NatsClient.StreamOperation.subscribe` 把 consumer 名固定为 `default-consumer` 且回调后自动 `ack`，**按 sequence 精确续读必须直接用原生 `JetStream`/`PullSubscribeOptions`**，不要在这层封装上加参数硬改。
 - `NatsStreamChangeSource` 已按上述边界落地：原生 pull durable consumer，位点是消息 metadata 的 `streamSequence` 十进制字符串；`seedPosition(r)` 建立 `startSequence=r+1` 的 consumer；成功回调后 `ack`，失败回调后 `nak`，不改现有 `NatsClient` 自动 ack 封装。
-- 最近一次大任务结论：2026-12-17 补齐 Client（`MiddlewareClientProvider`）与 Server（核心协议），真实 jnats 门户测试 5/5
+- 最近一次大任务结论：2026-12-24 删除 `NatsServerPortalTest.spiIndexesAreDiscoverable`（仅 classpath 资源非 null），保留的真实链路用例 5/5 全过；2026-12-17 补齐 Client（`MiddlewareClientProvider`）与 Server（核心协议），真实 jnats 门户测试 5/5
 - 扩展文档（本模块，自动生成）：[`docs/architecture.md`](architecture.md)（架构图 + 使用流程）、[`docs/dependencies.md`](dependencies.md)（上游/下游/外部 starter）、[`docs/annotations.md`](annotations.md)（注解清单与用法）、[`docs/configuration.md`](configuration.md)（`@ConfigurationProperties` 全量字段）、[`docs/beans.md`](beans.md)（`@Bean` 清单与条件）

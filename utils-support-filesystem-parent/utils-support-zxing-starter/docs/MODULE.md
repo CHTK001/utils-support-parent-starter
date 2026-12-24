@@ -1,4 +1,4 @@
-模块：utils-support-zxing-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-filesystem-parent/utils-support-zxing-starter｜构建：pom.xml｜最后更新：2026-12-14
+模块：utils-support-zxing-starter｜仓库：utils-support-parent-starter｜路径：utils-support-parent-starter/utils-support-filesystem-parent/utils-support-zxing-starter｜构建：pom.xml｜最后更新：2026-12-24
 
 ## 1. 模块说明
 
@@ -51,6 +51,7 @@
 
 ## 4. 任务：已完成
 
+- ~~BackgroundResolverTest 改为 SPI 门户并删除注册空洞用例~~（2026-12-24，证据：`BackgroundResolverTest` 2/2（按别名 `progressive` 经 SPI 取实现，断言合成保持 200×200 尺寸、无背景图回 null 的契约降级）；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-filesystem-parent/utils-support-zxing-starter test -Dtest=BackgroundResolverTest -Dmaven.test.skip=false -DskipTests=false`）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中

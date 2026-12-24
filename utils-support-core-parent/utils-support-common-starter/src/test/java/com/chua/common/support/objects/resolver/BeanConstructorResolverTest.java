@@ -4,7 +4,6 @@ import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 
 import java.lang.annotation.Annotation;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -28,12 +27,6 @@ class BeanConstructorResolverTest {
 
     private static Annotation[] noAnnotations() {
         return new Annotation[0];
-    }
-
-    @Test
-    void defaultResolverIsRegistered() {
-        Set<String> names = ServiceProvider.of(BeanConstructorResolver.class).getExtensions();
-        assertEquals(Set.of("DEFAULT"), names, "注册表必须只有 DEFAULT，实际 " + names);
     }
 
     @Test

@@ -1,0 +1,3 @@
+bean=com.chua.common.support.task.lazy.converter.BeanLazyDataConverter
+json=com.chua.common.support.task.lazy.converter.JsonLazyDataConverter
+map=com.chua.common.support.task.lazy.converter.MapLazyDataConverter

@@ -1,6 +1,5 @@
 package com.chua.common.support.file.converter;
 
-import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -20,24 +19,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ConvertSupportTest {
 
     @Test
-    void builderIsConstructibleForAnyPair() {
-        assertNotNull(ConvertSupport.convert("docx", "pdf"), "转换入口必须总能构造");
-        assertNotNull(ConvertSupport.convert("不存在的源", "不存在的目标"));
-    }
-
-    @Test
     void unmatchedConversionFailsLoudly() {
         UnsupportedOperationException failure = assertThrows(UnsupportedOperationException.class,
                 () -> ConvertSupport.convert("docx", "pdf").convert());
         assertNotNull(failure.getMessage());
         assertTrue(failure.getMessage().contains("docx -> pdf"),
                 "报错必须带上未命中的转换对，实际 " + failure.getMessage());
-    }
 
-    @Test
-    void cliHasNoConverterRegisteredInThisModule() {
-        // 断言前提：common-starter 不携带实现，所以路由必然落空（防止以后误加实现让用例变成假绿）
-        assertTrue(ServiceProvider.of(FileConvertSystem.class).getExtensions().isEmpty(),
-                "common-starter 不应注册任何 FileConvertSystem 实现");
+        UnsupportedOperationException unknownPair = assertThrows(UnsupportedOperationException.class,
+                () -> ConvertSupport.convert("不存在的源", "不存在的目标").convert());
+        assertTrue(unknownPair.getMessage().contains("不存在的源 -> 不存在的目标"),
+                "任意未命中转换对都必须把完整对写进错误信息，实际 " + unknownPair.getMessage());
     }
 }

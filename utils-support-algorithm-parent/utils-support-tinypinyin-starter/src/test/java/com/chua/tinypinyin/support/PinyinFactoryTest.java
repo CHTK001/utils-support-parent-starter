@@ -35,10 +35,11 @@ class PinyinFactoryTest {
     private final PinyinFactory factory = PinyinFactory.getDefault();
 
     @Test
-    @DisplayName("默认实例来自 tiny 别名")
+    @DisplayName("默认实例来自 tiny 别名并产出真实拼音")
     void defaultFactoryComesFromTinyAlias() {
         assertNotNull(factory, "PinyinFactory.getDefault() 必须命中 tiny 别名");
         assertInstanceOf(TinyPinyinFactory.class, factory, "tiny 别名必须绑定 TinyPinyin 实现");
+        assertEquals("zhong guo", factory.transferSplit("中国"), "默认实例必须按契约输出小写空格分隔拼音");
     }
 
     @Test

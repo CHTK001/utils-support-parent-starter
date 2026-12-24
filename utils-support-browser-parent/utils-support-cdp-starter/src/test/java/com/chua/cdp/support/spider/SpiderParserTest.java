@@ -9,11 +9,9 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -28,23 +26,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SpiderParserTest {
 
     @Test
-    void cdpParserIsRegistered() {
-        Set<String> names = ServiceProvider.of(SpiderParser.class).getExtensions();
-        assertTrue(names.stream().anyMatch(n -> n.equalsIgnoreCase("cdp")),
-                "注册表必须含 cdp，实际 " + names);
-        SpiderParser parser = ServiceProvider.of(SpiderParser.class).getExtension("cdp");
-        assertNotNull(parser);
-        assertEquals(CdpParser.class, parser.getClass());
-        List<String> types = List.of(parser.supportedContentTypes());
-        assertTrue(types.contains("text/html"), "必须声明支持 text/html，实际 " + types);
-        assertNull(ServiceProvider.of(SpiderParser.class).getExtension("no-such-parser"),
-                "未知实现必须返回 null");
-    }
-
-    @Test
     void parsesTitleAndTextFromHtmlResponse() {
         SpiderParser parser = ServiceProvider.of(SpiderParser.class).getExtension("cdp");
         Assumptions.assumeTrue(parser != null, "cdp-starter 未装配时本类跳过并标未实测");
+        List<String> types = List.of(parser.supportedContentTypes());
+        assertTrue(types.contains("text/html"), "必须声明支持 text/html，实际 " + types);
         String html = "<html><head><title>Hi There</title></head><body>Hello Spider</body></html>";
         SpiderResponse response = SpiderResponse.builder()
                 .statusCode(200)

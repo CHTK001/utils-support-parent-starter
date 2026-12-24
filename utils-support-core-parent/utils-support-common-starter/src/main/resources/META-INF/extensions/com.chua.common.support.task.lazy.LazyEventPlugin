@@ -1,0 +1,2 @@
+access-control=com.chua.common.support.task.lazy.plugin.AccessControlEventPlugin
+barrier-gate=com.chua.common.support.task.lazy.plugin.BarrierGateEventPlugin

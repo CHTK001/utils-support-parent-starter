@@ -23,6 +23,7 @@
 
 ## 4. 任务：已完成
 
+- ~~按 2026-12-24 JUnit 功能结论红线清理弱用例~~（2026-12-24，证据：`PinyinFactoryTest#defaultFactoryComesFromTinyAlias` 改写为真实 `transferSplit("中国") == "zhong guo"` 输出断言（保留类型断言作辅助）；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-algorithm-parent/utils-support-tinypinyin-starter test -Dtest=PinyinFactoryTest -Dmaven.test.skip=false -DskipTests=false`：Tests run: 6, Failures: 0, Errors: 0, Skipped: 0，与 `@Test` 6 一致）
 - ~~功能矩阵与 SPI 矩阵扫描填充~~（2026-12-14，证据：源码扫描 SPI 索引/@Spi/端点/依赖，汇总 temp/module-fill-report.txt；gen-module-docs -Verify）
 
 ## 5. 任务：进行中

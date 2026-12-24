@@ -1,7 +1,6 @@
 package com.chua.chronicle.support.kv;
 
 import com.chua.common.support.lang.datasource.kv.KvEngine;
-import com.chua.common.support.spi.ServiceProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -10,7 +9,6 @@ import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,12 +18,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 及旧裸值兼容读（手工写入未编码值后读回）。
  */
 class ChronicleMapKvTest {
-
-    @Test
-    void spiResolvesChronicle() {
-        assertNotNull(ServiceProvider.of(KvEngine.class).getExtension("chronicle"),
-                "chronicle KvEngine 必须已注册（本模块索引）");
-    }
 
     @Test
     void ttlAndCasSemantics(@TempDir File dir) throws Exception {

@@ -1,6 +1,7 @@
 package com.chua.common.support.task.pipeline.builder;
 
 import com.chua.common.support.collection.wrap.Wraps;
+import com.chua.common.support.task.lazy.integration.LazyPipelineNode;
 import com.chua.common.support.task.pipeline.core.PipelineContext;
 import com.chua.common.support.task.pipeline.core.PipelineNode;
 import com.chua.common.support.task.pipeline.node.DecisionNode;
@@ -24,7 +25,7 @@ import com.chua.common.support.utils.CollectionUtils;
  *   "nodes": [                    // 必需，节点数组，按添加顺序排列
  *     {
  *       "id": "node1",            // 必需，节点唯一标识
- *       "type": "task",           // 必需，节点类型：task / decision
+ *       "type": "task",           // 必需，节点类型：task / decision / lazyAggregate（别名 lazyTask、lazy）
  *       "params": {               // 可选，节点参数，执行时注入到 ctx.nodeLocalData
  *         "timeout": 5000,
  *         "retries": 3
@@ -60,7 +61,7 @@ import com.chua.common.support.utils.CollectionUtils;
  *   <tr><td>end</td><td>根</td><td>否</td><td>终止节点 ID</td></tr>
  *   <tr><td>nodes</td><td>根</td><td>是</td><td>节点数组，至少包含一个节点</td></tr>
  *   <tr><td>id</td><td>node</td><td>是</td><td>节点唯一标识</td></tr>
- *   <tr><td>type</td><td>node</td><td>是</td><td>节点类型：task 或 decision</td></tr>
+ *   <tr><td>type</td><td>node</td><td>是</td><td>节点类型：task、decision 或 lazyAggregate（lazyAggregate 由 LazyPipelineNode 执行 Lazy 聚合任务）</td></tr>
  *   <tr><td>params</td><td>node</td><td>否</td><td>节点参数对象，执行时注入到 ctx.nodeLocalData</td></tr>
  *   <tr><td>branches</td><td>node</td><td>decision可选</td><td>分支映射，key 为分支标签，value 为目标节点 ID（用于可视化）</td></tr>
  * </table>
@@ -152,6 +153,15 @@ public class PipelineJsonParser {
                     builder.getNodeMap().put(nodeId, decisionNode);
                     break;
                 }
+                case "lazyAggregate":
+                case "lazyTask":
+                case "lazy": {
+                    // Lazy 聚合任务节点（params: plugin/converter/windowMillis/maxRecords/inputNode/inputAttribute/outputAttribute）
+                    var lazyNode = new LazyPipelineNode(nodeId, params);
+                    builder.getNodes().add(lazyNode);
+                    builder.getNodeMap().put(nodeId, lazyNode);
+                    break;
+                }
                 default:
                     throw new IllegalArgumentException("Unknown node type: " + type);
             }
@@ -188,9 +198,17 @@ public class PipelineJsonParser {
 
         List<JsonNode> getArray(String key) {
             Object val = data.get(key);
-            if (val instanceof List) {
-                @SuppressWarnings("unchecked")
-                List<JsonNode> result = (List<JsonNode>) val;
+            if (val instanceof List<?> raw) {
+                List<JsonNode> result = new ArrayList<>(raw.size());
+                for (Object item : raw) {
+                    if (item instanceof JsonNode node) {
+                        result.add(node);
+                    } else if (item instanceof Map<?, ?> map) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> values = (Map<String, Object>) map;
+                        result.add(new JsonNode(values));
+                    }
+                }
                 return result;
             }
             return null;

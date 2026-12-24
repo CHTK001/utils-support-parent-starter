@@ -3,20 +3,24 @@ package com.chua.ftp.support.config;
 import com.chua.common.support.config.loader.ConfigSaveLoadSetting;
 import com.chua.common.support.config.loader.ConfigSaveOrLoader;
 import com.chua.common.support.config.loader.ConfigSaveResult;
+import com.chua.common.support.network.ftp.FtpConfig;
+import com.chua.common.support.network.ftp.FtpServer;
 import com.chua.common.support.spi.ServiceProvider;
 import com.chua.ftp.support.client.FtpClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -123,7 +127,9 @@ class FtpConfigSaveOrLoaderTest {
      */
     @BeforeEach
     void ensureRemoteDir() {
-        assumeReachable();
+        if (env("FTP_TEST_PASSWORD", null) == null) {
+            return;
+        }
         ConfigSaveLoadSetting setting = serverSetting();
         String[] hostPort = parseHostPort(setting.getEndpoint());
         String base = setting.getBasePath();
@@ -194,18 +200,32 @@ class FtpConfigSaveOrLoaderTest {
      * 走无参实例化，对带参构造实现返回 null，属设计行为而非缺陷。</p>
      */
     @Test
-    void spiResolvesFtpExtension() {
-        assertTrue(ServiceProvider.of(ConfigSaveOrLoader.class).getExtensions().contains("FTP"),
-                "扩展目录应包含 FTP 实现");
+    void spiResolvesFtpExtension() throws Exception {
+        Path home = Files.createTempDirectory("ftp-spi-home-");
+        FtpServer server = startLocalServer(home);
+        ConfigSaveOrLoader created = null;
+        ConfigSaveOrLoader upper = null;
+        try {
+            ConfigSaveLoadSetting setting = localSetting(server);
+            created = ServiceProvider.of(ConfigSaveOrLoader.class).getNewExtension("ftp", setting);
+            upper = ServiceProvider.of(ConfigSaveOrLoader.class).getNewExtension("FTP", setting);
+            assertInstanceOf(FtpConfigSaveOrLoader.class, created, "getNewExtension 应按设置实例化");
+            assertInstanceOf(FtpConfigSaveOrLoader.class, upper, "扩展名查询应大小写不敏感");
 
-        ConfigSaveLoadSetting setting = serverSetting();
-        ConfigSaveOrLoader created = ServiceProvider.of(ConfigSaveOrLoader.class)
-                .getNewExtension("ftp", setting);
-        assertInstanceOf(FtpConfigSaveOrLoader.class, created, "getNewExtension 应按设置实例化");
-
-        ConfigSaveOrLoader upper = ServiceProvider.of(ConfigSaveOrLoader.class)
-                .getNewExtension("FTP", setting);
-        assertInstanceOf(FtpConfigSaveOrLoader.class, upper, "扩展名查询应大小写不敏感");
+            byte[] content = "spi-ftp-body".getBytes(StandardCharsets.UTF_8);
+            ConfigSaveResult saved = created.saveBytes("spi-ftp.txt", content);
+            assertTrue(saved.isSuccess(), "经 SPI 取出的加载器保存应成功: " + saved.getMessage());
+            assertArrayEquals(content, upper.loadBytes("spi-ftp.txt").orElseThrow(),
+                    "大写别名取出的加载器必须读回同一文件");
+        } finally {
+            if (created != null) {
+                created.close();
+            }
+            if (upper != null) {
+                upper.close();
+            }
+            server.stop();
+        }
     }
 
     /**
@@ -263,14 +283,52 @@ class FtpConfigSaveOrLoaderTest {
     }
 
     /**
-     * close 幂等：重复关闭不抛异常。
+     * 关闭重置连接：重复关闭安全，关闭后再次加载应自动重连并读回同一内容。
      */
     @Test
-    void closeIsIdempotent() {
-        assumeReachable();
-        FtpConfigSaveOrLoader loader = new FtpConfigSaveOrLoader(serverSetting());
-        assertDoesNotThrow(loader::close, "首次关闭不抛异常");
-        assertDoesNotThrow(loader::close, "重复关闭不抛异常");
+    void closeResetsConnectionAndNextLoadReconnects(@TempDir Path home) throws Exception {
+        FtpServer server = startLocalServer(home);
+        FtpConfigSaveOrLoader loader = null;
+        try {
+            loader = new FtpConfigSaveOrLoader(localSetting(server));
+            String key = "close-reload.txt";
+            byte[] content = "close-reload-body".getBytes(StandardCharsets.UTF_8);
+            assertTrue(loader.saveBytes(key, content).isSuccess(), "预保存应成功");
+            loader.close();
+            loader.close();
+            assertArrayEquals(content, loader.loadBytes(key).orElseThrow(),
+                    "关闭后再次加载必须自动重连并读回原内容");
+        } finally {
+            if (loader != null) {
+                loader.close();
+            }
+            server.stop();
+        }
+    }
+
+    private static FtpServer startLocalServer(Path home) throws Exception {
+        FtpConfig config = FtpConfig.builder()
+                .host("127.0.0.1")
+                .controlPort(0)
+                .homeDirectory(home.toFile())
+                .anonymousEnabled(false)
+                .user("local-user", "local-pass")
+                .passivePortRange(39200, 39300)
+                .build();
+        FtpServer server = new FtpServer(config);
+        server.start();
+        return server;
+    }
+
+    private static ConfigSaveLoadSetting localSetting(FtpServer server) {
+        return ConfigSaveLoadSetting.builder()
+                .endpoint("127.0.0.1:" + server.getPort())
+                .basePath("/")
+                .username("local-user")
+                .password("local-pass")
+                .connectTimeoutMillis(5_000)
+                .readTimeoutMillis(5_000)
+                .build();
     }
 
     /**
