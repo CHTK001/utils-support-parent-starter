@@ -49,7 +49,9 @@ import java.util.Arrays;
  * @author CH
  * @since 4.0.0.50
  */
-@Spi({"keylog", "hpke"})
+// 与 AesGcmStreamCodec 同因：StreamCodec 实现会被同包扫描登记进 Codec，两个 keylog
+// 实现 order 相同导致按名解析跨平台不确定。显式降权让 Codec 命中消息级 KeyLogCodec。
+@Spi(value = {"keylog", "hpke"}, order = -10)
 public class KeyLogStreamCodec implements StreamCodec {
 
     /**

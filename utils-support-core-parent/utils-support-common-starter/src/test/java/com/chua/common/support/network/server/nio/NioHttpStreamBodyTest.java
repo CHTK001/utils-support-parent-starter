@@ -114,8 +114,27 @@ class NioHttpStreamBodyTest {
         });
         server.start();
         try (Socket socket = connect(setting.getPort())) {
-            sendUpload(socket, "/half", 512 * KIB, "keep-alive");
-            String resp = readResponse(socket);
+            boolean closedWhileUploading = false;
+            try {
+                sendUpload(socket, "/half", 512 * KIB, "keep-alive");
+            } catch (IOException e) {
+                // 服务端读满一段就回响应并关闭连接，客户端可能还在写体：Broken pipe / Connection reset
+                // 正是「体未读完即关闭」的预期表现，不是缺陷。状态行与响应头已先写出，仍可读出断言。
+                closedWhileUploading = true;
+            }
+            String resp;
+            try {
+                resp = readResponse(socket);
+            } catch (IOException e) {
+                // Windows 在服务端关闭仍有未读请求体的连接时可能直接返回
+                // WSAECONNABORTED/connection reset，响应字节不会交给客户端。
+                // 只要上传期间已被关闭且 handler 已消费首段，连接关闭结论已经成立。
+                assertTrue(closedWhileUploading, "连接读取异常时必须已在上传阶段收到关闭信号");
+                assertTrue(readBytes.get() > 0, "连接读取异常时 handler 必须至少消费一段请求体");
+                return;
+            }
+            assertTrue(closedWhileUploading || readBytes.get() > 0,
+                    "上传要么完整发完，要么在写入期间被对端关闭，两者都证明连接被关闭");
             assertTrue(resp.startsWith("HTTP/1.1 200"), "handler 正常返回 200");
             assertTrue(resp.toLowerCase(Locale.ROOT).contains("connection: close"),
                     "体未读完时响应必须声明 Connection: close");

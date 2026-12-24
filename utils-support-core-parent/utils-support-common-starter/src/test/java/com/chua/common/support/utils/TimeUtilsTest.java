@@ -30,20 +30,37 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TimeUtilsTest {
 
     /**
-     * 是否具备改系统时间的权限：Windows 需管理员，Unix 需 uid=0。
+     * 改系统时间能力缓存：root/管理员身份不等于具备写时钟权限
+     * （容器内以 root 运行但缺少 CAP_SYS_TIME，{@code date -s} 仍是 permission denied），
+     * 只能靠一次真实写入探测。
+     */
+    private static volatile Boolean canSetSystemTime;
+
+    /**
+     * 是否真的能把系统时间写回去。
      *
-     * @return true 表示可尝试写入
+     * <p>探针把时钟写成「刚读到的当前值」，幂等无副作用；失败即视为不具备权限，
+     * 让写入类用例按 {@code assumeTrue} 跳过，而不是在 Linux 容器里红灯。</p>
+     *
+     * @return true 表示可安全执行写入用例
      */
     private static boolean canSetSystemTime() {
-        try {
-            if (com.chua.common.support.lang.cmd.OsFamily.current()
-                    == com.chua.common.support.lang.cmd.OsFamily.WINDOWS) {
-                String out = com.chua.common.support.lang.cmd.CmdExecutors
-                        .execute(new String[]{"net", "session"})
-                        .getStdout();
-                return out != null;
+        Boolean cached = canSetSystemTime;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (TimeUtilsTest.class) {
+            if (canSetSystemTime == null) {
+                canSetSystemTime = probeSetSystemTime();
             }
-            return "0".equals(System.getProperty("user.name")) || new java.io.File("/root").canRead();
+            return canSetSystemTime;
+        }
+    }
+
+    private static boolean probeSetSystemTime() {
+        try {
+            TimeUtils.setSystemTimeMillis(systemTimeMillis());
+            return true;
         } catch (Throwable e) {
             return false;
         }

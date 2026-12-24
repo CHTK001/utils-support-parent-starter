@@ -97,9 +97,13 @@ public class ZipExtractor implements Extractor {
                     log.error("ZIP 条目路径非法，拒绝解压：{}", entryName);
                     return false;
                 }
+                // 越界校验统一按「可移植路径」进行：ZIP 规范用 '/'，但 Windows 上 '\' 也是分隔符。
+                // 只按当前平台分隔符解析时，Linux 会把 "..\evil" 当成一个普通文件名而放行，
+                // 同一个压缩包拿到 Windows 就变成目录穿越。校验用替换后的名字，落盘仍用原名。
+                String portableName = entryName.replace('\\', '/');
                 Path entryPath;
                 try {
-                    entryPath = targetPath.resolve(entryName).normalize();
+                    entryPath = targetPath.resolve(portableName).normalize();
                 } catch (java.nio.file.InvalidPathException e) {
                     log.error("ZIP 条目路径非法，拒绝解压：{}", entryName);
                     return false;

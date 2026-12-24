@@ -23,7 +23,10 @@ import com.chua.common.support.utils.StringUtils;
  * @author CH
  * @since 4.0.0.50
  */
-@Spi({"aes-gcm", "aes"})
+// 同包扫描会把 StreamCodec 实现一并登记进父接口 Codec，两个 aes-gcm 实现 order 相同，
+// 最终胜出者取决于包扫描顺序（Windows 与 Linux 实测不一致）。显式降权后，Codec 按名
+// 解析始终命中消息级 AesGcmCodec（g1: 帧），本实现只经 StreamCodec 取用。
+@Spi(value = {"aes-gcm", "aes"}, order = -10)
 public class AesGcmStreamCodec implements StreamCodec {
 
     /**
