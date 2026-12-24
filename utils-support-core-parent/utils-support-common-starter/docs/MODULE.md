@@ -433,6 +433,7 @@
 
 ## 4. 任务：已完成
 
+- ~~自研 NFTP 文件传输与实时变更订阅协议（并发帧损坏修复）~~（2026-12-24，证据：`NftpClient` 改为单读线程按 requestId 分发响应/事件，请求线程不再与事件线程并发读同一输入流；`NftpServer` 仅在 SUBSCRIBE 后登记订阅者并按 output 同步写帧，避免多线程交错写帧；`mvn -o clean test -f utils-support-common-starter/pom.xml -Dmaven.test.skip=false -DskipTests=false` → Tests run: 1015, Failures: 0, Errors: 0, Skipped: 42，BUILD SUCCESS，`NftpPortalTest` 2/2）
 - ~~HTTP 客户端独立 executor 生命周期~~（2026-12-24，证据：`HttpClientFactory.newClient()` 与按名 `getClient(name)` 改用 `ServiceProvider.getNewExtension` 创建独立 executor，保留 `getClient()` 全局单例；common `clean compile` 与 `install` 均 `BUILD SUCCESS`，Cloudflare 真实 HTTP 门户回归 `22/22`）
 - ~~门户测试清理纯注册/实例化空洞用例（11 个既有门户测试类复核）~~（2026-12-24，证据：`RuleBuilderTest` 6/6（注册/类型断言改为 AI 构造器缺失显式抛 `RuleException` 错误路径）、`JoinStrategyTest` 6/6、`MetaResolverTest` 5/5、`ExpressionResolverTest` 3/3（删 `defaultResolverIsRegistered`，默认 order=0 断言并入 isSupport 用例）、`ExpressionParserTest` 5/5（四方言 type 断言并入各解析用例，删纯注册用例）、`ScriptConverterTest` 12/12、`ListenerParserTest` 3/3（删纯注册用例，事件映射改为按方法名断言）、`ServerHandlerAnnotationParserTest` 2/2（删注册/未知解析器空断言，保留路由双路产出与非 URL 过滤器空结果）、`HandlerMethodArgumentResolverTest` 3/3、`ConfigValueExpressionResolverTest` 4/4、`BeanConstructorResolverTest` 3/3（删纯注册用例）；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-core-parent/utils-support-common-starter test -Dtest=RuleBuilderTest,JoinStrategyTest,MetaResolverTest,ExpressionResolverTest,ExpressionParserTest,ScriptConverterTest,ListenerParserTest,ServerHandlerAnnotationParserTest,HandlerMethodArgumentResolverTest,ConfigValueExpressionResolverTest,BeanConstructorResolverTest -Dmaven.test.skip=false -DskipTests=false` → Tests run: 52, Failures: 0, Errors: 0, Skipped: 0，与 `@Test` 52 一致；BOM=0 / U+FFFD=0）
 - ~~按 2026-12-24 JUnit 功能结论红线清理弱用例~~（2026-12-24，证据：`BotClientFactoryPortalTest` 删除 SPI 注册表/类型/非空断言，保留未知平台 `auto`/`builder` 显式 `IllegalStateException` 且消息含平台名，并新增 `factoryBuilderCarriesBaseUrlIntoClientConfig`（builder baseUrl 写入 `getConfig` 回读、未 start 非运行、stop 后仍非运行）；`ConvertSupportTest` 删除构造/空注册表前置用例，保留并扩展未命中转换对报错信息断言（docx -> pdf 与任意对）；`ViewParserTest` 将仅不抛异常用例改为 null 占位符（JSON `(null)`/其余 `(empty)`）与样本选路结果断言；`ScatterPortalTest` 将 SPI/非空断言改为预过滤不可用仍完成发现轮并保留自条目、TCP/UDP 真实帧往返（REQ→RESP 空服务表）、未知协议回落 TCP 帧往返；`mvn -o -f utils-support-parent-starter/pom.xml -pl utils-support-core-parent/utils-support-common-starter test -Dtest=BotClientFactoryPortalTest,ConvertSupportTest,ViewParserTest,ScatterPortalTest -Dmaven.test.skip=false -DskipTests=false`：Tests run: 18, Failures: 0, Errors: 0, Skipped: 1（BotClient 构建器用例在单模块缺实现模块时按既有假设跳过），与 `@Test` 18 一致）
@@ -625,8 +626,6 @@
 - 暂无
 - JUnit 功能结论治理（2026-12-24）：按全局/项目 `AGENTS.md` 与 `规则.md` 的新口径盘点正式源码仓测试；批次 1 已完成 localhost.cc DNS 门户闭环重构并通过 3/3。下一步审计内部实现后缀测试、私有反射测试和只测 SPI/类型/状态码的用例，按门户入口合并或删除。
 
-
-- 自研 NFTP 文件传输与实时变更订阅协议（2026-12-24）：新增 common 层协议契约/客户端/服务端，目标是分帧请求 ID、续传、路径安全与服务端变更通知；完成真实回环门户测试后移入 §4。
 
 - 暂无
 
