@@ -1,0 +1,2 @@
+sql=com.chua.common.support.lang.datasource.ast.SqlAstParser
+jsql=com.chua.common.support.lang.datasource.ast.JsqlAstParser
